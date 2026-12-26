@@ -118,14 +118,37 @@ it("the reason of a refusal stands above the buttons, and the refused field gets
   expect(screen.getByRole("tab", { name: "Promote" })).toBeInTheDocument();
 });
 
+it("every refused field is marked until somebody changes it", async () => {
+  const text = (name: string) => ({ name, label: name, kind: "text", value: "" });
+  answer("get", "/pages/5", article([text("Title"), text("Summary"), { ...text("Body"), kind: "rich_text" }]));
+  answer("post", "/pages/5/publish", { error: "Summary and Body are required.", fields: ["Summary", "Body"] }, 400);
+  const user = await openAdmin("/pages/5");
+  const publish = async () => {
+    await user.click(await screen.findByRole("button", { name: "Publishing actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: /^Publish(?! later)/ }));
+  };
+  await publish();
+  expect(await screen.findAllByText("This is required.")).toHaveLength(2);
+  const summary = screen.getByRole("textbox", { name: "Summary" });
+  expect(summary).toBeInvalid();
+  expect(screen.getByRole("textbox", { name: "Title" })).toBeValid();
+  expect(screen.getByRole("group", { name: "Body" })).toHaveAccessibleDescription("This is required.");
+  await user.type(summary, "At last");
+  expect(summary).toBeValid();
+  expect(summary).not.toHaveAccessibleDescription();
+  expect(screen.getAllByText("This is required.")).toHaveLength(1);
+  await user.clear(summary); // nothing has changed after all
+  expect(summary).toBeInvalid();
+});
+
 for (const [kind, role, name] of [["number", "textbox", "Rating"], ["datetime", "spinbutton", /^month/], ["image", "button", "Choose image"]] as const) {
   it(`a refused ${kind} gets the focus, and says why before its help`, async () => {
     answer("get", "/pages/5", article([{ name: "title", label: "Title", kind: "text", value: "News" }, { name: "it", label: "Rating", kind, value: "", help_text: "Where it counts." }]));
     answer("put", "/pages/5", { error: "Rating is required.", fields: ["it"] }, 400);
     const user = await openAdmin("/pages/5");
+    const control = await screen.findByRole(role, { name }); // some come a little later
     await user.type(await screen.findByRole("textbox", { name: "Title" }), "s");
     await user.keyboard("{Control>}s{/Control}");
-    const control = await screen.findByRole(role, { name });
     await waitFor(() => expect(control).toHaveFocus());
     expect(control.closest(kind === "image" ? "[role=group]" : "[aria-describedby]")).toHaveAccessibleDescription(/Rating is required\. ?Where it counts\./);
   });

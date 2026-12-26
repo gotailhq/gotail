@@ -88,7 +88,7 @@ export function useFailure(loadError: Error | null, fallback: string): Failure {
       if (err instanceof ApiError && err.status === 401) return; // SignInAgain asks
       setAction({ text: reasonOf(err, text), fields: err instanceof ApiError ? err.fields : [] });
     },
-    of: (field) => (action.fields.includes(field) ? action.text : ""),
+    of: (field) => (!action.fields.includes(field) ? "" : action.fields.length > 1 ? "This is required." : action.text),
     clear,
     dismiss: () => {
       clear();

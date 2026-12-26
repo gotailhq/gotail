@@ -43,20 +43,23 @@ export function refuseEmpty(fields: FieldView[], values: Record<string, string>,
 }
 
 // Field is drawn again for its own value only, and not for every key in another field.
-export const Field = memo(function Field(props: FieldProps) {
+export const Field = memo(function Field({ refusal: refused = "", ...props }: FieldProps) {
   const { field, form } = props;
-  useFieldValue(form, field.name);
+  const value = useFieldValue(form, field.name);
+  const about = useRef({ refused, value }); // a refusal counts only for what was in the field then
+  if (about.current.refused !== refused) about.current = { refused, value };
+  const refusal = about.current.value === value ? refused : "";
   if (!form.readOnly)
     return (
       // The first control of a list of blocks may be in another block than the one that was refused.
       <div data-field={field.kind === "stream" ? undefined : field.name}>
-        <FieldControl {...props} />
+        <FieldControl {...props} refusal={refusal} />
       </div>
     );
   return (
     <ReadOnly.Provider value={true}>
       <fieldset disabled className="min-w-0">
-        <FieldControl {...props} />
+        <FieldControl {...props} refusal={refusal} />
       </fieldset>
     </ReadOnly.Provider>
   );
@@ -101,22 +104,23 @@ function FieldControl({ field, form, onValueChange, hint, refusal }: FieldProps)
       )}
     </>
   );
-  // The reason of a refusal stands above the buttons, for all to see. A screen reader finds it at the field, too. A control
-  // looks for its description only once, so it is there in any case.
+  // A control looks for its description only once, so it is there in any case. HeroUI hides a "description" when something is
+  // wrong.
   const help = (
-    <Description className={field.help_text ? "" : "sr-only"}>
-      {refusal && <span className="sr-only">{refusal} </span>}
+    <Description data-slot="help" className={refusal || field.help_text ? "" : "sr-only"}>
+      {refusal && <span className="block text-danger-soft-foreground">{refusal} </span>}
       {field.help_text}
     </Description>
   );
+  const isInvalid = !!refusal;
   // The hint goes outside the control: a react-aria Text without a slot throws inside a
   // TextField or a Select.
   const withHint = (control: ReactNode) => (hint ? <div>{control}{hint}</div> : control);
   // For a control that has no label of its own. A screen reader would say "Choose image", and not for what.
   const id = useId();
   const labelled = (control: ReactNode) => (
-    <div role="group" aria-labelledby={`${id}-name`} aria-describedby={`${id}-help`}>
-      <Label id={`${id}-name`} elementType="span" className="block text-sm font-medium">
+    <div role="group" aria-labelledby={`${id}-name`} aria-describedby={`${id}-help`} data-refused={isInvalid || undefined}>
+      <Label id={`${id}-name`} elementType="span" isInvalid={isInvalid} className="block text-sm font-medium">
         {labelText}
       </Label>
       {control}
@@ -132,7 +136,7 @@ function FieldControl({ field, form, onValueChange, hint, refusal }: FieldProps)
   switch (field.kind) {
     case "select":
       return withHint(
-        <Select className="w-full" name={field.name} value={value} placeholder="— Choose —" onChange={(v) => set(String(v ?? ""))}>
+        <Select className="w-full" name={field.name} value={value} placeholder="— Choose —" isInvalid={isInvalid} validationBehavior="aria" onChange={(v) => set(String(v ?? ""))}>
           <Label>{labelText}</Label>
           <SelectList options={field.options ?? []} />
           {help}
@@ -155,9 +159,9 @@ function FieldControl({ field, form, onValueChange, hint, refusal }: FieldProps)
       return labelled(<SnippetChooser value={{ type, id: Number(value) }} types={[type]} onChange={(_, id) => set(String(id))} />);
     }
     case "number":
-      return withHint(<ValueControl kind="number" value={value} onChange={(n) => set(n == null ? "" : String(n))} limits={field} label={labelText} help={help} />);
+      return withHint(<ValueControl kind="number" value={value} onChange={(n) => set(n == null ? "" : String(n))} limits={field} label={labelText} help={help} isInvalid={isInvalid} />);
     case "datetime":
-      return withHint(<ValueControl kind={field.date_mode ?? "datetime"} value={value} onChange={set} label={labelText} help={help} />);
+      return withHint(<ValueControl kind={field.date_mode ?? "datetime"} value={value} onChange={set} label={labelText} help={help} isInvalid={isInvalid} />);
     case "timezone":
       return withHint(<ZoneControl value={value} onChange={set} label={<Label>{labelText}</Label>} />);
     case "file":
@@ -171,6 +175,6 @@ function FieldControl({ field, form, onValueChange, hint, refusal }: FieldProps)
         />
       );
     default: // text, textarea, email, password
-      return withHint(<ValueControl kind={field.kind} name={field.name} value={value} onChange={set} limits={field} label={labelText} help={help} />);
+      return withHint(<ValueControl kind={field.kind} name={field.name} value={value} onChange={set} limits={field} label={labelText} help={help} isInvalid={isInvalid} />);
   }
 }

@@ -275,9 +275,10 @@ test("a refused text has the keyboard, and says at the field what is wrong with 
   await expect(editor(page)).toBeFocused();
   const field = page.getByRole("group", { name: "Body (required)" });
   await expect(field).toHaveAccessibleDescription("Body is required.");
+  await expect(field.getByText("Body is required.")).toBeVisible();
   await editor(page).fill("Here it is");
-  await saveDraft(page);
   await expect(field).toHaveAccessibleDescription("");
+  await saveDraft(page);
 });
 
 test("at the end of a long form the reason of a refusal is in view, and messages do not cover the buttons", async ({ page, cms }) => {

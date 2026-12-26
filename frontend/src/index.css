@@ -11,6 +11,7 @@
 :root {
   --field-border-width: 1px;
   --field-border: var(--border);
+  --color-field-border-invalid: var(--field-border); /* HeroUI has none, and the border of a wrong number is black */
   --switch-off: oklch(85% 0.008 286);
   --accent: oklch(55% 0.195 253.83);
   --danger: oklch(57% 0.2328 25.74);
@@ -68,8 +69,14 @@
 
 .field-error,
 .label::after,
+.label--invalid,
 [data-invalid="true"] .label {
   color: var(--danger-soft-foreground);
+}
+
+/* What the server has refused, with the mark that HeroUI has for its own controls. */
+[data-refused] :is(.rich-text-frame, .chooser-card) {
+  @apply status-invalid-field;
 }
 
 /* Keeps the layout from shifting sideways when a scrollbar appears. A sign-in screen would show an empty strip there. */

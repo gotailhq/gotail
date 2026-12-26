@@ -50,6 +50,7 @@ export function NumberControl({
   label,
   name,
   help,
+  isInvalid,
 }: {
   value: any;
   onChange: (n: number | null) => void;
@@ -59,6 +60,7 @@ export function NumberControl({
   label?: ReactNode;
   name?: string;
   help?: ReactNode;
+  isInvalid?: boolean;
 }) {
   const num = value == null || value === "" ? NaN : Number(value);
   // While somebody types, the input goes on with the number from before: with a new one it would
@@ -83,7 +85,7 @@ export function NumberControl({
       formatOptions={{ maximumFractionDigits: whole ? 0 : 15 }}
       commitBehavior="validate" // clamping would show another number than is stored
       validationBehavior="aria" // the server says what is wrong, where the browser would only block the form
-      isInvalid={before < (min ?? -Infinity) || before > (max ?? Infinity)}
+      isInvalid={isInvalid || before < (min ?? -Infinity) || before > (max ?? Infinity)}
       aria-label={name}
       value={before}
       onChange={(n) => {
@@ -146,6 +148,7 @@ export function DateControl({
   label,
   name,
   help,
+  isInvalid,
 }: {
   mode: "date" | "time" | "datetime";
   value: string;
@@ -153,13 +156,14 @@ export function DateControl({
   label?: ReactNode;
   name?: string;
   help?: ReactNode;
+  isInvalid?: boolean;
 }) {
   // The same object for the same text, or a part that was just deleted would come back.
   const time = useMemo(() => parseLocalTime(value), [value]);
   const date = useMemo(() => (mode === "date" ? parseLocalDate(value) : parseLocalDateTime(value)), [mode, value]);
   if (mode === "time") {
     return (
-      <TimeField.Root className="w-full" aria-label={name} shouldForceLeadingZeros value={time} onChange={(t) => onChange(t ? `${pad2(t.hour)}:${pad2(t.minute)}` : "")}>
+      <TimeField.Root className="w-full" aria-label={name} isInvalid={isInvalid} validationBehavior="aria" shouldForceLeadingZeros value={time} onChange={(t) => onChange(t ? `${pad2(t.hour)}:${pad2(t.minute)}` : "")}>
         {label}
         <TimeField.Group>
           <TimeField.Input>
@@ -178,6 +182,8 @@ export function DateControl({
       className="w-full"
       aria-label={name}
       granularity={hasTime ? "minute" : "day"}
+      isInvalid={isInvalid}
+      validationBehavior="aria"
       shouldForceLeadingZeros
       value={date}
       onChange={(d) => onChange(d ? textOf(d) : "")}

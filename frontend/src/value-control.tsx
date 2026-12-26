@@ -17,9 +17,10 @@ type Props = {
   help?: ReactNode;
   limits?: { min?: number; max?: number; step?: number; max_length?: number };
   name?: string;
+  isInvalid?: boolean; // the server has refused it, and help says why
 };
 
-export function ValueControl({ kind, value, onChange, label, title, help, limits = {}, name }: Props) {
+export function ValueControl({ kind, value, onChange, label, title, help, limits = {}, name, isInvalid }: Props) {
   const above = label && <Label>{label}</Label>;
   const isDecimal = kind === "decimal"; // as text, because a number loses the zeros at its end
   const text = typeof value === "string" ? value : isDecimal ? String(value ?? "") : "";
@@ -40,11 +41,11 @@ export function ValueControl({ kind, value, onChange, label, title, help, limits
         </div>
       );
     case "number":
-      return <NumberControl value={value} onChange={onChange} min={limits.min} max={limits.max} step={limits.step} label={above} name={title} help={help} />;
+      return <NumberControl value={value} onChange={onChange} min={limits.min} max={limits.max} step={limits.step} label={above} name={title} help={help} isInvalid={isInvalid} />;
     case "date":
     case "time":
     case "datetime":
-      return <WholeDate mode={kind} value={text} onChange={onChange} label={above} name={title} help={help} />;
+      return <WholeDate mode={kind} value={text} onChange={onChange} label={above} name={title} help={help} isInvalid={isInvalid} />;
   }
   const usesComma = () => (1.5).toLocaleString().includes(",");
   return (
@@ -54,6 +55,8 @@ export function ValueControl({ kind, value, onChange, label, title, help, limits
       aria-label={title}
       aria-describedby={limits.max_length ? id : undefined}
       type={kind === "email" || kind === "url" || kind === "password" ? kind : "text"}
+      isInvalid={isInvalid}
+      validationBehavior="aria"
       value={text}
       onChange={(typed) => onChange(isDecimal && usesComma() ? typed.replace(",", ".") : typed)}
     >

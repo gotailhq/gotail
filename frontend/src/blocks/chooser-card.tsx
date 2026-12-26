@@ -35,7 +35,7 @@ export function ChooserCard({
 }) {
   const chosen = useId(); // or a screen reader says "Change image", and not which one there is
   return (
-    <div className="@container mt-1 rounded-lg border border-border bg-surface-secondary p-2.5">
+    <div className="chooser-card @container mt-1 rounded-lg border border-border bg-surface-secondary p-2.5">
       <div className="flex items-center gap-3 @max-[400px]:gap-2">
         {thumbnail ? (
           <Thumbnail of={thumbnail} className="size-10 shrink-0 rounded-md" />
