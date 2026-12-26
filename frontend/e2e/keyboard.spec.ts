@@ -127,3 +127,24 @@ test("the keyboard goes on beside what it has moved or taken away", async ({ pag
   await page.getByRole("button", { name: "Remove block: Char" }).press("Enter");
   await expect(page.getByRole("list", { name: "Parts" }).getByRole("button", { name: "Rich Text", exact: true })).toBeFocused();
 });
+
+test("a block that is moved to the end keeps the keyboard on its arrows", async ({ page, cms }) => {
+  await page.goto(`.${await cms.page({ parts: parts({ type: "char", value: "One" }, { type: "rich_text", value: "<p>Two</p>" }, { type: "char", value: "Three" }) })}`);
+  await page.getByRole("button", { name: "Move down: Rich Text" }).press("Enter");
+  await expect(page.getByRole("button", { name: "Move up: Rich Text" })).toBeFocused();
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Enter"); // whoever is quick does not remove it
+  await expect(page.getByRole("list", { name: "Parts" }).getByRole("button", { name: "Rich Text", exact: true })).toBeVisible();
+});
+
+test("a new block has the keyboard, also when there is something to choose in it", async ({ page, cms }) => {
+  await page.goto(`.${await cms.page()}`);
+  const add = async (name: string) => {
+    await page.getByRole("button", { name: "Block type" }).press("Enter");
+    await page.getByRole("option", { name, exact: true }).press("Enter");
+    await page.getByRole("button", { name: "Add block" }).press("Enter");
+  };
+  await add("Any snippet");
+  await expect(page.getByRole("button", { name: "Choose snippet" })).toBeFocused();
+  await add("Char");
+  await expect(page.getByRole("textbox", { name: "Char" })).toBeFocused();
+});

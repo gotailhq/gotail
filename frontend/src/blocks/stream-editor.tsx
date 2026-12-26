@@ -96,6 +96,14 @@ export function StreamEditor({
     }
   }, [uids, lifted]);
 
+  // At an end one arrow is off. The keyboard goes to the other, and never to the button that removes the block.
+  const atEnd = useRef<number>(undefined);
+  useLayoutEffect(() => {
+    const card = atEnd.current !== undefined && sorting.items.get(atEnd.current);
+    atEnd.current = undefined;
+    if (card) card.querySelector<HTMLElement>("button[aria-label^='Move']:enabled")?.focus();
+  }, [uids]);
+
   const add = (type: string) => {
     const view = allowed.find((b) => b.type === type);
     if (!view) return;
@@ -105,11 +113,10 @@ export function StreamEditor({
     const before = document.activeElement;
     const focus = () => {
       const card = sorting.items.get(uid);
-      const field = card?.querySelector<HTMLElement>("input, textarea, [contenteditable='true'], select");
+      const isDrawn = card && !card.querySelector(".animate-pulse");
+      const field = card?.querySelector<HTMLElement>("input, textarea, [contenteditable='true'], select") ?? (isDrawn && card.querySelector<HTMLElement>(".ring-room button")); // to choose something with
       if (field) field.focus();
-      else if (!card || card.querySelector(".animate-pulse")) {
-        if (document.activeElement === before) requestAnimationFrame(focus); // it is still being drawn
-      } else card.querySelector<HTMLElement>(":scope > :last-child button")?.focus(); // it has only something to choose
+      else if (!isDrawn && document.activeElement === before) requestAnimationFrame(focus);
     };
     requestAnimationFrame(focus);
   };
@@ -142,6 +149,7 @@ export function StreamEditor({
     sorting.remember();
     say(`${labelOf(known.items[from])}, ${to + 1} of ${uids.length}`);
     send(moved(known.items, from, to), moved(uids, from, to));
+    if (to === 0 || to === uids.length - 1) atEnd.current = uid;
   };
 
   const changeOne = (uid: number, value: unknown) =>
