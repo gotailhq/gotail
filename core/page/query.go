@@ -57,12 +57,6 @@ func (s *Store) GetAncestors(ctx context.Context, page *BasePage) ([]BasePage, e
 	return out, nil
 }
 
-// GetSiblings returns page and its siblings, ordered by sort_order.
-func (s *Store) GetSiblings(ctx context.Context, page *BasePage) ([]BasePage, error) {
-	parentPath := parentPathOf(page.Path)
-	return directChildrenQuery(ctx, s.db.WithContext(ctx), parentPath, false, s)
-}
-
 // GetChildren returns the direct children of page, ordered by sort_order.
 func (s *Store) GetChildren(ctx context.Context, page *BasePage) ([]BasePage, error) {
 	return directChildrenQuery(ctx, s.db.WithContext(ctx), page.Path, false, s)

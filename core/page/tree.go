@@ -210,25 +210,29 @@ func rewriteSubtreePaths(tx *gorm.DB, oldPrefix, newPrefix Path, depthDelta int)
 }
 
 // ReorderPage gives p the place newIndex among the pages with the same parent. The first is 0,
-// and a number that is too large means the last.
-func (s *Store) ReorderPage(ctx context.Context, p *BasePage, newIndex int) error {
+// and a number that is too large means the last. If behind is one of the others, p gets the place
+// right behind that page instead.
+func (s *Store) ReorderPage(ctx context.Context, p *BasePage, newIndex int, behind ...uint) error {
 	err := s.change(ctx, func(tx *gorm.DB) error {
 		stored, err := readPage(tx, p.ID)
 		if err != nil {
 			return err
 		}
-		others := func() *gorm.DB {
-			return childrenWhere(tx.Model(&BasePage{}), parentPathOf(stored.Path)).Where("id <> ?", p.ID)
-		}
-		var count int64
-		if err := others().Count(&count).Error; err != nil {
+		others := childrenWhere(tx.Model(&BasePage{}), parentPathOf(stored.Path)).Where("id <> ?", p.ID).
+			Select("id, ROW_NUMBER() OVER (ORDER BY sort_order, id) - 1 AS place")
+		var count int
+		if err := tx.Raw("SELECT COUNT(*) FROM (?) AS others", others).Scan(&count).Error; err != nil {
 			return err
 		}
-		newIndex = min(max(newIndex, 0), int(count))
+		newIndex = min(max(newIndex, 0), count)
+		if len(behind) > 0 {
+			if err := tx.Raw("SELECT place + 1 FROM (?) AS others WHERE id IN ?", others, behind).Scan(&newIndex).Error; err != nil {
+				return err
+			}
+		}
 		// Numbered by the database, because a statement holds a limited number of values.
 		err = tx.Exec(`UPDATE gotail_pages SET sort_order = place + CASE WHEN place >= ? THEN 1 ELSE 0 END
-			FROM (?) AS others WHERE others.id = gotail_pages.id`,
-			newIndex, others().Select("id, ROW_NUMBER() OVER (ORDER BY sort_order, id) - 1 AS place")).Error
+			FROM (?) AS others WHERE others.id = gotail_pages.id`, newIndex, others).Error
 		if err != nil {
 			return err
 		}

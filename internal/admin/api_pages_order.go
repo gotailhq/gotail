@@ -1,11 +1,6 @@
 package admin
 
-import (
-	"net/http"
-	"slices"
-
-	"gotail.org/core/page"
-)
+import "net/http"
 
 // apiPagePosition gives a page another place among those with the same parent, where 0 is the first.
 // It goes behind the page after, if that is still among them: the places are different when
@@ -26,18 +21,7 @@ func (s *Server) apiPagePosition(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "The index is missing: the place that the page gets, from 0.")
 		return
 	}
-	if in.After != 0 {
-		others, err := s.Pages.GetSiblings(r.Context(), base)
-		if err != nil {
-			s.fail(w, r, "reading the pages beside it", err)
-			return
-		}
-		others = slices.DeleteFunc(others, func(p page.BasePage) bool { return p.ID == base.ID })
-		if at := slices.IndexFunc(others, func(p page.BasePage) bool { return p.ID == in.After }); at >= 0 {
-			*in.Index = at + 1
-		}
-	}
-	if err := s.Pages.ReorderPage(r.Context(), base, *in.Index); err != nil {
+	if err := s.Pages.ReorderPage(r.Context(), base, *in.Index, in.After); err != nil {
 		s.saveError(w, r, err)
 		return
 	}

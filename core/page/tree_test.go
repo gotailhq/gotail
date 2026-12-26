@@ -330,7 +330,7 @@ func TestReorderPage(t *testing.T) {
 		t.Fatalf("ReorderPage: %v", err)
 	}
 
-	sibs, err := s.GetSiblings(ctx, &cBase)
+	sibs, err := s.GetChildren(ctx, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +359,7 @@ func TestTreeQueries(t *testing.T) {
 	a := mk(root, "A", "a")
 	b := mk(a.GetBasePage(), "B", "b")
 	c := mk(b.GetBasePage(), "C", "c")
-	d := mk(root, "D", "d")
+	mk(root, "D", "d")
 
 	desc, err := s.GetDescendants(ctx, a.GetBasePage())
 	if err != nil {
@@ -381,14 +381,6 @@ func TestTreeQueries(t *testing.T) {
 		if p.Path != page.Path(wantAnc[i]) {
 			t.Errorf("ancestor[%d] = %q, want %q", i, p.Path, wantAnc[i])
 		}
-	}
-
-	sibs, err := s.GetSiblings(ctx, d.GetBasePage())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(sibs) != 2 { // a and d (d included)
-		t.Errorf("siblings of d = %d, want 2", len(sibs))
 	}
 
 	if err := s.Publish(ctx, b); err != nil {
@@ -761,16 +753,21 @@ func TestReorderPageDown(t *testing.T) {
 	}
 
 	for _, step := range []struct {
-		slug  string
-		index int
-		want  string
+		slug   string
+		index  int
+		behind uint
+		want   string
 	}{
-		{"a", 1, "b a c"},
-		{"b", 2, "a c b"},
-		{"b", 99, "a c b"},
-		{"c", -1, "c a b"},
+		{"a", 1, 0, "b a c"},
+		{"b", 2, 0, "a c b"},
+		{"b", 99, 0, "a c b"},
+		{"c", -1, 0, "c a b"},
+		{"c", 0, bases["a"].ID, "a c b"},
+		{"a", 0, bases["b"].ID, "c b a"},
+		{"a", 0, bases["a"].ID, "a c b"}, // not one of the others
+		{"b", 1, child.ID, "a b c"},
 	} {
-		if err := s.ReorderPage(ctx, bases[step.slug], step.index); err != nil {
+		if err := s.ReorderPage(ctx, bases[step.slug], step.index, step.behind); err != nil {
 			t.Fatal(err)
 		}
 		siblings, err := s.GetChildren(ctx, root)
