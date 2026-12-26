@@ -88,6 +88,28 @@ func TestRestoringSaysOnlyWhatItDoes(t *testing.T) {
 	}
 }
 
+// A project starts with a text and gives it blocks later. Its pages keep the text as their first block.
+func TestAVersionFromBeforeATextWasBlocks(t *testing.T) {
+	env := newEnv(t)
+	path := newPoster(t, env, "poster")
+	text := func(html string) map[string]string {
+		return map[string]string{"body": streamBodyJSON(map[string]any{"type": "rich_text", "value": html})}
+	}
+	savePoster(t, env, path, text("<p>One</p>"))
+	savePoster(t, env, path, text("<p>Two</p>"))
+	older := revisionsOf(t, env, path)[1]["id"]
+	if err := env.db.Exec("UPDATE gotail_revisions SET data = ? WHERE id = ?", `{"title": "Poster", "slug": "poster", "body": "<p>One</p>"}`, older).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := changesOf(t, env, path, "current", older); got != "Body › Rich Text changed: Two > One" {
+		t.Errorf("restoring would change\n%s", got)
+	}
+	ask(t, env, "POST", fmt.Sprintf("%s/revisions/%v/restore", path, older), nil)
+	if got := fieldByName(t, ask(t, env, "GET", path, nil), "body")["value"].(string); !strings.Contains(got, "One") {
+		t.Errorf("the restored body is %s", got)
+	}
+}
+
 func TestTheHistorySaysHowMuchItKeeps(t *testing.T) {
 	env := newEnv(t)
 	path := newPoster(t, env, "poster")

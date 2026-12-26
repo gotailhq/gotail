@@ -2,15 +2,19 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"net/http"
+	"reflect"
 
 	"gorm.io/gorm"
 
 	"gotail.org/core/page"
 	"gotail.org/core/versioning"
+	"gotail.org/internal/formfield"
+	"gotail.org/internal/samejson"
 )
 
 // history is what the screens about earlier versions need of a page or a snippet.
@@ -20,6 +24,7 @@ type history struct {
 	title       string
 	crumbs      []crumb
 	live        bool
+	model       any
 	fields      []FieldView // of the content as it is now
 	published   func() (map[string]any, error)
 	restore     func(content map[string]any) (answer H, err error)
@@ -46,6 +51,7 @@ func (s *Server) pageHistory(w http.ResponseWriter, r *http.Request) (history, b
 		title:       p.Title,
 		crumbs:      crumbs,
 		live:        p.Live,
+		model:       obj,
 		fields:      pageFormFields(obj),
 		published: func() (map[string]any, error) {
 			if !p.Live {
@@ -93,6 +99,7 @@ func (s *Server) snippetHistory(w http.ResponseWriter, r *http.Request) (history
 		title:       title,
 		crumbs:      crumbs,
 		live:        true,
+		model:       inst,
 		fields:      fields,
 		published:   func() (map[string]any, error) { return contentSnapshot(fields), nil },
 		restore:     func(content map[string]any) (H, error) { return H{}, s.restoreSnippet(r, reg, inst, content) },
@@ -155,6 +162,27 @@ func (s *Server) revisionOf(ctx context.Context, h history, id uint) (*versionin
 	return rev, err
 }
 
+// contentOf decodes a revision. A text from before its field was a list of blocks is the first block.
+func (h history) contentOf(rev *versioning.Revision) (map[string]any, error) {
+	content, err := rev.Content()
+	for _, f := range formfield.Of(reflect.TypeOf(h.model).Elem()) {
+		name := formfield.Name(f)
+		text, isText := content[name].(string)
+		if !isText || controlOf(f) != kindStream {
+			continue
+		}
+		raw, _ := json.Marshal(text)
+		stream := reflect.New(baseType(f.Type)).Interface()
+		if json.Unmarshal(raw, stream) == nil {
+			raw, _ = json.Marshal(stream)
+			var blocks map[string]any
+			_ = samejson.Decode(raw, &blocks)
+			content[name] = blocks
+		}
+	}
+	return content, err
+}
+
 // apiRevisionDiff compares ?from= with ?to=. Each is a revision, "current" for the content
 // of the edit form, or "published". from may also be "previous": the revision before to.
 func (s *Server) apiRevisionDiff(of historyOf) http.HandlerFunc {
@@ -178,7 +206,7 @@ func (s *Server) apiRevisionDiff(of historyOf) http.HandlerFunc {
 			if err != nil {
 				return nil, err
 			}
-			return rev.Content()
+			return h.contentOf(rev)
 		}
 		from, to := r.URL.Query().Get("from"), r.URL.Query().Get("to")
 		new, err := side(to)
@@ -213,7 +241,7 @@ func (s *Server) apiRevisionRestore(of historyOf) http.HandlerFunc {
 			s.loadError(w, r, err, "version")
 			return
 		}
-		content, err := rev.Content()
+		content, err := h.contentOf(rev)
 		if err != nil {
 			s.fail(w, r, "reading a version", err)
 			return
