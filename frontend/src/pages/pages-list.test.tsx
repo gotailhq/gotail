@@ -24,6 +24,15 @@ it("a refused move keeps the dialog open, and can be tried again", async () => {
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 });
 
+it("names a page that somebody else has deleted by its title", async () => {
+  answer("get", "/pages", { rows: [row(5, "News")], total: 1 });
+  answer("post", "/pages/bulk", { results: [{ id: 5, title: "", ok: false, error: "This no longer exists." }] });
+  const user = await openAdmin("/pages");
+  await user.click(await screen.findByRole("checkbox", { name: "Select News" }));
+  await user.click(screen.getByRole("button", { name: "Publish" }));
+  expect(await screen.findByRole("dialog", { name: "Some pages were left alone" })).toHaveTextContent("NewsThis no longer exists.");
+});
+
 it("a section shows its pages, and a search finds pages everywhere and says where they are", async () => {
   answer("get", "/pages", ({ query }) =>
     query.includes("q=ferry")

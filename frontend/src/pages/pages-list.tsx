@@ -172,7 +172,9 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
     setBusy(action);
     try {
       const answer = await api.post<{ results: BulkResult[] }>("/pages/bulk", { action, ids: pages.map((p) => p.id), ...extra });
-      const results = answer.results ?? [];
+      // The server has no title for a page that somebody else has deleted.
+      const titleOf = (id: number) => pages.find((p) => p.id === id)?.title || "(untitled)";
+      const results = (answer.results ?? []).map((r) => ({ ...r, title: r.title || titleOf(r.id) }));
       const failed = report(results);
       const done = results.length - failed.length;
       await invalidateApi("/pages");
@@ -394,7 +396,7 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
                 <Modal.Body className="space-y-2 p-4">
                   {failures.map((f) => (
                     <div key={f.id} className="rounded-lg border border-border px-3 py-2 text-sm">
-                      <span className="block font-medium">{f.title || `Page #${f.id}`}</span>
+                      <span className="block font-medium">{f.title}</span>
                       <span className="block text-xs text-danger-soft-foreground">{f.error}</span>
                     </div>
                   ))}
