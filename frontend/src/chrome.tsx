@@ -1,7 +1,7 @@
 // The admin's frame: the sidebar, the content column and the slot for the action bar.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ScrollRestoration, useLocation } from "react-router-dom";
+import { ScrollRestoration, useLocation, type Location } from "react-router-dom";
 import { Button } from "@heroui/react";
 import { useIsFetching } from "@tanstack/react-query";
 import { useAuth } from "./auth";
@@ -15,6 +15,9 @@ import { useLastList } from "./list-address";
 import { Opening } from "./opening";
 import { Sidebar } from "./sidebar";
 import { SignInAgain } from "./sign-in-again";
+
+// Every address that is typed has the key "default", and would open as far down as the one before it.
+const scrollKey = ({ key, pathname, search }: Location) => (key === "default" ? pathname + search : key);
 
 // Loading says what the grey bars show to others: that a screen takes long. Its title says that it is there.
 function Loading() {
@@ -80,7 +83,7 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen bg-background">
       <SignInAgain />
-      <ScrollRestoration />
+      <ScrollRestoration getKey={scrollKey} />
       <Loading />
       <a
         href="#admin-main"

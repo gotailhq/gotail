@@ -89,6 +89,14 @@ test.describe("in a low window", () => {
     const { x, y } = (await why.boundingBox())!;
     expect(await why.evaluate((e, [x, y]) => e.contains(document.elementFromPoint(x, y)), [x + 5, y + 5])).toBe(true); // the buttons are not above it
   });
+
+  test("an address that is typed opens at its top", async ({ page, cms }) => {
+    await page.goto(`.${await cms.page()}`);
+    await page.getByRole("textbox", { name: /^Notes/ }).click();
+    expect(await page.evaluate(() => scrollY)).toBeGreaterThan(200);
+    await page.goto("./users/1");
+    await expect(page.getByRole("heading", { level: 1 })).toBeInViewport();
+  });
 });
 
 test("in high contrast mode one sees what is chosen, and where the keyboard is", async ({ page, cms }) => {
