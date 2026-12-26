@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm/schema"
 
 	"gotail.org/core/streamfield"
+	"gotail.org/internal/logs"
 	"gotail.org/internal/together"
 )
 
@@ -181,7 +182,11 @@ func (typeReader) bind(db *gorm.DB) {
 			}
 		}
 		if shown != nil || stmt.Context != context.Background() {
-			streamfield.Bind(ctx, row.Addr().Interface())
+			on := ctx
+			if isPage {
+				on = logs.About(ctx, "page", p.GetBasePage().ID)
+			}
+			streamfield.Bind(on, row.Addr().Interface())
 		}
 		if isPage && len(paths) < together.Most {
 			paths = append(paths, p.GetBasePage().Path)

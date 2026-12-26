@@ -17,8 +17,8 @@ func Default() *slog.Logger { return cmp.Or(chosen.Load(), slog.Default()) }
 
 type about struct{}
 
-// About is ctx for what belongs to something, such as a page, whose id is in the log then.
-func About(ctx context.Context, what string, id uint) context.Context {
+// About is ctx for the blocks of a page or a snippet, whose id is in the log then.
+func About(ctx context.Context, what string, id any) context.Context {
 	return context.WithValue(ctx, about{}, slog.Any(what, id))
 }
 

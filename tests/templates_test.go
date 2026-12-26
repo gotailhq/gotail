@@ -655,20 +655,28 @@ func TestWhatShowsItselfComesToAnEnd(t *testing.T) {
 }
 
 func TestTheLogNamesThePageThatLacksABlock(t *testing.T) {
+	snippet.ResetSnippets()
+	defer snippet.ResetSnippets()
+	snippet.RegisterSnippet(&teaser{})
 	streamfield.ResetBlocks()
 	defer streamfield.ResetBlocks()
 	blocks.RegisterAll()
 	facts := blocks.RegisterStructBlock("facts", blocks.StructField{Name: "text", Block: blocks.CharBlock{}})
-	longreadBlocks = []streamfield.Block{facts, blocks.RegisterPageChooser("page_chooser.show", &longread{})}
+	longreadBlocks = []streamfield.Block{facts, blocks.RegisterPageChooser("page_chooser.show", &longread{}), blocks.RegisterSnippetChooser("teaser", &teaser{})}
 	project := newProject(t, gotail.Config{}, map[string]string{
-		"longread.html":     `{{.Body.HTML}}`,
-		"blocks/facts.html": `{{.text}}`,
+		"longread.html":         `{{.Body.HTML}}`,
+		"blocks/facts.html":     `{{.text}}`,
+		"snippets/teasers.html": `{{.Body.HTML}}`,
 	}, &longread{})
 	draft, broken := &longread{BasePage: page.BasePage{Title: "Draft", Slug: "draft"}}, &longread{}
 	if err := project.Pages().CreatePage(context.Background(), project.home, draft); err != nil {
 		t.Fatal(err)
 	}
-	items := fmt.Sprintf(`{"items":[{"type":"gone","value":1},{"type":"facts","value":{"text":1}},{"type":"page_chooser.show","value":%d}]}`, draft.ID)
+	teased := &teaser{Body: streamfield.Schema[longreadBody]{Items: []streamfield.TypedBlock{{Type: "gone", Value: []byte("1")}}}}
+	if err := project.DB().Create(teased).Error; err != nil {
+		t.Fatal(err)
+	}
+	items := fmt.Sprintf(`{"items":[{"type":"gone","value":1},{"type":"facts","value":{"text":1}},{"type":"page_chooser.show","value":%d},{"type":"teaser","value":{"snippet_type":"teasers","snippet_id":%d}}]}`, draft.ID, teased.ID)
 	if err := json.Unmarshal([]byte(items), &broken.Body); err != nil {
 		t.Fatal(err)
 	}
@@ -676,14 +684,17 @@ func TestTheLogNamesThePageThatLacksABlock(t *testing.T) {
 	var log bytes.Buffer
 	defer captureDefaultLog(&log)()
 	project.visit("/broken")
-	lines := strings.Split(strings.TrimSpace(log.String()), "\n")
-	if len(lines) != 3 {
-		t.Errorf("the log has %d lines, want one for each block", len(lines))
-	}
-	for _, line := range lines {
-		if !strings.Contains(line, fmt.Sprintf("page=%d", broken.ID)) {
-			t.Errorf("the log does not say on which page: %s", line)
+	project.Mux().HandleFunc("GET /own", func(w http.ResponseWriter, r *http.Request) {
+		var found longread
+		if err := gotail.RequestOf(r).DB().First(&found, broken.ID).Error; err != nil {
+			t.Error(err)
 		}
+		found.Body.HTML()
+	})
+	project.visit("/own")
+	page, entry := fmt.Sprintf("page=%d", broken.ID), fmt.Sprintf("snippet=teasers/%d", teased.ID)
+	if n := strings.Count(log.String(), "\n"); n != 8 || strings.Count(log.String(), page) != 6 || strings.Count(log.String(), entry) != 2 {
+		t.Errorf("the log does not say for each block where it is: %s", &log)
 	}
 }
 

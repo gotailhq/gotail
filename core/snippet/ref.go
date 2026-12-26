@@ -47,7 +47,7 @@ func Find(ctx context.Context, table string, id uint) (any, error) {
 	if err := together.First(*db, row, id); err != nil {
 		return row, err
 	}
-	streamfield.Bind(ctx, row)
+	streamfield.Bind(logs.About(ctx, "snippet", fmt.Sprint(table, "/", id)), row)
 	return row, nil
 }
 
