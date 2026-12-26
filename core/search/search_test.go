@@ -2,12 +2,15 @@ package search_test
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
 	"gorm.io/gorm"
 
+	"gotail.org/core/page"
 	"gotail.org/core/search"
 	"gotail.org/internal/testutil"
 )
@@ -220,6 +223,58 @@ func TestSnippetOfLettersThatChangeSize(t *testing.T) {
 			}
 			if query == "needle" && !strings.Contains(strings.ToLower(r.Snippet), "needle") {
 				t.Errorf("the snippet of page %d does not show the match: %q", r.ID, r.Snippet)
+			}
+		}
+	}
+}
+
+func TestTheSearchOfOneSiteLeavesOutThePagesOfOthers(t *testing.T) {
+	db := testutil.NewTestDB(t, &search.ContentIndex{}, &page.BasePage{})
+	backends := []search.SearchBackend{search.NewSimpleBackend(db)}
+	if db.Name() == "postgres" {
+		b, err := search.NewPostgresFTSBackend(db, "simple")
+		if err != nil {
+			t.Fatal(err)
+		}
+		backends = append(backends, b)
+	}
+	ctx := context.Background()
+	author := search.Entry{Type: "snippet:authors", ID: 3, Title: "Tickets by Ada"}
+	if err := backends[0].Index(ctx, author); err != nil {
+		t.Fatal(err)
+	}
+	for id, path := range map[uint]page.Path{3: "root.home", 4: "root.home.tickets", 5: "root.festival", 6: "root.festival.tickets", 7: "root.festival-2.tickets"} {
+		if err := db.Create(&page.BasePage{ID: id, Path: path, Title: "Tickets", Slug: path.Slug(), ContentType: "blog.Post"}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := backends[0].Index(ctx, search.Entry{Type: "blog.Post", ID: id, Title: "Tickets", Page: true, Live: id != 5}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	festival := page.SiteTree{Site: page.Site{ID: 2}, RootPath: "root.festival"}
+	gone := page.SiteTree{Site: page.Site{ID: 9}}
+	for _, b := range backends {
+		for _, c := range []struct {
+			opts search.SearchOptions
+			want string
+		}{
+			{search.SearchOptions{}, "3 3 4 5 6 7"},
+			{search.SearchOptions{Site: festival}, "3 5 6"},
+			{search.SearchOptions{Site: festival, Live: true}, "6"},
+			{search.SearchOptions{Site: festival, ContentTypes: []string{"blog.Post"}}, "5 6"},
+			{search.SearchOptions{Site: gone}, "3"},
+		} {
+			found, err := b.Search(ctx, "tickets", c.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var ids []string
+			for _, hit := range found {
+				ids = append(ids, fmt.Sprint(hit.ID))
+			}
+			slices.Sort(ids)
+			if got := strings.Join(ids, " "); got != c.want {
+				t.Errorf("%T with %+v finds %s, want %s", b, c.opts, got, c.want)
 			}
 		}
 	}

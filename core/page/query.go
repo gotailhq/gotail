@@ -11,21 +11,21 @@ import (
 	"gotail.org/internal/lookup"
 )
 
-// URLs returns the public URLs of the pages with these IDs, by ID.
-func (s *Store) URLs(ctx context.Context, ids ...uint) (map[uint]string, error) {
-	urls := make(map[uint]string, len(ids))
+// Places returns the pages with these IDs, by ID. They only know where they are: URL and Site.
+func (s *Store) Places(ctx context.Context, ids ...uint) (map[uint]BasePage, error) {
 	if len(ids) == 0 {
-		return urls, nil
+		return nil, nil
 	}
 	var pages []BasePage
 	if err := s.db.WithContext(ctx).Select("id", "path").Where("id IN ?", ids).Find(&pages).Error; err != nil {
 		return nil, err
 	}
 	s.stampURLs(ctx, pages)
+	byID := make(map[uint]BasePage, len(pages))
 	for _, p := range pages {
-		urls[p.ID] = p.URL()
+		byID[p.ID] = p
 	}
-	return urls, nil
+	return byID, nil
 }
 
 // GetDescendants returns the pages below page, ordered by path.

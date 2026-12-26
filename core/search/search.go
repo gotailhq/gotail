@@ -2,7 +2,11 @@
 // and PostgreSQL; PostgresFTSBackend needs PostgreSQL.
 package search
 
-import "context"
+import (
+	"context"
+
+	"gotail.org/core/page"
+)
 
 // SearchBackend stores the searchable text of content, and finds it.
 type SearchBackend interface {
@@ -25,6 +29,8 @@ type Entry struct {
 	Body string
 	// URL is the object's public URL, for the types that have one.
 	URL string
+	// Site is the ID of the site that a page belongs to, and 0 for what all sites share.
+	Site uint
 	// TypeLabel names the type for a reader, e.g. "Page".
 	TypeLabel string
 	// Page marks a page, the only type that can be live or a draft.
@@ -37,9 +43,11 @@ type Entry struct {
 type SearchOptions struct {
 	ContentTypes []string // Filter by type
 	Live         bool     // Only pages that are online
-	Limit        int
-	Offset       int
-	Fuzzy        bool
+	// Site leaves out the pages of other sites: Site: request.Site().
+	Site   page.SiteTree
+	Limit  int
+	Offset int
+	Fuzzy  bool
 }
 
 // SearchResult is one hit from the search backend.
@@ -51,6 +59,8 @@ type SearchResult struct {
 	Score       float64
 	// URL is the object's public URL, for the types that have one.
 	URL string
+	// Site is where a page is. It is empty for what all sites share.
+	Site page.SiteTree
 	// TypeLabel names the content type for a reader: "Page", "Snippet: Authors".
 	TypeLabel string
 	// Page marks a page, the only type whose result says whether it is live.

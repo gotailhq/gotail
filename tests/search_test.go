@@ -157,13 +157,14 @@ func TestPagesSavedOutsideTheAdminAreIndexed(t *testing.T) {
 type fakeSearch struct {
 	mu       sync.Mutex
 	indexed  map[string]string // "type/id" -> body
+	sites    map[string]uint
 	rebuilt  bool
 	queries  []string
 	answered []search.SearchResult
 }
 
 func newFakeSearch(hits ...search.SearchResult) *fakeSearch {
-	return &fakeSearch{indexed: map[string]string{}, answered: hits}
+	return &fakeSearch{indexed: map[string]string{}, sites: map[string]uint{}, answered: hits}
 }
 
 func (f *fakeSearch) Index(_ context.Context, entries ...search.Entry) error {
@@ -171,6 +172,7 @@ func (f *fakeSearch) Index(_ context.Context, entries ...search.Entry) error {
 	defer f.mu.Unlock()
 	for _, e := range entries {
 		f.indexed[e.Type+"/"+fmt.Sprint(e.ID)] = e.Body
+		f.sites[e.Title] = e.Site
 	}
 	return nil
 }
@@ -239,6 +241,29 @@ func TestCustomSearchBackendIsUsed(t *testing.T) {
 	}
 	if len(fake.queries) != 1 || len(hits) != 1 || hits[0].Title != "From the backend" {
 		t.Errorf("queries = %v, hits = %+v", fake.queries, hits)
+	}
+}
+
+func TestASearchBackendOfAProjectKnowsTheSiteOfAPage(t *testing.T) {
+	fake := newFakeSearch()
+	project := newProject(t, gotail.Config{BaseURL: "https://land.example", Search: fake}, map[string]string{"section.html": `{{.Title}}`}, &section{})
+	ctx := context.Background()
+	root, err := project.Pages().GetPageByPath(ctx, page.RootPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sea := project.publish(root, "sea", &section{})
+	project.publish(sea, "tide", &section{})
+	project.publish(project.home, "field", &section{})
+	site := page.Site{Hostname: "sea.example", RootPageID: sea.ID}
+	if err := project.Pages().CreateSite(ctx, &site); err != nil {
+		t.Fatal(err)
+	}
+	if err := project.Search().AddressesChanged(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	if fake.sites["TIDE"] != site.ID || fake.sites["FIELD"] == site.ID || fake.sites["FIELD"] == 0 {
+		t.Errorf("the pages are on the sites %v, and the new one is %d", fake.sites, site.ID)
 	}
 }
 

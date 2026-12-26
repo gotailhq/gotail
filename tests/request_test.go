@@ -15,6 +15,7 @@ import (
 	"gotail.org"
 	"gotail.org/core/auth"
 	"gotail.org/core/page"
+	"gotail.org/core/search"
 	"gotail.org/core/streamfield"
 	"gotail.org/core/streamfield/blocks"
 )
@@ -198,12 +199,26 @@ func TestABlockOnTwoSites(t *testing.T) {
 		}
 		fmt.Fprint(w, len(found), found[0].Body.HTML())
 	})
+	project.Mux().HandleFunc("GET /search", func(w http.ResponseWriter, r *http.Request) {
+		for _, site := range []page.SiteTree{{}, gotail.RequestOf(r).Site()} {
+			found, err := project.Search().Search(r.Context(), "inner", search.SearchOptions{Site: site})
+			if err != nil {
+				t.Error(err)
+			}
+			for _, hit := range found {
+				fmt.Fprint(w, hit.URL, "@", hit.Site.Hostname, " ")
+			}
+			fmt.Fprint(w, "| ")
+		}
+	})
 	for url, want := range map[string]string{
 		"land.example/list": "LIST: WOOD FIELD (INNER WOOD FIELD)",
 		"sea.example/list":  "Ahoy! LIST: TIDE FOG (INNER TIDE FOG)",
 		"land.example/own":  "1 WOOD FIELD",
 		"sea.example/own":   "1 TIDE FOG",
-		"sea.example/deep":  "404 Not Found on sea.example",
+		"sea.example/search": "https://land.example/list/inner@land.example https://sea.example/list/inner@sea.example | " +
+			"https://sea.example/list/inner@sea.example | ",
+		"sea.example/deep": "404 Not Found on sea.example",
 	} {
 		w := httptest.NewRecorder()
 		project.Handler().ServeHTTP(w, httptest.NewRequest("GET", "https://"+url, nil))

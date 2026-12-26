@@ -316,11 +316,15 @@ func (a *App) previewOrigins() []string {
 	if a.cfg.BaseURL == "" || a.hasPreviewRoute() {
 		return nil
 	}
-	origins, err := a.pages.Origins(context.Background())
+	sites, err := a.pages.SiteTrees(context.Background())
 	if err != nil {
 		a.logger.Error("gotail: reading the sites for previews", "error", err)
 	}
-	return append(origins, a.cfg.BaseURL)
+	origins := []string{a.cfg.BaseURL}
+	for _, site := range sites {
+		origins = append(origins, site.Origin)
+	}
+	return origins
 }
 
 func (a *App) hasPreviewRoute() bool {

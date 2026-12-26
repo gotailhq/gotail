@@ -80,21 +80,21 @@ func (p *BasePage) In(ctx context.Context) {
 // the whole address in a project with several sites. A page outside every site has none.
 func (p BasePage) URL() string {
 	from := p.urlSource()
-	path := RelativeURL(from.root, p.Path)
+	path := RelativeURL(from.site.RootPath, p.Path)
 	if path == "" || !from.absolute {
 		return path
 	}
-	return from.base + path
+	return from.site.Origin + path
 }
 
 // AbsoluteURL returns the page's whole address, or URL when no base URL is set.
 func (p BasePage) AbsoluteURL() string {
-	from := p.urlSource()
-	path := RelativeURL(from.root, p.Path)
+	site := p.Site()
+	path := RelativeURL(site.RootPath, p.Path)
 	if path == "" {
 		return ""
 	}
-	return from.base + path
+	return site.Origin + path
 }
 
 // OGImageURL is the whole address of the picture that is shown when somebody shares p, or "".
@@ -108,7 +108,7 @@ func (p BasePage) OGImageURL() string {
 	if err != nil || !strings.HasPrefix(picture.URL, "/") {
 		return picture.URL
 	}
-	return p.urlSource().base + picture.URL
+	return p.Site().Origin + picture.URL
 }
 
 func (p BasePage) urlSource() urlBase {
@@ -120,8 +120,7 @@ func (p BasePage) urlSource() urlBase {
 
 // urlBase is what a page's public URL is measured from.
 type urlBase struct {
-	root  Path   // path of the site's root page
-	base  string // public base URL of the site, e.g. "https://example.com"
+	site  SiteTree
 	known bool
 	// absolute is set when there are several sites: a path would lead to the wrong one.
 	absolute bool

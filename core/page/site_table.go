@@ -78,10 +78,9 @@ func (t *siteTable) siteOf(path Path) (best SiteTree) {
 // urlBaseOf returns what the URL of the page at path is measured from.
 func (t *siteTable) urlBaseOf(path Path) urlBase {
 	if len(t.trees) == 0 {
-		return urlBase{root: RootPath, base: t.baseURL, known: true}
+		return urlBase{site: SiteTree{RootPath: RootPath, Origin: t.baseURL}, known: true}
 	}
-	site := t.siteOf(path)
-	return urlBase{root: site.RootPath, base: site.Origin, known: true, absolute: len(t.trees) > 1}
+	return urlBase{site: t.siteOf(path), known: true, absolute: len(t.trees) > 1}
 }
 
 // maxSiteAge limits how long this server misses the changes of one that shares no cache.
@@ -173,18 +172,14 @@ func (s *Store) SiteForHost(ctx context.Context, host string) (SiteTree, error) 
 	return SiteTree{}, ErrNoSite
 }
 
-// Origins are the public addresses of all sites, but for a single one without a base URL.
-func (s *Store) Origins(ctx context.Context) (origins []string, err error) {
+// SiteTrees returns the sites that have pages of their own, the oldest first. Of several with the same pages, such as
+// example.com and www.example.com, it has the one that BasePage.Site gives for them.
+func (s *Store) SiteTrees(ctx context.Context) ([]SiteTree, error) {
 	t, err := s.siteTable(ctx)
 	if err != nil {
 		return nil, err
 	}
-	for _, tree := range t.trees {
-		if tree.Origin != "" {
-			origins = append(origins, tree.Origin)
-		}
-	}
-	return origins, nil
+	return slices.DeleteFunc(slices.Clone(t.trees), func(tree SiteTree) bool { return t.siteOf(tree.RootPath).ID != tree.ID }), nil
 }
 
 // loopbackHosts are the names of the local machine that a site may use.

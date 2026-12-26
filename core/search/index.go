@@ -35,7 +35,7 @@ func NewIndexer(store *page.Store, backend SearchBackend) *Indexer {
 // Backend returns the backend the indexer writes to.
 func (x *Indexer) Backend() SearchBackend { return x.backend }
 
-// Search asks the backend, and adds the address that each page has now.
+// Search asks the backend, and adds the address and the site that each page has now.
 func (x *Indexer) Search(ctx context.Context, query string, opts SearchOptions) ([]SearchResult, error) {
 	found, err := x.backend.Search(ctx, query, opts)
 	if err != nil {
@@ -47,13 +47,14 @@ func (x *Indexer) Search(ctx context.Context, query string, opts SearchOptions) 
 			ids = append(ids, r.ID)
 		}
 	}
-	urls, err := x.pageStore.URLs(ctx, ids...)
+	pages, err := x.pageStore.Places(ctx, ids...)
 	if err != nil {
 		return nil, err
 	}
 	for i := range found {
 		if found[i].Page {
-			found[i].URL = urls[found[i].ID]
+			p := pages[found[i].ID]
+			found[i].URL, found[i].Site = p.URL(), p.Site()
 		}
 	}
 	return found, nil

@@ -21,18 +21,13 @@ func UseDefaultCache(c cache.Cache) { defaultGens.Store(cache.NewGenerations(c))
 
 // defaultURLBase is the URL base of a page that no Store stamped.
 func defaultURLBase(path Path) urlBase {
-	if sites := defaultSiteTable(); sites != nil {
-		return sites.urlBaseOf(path)
-	}
-	return urlBase{}
-}
-
-// defaultSiteTable is nil when the sites cannot be read.
-func defaultSiteTable() *siteTable {
 	s := defaultStore.Load()
 	if s == nil {
-		return nil
+		return urlBase{}
 	}
-	sites, _ := s.siteTable(context.Background())
-	return sites
+	sites, err := s.siteTable(context.Background())
+	if err != nil {
+		return urlBase{}
+	}
+	return sites.urlBaseOf(path)
 }

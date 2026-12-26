@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"gotail.org/core/page"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/txctx"
 )
@@ -65,6 +66,21 @@ func (b *SimpleBackend) conn(ctx context.Context) *gorm.DB {
 	return txctx.From(ctx, b.db).Session(&gorm.Session{SkipDefaultTransaction: true})
 }
 
+// allowed is every object that opts does not leave out.
+func (b *SimpleBackend) allowed(ctx context.Context, opts SearchOptions) *gorm.DB {
+	q := b.conn(ctx).Model(&ContentIndex{})
+	if len(opts.ContentTypes) > 0 {
+		q = q.Where("content_type IN ?", opts.ContentTypes)
+	}
+	if opts.Live {
+		q = q.Where("live = ?", true)
+	}
+	if opts.Site.ID != 0 {
+		q = q.Where("page = ? OR object_id IN (?)", false, opts.Site.Pages(b.db.Model(&page.BasePage{}).Select("id")))
+	}
+	return q
+}
+
 func (b *SimpleBackend) Index(ctx context.Context, entries ...Entry) error {
 	if len(entries) == 0 {
 		return nil
@@ -112,21 +128,12 @@ func (b *SimpleBackend) Search(ctx context.Context, query string, opts SearchOpt
 		return nil, nil
 	}
 
-	q := b.conn(ctx).Model(&ContentIndex{})
-	if len(opts.ContentTypes) > 0 {
-		q = q.Where("content_type IN ?", opts.ContentTypes)
-	}
-	if opts.Live {
-		q = q.Where("live = ?", true)
-	}
 	found := b.db
 	for _, term := range queryTerms {
 		found = found.Or(lookup.Contains(term, "title", "body_text"))
 	}
-	q = q.Where(found)
-
 	var rows []ContentIndex
-	if err := q.Find(&rows).Error; err != nil {
+	if err := b.allowed(ctx, opts).Where(found).Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("search: querying index: %w", err)
 	}
 

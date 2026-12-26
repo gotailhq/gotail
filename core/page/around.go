@@ -48,11 +48,11 @@ func (p BasePage) Home() (PageInterface, error) {
 // livePagesAt returns the live ones of the pages that around names for p. What it names for all the
 // pages that were listed with p is read at once.
 func (p BasePage) livePagesAt(around func(root, path Path) []Path) ([]PageInterface, error) {
-	wanted := around(p.urlSource().root, p.Path)
+	wanted := around(p.Site().RootPath, p.Path)
 	others := func() []Path {
 		all := slices.Clone(wanted)
 		for _, path := range together.Listed(defaultStore.Load().db, p.TableName(), p.Path) {
-			all = append(all, around(defaultURLBase(path).root, path)...)
+			all = append(all, around(defaultURLBase(path).site.RootPath, path)...)
 		}
 		return all
 	}
@@ -88,12 +88,7 @@ func firstOf(pages []PageInterface, err error) (PageInterface, error) {
 }
 
 // Site is the site that p belongs to: {{if eq .Site.Hostname "blog.example.com"}}.
-func (p BasePage) Site() (site SiteTree) {
-	if sites := defaultSiteTable(); sites != nil {
-		site = sites.siteOf(p.Path)
-	}
-	return site
-}
+func (p BasePage) Site() SiteTree { return p.urlSource().site }
 
 // FindLive is the page with an ID, of its own type, or nil when it is not online.
 func FindLive(ctx context.Context, id uint) (PageInterface, error) {

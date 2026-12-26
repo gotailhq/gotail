@@ -27,6 +27,7 @@ func PageEntry(base *page.BasePage, obj page.PageInterface) Entry {
 		Title:     base.Title,
 		Body:      pageBodyText(base, obj),
 		URL:       base.URL(),
+		Site:      base.Site().ID,
 		TypeLabel: "Page",
 		Page:      true,
 		Live:      base.Live,

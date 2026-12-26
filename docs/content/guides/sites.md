@@ -88,6 +88,8 @@ The pages of all sites are in one table. A query for the newest stories finds th
 
 Do the same with every query of yours: for the archive, the feed, the other stories by an author. `.Children`, `.Parent` and `.Home` stay on the site of their page by themselves, as long as every front page is at the top level.
 
+A [search page](code.md#let-visitors-search) also finds the pages of all sites. With `Site: request.Site()` in its `SearchOptions` it leaves out the others. In the admin, the search has a list of the sites as soon as there are two.
+
 ## What belongs to one of them
 
 Snippets and settings are the same on all sites. What only one of them has, such as the line at the bottom, is best a field of its front page. Every other page finds it there:
