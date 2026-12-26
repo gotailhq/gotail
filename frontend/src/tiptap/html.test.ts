@@ -44,6 +44,7 @@ it.each([
   [`<p><a href="/x" target="_blank" rel="noopener" class="button">x</a></p>`, `<p><a href="/x">x</a></p>`],
   [`<ul><li><p>One</p></li></ul><p></p><p></p>`, `<ul><li>One</li></ul>`],
   [`<table><tr><td><p>a</p></td><td></td></tr></table>`, `<table><tbody><tr><td>a</td><td></td></tr></tbody></table>`],
+  [`<table><tr><td width="64" align="right">12</td></tr></table>`, `<table><tbody><tr><td>12</td></tr></tbody></table>`],
   [`<ol><li> <a href="/x"><div><h3>One</h3></div></a></li><li>Two</li></ol>`, `<ol><li><h3><a href="/x">One</a></h3></li><li>Two</li></ol>`],
   [`<pre>two\n  lines</pre>`, `<pre><code>two\n  lines</code></pre>`],
 ])("turns %s into %s", (html, want) => {
@@ -62,6 +63,21 @@ it("makes lists of what Word calls lists", () => {
   expect(through(clean(`${item(1, "·", "One")}${item(2, "o", "One a")}${item(1, "·", "Two")}<p>Text</p>${item(1, "1.", "First")}`, everything))).toBe(
     "<ul><li>One<ul><li>One a</li></ul></li><li>Two</li></ul><p>Text</p><ol><li>First</li></ol>"
   );
+});
+
+it("goes on counting where a list of Word goes on", () => {
+  const item = (bullet: string, text: string) => `<p class=MsoListParagraph style='mso-list:l0 level1 lfo1'><span style='mso-list:Ignore'>${bullet}</span>${text}</p>`;
+  expect(through(clean(`${item("1.", "One")}${item("2.", "Two")}<p>Text</p>${item("3.", "Three")}`, everything))).toBe(
+    `<ol><li>One</li><li>Two</li></ol><p>Text</p><ol start="3"><li>Three</li></ol>`
+  );
+});
+
+it.each([
+  ["a heading", `<h2 style="font-weight: 700">Two <a href="/x" style="font-weight: 700">three</a></h2>`, `<h2>Two <a href="/x">three</a></h2>`],
+  ["a head of a table", `<table><tr><th style="font-weight: bold">Day</th></tr><tr><td>Mon</td></tr></table>`, `<table><thead><tr><th>Day</th></tr></thead><tbody><tr><td>Mon</td></tr></tbody></table>`],
+  ["a website with medium text", `<p style="font-weight: 500">One <b style="font-weight: 700">two</b></p>`, `<p>One <strong>two</strong></p>`],
+])("takes no bold or underlined text from the style of %s", (_, html, want) => {
+  expect(through(clean(html, everything))).toBe(want);
 });
 
 // The same texts as in core/richtext/features_test.go: the server does it as well.

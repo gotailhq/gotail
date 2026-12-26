@@ -229,14 +229,14 @@ test("a table is filled with the Tab key, and grows and shrinks", async ({ page,
   );
 });
 
-const WORD = `<html xmlns:o="urn:schemas-microsoft-com:office:office"><head><style>p.MsoNormal{margin:0}</style></head><body><!--StartFragment-->
-<h1>Times<o:p></o:p></h1><p class=MsoNormal><b>Every</b> <span style='color:red'>hour</span><o:p></o:p></p>
+const WORD = `<html xmlns:o="urn:schemas-microsoft-com:office:office"><head><style>p.MsoNormal{margin:0} a:link{text-decoration:underline}</style></head><body><!--StartFragment-->
+<h1>Times<o:p></o:p></h1><p class=MsoNormal><b>Every</b> <span style='color:red'>hour</span>, <a href="https://example.com/x">see</a><o:p></o:p></p>
 <p class=MsoListParagraph style='mso-list:l0 level1 lfo1'><span style='mso-list:Ignore'>·<span>&nbsp; </span></span>Coat<o:p></o:p></p>
 <p class=MsoListParagraph style='mso-list:l0 level1 lfo1'><span style='mso-list:Ignore'>·<span>&nbsp; </span></span>Hat<o:p></o:p></p><!--EndFragment--></body></html>`;
 const GOOGLE = `<meta charset='utf-8'><b style="font-weight:normal;" id="docs-internal-guid-1"><h2 dir="ltr"><span style="font-size:16pt;font-weight:400;">Times</span></h2><p dir="ltr"><span style="font-weight:700;">Every</span><span style="font-weight:400;"> hour, </span><a href="https://example.com/x" style="text-decoration:none;"><span style="text-decoration:underline;">see</span></a></p><ul><li dir="ltr"><p dir="ltr" role="presentation"><span>Coat</span></p></li></ul></b>`;
 
 for (const [from, html, want] of [
-  ["Word", WORD, "<h2>Times</h2><p><strong>Every</strong> hour</p><ul><li>Coat</li><li>Hat</li></ul>"],
+  ["Word", WORD, `<h2>Times</h2><p><strong>Every</strong> hour, <a href="https://example.com/x">see</a></p><ul><li>Coat</li><li>Hat</li></ul>`],
   ["Google Docs", GOOGLE, `<h2>Times</h2><p><strong>Every</strong> hour, <a href="https://example.com/x">see</a></p><ul><li>Coat</li></ul>`],
   ["a web page", `<div class="a" style="color:red"><h3>Times</h3><div>Every hour<img src="x" onerror="alert(1)"></div><script>x</script></div><a href="javascript:x()">no</a>`, `<h3>Times</h3><p>Every hour<img src="x"></p><p>no</p>`],
 ]) {

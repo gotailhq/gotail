@@ -26,7 +26,7 @@ export function extensionsFor(lookUp: RichTextContext["lookUp"], allows: Allows 
     [allows("code-block"), () => [CodeBlock.extend({ addAttributes: () => ({}) })]],
     [allows("subscript"), () => [Subscript]],
     [allows("superscript"), () => [Superscript]],
-    [allows("table"), () => [Table.extend({ renderHTML: () => ["table", ["tbody", 0]] }), TableRow, TableHeader, TableCell]],
+    [allows("table"), () => [Table.extend({ renderHTML: () => ["table", ["tbody", 0]] }), TableRow, TableHeader.extend(spans), TableCell.extend(spans)]],
     [allows("image"), () => [imageOf(lookUp)]],
   ];
   return [
@@ -50,6 +50,9 @@ export function extensionsFor(lookUp: RichTextContext["lookUp"], allows: Allows 
     ...optional.flatMap(([isOn, make]) => (isOn ? make() : [])),
   ];
 }
+
+// The site shows neither the width nor the alignment of a cell.
+const spans = { addAttributes: () => ({ colspan: { default: 1 }, rowspan: { default: 1 } }) };
 
 const linkOf = () =>
   Link.extend({ addAttributes: () => ({ href: { default: null }, title: { default: null } }) }).configure({
@@ -155,10 +158,16 @@ function writeBlock(block: Doc): string {
   return body.innerHTML;
 }
 
-// clean undoes what Word and Google Docs do in their own way: lists made of paragraphs, underlined links.
+// clean undoes what Word, Google Docs and websites do in their own way: lists made of paragraphs, and headings that are
+// bold, links that are underlined and texts that are a little bolder by their style.
 export function clean(html: string, allows: Allows): string {
-  const text = html.includes("mso-list:") ? wordLists(html) : html;
-  return (allows("table") ? text : parse(text, allows).innerHTML).replace(/<a\b[^]*?<\/a>/gi, (link) => link.replace(/text-decoration:\s*underline/g, ""));
+  const body = parse(html.includes("mso-list:") ? wordLists(html) : html, allows);
+  for (const sheet of body.querySelectorAll("style")) sheet.remove(); // ProseMirror would apply it
+  for (const el of body.querySelectorAll<HTMLElement>("[style]")) {
+    if (el.closest("h1, h2, h3, h4, h5, h6, th") || el.style.fontWeight === "500") el.style.fontWeight = "";
+    if (el.closest("a")) el.style.textDecoration = "";
+  }
+  return body.innerHTML;
 }
 
 function wordLists(html: string): string {
@@ -166,10 +175,15 @@ function wordLists(html: string): string {
   let list: Element | null = null;
   for (const p of body.querySelectorAll("p[style*='mso-list:']")) {
     const bullet = p.querySelector("[style*='mso-list:Ignore' i]");
-    const tag = /^\W*\w+[.)]/.test(bullet?.textContent ?? "") ? "ol" : "ul";
+    const number = /^\W*\w+[.)]/.exec(bullet?.textContent ?? "")?.[0] ?? "";
+    const tag = number ? "ol" : "ul";
     bullet?.remove();
     let level = Number(/level(\d)/.exec(p.getAttribute("style")!)?.[1] ?? 1);
-    if (!list || p.previousElementSibling !== list || (level === 1 && list.localName !== tag)) p.before((list = document.createElement(tag)));
+    if (!list || p.previousElementSibling !== list || (level === 1 && list.localName !== tag)) {
+      p.before((list = document.createElement(tag)));
+      const start = Number(/\d+/.exec(number)?.[0] ?? 1);
+      if (level === 1 && start > 1) list.setAttribute("start", String(start)); // it goes on behind other text
+    }
     let box: Element = list;
     for (; level > 1 && box.lastElementChild; level--) {
       const item: Element = box.lastElementChild;
