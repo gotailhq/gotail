@@ -25,8 +25,17 @@ import (
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
 	"gotail.org/core/streamfield/blocks"
+	"gotail.org/frontend"
 	"gotail.org/internal/testutil"
 )
+
+// needsTheAdmin is for tests that ask for the built files, which are not in the repository.
+func needsTheAdmin(t *testing.T) {
+	t.Helper()
+	if _, err := frontend.Dist.Open("dist/index.html"); err != nil {
+		t.Skip("npm run build in the folder frontend comes first")
+	}
+}
 
 // Whatever answers there checks no session and no permission.
 func TestAProjectCannotTakeARouteOfTheAdmin(t *testing.T) {
@@ -112,6 +121,7 @@ func (p apiOnlyPage) AllowedChildTypes() []string { return nil }
 func (p apiOnlyPage) TemplatePath() string { return "" }
 
 func TestSPAServingAndSiteFallback(t *testing.T) {
+	needsTheAdmin(t)
 	page.ResetPageTypes()
 	page.RegisterPageType(&webTestPage{})
 
@@ -238,6 +248,7 @@ func TestSPAServingAndSiteFallback(t *testing.T) {
 }
 
 func TestAdminAssetsHaveTheirType(t *testing.T) {
+	needsTheAdmin(t)
 	app := adminApp(t, gotail.Config{})
 	shell := serveAdmin(app, "/admin").Body.String()
 	script := regexp.MustCompile(`src="(/admin/assets/[0-9a-f]+/)index\.js"`).FindStringSubmatch(shell)
@@ -258,6 +269,7 @@ func TestAdminAssetsHaveTheirType(t *testing.T) {
 }
 
 func TestAdminAssetsAreCompressed(t *testing.T) {
+	needsTheAdmin(t)
 	app := adminApp(t, gotail.Config{})
 	script := []byte(strings.Repeat("window.gotailAdmin.ready(function () {});\n", 50))
 	app.RegisterAdminScript("dashboard.js", script)
@@ -300,6 +312,7 @@ func TestAdminAssetsAreCompressed(t *testing.T) {
 }
 
 func TestAPIOnlyMode(t *testing.T) {
+	needsTheAdmin(t)
 	page.ResetPageTypes()
 	// The default root path is cached process-wide: drop the one of an earlier test.
 	page.UseDefaultStore(nil)
@@ -383,6 +396,7 @@ func TestAPIOnlyMode(t *testing.T) {
 }
 
 func TestShellEscapesTheBrand(t *testing.T) {
+	needsTheAdmin(t)
 	page.ResetPageTypes()
 
 	app, err := gotail.New(gotail.Config{SecretKey: testutil.SecretKey, DB: testutil.NewMemoryDB(t), SiteName: `Bob's "Site" <b>`, MediaDir: t.TempDir(),
@@ -491,6 +505,7 @@ func adminStyleURL(name string, style []byte) string {
 }
 
 func TestAdminScriptIsServedAndLoaded(t *testing.T) {
+	needsTheAdmin(t)
 	app := adminApp(t, gotail.Config{})
 	script := []byte("window.gotailAdmin.ready(function () { document.title = 'charts'; });\n")
 	app.RegisterAdminScript("charts.js", script)
@@ -529,6 +544,7 @@ func TestAdminScriptIsServedAndLoaded(t *testing.T) {
 }
 
 func TestScriptsWithOneNameAreAllLoaded(t *testing.T) {
+	needsTheAdmin(t)
 	app := adminApp(t, gotail.Config{Debug: true})
 	for _, name := range []string{"blog/admin.js", "shop/admin.js", "admin.js"} {
 		app.RegisterAdminScript(name, []byte("// "+name))
@@ -552,6 +568,7 @@ func TestScriptsWithOneNameAreAllLoaded(t *testing.T) {
 }
 
 func TestAdminAssetsInDevelopment(t *testing.T) {
+	needsTheAdmin(t)
 	app := adminApp(t, gotail.Config{Debug: true})
 	app.RegisterAdminScript("dashboard.js", []byte("window.gotailAdmin.ready(function () {});\n"))
 
@@ -573,6 +590,7 @@ func TestAdminAssetsInDevelopment(t *testing.T) {
 }
 
 func TestAdminStyleAndConfigURLs(t *testing.T) {
+	needsTheAdmin(t)
 	app := adminApp(t, gotail.Config{
 		AdminScripts: []string{"/my-admin/charts.js", "https://cdn.example.com/plot.js"},
 		AdminStyles:  []string{"https://cdn.example.com/plot.css"},
@@ -604,6 +622,7 @@ func TestAdminStyleAndConfigURLs(t *testing.T) {
 }
 
 func TestPublicFavicon(t *testing.T) {
+	needsTheAdmin(t)
 	page.ResetPageTypes()
 	page.RegisterPageType(&apiOnlyPage{})
 

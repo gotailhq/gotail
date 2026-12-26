@@ -120,7 +120,7 @@ go test ./...
 
 The tests use SQLite. To run them on PostgreSQL, set `GOTAIL_TEST_POSTGRES` to the URL of a server, such as `postgres://postgres:secret@localhost:5432/postgres`. Each test creates a database of its own there, and removes it.
 
-The admin UI is a React app in `frontend/`. Its compiled bundle in `frontend/dist` is committed and embedded into the Go binary, so it only needs rebuilding when the UI changes:
+The admin UI is a React app in `frontend/`, which becomes a part of the Go binary. Releases have it built already. In a clone of the repository, build it once:
 
 ```sh
 cd frontend

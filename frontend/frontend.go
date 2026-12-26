@@ -1,5 +1,5 @@
-// Package frontend has the admin's React app as npm run build made it. dist is committed, so a
-// plain `go build` includes it.
+// Package frontend has the admin's React app as npm run build made it. Each release has the files, and in the
+// repository there is only about.txt.
 package frontend
 
 import "embed"

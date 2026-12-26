@@ -35,6 +35,7 @@ import (
 )
 
 func TestAppEndToEnd(t *testing.T) {
+	needsTheAdmin(t)
 	page.ResetPageTypes()
 	page.RegisterPageType(&e2ePage{})
 

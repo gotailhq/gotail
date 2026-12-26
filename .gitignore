@@ -3,9 +3,10 @@
 *.exe.*
 bin/
 dist/
-# The compiled admin SPA bundle is committed: frontend/frontend.go embeds it via
-# go:embed so a plain `go build` yields the complete single binary.
+# The built admin is only in the commit of a release. One file has to be here, or go build stops at frontend/frontend.go.
 !frontend/dist/
+frontend/dist/*
+!frontend/dist/about.txt
 
 # Databases and local media storage
 *.db

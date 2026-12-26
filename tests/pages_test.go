@@ -486,6 +486,7 @@ func (loud) Editor() (script, style []byte) {
 }
 
 func TestAProjectBringsItsOwnRichText(t *testing.T) {
+	needsTheAdmin(t)
 	app := adminApp(t, gotail.Config{RichText: loud{}})
 	t.Cleanup(func() { richtext.UseDefaultBackend(nil) })
 	if got := richtext.RichText("<p>Hi</p><script>x</script>").HTML(); got != `<p class="loud">Hi</p>` {

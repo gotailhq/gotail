@@ -66,8 +66,19 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	a.page().send(w, r, false)
+	page, err := a.page()
+	if err != nil {
+		http.Error(w, notBuilt, http.StatusServiceUnavailable)
+		return
+	}
+	page.send(w, r, false)
 }
+
+const notBuilt = `The admin is missing in this program. It is made of the source of GoTail, and not of a release.
+
+Take a release:         go get gotail.org@latest
+Or build the admin:     cd frontend && npm ci && npm run build
+`
 
 func (a *App) lookup(path string) (asset, bool) {
 	a.mu.Lock()
@@ -104,18 +115,21 @@ func assetPath(rel, id string) (string, bool) {
 }
 
 // page is index.html with the brand, the scripts and the style sheets of this app.
-func (a *App) page() asset {
+func (a *App) page() (asset, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.index == nil {
-		html, _ := frontend.Dist.ReadFile("dist/index.html")
+		html, err := frontend.Dist.ReadFile("dist/index.html")
+		if err != nil {
+			return asset{}, err
+		}
 		if !a.dev {
 			html = bytes.ReplaceAll(html, []byte(`"/admin/assets/`), []byte(`"/admin/assets/`+build()+`/`))
 		}
 		made := newAsset(a.inject(a.brand.write(html)), "text/html; charset=utf-8")
 		a.index = &made
 	}
-	return *a.index
+	return *a.index, nil
 }
 
 // write fills in the empty tags of frontend/index.html.
