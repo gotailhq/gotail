@@ -77,6 +77,9 @@ func encodeImage(img image.Image, format string, quality int, profile []byte) ([
 		options := webp.DefaultOptions()
 		options.Quality = float32(quality)
 		options.ICC = profile
+		if _, ok := img.(*image.YCbCr); ok {
+			img = flatten(img) // the encoder would ask for every pixel by itself
+		}
 		err = webp.Encode(&buf, img, options)
 	case "jpeg":
 		err = jpeg.Encode(&buf, flatten(img), &jpeg.Options{Quality: quality})
