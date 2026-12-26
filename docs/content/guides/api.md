@@ -331,7 +331,7 @@ When the address is all you need, `s.Cover.URL("width-1600")` is shorter. Withou
 
 ## Send blocks instead of HTML
 
-A front end in React or Vue may want to draw every block with a component of its own. `Items` has them, each with its type and its stored value. Only texts and pictures refer to something else, so these two need a hand:
+A front end in React or Vue may want to draw every block with a component of its own. `Items` has them, each with its type and its stored value. Texts and pictures refer to something else, so these two need a hand:
 
 ```go {file="blocks.go"}
 package main
@@ -384,6 +384,8 @@ func blocksOf(request *gotail.Request, s models.Story) []blockJSON {
 ```
 
 A quote arrives as `{"type": "block_quote", "value": {"content": "…", "citation": "…"}}`, and a picture just like the cover.
+
+A chosen page or document is stored as its ID, and a chosen snippet as `{"snippet_type": "authors", "snippet_id": 7}`. Read it with GORM, as `single` does.
 
 ## Take something in
 

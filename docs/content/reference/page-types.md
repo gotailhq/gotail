@@ -28,7 +28,7 @@ The name that is stored with every page, such as `"models.Story"`. Once there ar
 
 `TemplatePath() string`
 
-The file with its template, such as `"templates/story.html"`. When it is empty and there is no `GetContext` either, its pages have no address.
+The file with its template, such as `"templates/story.html"`. When it is empty and there is no `GetContext` either, GoTail does not show its pages, and [a front end of yours](../guides/api.md#when-the-website-is-somewhere-else) can.
 
 ### AllowedParentTypes
 
