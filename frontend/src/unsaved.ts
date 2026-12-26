@@ -28,6 +28,11 @@ export function useUnsavedChanges(hasEdits: () => boolean): UnsavedGuard {
     return () => void forms.delete(hasEdits);
   }, []);
 
+  // They were saved while the question was open.
+  useEffect(() => {
+    if (blocker.state === "blocked" && !hasUnsavedEdits()) blocker.proceed();
+  });
+
   const allow = useCallback(() => {
     allowRef.current = true;
     window.setTimeout(() => {

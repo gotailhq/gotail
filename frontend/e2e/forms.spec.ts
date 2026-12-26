@@ -44,6 +44,20 @@ for (const [kind, make, label] of [
   });
 }
 
+test("whoever leaves while a save is running gets there when it is done", async ({ page, cms }) => {
+  const path = await cms.page();
+  await page.goto(`.${path}`);
+  const { held, release } = await holdSaves(page);
+  await title(page).fill("Saved in time");
+  await saveKey(page);
+  await held;
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page.getByRole("alertdialog", { name: "Unsaved changes" })).toBeVisible();
+  release();
+  await expect(page).toHaveURL(/\/pages$/);
+  await expect(page.getByRole("link", { name: "Saved in time" })).toBeVisible();
+});
+
 test("Ctrl+S twice creates one entry", async ({ page }) => {
   await waitForScreens(page);
   await page.goto("./snippets/authors/new");
