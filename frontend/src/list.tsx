@@ -1,6 +1,6 @@
 // What the list screens share.
 
-import { useEffect, type ReactNode, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Pagination, SearchField } from "@heroui/react";
 import { keepPreviousData } from "@tanstack/react-query";
 import { useCan } from "./auth";
@@ -147,17 +147,31 @@ export function ListPager({ list }: { list: SearchList }) {
   return <Pager page={list.page} totalPages={Math.ceil(list.total / CHOOSER_PER_PAGE)} onPage={list.setPage} />;
 }
 
+const BUTTON = 40; // of the pager on a phone, with the gap beside it
+
 export function Pager({ page, totalPages, onPage }: { page: number; totalPages: number; onPage: (p: number) => void }) {
   // Deleting the last rows can leave the list on a page that is gone.
   const last = Math.max(1, totalPages);
   useEffect(() => {
     if (page > last) onPage(last);
   }, [page, last, onPage]);
-  if (!Number.isFinite(totalPages) || totalPages <= 1) return null;
-  const pages = pagerWindow(page, totalPages);
+  const isShown = Number.isFinite(totalPages) && totalPages > 1;
+  const box = useRef<HTMLElement>(null);
+  const [room, setRoom] = useState(Infinity);
+  useLayoutEffect(() => {
+    if (!isShown) return;
+    const look = () => setRoom(box.current!.offsetWidth || Infinity);
+    look();
+    const watch = new ResizeObserver(look);
+    watch.observe(box.current!);
+    return () => watch.disconnect();
+  }, [isShown]);
+  if (!isShown) return null;
+  const windows = [2, 1, 0].map((around) => pagerWindow(page, totalPages, around));
+  const pages = windows.find((numbers) => (numbers.length + 2) * BUTTON <= room) ?? windows[2];
   return (
-    <Pagination.Root className="mt-3 justify-end">
-      <Pagination.Content>
+    <Pagination.Root ref={box} className="mt-3 justify-end">
+      <Pagination.Content className="max-sm:self-center">
         <Pagination.Item>
           <Pagination.Previous isDisabled={page <= 1} onPress={() => onPage(page - 1)}>
             <Pagination.PreviousIcon>
@@ -191,8 +205,8 @@ export function Pager({ page, totalPages, onPage }: { page: number; totalPages: 
 }
 
 // pagerWindow has the first and the last page, and those around the current one. null is a gap.
-function pagerWindow(page: number, total: number): (number | null)[] {
-  const shown = Array.from({ length: total }, (_, i) => i + 1).filter((p) => total <= 7 || p === 1 || p === total || Math.abs(p - page) <= 2);
+function pagerWindow(page: number, total: number, around: number): (number | null)[] {
+  const shown = Array.from({ length: total }, (_, i) => i + 1).filter((p) => (around === 2 && total <= 7) || p === 1 || p === total || Math.abs(p - page) <= around);
   return shown.flatMap((p, i) => (i > 0 && p > shown[i - 1] + 1 ? [null, p] : [p]));
 }
 

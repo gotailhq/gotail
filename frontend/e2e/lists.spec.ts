@@ -112,6 +112,22 @@ test("a label of a page does not break into two lines", async ({ page, cms }) =>
   expect(await page.locator(".table__scroll-container").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 });
 
+test("on a phone the pager of a long list is not wider than the screen", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route("**/admin/api/pages?*", async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({ json: { ...(await answer.json()), total: 400 } });
+  });
+  await page.goto("./pages");
+  const numbers = page.getByRole("navigation", { name: "pagination" }).getByRole("button", { name: /^\d+$/ });
+  await expect(numbers).toHaveText(["1", "2", "3", "20"]);
+  await page.goto("./pages?page=7");
+  await expect(numbers).toHaveText(["1", "7", "20"]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await expect(numbers).toHaveText(["1", "5", "6", "7", "8", "9", "20"]);
+});
+
 test("on a phone every value of a list has its label", async ({ page, cms }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await cms.page({ title: "Labelled" });
