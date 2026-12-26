@@ -8,8 +8,8 @@ import { TrashIcon } from "./icons";
 // Question is the text of a dialog. If it has to be asked for, the button waits for it, and the dialog opens in one piece.
 export type Question = ReactNode | (() => Promise<ReactNode>);
 
-// ConfirmDialog asks before an action and shows its failure inside the dialog. HeroUI does
-// not close it on Escape or a click outside.
+// ConfirmDialog asks before an action and shows its failure inside the dialog. Escape is "Cancel",
+// but a click outside is not.
 export function ConfirmDialog({
   title,
   body,
@@ -69,7 +69,7 @@ export function ConfirmDialog({
   return (
     <>
       {trigger?.({ isPending: asking, onPress: () => void ask() })}
-      <AlertDialog.Backdrop isOpen={isShown} onOpenChange={setShown}>
+      <AlertDialog.Backdrop isOpen={isShown} onOpenChange={setShown} isKeyboardDismissDisabled={false}>
         <AlertDialog.Container>
           <AlertDialog.Dialog className="sm:max-w-[440px]">
             <AlertDialog.Header>
@@ -142,7 +142,7 @@ export function DeleteAction({ label = "Delete", ...deletion }: Deletion & { lab
 export function UnsavedChangesDialog({ guard }: { guard: { blocked: boolean; proceed: () => void; reset: () => void } }) {
   if (!guard.blocked) return null;
   return (
-    <AlertDialog.Backdrop isOpen onOpenChange={() => guard.reset()}>
+    <AlertDialog.Backdrop isOpen onOpenChange={() => guard.reset()} isKeyboardDismissDisabled={false}>
       <AlertDialog.Container>
         <AlertDialog.Dialog className="sm:max-w-[440px]">
           <AlertDialog.Header>

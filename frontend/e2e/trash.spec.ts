@@ -131,6 +131,9 @@ test("the trash works with the keyboard alone", async ({ page, cms }) => {
   await page.keyboard.press("Enter");
   const question = page.getByRole("alertdialog", { name: "Delete it for good?" });
   await expect(question).toContainText("Alien will be gone. This cannot be undone.");
+  await page.keyboard.press("Escape");
+  await expect(question).toHaveCount(0);
+  await page.keyboard.press("Enter");
   await question.getByRole("button", { name: "Delete for good" }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByText("The trash bin is empty")).toBeVisible();
