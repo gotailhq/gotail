@@ -94,10 +94,10 @@ func (s *Store) Restore(ctx context.Context, trashed uint) error {
 	file, dir := row.Text(0, "file"), ""
 	if e.File != "" {
 		data, err := s.readFile(ctx, e.File)
-		if _, gone := trash.Find(db, trashed); err != nil && gone != nil {
-			return gone // somebody else was faster
-		}
 		if err != nil {
+			if _, gone := trash.Find(db, trashed); gone != nil {
+				return gone // somebody else was faster
+			}
 			return fmt.Errorf("media: restoring %s %d: %w", e.Kind, e.ObjectID, err)
 		}
 		dir = path.Dir(file)
