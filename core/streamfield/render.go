@@ -21,7 +21,9 @@ func (s Schema[T]) RenderPublic(ctx context.Context) (template.HTML, error) {
 func RenderItems(ctx context.Context, allowed []Block, items []TypedBlock) (template.HTML, error) {
 	var sb strings.Builder
 	var failed []error
-	fail := func(i int, err error) { failed = append(failed, fmt.Errorf("item %d (%s): %w", i, items[i].Type, err)) }
+	fail := func(i int, err error) {
+		failed = append(failed, fmt.Errorf("block %d (%s): %w", i+1, items[i].Type, err))
+	}
 	blocks := make([]Block, len(items))
 	for i, item := range items {
 		b, err := DecodeItem(allowed, item)

@@ -302,7 +302,7 @@ func TestOneFailingBlockLeavesTheRest(t *testing.T) {
 		t.Errorf("content: %q", got)
 	}
 	_, err := s.RenderPublic(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "no such image") || !strings.Contains(err.Error(), "removed") {
+	if err == nil || !strings.Contains(err.Error(), "block 2 (broken): no such image") || !strings.Contains(err.Error(), "block 3 (removed)") {
 		t.Errorf("error: %v", err)
 	}
 }
