@@ -159,7 +159,7 @@ export function DateControl({
   const date = useMemo(() => (mode === "date" ? parseLocalDate(value) : parseLocalDateTime(value)), [mode, value]);
   if (mode === "time") {
     return (
-      <TimeField.Root className="w-full" aria-label={name} value={time} onChange={(t) => onChange(t ? `${pad2(t.hour)}:${pad2(t.minute)}` : "")}>
+      <TimeField.Root className="w-full" aria-label={name} shouldForceLeadingZeros value={time} onChange={(t) => onChange(t ? `${pad2(t.hour)}:${pad2(t.minute)}` : "")}>
         {label}
         <TimeField.Group>
           <TimeField.Input>
@@ -178,6 +178,7 @@ export function DateControl({
       className="w-full"
       aria-label={name}
       granularity={hasTime ? "minute" : "day"}
+      shouldForceLeadingZeros
       value={date}
       onChange={(d) => onChange(d ? textOf(d) : "")}
     >
@@ -219,7 +220,7 @@ export function DateControl({
             {hasTime && (
               <div className="flex items-center justify-between">
                 <Label>Time</Label>
-                <TimeField aria-label="Time" granularity="minute" value={state.timeValue ?? undefined} onChange={(v) => v && state.setTimeValue(v)}>
+                <TimeField aria-label="Time" granularity="minute" shouldForceLeadingZeros value={state.timeValue ?? undefined} onChange={(v) => v && state.setTimeValue(v)}>
                   <TimeField.Group variant="secondary">
                     <TimeField.Input>{(segment) => <TimeField.Segment segment={segment} />}</TimeField.Input>
                   </TimeField.Group>

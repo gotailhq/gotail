@@ -28,7 +28,7 @@ test("an account chooses a time zone for all times that it sees and types", asyn
   await expect(banner).toContainText("3 January 2095 at 03:00.");
   await banner.getByRole("button", { name: "Change time" }).click();
   const dialog = page.getByRole("dialog", { name: "Publish later" });
-  await expect(dialog.getByRole("spinbutton", { name: /^hour/ })).toHaveText("3");
+  await expect(dialog.getByRole("spinbutton", { name: /^hour/ })).toHaveText("03");
   await expect(dialog).toContainText("Eastern Time");
   await dialog.getByRole("button", { name: "Tomorrow, 9:00" }).click();
   await dialog.getByRole("button", { name: "Publish later" }).click();
