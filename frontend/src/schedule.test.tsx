@@ -383,7 +383,7 @@ it("stays above the form at its time, and says when the page has gone live", asy
   await openAdmin("/pages/5");
   expect(await screen.findByRole("region", { name: "Schedule" })).toHaveTextContent("Goes live any moment now");
 
-  page = news({ live: true, url: "/news", published: new Date().toISOString() });
+  page = news({ live: true, url: "/news", link: "/news", published: new Date().toISOString() });
   await act(() => invalidateApi("/pages/5"));
   await waitFor(() => expect(banner()).toHaveTextContent("Went live just now"));
   expect(banner()).toHaveTextContent(`${formatMoment(at)}. Yann set this just now. Visitors see it now.`);

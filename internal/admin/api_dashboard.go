@@ -115,7 +115,7 @@ func (s *Server) recentlyEdited(ctx context.Context) ([]editedPage, error) {
 	rows, saves := []pageRow{}, []versioning.Revision{}
 	for _, rev := range revs {
 		if p, ok := pages[rev.ObjectID]; ok && len(rows) < 5 {
-			rows, saves = append(rows, rowOf(&p)), append(saves, rev)
+			rows, saves = append(rows, s.rowOf(&p)), append(saves, rev)
 			delete(pages, rev.ObjectID)
 		}
 	}

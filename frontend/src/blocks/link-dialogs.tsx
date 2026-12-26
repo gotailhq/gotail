@@ -23,7 +23,7 @@ export const lookUp: RichTextContext["lookUp"] = async (address) => {
   try {
     const answer = await fetchApiQuery<any>(itemPath[kind as keyof typeof itemPath](Number(id)));
     const [found] = answer.rows ?? answer.documents ?? answer.images;
-    return found ? { title: found.title, url: found.url ?? found.file_url, alt: found.alt_text } : null;
+    return found ? { title: found.title, url: found.link ?? found.url ?? found.file_url, alt: found.alt_text } : null;
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) return null;
     return { title: `${kind} #${id}`, url: "" }; // the account may not see it, or the server does not answer

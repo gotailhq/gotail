@@ -340,8 +340,8 @@ function PagesTable({ rows: loaded, error, nothing }: { rows?: PageRow[]; error:
             title: "Address",
             className: "text-muted",
             cell: (r) =>
-              r.live && r.url ? (
-                <ExternalLink href={r.url} className="break-all hover:text-accent-soft-foreground hover:underline" title="Open the page">
+              r.live && r.link ? (
+                <ExternalLink href={r.link} className="break-all hover:text-accent-soft-foreground hover:underline" title="Open the page">
                   {r.url}
                 </ExternalLink>
               ) : (

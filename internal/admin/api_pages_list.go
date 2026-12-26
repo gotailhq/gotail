@@ -16,6 +16,7 @@ type pageRow struct {
 	Type                  string `json:"type"`
 	TypeLabel             string `json:"type_label"`
 	URL                   string `json:"url,omitempty"`
+	Link                  string `json:"link,omitempty"` // where visitors see it
 	Live                  bool   `json:"live"`
 	HasUnpublishedChanges bool   `json:"has_unpublished_changes,omitempty"`
 	NumChild              int    `json:"numchild"`
@@ -76,7 +77,7 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 	}
 	rows := make([]pageRow, len(pages))
 	for i := range pages {
-		rows[i] = rowOf(&pages[i])
+		rows[i] = s.rowOf(&pages[i])
 		rows[i].TakesPages = takesPages(rows[i].Type)
 	}
 	if err := s.addReviews(ctx, rows); err != nil {
@@ -101,18 +102,31 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func rowOf(p *page.BasePage) pageRow {
+func (s *Server) rowOf(p *page.BasePage) pageRow {
 	return pageRow{
 		ID:                    p.ID,
 		Title:                 p.Title,
 		Type:                  p.ContentType,
 		TypeLabel:             page.TypeLabel(p.ContentType),
 		URL:                   p.URL(),
+		Link:                  s.linkTo(p),
 		Live:                  p.Live,
 		HasUnpublishedChanges: p.HasUnpublishedChanges,
 		NumChild:              p.NumChild,
 		TakesPages:            len(page.ChildTypes(p.ContentType)) > 0,
 	}
+}
+
+// linkTo is the address of p, with the host of the front end in front when that shows p elsewhere.
+func (s *Server) linkTo(p *page.BasePage) string {
+	at := p.URL()
+	if s.PreviewURL == nil || !strings.HasPrefix(at, "/") || page.HasTemplate(p.ContentType) {
+		return at
+	}
+	if front := s.PreviewURL(p); front.Host != "" {
+		return front.Scheme + "://" + front.Host + at
+	}
+	return at
 }
 
 // placedRows returns the pages that are still there, in the order of ids, with their locations.
@@ -124,7 +138,7 @@ func (s *Server) placedRows(ctx context.Context, ids []uint) ([]pageRow, error) 
 	found, rows := []page.BasePage{}, []pageRow{}
 	for _, id := range ids {
 		if p, ok := pages[id]; ok {
-			found, rows = append(found, p), append(rows, rowOf(&p))
+			found, rows = append(found, p), append(rows, s.rowOf(&p))
 		}
 	}
 	return rows, s.addLocations(ctx, found, rows)

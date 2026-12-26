@@ -38,7 +38,7 @@ it("a section shows its pages, and a search finds pages everywhere and says wher
     query.includes("q=ferry")
       ? { rows: [row(9, "The ferry", { location: "Home › Stories" })], total: 1 }
       : query.includes("parent_id=3")
-        ? { rows: [row(7, "New crane"), row(8, "Contact", { type_label: "Contact page", live: false })], total: 2, takes_pages: true, crumbs: [{ label: "Pages", url: "/pages" }, { label: "Stories" }] }
+        ? { rows: [row(7, "New crane", { url: "/new-crane", link: "https://front.test/new-crane" }), row(8, "Contact", { type_label: "Contact page", live: false })], total: 2, takes_pages: true, crumbs: [{ label: "Pages", url: "/pages" }, { label: "Stories" }] }
         : { rows: [row(3, "Stories", { numchild: 2, takes_pages: true })], total: 1, takes_pages: false, crumbs: [{ label: "Pages" }] }
   );
   const user = await openAdmin("/pages");
@@ -47,6 +47,7 @@ it("a section shows its pages, and a search finds pages everywhere and says wher
   const cells = (title: string) => within(screen.getByRole("link", { name: title }).closest("tr")!).getAllByRole("cell").map((c) => c.textContent);
   await screen.findByRole("link", { name: "Contact" });
   expect(cells("Contact")).toEqual(["", "Contact page", "Not on any site", "Draft", ""]);
+  expect(screen.getByRole("link", { name: "/new-crane" })).toHaveAttribute("href", "https://front.test/new-crane");
   expect(screen.getByText("2 pages")).toBeInTheDocument();
 
   await user.type(screen.getByRole("searchbox"), "ferry");

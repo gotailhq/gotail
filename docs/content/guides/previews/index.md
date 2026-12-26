@@ -63,7 +63,7 @@ When React or Vue draws your pages, GoTail cannot know what they look like. So y
 
 That is a path on your site. With `https://harbour.example` as [BaseURL](../../reference/configuration.md#baseurl) it is `https://harbour.example/preview`. When you have [several sites](../../guides/sites.md), every page gets its preview on its own site.
 
-GoTail and the front end share one address for this, on your own computer as well: [this is how](../../guides/api.md#when-the-website-is-somewhere-else). If yours have two, write the whole address of the front end instead, such as `"http://localhost:3000/preview"`.
+GoTail and the front end share one address for this, on your own computer as well: [this is how](../../guides/api.md#when-the-website-is-somewhere-else). If yours have two, write the whole address of the front end instead, such as `"http://localhost:3000/preview"`. The admin then also opens your pages there.
 
 Now the page types without a template have the button as well. What it shows is that address, with two things added to it:
 

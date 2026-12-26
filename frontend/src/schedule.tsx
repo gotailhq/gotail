@@ -74,8 +74,8 @@ export function ScheduleBanner({ schedule, page, busy, on }: { schedule: Shown; 
       actions={
         can(PERM.pagePublish) &&
         (wentLive ? (
-          page.url && (
-            <ExternalButton href={page.url} variant="outline">
+          page.link && (
+            <ExternalButton href={page.link} variant="outline">
               View page
             </ExternalButton>
           )

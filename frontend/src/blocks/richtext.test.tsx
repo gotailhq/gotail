@@ -57,6 +57,20 @@ it("a script's own editor gets the text, and what it reports is saved", async ()
   expect(await save()).toBe("one two!");
 });
 
+it("an editor finds the pages of a front end where visitors see them", async () => {
+  let lookUp: (address: string) => Promise<{ url: string } | null>;
+  const spec: RichTextEditorSpec = {
+    render(el, ctx) {
+      lookUp = ctx.lookUp;
+      return plain.render(el, ctx);
+    },
+  };
+  register("registerRichTextEditor", spec);
+  answer("get", "/pages", { rows: [{ id: 3, title: "Cranes", url: "/cranes", link: "https://front.test/cranes" }], total: 1 });
+  await openPage();
+  expect(await lookUp!("page:3")).toMatchObject({ url: "https://front.test/cranes" });
+});
+
 it("the actions of scripts work on another editor as well", async () => {
   let late: RichText | undefined;
   register("registerRichTextAction", {

@@ -115,6 +115,7 @@ export function PageEditPage() {
   const headerCtx = useMemo(() => ({ pageId: Number(id), type: data?.page.type }), [id, data?.page.type]);
 
   const publicPath = data?.page.url;
+  const link = data?.page.link;
   const isLive = !!data?.page.live;
 
   // saveDraft answers when the page was going to go live before this edit, whoever has set that.
@@ -263,8 +264,8 @@ export function PageEditPage() {
         description={
           <span className="inline-flex flex-wrap items-center gap-x-1.5">
             {page.type_label} ·
-            {isLive && publicPath ? (
-              <ExternalLink href={publicPath} className="inline-flex items-center gap-1 text-accent-soft-foreground hover:underline">
+            {isLive && link ? (
+              <ExternalLink href={link} className="inline-flex items-center gap-1 text-accent-soft-foreground hover:underline">
                 {publicPath}
                 <ExternalLinkIcon className="size-3.5" />
               </ExternalLink>
@@ -350,10 +351,10 @@ export function PageEditPage() {
                 Preview
               </ToggleAction>
             )}
-            {isLive && publicPath && (
+            {isLive && link && (
               // On a phone the address below the title has to do.
               <span className="bar-spare flex">
-                <ExternalButton href={publicPath} variant="ghost" icon={<ExternalLinkIcon className="size-4" />}>
+                <ExternalButton href={link} variant="ghost" icon={<ExternalLinkIcon className="size-4" />}>
                   View page
                 </ExternalButton>
               </span>

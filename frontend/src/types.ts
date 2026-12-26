@@ -67,6 +67,7 @@ export type PageRow = {
   type: string;
   type_label: string;
   url?: string;
+  link?: string;
   live: boolean;
   has_unpublished_changes?: boolean;
   numchild: number;

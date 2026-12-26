@@ -336,6 +336,24 @@ func TestPreviewForAFrontEnd(t *testing.T) {
 	api(link, "ended")
 }
 
+// "Open the page" in the admin leads to where visitors see it.
+func TestThePagesOfAFrontEndAreOpenedThere(t *testing.T) {
+	longreadBlocks = nil
+	for previews, want := range map[string]string{"http://localhost:3000/preview": "http://localhost:3000/news", "/preview": "/news", "": "/news"} {
+		p := newPreviewed(t, gotail.Config{PreviewURL: previews}, &report{}, &dispatch{})
+		news, storm := p.publish(p.home, "news", &dispatch{}), p.publish(p.home, "storm", &report{})
+		for id, want := range map[uint]string{news.ID: want, storm.ID: "/storm"} {
+			var answer struct{ Page struct{ URL, Link string } }
+			if err := json.Unmarshal(p.ask("GET", fmt.Sprint("/admin/api/pages/", id), nil).Body.Bytes(), &answer); err != nil {
+				t.Fatal(err)
+			}
+			if path := want[strings.LastIndex(want, "/"):]; answer.Page.Link != want || answer.Page.URL != path {
+				t.Errorf("with previews at %q a page has the address %q and is opened at %q, want %q", previews, answer.Page.URL, answer.Page.Link, want)
+			}
+		}
+	}
+}
+
 type notADispatch struct{ dispatch }
 
 func TestPreviewNeedsTheRegisteredType(t *testing.T) {

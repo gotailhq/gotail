@@ -127,7 +127,7 @@ func (s *Server) answerPage(w http.ResponseWriter, r *http.Request, unscheduled 
 		s.fail(w, r, "reading the review", err)
 		return
 	}
-	row := []pageRow{rowOf(draft)}
+	row := []pageRow{s.rowOf(draft)}
 	if err := s.addSchedules(r.Context(), row); err != nil {
 		s.fail(w, r, "reading the schedule", err)
 		return
