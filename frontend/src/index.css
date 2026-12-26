@@ -116,6 +116,15 @@ html {
   padding-inline-end: 1.5rem;
 }
 
+/* After its pages were turned with the keys. The corners of the card would cut the ring off. */
+.table-card:has(table:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.table-card table:focus-visible {
+  outline: none;
+}
+
 .toast-region--bottom {
   bottom: calc(var(--action-bar, 0px) + 1rem);
 }

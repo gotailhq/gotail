@@ -28,6 +28,8 @@ function resourcePath(path: string): string {
   return path.split("?")[0];
 }
 
+const withoutPage = (path: unknown) => String(path).replace(/([?&])page=\d+/, "$1");
+
 const nameOf = (item: ChooserItem, noun: string) => item.title || `${noun} #${item.id}`;
 
 // ChooserRows is one stop for the Tab key. The arrow keys go from row to row.
@@ -141,6 +143,9 @@ function Trail({
   trail: ChooserItem[];
   onUp: (depth: number) => void;
 }) {
+  // The button that has opened a level is gone with the one above it.
+  const here = useRef<HTMLButtonElement>(null);
+  useEffect(() => here.current?.focus(), [trail.length]);
   return (
     <nav aria-label="Page location" className="flex flex-wrap items-center gap-1 text-xs">
       <button
@@ -159,6 +164,7 @@ function Trail({
             /
           </span>
           <button
+            ref={i === trail.length - 1 ? here : undefined}
             type="button"
             onClick={() => onUp(i + 1)}
             aria-current={i === trail.length - 1 || undefined}
@@ -242,6 +248,7 @@ export function ChooseModal<T>({
   }, [open, resource]);
 
   useEffect(() => {
+    if (query.trim() === q) return; // or whoever is quick would be sent back to the first page
     const t = setTimeout(() => {
       setQ(query.trim());
       setPage(1);
@@ -252,6 +259,7 @@ export function ChooseModal<T>({
   const isListed = open && !form && !creating; // or it asks for what is not on the screen, and maybe not allowed
   const { data: level, isPending: levelPending, error: levelError, refetch: loadLevel } = useApiQuery<T>(browse && browsing ? browse.path(current, page) : "", {
     enabled: isListed && browsing,
+    placeholderData: (rows, from) => (withoutPage(from?.queryKey[1]) === withoutPage(browse?.path(current, page)) ? rows : undefined),
   });
 
   // The previous page stays on screen while the next one loads.
@@ -320,7 +328,6 @@ export function ChooseModal<T>({
           <Modal.Dialog className={browse ? "max-w-3xl" : undefined}>
             <Modal.Header>
               <Modal.Heading>{heading ?? `Choose ${noun}`}</Modal.Heading>
-              <Modal.CloseTrigger aria-label={`Close ${noun} chooser`} />
             </Modal.Header>
 
             <Modal.Body className="flex flex-col gap-3 p-4">
@@ -438,6 +445,8 @@ export function ChooseModal<T>({
                 </>
               )}
             </Modal.Footer>
+            {/* The last one for the Tab key. The first gets the keyboard whenever a button goes away, and Enter would close it. */}
+            <Modal.CloseTrigger aria-label={`Close ${noun} chooser`} />
           </Modal.Dialog>
         </Modal.Container>
       </Modal.Backdrop>

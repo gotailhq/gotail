@@ -172,13 +172,22 @@ export function Pager({ page, totalPages, onPage }: { page: number; totalPages: 
     return () => watch.disconnect();
   }, [isShown]);
   if (!isShown) return null;
+  // Whoever uses the keyboard goes on at the first row, and does not walk back through all of them.
+  const turn = (next: number, { pointerType }: { pointerType: string }) => {
+    onPage(next);
+    if (pointerType !== "keyboard" && pointerType !== "virtual") return;
+    const list = [...box.current!.parentElement!.querySelectorAll<HTMLElement>("table, [role=listbox], ul:not(table *)")].filter((el) => !box.current!.contains(el)).at(-1)!;
+    if (!list.hasAttribute("tabindex")) list.tabIndex = -1; // or it could not have the keyboard
+    list.focus({ preventScroll: true });
+    list.scrollIntoView();
+  };
   const windows = [2, 1, 0].map((around) => pagerWindow(page, totalPages, around));
   const pages = windows.find((numbers) => (numbers.length + 2) * BUTTON <= room) ?? windows[2];
   return (
     <Pagination.Root ref={box} className="mt-3 justify-end">
       <Pagination.Content className="max-sm:self-center">
         <Pagination.Item>
-          <Pagination.Previous aria-label="Previous page" isDisabled={page <= 1} onPress={() => onPage(page - 1)}>
+          <Pagination.Previous aria-label="Previous page" isDisabled={page <= 1} onPress={(e) => turn(page - 1, e)}>
             <Pagination.PreviousIcon>
               <ChevronLeftIcon className="size-4" />
             </Pagination.PreviousIcon>
@@ -191,14 +200,14 @@ export function Pager({ page, totalPages, onPage }: { page: number; totalPages: 
             </Pagination.Item>
           ) : (
             <Pagination.Item key={p}>
-              <Pagination.Link isActive={p === page} onPress={() => onPage(p)}>
+              <Pagination.Link isActive={p === page} onPress={(e) => turn(p, e)}>
                 {p}
               </Pagination.Link>
             </Pagination.Item>
           )
         )}
         <Pagination.Item>
-          <Pagination.Next aria-label="Next page" isDisabled={page >= totalPages} onPress={() => onPage(page + 1)}>
+          <Pagination.Next aria-label="Next page" isDisabled={page >= totalPages} onPress={(e) => turn(page + 1, e)}>
             <Pagination.NextIcon>
               <ChevronRightIcon className="size-4" />
             </Pagination.NextIcon>

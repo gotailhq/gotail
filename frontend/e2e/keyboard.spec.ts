@@ -265,3 +265,37 @@ test("after a refusal the keyboard is in the field that is wrong, whatever its k
   await expect(page.getByRole("alert")).toContainText("Password is required");
   await expect(page.getByLabel(/^Password/)).toBeFocused();
 });
+
+test("in the chooser of a page the keyboard goes along, level by level and from page to page", async ({ page, cms }) => {
+  const parent = (await cms.page({ title: "Archive" }, "2")).split("/").at(-1)!;
+  for (let i = 0; i < 21; i++) await cms.page({ title: `Report ${i}` }, parent);
+  await page.goto("./pages/new");
+  await page.getByRole("button", { name: /Choose page|Change page/ }).press("Enter");
+  const dialog = page.getByRole("dialog");
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByRole("searchbox")).toBeFocused();
+  await dialog.getByRole("button", { name: /^Open Home/ }).press("Enter");
+  await expect(dialog.getByRole("navigation").getByRole("button", { name: "Home" })).toBeFocused();
+  await dialog.getByRole("button", { name: /^Open Archive/ }).press("Enter");
+  await expect(dialog.getByRole("navigation").getByRole("button", { name: "Archive" })).toBeFocused();
+  await dialog.getByRole("button", { name: "Next page" }).press("Enter");
+  await expect(dialog.getByRole("button", { name: "Report 20", exact: true })).toBeVisible();
+  await page.keyboard.press("Tab");
+  expect(await page.evaluate(() => document.querySelector("[role=dialog] table")!.contains(document.activeElement))).toBe(true);
+
+  await page.goto(`./pages?section=${parent}`);
+  await page.getByRole("button", { name: "Next page" }).press("Enter");
+  await expect(page.getByRole("link", { name: "Report 20", exact: true })).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("checkbox", { name: "Select all pages of this list" })).toBeFocused();
+  await expect(page.getByRole("columnheader", { name: "Title" })).toBeInViewport();
+});
+
+test("a new entry in a chooser begins in its first field", async ({ page, cms }) => {
+  await cms.snippet("authors", { Name: "Ada" });
+  await page.goto("./snippets/movies/new");
+  await page.getByRole("button", { name: "Choose snippet" }).press("Enter");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Add snippet" }).press("Enter");
+  await expect(dialog.getByRole("textbox", { name: /^Name/ })).toBeFocused();
+});

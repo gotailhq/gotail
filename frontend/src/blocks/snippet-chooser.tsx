@@ -1,6 +1,6 @@
 // Choosing a snippet, or making one.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ScrollShadow, Select } from "@heroui/react";
 import { api } from "../api";
 import { PERM, useCan } from "../auth";
@@ -11,7 +11,7 @@ import { type FormScope, FormScopeContext } from "../actions";
 import { Field } from "../fields";
 import { SelectList } from "../form-layout";
 import { useFormState } from "../formstate";
-import { useFailure } from "../hooks";
+import { enter, useFailure } from "../hooks";
 import { SnippetIcon } from "../icons";
 import { useApiQuery } from "../query";
 import type { FieldView } from "../types";
@@ -94,6 +94,10 @@ function SnippetCreatePanel({ formId, table, onCreated }: { formId: string; tabl
   );
   const form = useFormState(data?.fields ?? []);
   const failure = useFailure(error, "Failed to load the form");
+  const box = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (data) enter(box.current); // the button that has opened the form is gone
+  }, [data]);
 
   async function save() {
     if (!data || busy) return;
@@ -112,6 +116,7 @@ function SnippetCreatePanel({ formId, table, onCreated }: { formId: string; tabl
 
   return (
     <form
+      ref={box}
       id={formId}
       noValidate
       onSubmit={(e) => {
