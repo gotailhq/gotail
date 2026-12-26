@@ -338,6 +338,7 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 		s.saveError(w, r, err)
 		return false
 	}
+	s.Pages.ReloadSites(ctx)
 	hooks.Fire(ctx, hooks.HookAfterSave, u)
 	if !active {
 		s.lockOut(ctx, b.ID)
@@ -371,6 +372,7 @@ func (s *Server) apiUserDelete(w http.ResponseWriter, r *http.Request) {
 		s.saveError(w, r, err)
 		return
 	}
+	s.Pages.ReloadSites(r.Context())
 	s.lockOut(r.Context(), b.ID)
 	hooks.Fire(r.Context(), hooks.HookAfterDelete, u)
 	w.WriteHeader(http.StatusNoContent)

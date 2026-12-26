@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 
 	"gotail.org"
+	"gotail.org/core/auth"
 	"gotail.org/core/cache"
 	"gotail.org/core/media"
 	"gotail.org/core/page"
@@ -296,4 +297,41 @@ func TestVisitorsSeeAChangeOfTheLibraryAtOnce(t *testing.T) {
 			t.Errorf("the page shows %s, want %s", got, want)
 		}
 	}
+}
+
+// teamPage shows who has an account.
+type teamPage struct{ page.BasePage }
+
+func (teamPage) ContentType() string          { return "e2e.TeamPage" }
+func (teamPage) AllowedParentTypes() []string { return nil }
+func (teamPage) AllowedChildTypes() []string  { return nil }
+func (teamPage) TemplatePath() string         { return storyTemplate }
+
+func (teamPage) GetContext(request *gotail.Request) (any, error) {
+	var accounts []auth.User
+	err := request.DB().Order("id").Find(&accounts).Error
+	return accounts, err
+}
+
+func TestVisitorsSeeAChangeOfAnAccountAtOnce(t *testing.T) {
+	storyTemplate = filepath.Join(t.TempDir(), "team.html")
+	if err := os.WriteFile(storyTemplate, []byte("{{range .}}{{.FirstName}} {{end}}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	env := newEnv(t, &teamPage{})
+	env.must(t, "POST", "pages", `{"parent":"2","content_type":"e2e.TeamPage","title":"Team","slug":"team"}`)
+	env.must(t, "POST", "pages/3/publish", "")
+	shows := func(want string) {
+		t.Helper()
+		if got := visit(env.app, "/team").Body.String(); got != want {
+			t.Errorf("the page shows %q, want %q", got, want)
+		}
+	}
+	shows("Admin ")
+	id := env.must(t, "POST", "users", `{"email":"yann@harbour.example","first_name":"Yann","password":"nets-and-ropes-2026"}`)["id"]
+	shows("Admin Yann ")
+	env.must(t, "PUT", fmt.Sprintf("users/%v", id), `{"email":"yann@harbour.example","first_name":"Ines"}`)
+	shows("Admin Ines ")
+	env.must(t, "DELETE", fmt.Sprintf("users/%v", id), "")
+	shows("Admin ")
 }
