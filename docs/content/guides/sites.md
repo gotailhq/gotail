@@ -16,7 +16,7 @@ One program can serve several sites, each at an address of its own. They share t
 ## Add a site
 
 1. Set [BaseURL](../reference/configuration.md#baseurl), and start the program again. It is the address of your default site, the one that answers when somebody uses a hostname that has no site. On your own computer that is `http://localhost:8080`.
-2. In **Pages**, create the page that visitors of the new site see first. Its parent is the top level, just like that of your first front page.
+2. In **Pages**, create and publish the page that visitors of the new site see first. Its parent is the top level, just like that of your first front page.
 3. In **Settings**, open **Sites** and press **New site**. Give it a hostname, such as `sea.harbour.example`, and choose your new page as its root page.
 
 On your own computer take `sea.localhost` as the hostname. Browsers know that this is your computer, so `http://sea.localhost:8080` leads there without any change to it.
