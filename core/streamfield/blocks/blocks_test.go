@@ -817,6 +817,40 @@ func TestErrorsAreWrittenForEditors(t *testing.T) {
 	}
 }
 
+// A draft may have a block that is not finished. One that nobody can read is told of first.
+func TestAnUnusableBlockIsToldOfFirst(t *testing.T) {
+	setup(t)
+	allowed := []streamfield.Block{
+		blocks.BlockQuoteBlock{}, blocks.IntegerBlock{},
+		blocks.RegisterStreamBlock("stream.links", blocks.URLBlock{}),
+		blocks.RegisterStructBlock("struct.stop",
+			blocks.StructField{Name: "link", Block: blocks.URLBlock{}},
+			blocks.StructField{Name: "minutes", Block: blocks.IntegerBlock{}}),
+	}
+	const quote = `{"type":"block_quote","value":{"content":""}}`
+	for _, tc := range []struct {
+		items, want string
+		unusable    bool
+	}{
+		{quote, "block 1 (Block Quote): the quote is empty", false},
+		{quote + `,{"type":"stream.links","value":{"items":[{"type":"url","value":"news"}]}}`, "block 1 (Block Quote): the quote is empty", false},
+		{quote + `,{"type":"gone","value":1}`, "block 2: the type “gone” cannot be used here", true},
+		{quote + `,{"type":"integer","value":1.5}`, "block 2 (Integer): the value is not a whole number", true},
+		{`{"type":"stream.links","value":{"items":[{"type":"url","value":"news"},{"type":"gone","value":1}]}}`, "block 1 (Links): block 2: the type “gone” cannot be used here", true},
+		{`{"type":"struct.stop","value":{"link":"news","minutes":3}}`, "block 1 (Stop): Link: “news” is not a URL such as https://example.com or a path such as /news", false},
+		{`{"type":"struct.stop","value":{"link":"news","minutes":"three"}}`, "block 1 (Stop): Minutes: the value is not a whole number", true},
+	} {
+		var items []streamfield.TypedBlock
+		if err := json.Unmarshal([]byte("["+tc.items+"]"), &items); err != nil {
+			t.Fatal(err)
+		}
+		err := streamfield.ValidateItems(allowed, items)
+		if err == nil || err.Error() != tc.want || streamfield.Unusable(err) != tc.unusable {
+			t.Errorf("%s: %v, unusable: %v, want %s", tc.items, err, streamfield.Unusable(err), tc.want)
+		}
+	}
+}
+
 var wordsBlocks []streamfield.Block
 
 type wordsSchema struct{}

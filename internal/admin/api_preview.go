@@ -60,6 +60,7 @@ func (s *Server) apiPagePreview(w http.ResponseWriter, r *http.Request) {
 		applyBaseFields(base, vals)
 		showFields(obj, vals)
 	}
+	dropUnfinished(obj)
 	token, err := s.Pages.KeepPreview(ctx, obj, accountID(ctx), r.URL.Query().Has("share"))
 	if err != nil {
 		s.fail(w, r, "keeping a preview", err)
@@ -73,6 +74,7 @@ func (s *Server) savePage(ctx context.Context, p page.PageInterface, when ...pag
 	if err := s.Pages.SavePage(ctx, p, when...); err != nil {
 		return err
 	}
+	dropUnfinished(p)
 	if err := s.Pages.UpdatePreview(ctx, p, accountID(ctx)); err != nil {
 		s.logf("the preview of page %d: %v", p.GetBasePage().ID, err)
 	}

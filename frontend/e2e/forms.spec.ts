@@ -347,6 +347,28 @@ test("only the list that a refusal names is red, and a block that shows no other
   await expect.poll(red).toEqual([0]);
 });
 
+test("a quote that is not finished can wait in a draft, and publishing asks for it", async ({ page, cms }) => {
+  await page.goto(`.${await cms.page({ parts: parts({ type: "char", value: "Fine" }, { type: "block_quote", value: { content: "Come", citation: "Ines" } }) })}`);
+  const quote = page.locator("[data-block-card]").nth(1);
+  const words = quote.getByLabel("Content");
+  await words.fill("");
+  await saveDraft(page);
+  await page.reload();
+  await expect(quote.getByLabel("Citation")).toHaveValue("Ines");
+  await expect(words).toHaveValue("");
+  const publish = async () => {
+    await page.getByRole("button", { name: "Publishing actions" }).click();
+    await page.getByRole("menuitem", { name: /^Publish(?! later)/ }).click();
+  };
+  await publish();
+  await expect(page.getByRole("alert")).toContainText("Parts is not valid: block 2 (Block Quote): the quote is empty.");
+  await expect(words).toBeFocused();
+  await expect(quote).toHaveCSS("outline-style", "solid");
+  await words.fill("Come early");
+  await publish();
+  await expect(page.getByText("Page published")).toBeVisible();
+});
+
 test("at the end of a long form the reason of a refusal is in view, and messages do not cover the buttons", async ({ page, cms }) => {
   await page.setViewportSize({ width: 390, height: 700 });
   await page.goto(`.${await cms.page()}`);

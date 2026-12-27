@@ -2,6 +2,7 @@ package blocks
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -150,16 +151,21 @@ func (s *structInstance) Meta() streamfield.BlockMeta {
 // Validate checks each present field. Absent fields are optional, and unknown keys
 // are ignored for forward compatibility.
 func (s *structInstance) Validate() error {
+	var unfinished error
 	for _, f := range s.fields {
 		raw, ok := s.vals[f.Name]
 		if !ok || len(raw) == 0 || string(raw) == "null" {
 			continue
 		}
 		if err := streamfield.ValidatePayload(f.Block, raw); err != nil && !isBlank(f.Block, raw) {
-			return fmt.Errorf("%s: %w", humanize(f.Name), err)
+			err = fmt.Errorf("%s: %w", humanize(f.Name), err)
+			if streamfield.Unusable(err) {
+				return err
+			}
+			unfinished = cmp.Or(unfinished, err)
 		}
 	}
-	return nil
+	return unfinished
 }
 
 // isBlank reports whether nobody has filled in a block that is pointless without a content. As a

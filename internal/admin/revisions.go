@@ -144,7 +144,7 @@ func (s *Server) restorePage(r *http.Request, obj page.PageInterface, data map[s
 	}
 	applyBaseFields(b, vals)
 
-	if err := setFields(obj, vals, nil); err != nil {
+	if err := bindDraft(obj, vals); err != nil {
 		return "", err
 	}
 	if err := s.mayRename(r, b, slug); err != nil {
@@ -159,7 +159,7 @@ func (s *Server) restorePage(r *http.Request, obj page.PageInterface, data map[s
 }
 
 func (s *Server) restoreSnippet(r *http.Request, reg *snippet.Registration, inst any, data map[string]any) error {
-	if err := setFields(inst, snapshotStrings(data), nil); err != nil {
+	if err := setFields(inst, snapshotStrings(data), nil, toPublish); err != nil {
 		return err
 	}
 	return s.saveSnippet(r, reg, inst)

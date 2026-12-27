@@ -202,7 +202,7 @@ func (h history) dropUnfit(content map[string]any) {
 			}
 			continue
 		}
-		fits := setValue(f, reflect.New(f.Type).Elem(), text, false) == nil
+		fits := setValue(f, reflect.New(f.Type).Elem(), text, toPublish) == nil
 		if _, wasBlocks := content[name].(map[string]any); wasBlocks {
 			fits = false
 		} else if kind == kindCheckbox && text != "" { // any other text would switch it off

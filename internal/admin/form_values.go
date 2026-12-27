@@ -23,6 +23,15 @@ import (
 	"gotail.org/internal/unique"
 )
 
+// purpose is what the values of a form are for.
+type purpose int
+
+const (
+	toPublish purpose = iota // or to save what has no draft
+	toDraft                  // a block may be unfinished
+	toShow                   // a preview goes without such a block
+)
+
 // bindForm is setFields for a whole form: it also refuses an empty required field. With
 // partial set, one that was not sent may stay empty.
 func bindForm(model any, vals map[string]string, reserved map[string]bool, partial bool) error {
@@ -31,7 +40,7 @@ func bindForm(model any, vals map[string]string, reserved map[string]bool, parti
 	required = slices.DeleteFunc(required, func(f reflect.StructField) bool {
 		return reserved[formfield.Name(f)] || reserved[f.Name] || !formfield.Required(f, v.FieldByIndex(f.Index).IsZero())
 	})
-	if err := setFields(model, vals, reserved); err != nil {
+	if err := setFields(model, vals, reserved, toPublish); err != nil {
 		return err
 	}
 	var names, labels []string
@@ -49,7 +58,7 @@ func bindForm(model any, vals map[string]string, reserved map[string]bool, parti
 
 // setFields copies submitted values into model, except for the names in reserved. A field
 // that was not sent keeps its value, because its form may hide it.
-func setFields(model any, vals map[string]string, reserved map[string]bool) error {
+func setFields(model any, vals map[string]string, reserved map[string]bool, to purpose) error {
 	v := reflect.Indirect(reflect.ValueOf(model))
 	for _, f := range formfield.Of(v.Type()) {
 		name := formfield.Name(f)
@@ -57,7 +66,7 @@ func setFields(model any, vals map[string]string, reserved map[string]bool) erro
 		if !sent || reserved[name] || reserved[f.Name] {
 			continue
 		}
-		if err := setValue(f, v.FieldByIndex(f.Index), text, false); err != nil {
+		if err := setValue(f, v.FieldByIndex(f.Index), text, to); err != nil {
 			return refusal.On(name, "%s %v.", formfield.Label(f), err)
 		}
 	}
@@ -70,14 +79,14 @@ func showFields(model any, vals map[string]string) {
 	v := reflect.Indirect(reflect.ValueOf(model))
 	for _, f := range formfield.Of(v.Type()) {
 		if text, sent := vals[formfield.Name(f)]; sent {
-			_ = setValue(f, v.FieldByIndex(f.Index), text, true)
+			_ = setValue(f, v.FieldByIndex(f.Index), text, toShow)
 		}
 	}
 }
 
 // setValue parses text into v, the value of field f. Its errors complete a sentence that
-// starts with the field's label. A StreamField that is unfinished gets its valid blocks.
-func setValue(f reflect.StructField, v reflect.Value, text string, unfinished bool) error {
+// starts with the field's label.
+func setValue(f reflect.StructField, v reflect.Value, text string, to purpose) error {
 	kind, old := controlOf(f), valueText(f, v)
 	if kind == kindStream && text == "" || (kind == kindTime || kind == kindRichText) && text == old {
 		return nil // nothing sent, or as it was: a time may have fractions, and a text what is not allowed any more
@@ -88,16 +97,16 @@ func setValue(f reflect.StructField, v reflect.Value, text string, unfinished bo
 			return nil
 		}
 		target := reflect.New(f.Type.Elem())
-		if err := parseValue(f, kind, target.Elem(), text, old, unfinished); err != nil {
+		if err := parseValue(f, kind, target.Elem(), text, old, to); err != nil {
 			return err
 		}
 		v.Set(target)
 		return nil
 	}
-	return parseValue(f, kind, v, text, old, unfinished)
+	return parseValue(f, kind, v, text, old, to)
 }
 
-func parseValue(f reflect.StructField, kind string, v reflect.Value, text, old string, unfinished bool) error {
+func parseValue(f reflect.StructField, kind string, v reflect.Value, text, old string, to purpose) error {
 	switch {
 	case kind == kindTime:
 		return parseTime(formfield.DateMode(f.Tag), v, text)
@@ -111,16 +120,8 @@ func parseValue(f reflect.StructField, kind string, v reflect.Value, text, old s
 		}); ok {
 			s.Rewrite(limitTexts(old))
 		}
-		if s, ok := stream.Interface().(streamfield.Unfinished); ok && unfinished {
-			s.KeepValid()
-			// Only the numbers of blocks may still be wrong. A type of the project's own can
-			// have other rules.
-			unfinished = v.Type().PkgPath() == reflect.TypeFor[streamfield.TypedBlock]().PkgPath()
-		}
-		if s, ok := stream.Interface().(streamfield.ValidatableSchema); ok && !unfinished {
-			if err := s.Validate(); err != nil {
-				return fmt.Errorf("is not valid: %w", err)
-			}
+		if err := checkStream(stream.Interface(), to); err != nil {
+			return fmt.Errorf("is not valid: %w", err)
 		}
 		v.Set(stream.Elem())
 	case v.Kind() == reflect.String:
@@ -139,6 +140,24 @@ func parseValue(f reflect.StructField, kind string, v reflect.Value, text, old s
 		v.SetBool(ticked(text))
 	default:
 		return parseNumber(f, v, strings.TrimSpace(text))
+	}
+	return nil
+}
+
+func checkStream(stream any, to purpose) error {
+	if s, ok := stream.(interface{ ValidateDraft() error }); ok && to == toDraft {
+		return s.ValidateDraft()
+	}
+	if s, ok := stream.(streamfield.Unfinished); ok && to == toShow {
+		s.KeepValid()
+		// Only the numbers of blocks may still be wrong. A type of the project's own can have
+		// other rules.
+		if reflect.TypeOf(stream).Elem().PkgPath() == reflect.TypeFor[streamfield.TypedBlock]().PkgPath() {
+			return nil
+		}
+	}
+	if s, ok := stream.(streamfield.ValidatableSchema); ok {
+		return s.Validate()
 	}
 	return nil
 }

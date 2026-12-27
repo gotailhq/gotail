@@ -1,6 +1,7 @@
 package streamfield
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,19 +11,36 @@ import (
 // Validate is ValidateItems for the blocks of the schema.
 func (s Schema[T]) Validate() error { return ValidateItems(s.AllowedBlocks(), s.Items) }
 
+// ValidateDraft is for the draft of a page, which may be unfinished. It refuses only what is Unusable.
+func (s Schema[T]) ValidateDraft() error {
+	if err := ValidateItems(s.AllowedBlocks(), s.Items); Unusable(err) {
+		return err
+	}
+	return nil
+}
+
 // ValidateItems checks that every item is allowed and valid, and that there are as many of
-// each type as its MinCount and MaxCount say. Its errors are for editors.
+// each type as its MinCount and MaxCount say. Its errors are for editors, and it returns the
+// first one, or the first that is Unusable.
 func ValidateItems(allowed []Block, items []TypedBlock) error {
 	counts := map[string]int{}
+	var unfinished error
 	for i, item := range items {
 		declared, ok := blockOf(allowed, item.Type)
 		if !ok {
-			return fmt.Errorf("block %d: the type “%s” cannot be used here", i+1, item.Type)
+			return unusable{fmt.Errorf("block %d: the type “%s” cannot be used here", i+1, item.Type)}
 		}
 		if err := ValidatePayload(declared, item.Value); err != nil {
-			return fmt.Errorf("block %d (%s): %w", i+1, declared.Meta().Label, err)
+			err = fmt.Errorf("block %d (%s): %w", i+1, declared.Meta().Label, err)
+			if Unusable(err) {
+				return err
+			}
+			unfinished = cmp.Or(unfinished, err)
 		}
 		counts[item.Type]++
+	}
+	if unfinished != nil {
+		return unfinished
 	}
 	for _, b := range allowed {
 		meta, n := b.Meta(), counts[b.Type()]
@@ -38,6 +56,12 @@ func ValidateItems(allowed []Block, items []TypedBlock) error {
 
 // wrongCount is no reason to leave out blocks that are still being written.
 type wrongCount struct{ error }
+
+type unusable struct{ error }
+
+// Unusable reports whether an error of Validate is about a block that the program cannot read or
+// does not know. All other errors are about something that is not finished, as it may be in a draft.
+func Unusable(err error) bool { return errors.As(err, new(unusable)) }
 
 // KeepValid leaves out the blocks that Validate refuses, such as one that has only just been
 // added. It is for showing a stream that somebody is still writing.
@@ -121,9 +145,9 @@ func ValidatePayload(declared Block, payload json.RawMessage) error {
 	case err == nil:
 		return b.Validate()
 	case !errors.As(err, &wrong):
-		return err
+		return unusable{err}
 	case wrong.Type.Kind() >= reflect.Int && wrong.Type.Kind() <= reflect.Uint64:
-		return errors.New("the value is not a whole number")
+		return unusable{errors.New("the value is not a whole number")}
 	}
-	return errors.New("the value is of the wrong kind")
+	return unusable{errors.New("the value is of the wrong kind")}
 }

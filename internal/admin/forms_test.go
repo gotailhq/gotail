@@ -3,10 +3,12 @@ package admin
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	"gotail.org/core/media"
+	"gotail.org/core/page"
 	"gotail.org/core/richtext"
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
@@ -81,14 +83,14 @@ func TestModelFieldsPicksTheControl(t *testing.T) {
 
 func TestSetFieldsReadsReferences(t *testing.T) {
 	m := controlsFixture{HeroImage: 1}
-	err := setFields(&m, map[string]string{"hero_image": "", "attachment": "9", "author_card": "4"}, nil)
+	err := setFields(&m, map[string]string{"hero_image": "", "attachment": "9", "author_card": "4"}, nil, toPublish)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if m.HeroImage != 0 || *m.Attachment != 9 || m.AuthorCard != 4 {
 		t.Errorf("stored %+v", m)
 	}
-	if err := setFields(&m, map[string]string{"hero_image": "x"}, nil); err == nil {
+	if err := setFields(&m, map[string]string{"hero_image": "x"}, nil, toPublish); err == nil {
 		t.Error("a reference that is not an id was accepted")
 	}
 }
@@ -97,7 +99,7 @@ type quotes struct{}
 
 func (quotes) Blocks() []streamfield.Block { return []streamfield.Block{blocks.BlockQuoteBlock{}} }
 
-// strictStream has a rule of the project's own, which saving keeps.
+// strictStream has a rule of the project's own.
 type strictStream struct{ streamfield.Schema[quotes] }
 
 func (s strictStream) Validate() error {
@@ -107,17 +109,85 @@ func (s strictStream) Validate() error {
 	return s.Schema.Validate()
 }
 
+func quote(text string) string {
+	return `{"type":"block_quote","value":{"content":"` + text + `","citation":""}}`
+}
+
 func TestAPreviewKeepsTheRulesOfAProject(t *testing.T) {
 	m := struct {
 		Body strictStream `json:"body"`
 	}{}
-	quote := func(text string) string {
-		return `{"type":"block_quote","value":{"content":"` + text + `","citation":""}}`
-	}
 	for _, text := range []string{"fine", "forbidden"} {
 		showFields(&m, map[string]string{"body": `{"items":[` + quote("") + "," + quote(text) + `]}`})
 	}
 	if len(m.Body.Items) != 1 || !strings.Contains(string(m.Body.Items[0].Value), "fine") {
 		t.Errorf("the preview has %+v", m.Body.Items)
+	}
+}
+
+// The rule of a project is for publishing. It must not hide that a draft has something that nobody can read.
+func TestADraftIsAskedOnlyForWhatNobodyCanRead(t *testing.T) {
+	const gone = `,{"type":"gone","value":1}`
+	for _, tc := range []struct {
+		items string
+		to    purpose
+		want  string
+	}{
+		{quote("forbidden"), toDraft, "<nil>"},
+		{quote("forbidden"), toPublish, "Body is not valid: this word is not allowed."},
+		{quote("forbidden") + gone, toDraft, "Body is not valid: block 2: the type “gone” cannot be used here."},
+		{quote("") + gone, toDraft, "Body is not valid: block 2: the type “gone” cannot be used here."},
+	} {
+		m := struct {
+			Body strictStream `json:"body"`
+		}{}
+		err := setFields(&m, map[string]string{"body": `{"items":[` + tc.items + `]}`}, nil, tc.to)
+		if fmt.Sprint(err) != tc.want {
+			t.Errorf("%s: %v, want %s", tc.items, err, tc.want)
+		}
+	}
+}
+
+// filmPage hides its text when it has a film.
+type filmPage struct {
+	page.BasePage
+	HasFilm bool                       `json:"has_film"`
+	Body    streamfield.Schema[quotes] `json:"body"`
+}
+
+func (filmPage) ContentType() string          { return "test.FilmPage" }
+func (filmPage) TemplatePath() string         { return "" }
+func (filmPage) AllowedParentTypes() []string { return nil }
+func (filmPage) AllowedChildTypes() []string  { return nil }
+
+func (p *filmPage) EditFields() []page.FieldGroup {
+	if p.HasFilm {
+		return []page.FieldGroup{{Fields: []string{"title", "has_film"}}}
+	}
+	return []page.FieldGroup{{Fields: []string{"title", "has_film", "body"}}}
+}
+
+// Publishing looks only at the form, so a field that leaves it must be finished. What only code fills is not for the
+// admin to judge.
+func TestAFieldThatTheFormHidesIsNoDraft(t *testing.T) {
+	body := `{"items":[` + quote("") + "," + quote("Come") + `]}`
+	p := &filmPage{}
+	if err := bindDraft(p, map[string]string{"has_film": "", "body": body}); err != nil || len(p.Body.Items) != 2 {
+		t.Fatalf("a draft with an unfinished quote: %v, %v", p.Body.Items, err)
+	}
+	if err := bindDraft(&filmPage{}, map[string]string{"has_film": "1", "body": body}); fmt.Sprint(err) != "Body is not valid: block 1 (Block Quote): the quote is empty." {
+		t.Errorf("the form hides the quote after this, and nobody asks for it: %v", err)
+	}
+	dropUnfinished(p)
+	if len(p.Body.Items) != 1 {
+		t.Errorf("the preview has %v", p.Body.Items)
+	}
+	hidden := &filmPage{HasFilm: true}
+	if err := json.Unmarshal([]byte(body), &hidden.Body); err != nil {
+		t.Fatal(err)
+	}
+	dropUnfinished(hidden)
+	if len(hidden.Body.Items) != 2 {
+		t.Errorf("the preview has not what visitors see: %v", hidden.Body.Items)
 	}
 }

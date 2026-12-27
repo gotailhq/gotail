@@ -240,6 +240,8 @@ func correctDate(app *gotail.App, story *models.Story, to time.Time) error {
 }
 ```
 
+A draft may be unfinished, and `Publish` does not ask for the rest. `theirs.Body.Validate()` tells you whether a block still needs something.
+
 `DeletePage` puts a page into the trash bin, as the admin does, and with `true` everything below it as well:
 
 ```go

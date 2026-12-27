@@ -1,10 +1,14 @@
 package admin
 
 import (
+	"maps"
+	"reflect"
 	"strconv"
 	"strings"
 
 	"gotail.org/core/page"
+	"gotail.org/core/streamfield"
+	"gotail.org/internal/formfield"
 )
 
 // The tabs of the page editor.
@@ -80,6 +84,37 @@ func pageFormFields(p page.PageInterface) []FieldView {
 		}
 	}
 	return append(content, promote...)
+}
+
+// bindDraft is setFields for a page, whose blocks may be unfinished: publishing asks for the rest. It
+// asks at once for a field that this has taken out of the form, because publishing looks only there.
+func bindDraft(p page.PageInterface, vals map[string]string) error {
+	if err := setFields(p, vals, nil, toDraft); err != nil {
+		return err
+	}
+	hidden := maps.Clone(vals)
+	for _, f := range pageFormFields(p) {
+		delete(hidden, f.Name)
+	}
+	return setFields(p, hidden, nil, toPublish)
+}
+
+// dropUnfinished takes the blocks out of p that are not finished, for a preview. Fields that are not
+// in the form are filled by the project's own code, and stay as visitors get them.
+func dropUnfinished(p page.PageInterface) {
+	v, inForm := reflect.ValueOf(p).Elem(), map[string]bool{}
+	for _, f := range pageFormFields(p) {
+		inForm[f.Name] = true
+	}
+	for _, f := range formfield.Of(v.Type()) {
+		field := reflect.Indirect(v.FieldByIndex(f.Index))
+		if !inForm[formfield.Name(f)] || !field.IsValid() {
+			continue
+		}
+		if s, ok := field.Addr().Interface().(streamfield.Unfinished); ok {
+			s.KeepValid()
+		}
+	}
 }
 
 // defaultPromoteFields is the Promote tab of a type that declares no panels for it.

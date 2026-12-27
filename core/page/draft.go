@@ -126,7 +126,8 @@ func extrasFields(db *gorm.DB, p PageInterface) (*extrasModel, any, []*schema.Fi
 	return m, row, fields, nil
 }
 
-// GetDraft loads a page as its editors see it: with its unpublished changes, if any.
+// GetDraft loads a page as its editors see it: with its unpublished changes, if any. A draft may be
+// unfinished: Validate of a StreamField tells what is missing.
 func (s *Store) GetDraft(ctx context.Context, id uint) (PageInterface, error) {
 	base, err := s.GetPage(ctx, id)
 	if err != nil {

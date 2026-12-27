@@ -3,7 +3,10 @@ package admin_test
 import (
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 	"testing"
+	"time"
 
 	"gotail.org/core/page"
 	"gotail.org/core/rbac"
@@ -60,6 +63,53 @@ func TestRestoreDoesNotPublish(t *testing.T) {
 	if w, _ := doJSON(t, env, "POST", api+"/publish", env.editor, nil); w.Code != http.StatusForbidden {
 		t.Errorf("an editor could publish: %d", w.Code)
 	}
+}
+
+// Somebody who is called away in the middle of a quote can save it. Publishing asks for the rest.
+func TestADraftMayHaveAnUnfinishedBlock(t *testing.T) {
+	env, api := newPreviewEnv(t)
+	form := func(blocks ...map[string]any) map[string]string {
+		return map[string]string{"title": "Concert", "slug": "concert", "body": streamBodyJSON(append([]map[string]any{{"type": "rich_text", "value": "<p>Doors at six</p>"}}, blocks...)...)}
+	}
+	quote := func(text string) map[string]any {
+		return map[string]any{"type": "block_quote", "value": map[string]string{"content": text, "citation": "Ines"}}
+	}
+	link := keepPreview(t, env, env.admin, api, form(quote("Come")))
+	body := func() string { return fmt.Sprint(fieldByName(t, ask(t, env, "GET", api, nil), "body")["value"]) }
+	refused := func(method, path string, form any, code int, want string) {
+		t.Helper()
+		if w, out := doJSON(t, env, method, api+path, env.admin, form); w.Code != code || out["error"] != want || fmt.Sprint(out["fields"]) != "[body]" {
+			t.Errorf("%s %s: %d %v, want %q", method, path, w.Code, out, want)
+		}
+	}
+
+	ask(t, env, "PUT", api, form(quote("")))
+	if stored := body(); !strings.Contains(stored, "Ines") {
+		t.Fatalf("the draft has %s", stored)
+	}
+	if shown := behind(t, env, link).Body.Items; len(shown) != 1 || shown[0].Type != "rich_text" {
+		t.Errorf("the preview shows %v", shown)
+	}
+	var asked concertPage
+	at, _ := url.Parse(link)
+	if err := env.db.Scopes(page.Preview(at.Query().Get("token"))).First(&asked).Error; err != nil || len(asked.Body.Items) != 1 {
+		t.Errorf("a query for the preview gets %v, %v", asked.Body.Items, err)
+	}
+	const why = "Body is not valid: block 2 (Block Quote): the quote is empty."
+	refused("POST", "/publish", nil, http.StatusBadRequest, why)
+	refused("POST", "/submit", map[string]string{}, http.StatusBadRequest, why)
+	env.server.JobsRunSince(time.Now())
+	refused("POST", "/schedule", map[string]string{"at": "2099-01-01T10:00:00Z"}, http.StatusBadRequest, why)
+	refused("PUT", "", form(quote(""), map[string]any{"type": "gone", "value": 1}), http.StatusBadRequest, "Body is not valid: block 3: the type “gone” cannot be used here.")
+
+	unfinished := fmt.Sprint(revisionsOf(t, env, api)[0]["id"])
+	ask(t, env, "PUT", api, form(quote("Come early")))
+	ask(t, env, "POST", api+"/publish", nil)
+	ask(t, env, "POST", api+"/revisions/"+unfinished+"/restore", nil)
+	if stored := body(); !strings.Contains(stored, "Ines") || strings.Contains(stored, "early") {
+		t.Errorf("the restored draft has %s", stored)
+	}
+	refused("POST", "/publish", nil, http.StatusBadRequest, why)
 }
 
 func TestTakenSlugBlamesTheSlugField(t *testing.T) {

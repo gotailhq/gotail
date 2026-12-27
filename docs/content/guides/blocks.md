@@ -60,7 +60,7 @@ func (c Countdown) DaysLeft() int {
 }
 ```
 
-`Type` is the name that is stored with your content. `Validate` refuses what makes no sense, and the editor reads the error. `RenderPublic` returns HTML, so everything that somebody typed has to be escaped.
+`Type` is the name that is stored with your content. `Validate` refuses what makes no sense, and whoever submits or publishes the page reads the error. A draft may be unfinished. `RenderPublic` returns HTML, so everything that somebody typed has to be escaped.
 
 ## Give it a form
 
