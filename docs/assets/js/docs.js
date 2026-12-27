@@ -112,7 +112,8 @@ if ($(".toc")) {
   const links = $$(".toc a"), parts = links.map((a) => $(a.hash));
   const here = () => {
     const end = scrollY + innerHeight >= document.documentElement.scrollHeight - 4; // the last part may be too short to get to the top
-    const now = Math.max(0, parts.findLastIndex((p) => p.offsetParent && (end || p.getBoundingClientRect().top < Math.min(innerHeight * 0.4, 400)))); // without those of the other way
+    const isHere = (p) => p.offsetParent, isReached = (p) => isHere(p) && (end || p.getBoundingClientRect().top < Math.min(innerHeight * 0.4, 400)); // without those of the other way
+    const now = Math.max(parts.findIndex(isHere), parts.findLastIndex(isReached));
     links.forEach((a, i) => (i === now ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current")));
   };
   addEventListener("scroll", here, { passive: true }); here();
