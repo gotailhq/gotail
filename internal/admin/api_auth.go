@@ -3,7 +3,10 @@ package admin
 import (
 	"errors"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"gotail.org/core/audit"
@@ -23,6 +26,10 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 		Remember string `json:"remember"`
 	}
 	if !s.readJSON(w, r, &in) {
+		return
+	}
+	if s.SecureCookies && dropsSecureCookies(r) {
+		apiError(w, http.StatusBadRequest, "Signing in needs HTTPS. Go to "+s.Pages.BaseURL()+"/admin/.")
 		return
 	}
 	email := auth.NormalizeEmail(in.Email)
@@ -75,6 +82,19 @@ func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 		"email":        user.Email,
 		"is_superuser": user.IsSuperuser,
 	}})
+}
+
+// dropsSecureCookies reports whether r comes from a browser that has opened the admin without HTTPS.
+// It would answer the next request with 401, and nobody would know why. Browsers make an exception
+// for their own computer.
+func dropsSecureCookies(r *http.Request) bool {
+	from, err := url.Parse(r.Header.Get("Origin"))
+	if err != nil || from.Scheme != "http" {
+		return false
+	}
+	host := from.Hostname()
+	ip, err := netip.ParseAddr(host)
+	return !strings.HasSuffix("."+host, ".localhost") && (err != nil || !ip.IsLoopback())
 }
 
 // recordFailedLogin logs the email that was tried and why it failed, never the password.

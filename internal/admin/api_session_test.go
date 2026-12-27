@@ -1,9 +1,12 @@
 package admin_test
 
 import (
+	"cmp"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,6 +68,39 @@ func TestSessionCookieSecureFollowsTheDeployment(t *testing.T) {
 	}
 	if !cleared.HttpOnly || cleared.SameSite != http.SameSiteLaxMode {
 		t.Errorf("the clearing cookie does not match the one it clears: %+v", cleared)
+	}
+}
+
+// Without HTTPS the browser would drop the cookie, and the sign-in screen would come back without a word.
+func TestSigningInWithoutHTTPSSaysWhereToGo(t *testing.T) {
+	env := newEnv(t)
+	env.server.Pages.SetBaseURL("https://harbour.test/")
+	signIn := func(origin string) (int, any) {
+		t.Helper()
+		body := strings.NewReader(`{"email": "admin@test.dev", "password": "pw-admin"}`)
+		_, host, _ := strings.Cut(cmp.Or(origin, "https://harbour.test"), "://")
+		r := httptest.NewRequest("POST", "http://"+host+"/admin/api/login", body) // a proxy takes HTTPS away
+		r.Header.Set("Content-Type", "application/json")
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		w, out := httptest.NewRecorder(), map[string]any{}
+		env.server.Handler().ServeHTTP(w, r)
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return w.Code, out["error"]
+	}
+	const old = "http://192.0.2.7"
+	if code, _ := signIn(old); code != http.StatusOK {
+		t.Errorf("a site without HTTPS: %d", code)
+	}
+	env.server.SecureCookies = true
+	if code, why := signIn(old); code != http.StatusBadRequest || why != "Signing in needs HTTPS. Go to https://harbour.test/admin/." {
+		t.Errorf("at the old address: %d %v", code, why)
+	}
+	for _, origin := range []string{"https://harbour.test", "http://localhost:8080", "http://sea.localhost:8080", "http://127.0.0.1:8080", "http://[::1]:8080", ""} {
+		if code, why := signIn(origin); code != http.StatusOK {
+			t.Errorf("from %q: %d %v", origin, code, why)
+		}
 	}
 }
 

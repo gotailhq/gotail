@@ -365,7 +365,7 @@ func TestSigningInBehindAProxy(t *testing.T) {
 		{"127.0.0.1:8080", "https://main.test", http.StatusOK}, // Config.BaseURL
 		{"127.0.0.1:8080", "http://main.test", http.StatusForbidden},
 		{"127.0.0.1:8080", "https://editor.main.test", http.StatusForbidden},
-		{"sea.test", "http://sea.test:8081", http.StatusOK},
+		{"sea.test", "http://sea.test:8081", http.StatusBadRequest}, // it is known, but the browser would drop the cookie
 		{"sea.test", "http://sea.test:9000", http.StatusForbidden},
 	} {
 		login := httptest.NewRequest("POST", "/admin/api/login", strings.NewReader(`{"email":"admin@test.dev","password":"pw-admin"}`))
