@@ -68,8 +68,6 @@ And the import changes with it:
 
 Start the program again and open your first story: in **Pages**, the small link beside your front page leads to what is below it. Nothing is lost: the text you wrote is the first block now.
 
-![The body of the story as a list of blocks.](blocks.webp)
-
 ## Give a block a face
 
 Your template needs no change. `{{.Body.HTML}}` prints every block, one after the other.
@@ -94,7 +92,11 @@ That works for the blocks of GoTail, too. This is the quote, `block_quote`:
 
 ## Write a longer story
 
-Below the body, choose **Block Quote** in the list and press **Add block**. Add a **Fact box** as well, drag both to where you want them, and publish.
+Below the body, choose **Block Quote** in the list and press **Add block**. Add a **Fact box** as well, and drag both to where you want them:
+
+![The quote and the box of facts in the form of the story, one block below the other.](blocks.webp)
+
+Then publish, and look at the story:
 
 ![The story on the site, with a quote and a box of facts.](site-blocks.webp)
 

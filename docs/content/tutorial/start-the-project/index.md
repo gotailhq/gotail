@@ -13,7 +13,7 @@ In this chapter you start The Harbour Post, make yourself its first account, and
 
 ## Make the project
 
-You need the `gotail` command from [Install](../../start/install.md).
+You need the `gotail` command from [Install](../../start/install.md). If your first site is still running, stop it with Ctrl+C, and leave its folder with `cd ..`.
 
 ```sh
 gotail init harbour --site-name "The Harbour Post"
