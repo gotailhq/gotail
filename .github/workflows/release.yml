@@ -23,14 +23,15 @@ jobs:
       - name: Check the version
         run: |
           [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::A version looks like v0.1.0, not $VERSION"; exit 1; }
-          if git ls-remote --exit-code --tags origin "refs/tags/$VERSION"; then echo "::error::$VERSION is there already"; exit 1; fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$VERSION"; then echo "::error::$VERSION is there already. If its release has stopped halfway, open that run and choose Re-run failed jobs"; exit 1; fi
           grep -qx "## $VERSION" CHANGELOG.md || { echo "::error::CHANGELOG.md says nothing about $VERSION"; exit 1; }
 
   tests:
     needs: version
     uses: ./.github/workflows/tests.yml
 
-  release:
+  # The number is used once the tag is out. So the rest is in jobs of their own: when one fails, "Re-run failed jobs" goes on there.
+  tag:
     needs: tests
     runs-on: ubuntu-latest
     permissions:
@@ -62,24 +63,42 @@ jobs:
           git tag "$VERSION"
           go build ./...
           git push origin "$VERSION"
-      - name: Get it like everybody else
-        run: |
-          for wait in 5 15 30 60; do
-            go install "gotail.org/cmd/gotail@$VERSION" && exit
-            sleep $wait
-          done
-          exit 1
+
+  page:
+    needs: tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
       - name: Make the release page
         run: |
           awk -v title="## $VERSION" '/^## /{ours = $0 == title; next} ours' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          gh release create "$VERSION" --title "GoTail $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "$VERSION" --verify-tag --title "GoTail $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
         env:
           GH_TOKEN: ${{ github.token }}
 
   docs:
-    needs: release
+    needs: tag
     permissions:
       contents: read
       pages: write
       id-token: write
     uses: ./.github/workflows/docs.yml
+
+  check:
+    needs: tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      # When Go's servers could not read gotail.org once, they repeat that for up to half an hour.
+      - name: Get it like everybody else
+        run: |
+          for wait in 10 60 600 1200 0; do
+            go install "gotail.org/cmd/gotail@$VERSION" && exit
+            sleep $wait
+          done
+          exit 1
