@@ -34,7 +34,7 @@ import (
 type articleParts struct{}
 
 func (articleParts) Blocks() []streamfield.Block {
-	return []streamfield.Block{blocks.CharBlock{}, blocks.RichTextBlock{}, shortText, anySnippet{}, card, box}
+	return []streamfield.Block{blocks.CharBlock{}, blocks.RichTextBlock{}, shortText, anySnippet{}, card, box, columns}
 }
 
 var shortText = blocks.RegisterRichTextBlock("rich_text.short", richtext.Only("bold", "link", "ul", "sign", "shout"))
@@ -44,9 +44,16 @@ var card = blocks.RegisterStructBlock("struct.card",
 	blocks.StructField{Name: "tone", Block: blocks.CharBlock{}, Default: "calm"},
 )
 
+var group = blocks.RegisterStreamBlock("stream.group", blocks.CharBlock{})
+
 var box = blocks.RegisterStructBlock("struct.box",
 	blocks.StructField{Name: "title", Block: blocks.CharBlock{}},
-	blocks.StructField{Name: "parts", Block: blocks.RegisterStreamBlock("stream.group", blocks.CharBlock{})},
+	blocks.StructField{Name: "parts", Block: group},
+)
+
+var columns = blocks.RegisterStructBlock("struct.columns",
+	blocks.StructField{Name: "left", Block: group},
+	blocks.StructField{Name: "right", Block: group},
 )
 
 // anySnippet is a project's own block, edited with one of the admin's editors.

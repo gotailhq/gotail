@@ -6,7 +6,7 @@ import { PageChooser } from "./page-chooser";
 import { RawJsonEditor } from "./rawjson";
 import { RichTextEditor } from "./richtext";
 import { SnippetChooser } from "./snippet-chooser";
-import { StreamEditor } from "./stream-editor";
+import { RefusedPart, StreamEditor } from "./stream-editor";
 import { defaultBlockValue } from "./streamfield";
 import { ExtensionEditor, useBlockEditor } from "../extension-hosts";
 import { SelectList, Tick } from "../form-layout";
@@ -129,15 +129,16 @@ function KindEditor({ view, value, onChange, excludePageId = 0 }: Props) {
       return (
         <div className="mt-1 space-y-4">
           {(view.fields ?? []).map((f: BlockField) => (
-            <BlockEditor
-              key={f.name}
-              isField
-              view={{ ...(f.block ?? { type: "", kind: f.kind ?? "" }), label: f.label }}
-              // Not the declared default: it is for new blocks, and is not what the site shows.
-              value={v[f.name] ?? (f.block ? defaultBlockValue(f.block.kind) : undefined)}
-              onChange={(nv) => setPart({ [f.name]: nv })}
-              excludePageId={excludePageId}
-            />
+            <RefusedPart key={f.name} label={f.label}>
+              <BlockEditor
+                isField
+                view={{ ...(f.block ?? { type: "", kind: f.kind ?? "" }), label: f.label }}
+                // Not the declared default: it is for new blocks, and is not what the site shows.
+                value={v[f.name] ?? (f.block ? defaultBlockValue(f.block.kind) : undefined)}
+                onChange={(nv) => setPart({ [f.name]: nv })}
+                excludePageId={excludePageId}
+              />
+            </RefusedPart>
           ))}
         </div>
       );

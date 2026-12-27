@@ -281,6 +281,72 @@ test("a refused text has the keyboard, and says at the field what is wrong with 
   await saveDraft(page);
 });
 
+// refusals answers a save with an error about the blocks, and red has the numbers of the cards that are marked for it.
+function refusals(page: Page) {
+  const cards = page.locator("[data-block-card]");
+  return {
+    cards,
+    red: () =>
+      page.locator("[data-block-card], .rich-text-frame").evaluateAll((all) => {
+        const cards = all.filter((el) => el.matches("[data-block-card]"));
+        return all.filter((el) => getComputedStyle(el).outlineStyle === "solid" && !el.closest("[inert]")).map((el) => (cards.includes(el) ? cards.indexOf(el) : "a text"));
+      }),
+    refuse: async (error: string) => {
+      await page.route("**/api/pages/*", (route) => (route.request().method() === "PUT" ? route.fulfill({ status: 400, json: { error, fields: ["parts"] } }) : route.continue()));
+      await saveKey(page);
+      await expect(page.getByRole("alert")).toContainText(error);
+    },
+  };
+}
+const char = (value: string) => ({ type: "char", value });
+
+test("of a refused list of blocks the one that is wrong is red and has the keyboard, also inside another", async ({ page, cms }) => {
+  const text = { type: "rich_text", value: "<p>Fine</p>" };
+  const box = { type: "struct.box", value: { title: "Box", parts: { items: [char("a"), char("b")] } } };
+  await page.goto(`.${await cms.page({ parts: parts(text, char("Wrong"), text, box) })}`);
+  const { cards, red, refuse } = refusals(page); // 4 and 5 are in the box
+  await expect(cards).toHaveCount(6);
+  const notes = page.getByRole("textbox", { name: "Notes" });
+  await notes.fill("Refused");
+
+  await refuse("Parts is not valid: block 2 (Char): the text is too long.");
+  await expect(cards.nth(1).getByRole("textbox")).toBeFocused();
+  await expect.poll(red).toEqual([1]);
+
+  await refuse("Parts is not valid: block 4 (Box): Parts: block 2 (Char): the text is too long.");
+  await expect(cards.nth(5).getByRole("textbox")).toBeFocused();
+  await expect.poll(red).toEqual([5]);
+  await cards.nth(3).getByTitle("Collapse block").first().click();
+  await expect.poll(red).toEqual([3]); // what is wrong is hidden in it
+  await notes.fill("Refused once more");
+  await expect.poll(red).toEqual([3]);
+  await cards.nth(1).getByRole("textbox").fill("Another word");
+  await expect.poll(red).toEqual([]);
+});
+
+test("only the list that a refusal names is red, and a block that shows no others inside is red itself", async ({ page, cms }) => {
+  const columns = { type: "struct.columns", value: { left: { items: [char("a"), char("Wrong")] }, right: { items: [char("b"), char("Fine")] } } };
+  await page.goto(`.${await cms.page({ parts: parts(columns, { type: "any_snippet", value: {} }, ...Array(12).fill(char("d"))) })}`);
+  const { cards, red, refuse } = refusals(page); // 1 and 2 are on the left, 3 and 4 on the right
+  await expect(cards).toHaveCount(18);
+  await page.getByRole("textbox", { name: "Notes" }).fill("Refused");
+
+  await refuse("Parts is not valid: block 1 (Columns): Left: block 2 (Char): the text is too long.");
+  await expect(cards.nth(2).getByRole("textbox")).toBeFocused();
+  await expect.poll(red).toEqual([2]);
+  await refuse("Parts is not valid: block 2 (Any snippet): block 1 (Char): a script draws what is in it.");
+  await expect(cards.nth(5).getByRole("button", { name: "Choose snippet" })).toBeFocused(); // and not what folds the block
+  await expect.poll(red).toEqual([5]);
+
+  await cards.first().getByTitle("Collapse block").first().click();
+  await cards.last().getByRole("textbox").click();
+  await expect(cards.first()).not.toBeInViewport();
+  await refuse("Parts is not valid: block 1 (Columns): Right: block 1 (Char): the text is too long.");
+  await expect(cards.first().getByTitle("Expand block")).toBeFocused();
+  await expect(cards.first()).toBeInViewport();
+  await expect.poll(red).toEqual([0]);
+});
+
 test("at the end of a long form the reason of a refusal is in view, and messages do not cover the buttons", async ({ page, cms }) => {
   await page.setViewportSize({ width: 390, height: 700 });
   await page.goto(`.${await cms.page()}`);

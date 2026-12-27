@@ -1,6 +1,6 @@
 // The list of blocks of a stream field: adding, moving, dragging and removing them.
 
-import { Fragment, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { createContext, Fragment, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { Button, Header, ListBox, Select } from "@heroui/react";
 import { BlockEditor } from "./block-editor";
 import { initialBlockValue, type StreamItem, textOf } from "./streamfield";
@@ -15,6 +15,25 @@ import { toast } from "../toast";
 import type { BlockView } from "../types";
 
 const EXIT_MS = 160;
+
+// Refusal is why the server has refused the list of blocks, and the field that it is.
+export const Refusal = createContext({ field: "", why: "" });
+const FINE = { field: "", why: "" };
+
+// refusedIn finds the block that a refusal names, such as "Body is not valid: block 2 (Box): Parts: block 1 (Char): ...". What
+// follows can be about a block inside of it.
+function refusedIn({ field, why }: typeof FINE) {
+  const found = /\bblock (\d+) \(.*?\): /.exec(why);
+  return found && { at: Number(found[1]) - 1, inside: { field, why: why.slice(found.index + found[0].length) } };
+}
+
+// RefusedPart is for a field of a struct block. It hands a refusal on only when that begins with its label.
+export function RefusedPart({ label, children }: { label: string; children: ReactNode }) {
+  const { field, why } = useContext(Refusal);
+  const rest = why.startsWith(`${label}: `) ? why.slice(label.length + 2) : "";
+  const inside = useMemo(() => (rest ? { field, why: rest } : FINE), [field, rest]);
+  return <Refusal value={inside}>{children}</Refusal>;
+}
 
 export function StreamEditor({
   label,
@@ -72,6 +91,8 @@ export function StreamEditor({
     },
   });
   const { lifted } = sorting;
+  const refusal = useContext(Refusal);
+  const refused = useMemo(() => refusedIn(refusal), [refusal]);
   const [said, say] = useState(""); // what has become of a block, for a screen reader
   const labelOf = (item: StreamItem) => allowed.find((b) => b.type === item.type)!.label;
 
@@ -174,6 +195,7 @@ export function StreamEditor({
           const view = allowed.find((b) => b.type === item.type)!;
           const isDragging = lifted?.id === uid;
           const isCollapsed = collapsed.has(uid);
+          const isRefused = refused?.at === i;
           return (
             <Fragment key={uid}>
               {/* Where the dragged card will land. */}
@@ -189,6 +211,8 @@ export function StreamEditor({
               <li
                 key="card"
                 data-block-card
+                data-refused={isRefused || undefined}
+                data-field={isRefused ? refusal.field : undefined}
                 ref={sorting.itemRef(uid)}
                 style={isDragging ? { position: "fixed", left: 0, top: 0, width: lifted.width, margin: 0, zIndex: 50, pointerEvents: "none" } : undefined}
                 className={`stream-card rounded-xl border p-3 ${
@@ -218,7 +242,9 @@ export function StreamEditor({
                   inert={isCollapsed || undefined}
                 >
                   <div className={isCollapsed ? "min-h-0 overflow-hidden" : "ring-room min-h-0"}>
-                    <CardBody uid={uid} item={item} view={view} excludePageId={excludePageId} act={act} />
+                    <Refusal value={isRefused ? refused.inside : FINE}>
+                      <CardBody uid={uid} item={item} view={view} excludePageId={excludePageId} act={act} />
+                    </Refusal>
                   </div>
                 </div>
               </li>
@@ -252,7 +278,7 @@ type Card = {
 
 // Memoized, as is CardBody: a key in one block must not draw all the others again.
 const CardHeader = memo(function CardHeader({ uid, type, label, place, isFirst, isLast, isCollapsed, isDragging, act }: Head & {
-  place: string; // the reason of a refusal says it, such as "block 2 (Char)"
+  place: string;
   isCollapsed: boolean;
   isDragging: boolean;
 }) {

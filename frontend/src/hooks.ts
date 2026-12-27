@@ -65,11 +65,17 @@ export type Failure = {
 };
 
 // enter puts the keyboard into a field, or the first of a form: where one types, or else on the button that opens something. The
-// buttons of a text editor come before its text.
+// buttons of a text editor come before its text, and those that fold and move a block before what is in it.
 export function enter(field?: Element | null) {
-  const typed = field?.querySelector<HTMLElement>("input:not([type=hidden]), textarea, [contenteditable=true], [role=spinbutton]");
-  (typed ?? field?.querySelector<HTMLElement>("button:not([tabindex='-1'])"))?.focus();
+  const typed = "input:not([type=hidden]), textarea, [contenteditable=true], [role=spinbutton]";
+  const button = "button:not([tabindex='-1'])";
+  for (const what of [typed, `.ring-room ${button}`, button]) {
+    const found = [...(field?.querySelectorAll<HTMLElement>(what) ?? [])].find(isReachable);
+    if (found) return found.focus();
+  }
 }
+
+const isReachable = (el: Element) => !el.closest("[inert]"); // and not in a block that is folded
 
 export const reasonOf = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
 
@@ -77,8 +83,8 @@ export function useFailure(loadError: Error | null, fallback: string): Failure {
   const [action, setAction] = useState({ text: "", fields: [] as string[] });
   const [dismissed, setDismissed] = useState<Error | null>(null);
   useEffect(() => {
-    // A dialog with a form of its own comes after the others.
-    if (action.fields.length > 0) enter([...document.querySelectorAll(`[data-field="${CSS.escape(action.fields[0])}"]`)].at(-1));
+    // A dialog with a form of its own comes after the others, and a block after the one around it.
+    if (action.fields.length > 0) enter([...document.querySelectorAll(`[data-field="${CSS.escape(action.fields[0])}"]`)].filter(isReachable).at(-1));
   }, [action]);
   const clear = () => setAction({ text: "", fields: [] });
   return {

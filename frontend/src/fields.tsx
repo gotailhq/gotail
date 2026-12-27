@@ -9,7 +9,7 @@ import type { BlockView, FieldView } from "./types";
 import { MediaChooser } from "./blocks/media-chooser";
 import { PageChooser } from "./blocks/page-chooser";
 import { SnippetChooser } from "./blocks/snippet-chooser";
-import { StreamEditor } from "./blocks/stream-editor";
+import { Refusal, StreamEditor } from "./blocks/stream-editor";
 import { ReadOnly, RichTextEditor } from "./blocks/richtext";
 import { parseStreamValue, serializeStreamItems, type StreamItem } from "./blocks/streamfield";
 import { ExtensionEditor, useFieldEditor } from "./extension-hosts";
@@ -55,7 +55,7 @@ export const Field = memo(function Field({ refusal: refused = "", ...props }: Fi
   const refusal = about.current.value === value ? refused : "";
   if (!form.readOnly)
     return (
-      // The first control of a list of blocks may be in another block than the one that was refused.
+      // In a list of blocks it is the one that was refused.
       <div data-field={field.kind === "stream" ? undefined : field.name}>
         <FieldControl {...props} refusal={refusal} />
       </div>
@@ -70,7 +70,7 @@ export const Field = memo(function Field({ refusal: refused = "", ...props }: Fi
 }, isSame);
 
 // StreamField does not parse again what its own editor has sent.
-function StreamField({ value, onChange, allowed, ...props }: { label: string; allowed: BlockView[]; value: string; onChange: (value: string) => void; excludePageId?: number }) {
+function StreamField({ name, why = "", value, onChange, allowed, ...props }: { name: string; why?: string; label: string; allowed: BlockView[]; value: string; onChange: (value: string) => void; excludePageId?: number }) {
   const sent = useRef({ value: "", items: [] as StreamItem[] });
   const items = useMemo(() => (sent.current.value === value ? sent.current.items : parseStreamValue(value)), [value]);
   const send = (items: StreamItem[]) => {
@@ -78,7 +78,12 @@ function StreamField({ value, onChange, allowed, ...props }: { label: string; al
     onChange(sent.current.value);
   };
   const views = useMemo(() => allowed, [JSON.stringify(allowed)]); // or a save would draw every block again
-  return <StreamEditor {...props} allowed={views} items={items} onChange={send} />;
+  const refusal = useMemo(() => ({ field: name, why }), [name, why]);
+  return (
+    <Refusal value={refusal}>
+      <StreamEditor {...props} allowed={views} items={items} onChange={send} />
+    </Refusal>
+  );
 }
 
 type FieldProps = {
@@ -150,7 +155,7 @@ function FieldControl({ field, form, onValueChange, hint, refusal }: FieldProps)
     case "checkbox":
       return withHint(<ValueControl kind="checkbox" value={value === "1"} onChange={(isOn) => set(isOn ? "1" : "")} label={field.label} help={help} />);
     case "stream":
-      return labelled(<StreamField label={field.label} allowed={field.allowed_blocks ?? []} value={value} onChange={set} excludePageId={form.excludePageId} />);
+      return labelled(<StreamField name={field.name} why={refusal} label={field.label} allowed={field.allowed_blocks ?? []} value={value} onChange={set} excludePageId={form.excludePageId} />);
     case "rich_text":
       return labelled(<RichTextEditor html={value} onChange={set} label={field.label} name={field.name} features={field.features} />);
     case "page":

@@ -74,8 +74,10 @@
   color: var(--danger-soft-foreground);
 }
 
-/* What the server has refused, with the mark that HeroUI has for its own controls. */
-[data-refused] :is(.rich-text-frame, .chooser-card) {
+/* What the server has refused, with the mark that HeroUI has for its own controls. Of a list of blocks it is one block: the
+   innermost, or one that is folded around it. */
+[data-refused] :is(.rich-text-frame, .chooser-card):not(.stream-card *),
+.stream-card[data-refused]:is(:not(:has(.stream-card[data-refused])), :has(> [inert])) {
   @apply status-invalid-field;
 }
 
