@@ -2,6 +2,15 @@
 
 What is new in each version of GoTail, and what you have to change in your code for it.
 
+## v0.1.1
+
+Small repairs after the first release. There is nothing to change in your code.
+
+- After you have created the first account, you are signed in right away.
+- A draft can be saved with a block that is not finished. Publishing asks for the rest.
+- When a block is refused, only that one is red.
+- Signing in without HTTPS says where to go, if your site has HTTPS.
+
 ## v0.1.0
 
 The first release! What is in it:
