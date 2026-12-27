@@ -18,7 +18,7 @@ Old stories have the new field, too, and there it is empty. Stories that are onl
 
 ## Rename a field
 
-Change the name, and say what it was before:
+Change the name, in your templates as well, and say what it was before:
 
 ```go
 Teaser string `json:"teaser" gotail:"was=summary"`
@@ -38,7 +38,7 @@ If you go back to an older version of your program, its field will be empty. Giv
 
 ## Remove a field
 
-Delete the line. The content stays in the database, and it is back when you put the line back. If the field has `gorm:"not null"`, remove its column as well. Otherwise no new page can be saved.
+Delete the line, and take the field out of your templates. The content stays in the database, and it is back when you put the line back. If the field has `gorm:"not null"`, remove its column as well. Otherwise no new page can be saved.
 
 To delete the content as well, remove its column. The view of the page type uses it, so that goes first, and GoTail makes it again at the next start:
 

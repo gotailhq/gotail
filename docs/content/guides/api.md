@@ -494,6 +494,13 @@ curl -d '{"name":"Tomas","message":"I saw a whale."}' \
   http://localhost:8080/api/letters
 ```
 
+In PowerShell that is:
+
+```powershell
+irm http://localhost:8080/api/letters -Method Post `
+  -Body '{"name":"Tomas","message":"I saw a whale."}'
+```
+
 The whole world can write now, programs included. Before you go live, limit how often one address may do it. Your proxy can, and there is a middleware for most routers, such as [httprate](https://github.com/go-chi/httprate) for chi and Go's own.
 
 What acts for somebody who is signed in must not be open. Put such routes on a router of their own, and let Go make sure that it was your own page that asked, as GoTail does for the [forms](forms.md) on pages:
@@ -640,6 +647,13 @@ func partnersOnly(next echo.HandlerFunc) echo.HandlerFunc {
 ```sh
 curl -H "Authorization: Bearer KEY" \
   http://localhost:8080/api/partners/stories
+```
+
+In PowerShell that is:
+
+```powershell
+irm http://localhost:8080/api/partners/stories `
+  -Headers @{Authorization = "Bearer KEY"}
 ```
 
 Everybody who may see snippets in the admin can read the keys there. And don't put one into a web page: there it is a key for the whole world.

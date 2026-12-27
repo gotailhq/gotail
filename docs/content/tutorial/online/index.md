@@ -286,4 +286,4 @@ To bring it back, stop the program with `sudo systemctl stop YOUR_PROJECT`, and 
 
 ## What you have now
 
-A newspaper on the internet, with stories, authors and a newsroom. If many people will write for it, or one server is not enough, [switch to PostgreSQL](../../guides/postgresql.md) early, because your stories do not move along. When it needs something that GoTail does not have, [extend the admin](../../guides/extend.md).
+A newspaper on the internet, with stories, authors and a newsroom. If many people will write for it, or one server is not enough, [switch to PostgreSQL](../../guides/postgresql.md) early, because your stories do not move along. When it needs something that GoTail does not have, [extend the admin](../../guides/extend/index.md).

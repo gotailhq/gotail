@@ -14,7 +14,7 @@ find:
   like: button, screen, editor
 ---
 
-Everything a script of yours can add to the admin. All of it hangs on `gotailAdmin`, which is there before your script runs. How to load a script is in the guide [Extend the admin](../guides/extend.md).
+Everything a script of yours can add to the admin. All of it hangs on `gotailAdmin`, which is there before your script runs. How to load a script is in the guide [Extend the admin](../guides/extend/index.md).
 
 ## Buttons
 
@@ -112,9 +112,9 @@ Another text editor in place of the one GoTail has. With the setting [RichText](
 
 ### api
 
-`await api.get("/ext/tides/today")`
+`await api.get("/ext/tides")`
 
-The client of the admin: `get`, `post`, `put` and `del`. It sends the sign-in along and reads the answer as JSON. A route of yours is under `/ext/`.
+The client of the admin: `get`, `post`, `put` and `del`. It sends the sign-in along and reads the answer as JSON. What is below `/ext/` is yours: this asks the [route](../guides/extend/index.md#an-answer-from-go) that is registered as `GET tides`. After the method comes one word, and all addresses below it, such as `/ext/tides/today`, go to the same route.
 
 ### hasPerm
 

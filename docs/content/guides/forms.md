@@ -131,7 +131,7 @@ func uploaded(request *gotail.Request, field string) (media.ImageRef, error) {
 <input type="file" name="picture" accept="image/*">
 ```
 
-What is no picture is refused with an error.
+What is no picture is refused with an error. If your page shows what readers have sent, call `gotail.GetApp().ReloadSite()` after saving it. Otherwise it may take a minute until they see it.
 
 ## Only for members
 
@@ -143,7 +143,7 @@ if request.User() == nil {
 }
 ```
 
-If the page has a `Post`, it needs the same lines, or everybody gets in with a form. Members are accounts like yours, only in a group without the permission `admin:access`: they can sign in, but not use the admin.
+If the page has a `Post`, it needs the same lines, or everybody gets in with a form. Members are accounts like yours, only in a [group](permissions.md#change-a-group) of their own. Take away its tick at **Sign in to the admin**. Then they can sign in to your site, but not use the admin.
 
 With `page.ErrNotFound` as the error, the page is not there for them.
 
@@ -203,3 +203,5 @@ func (f FeedPage) GetContext(request *gotail.Request) (any, error) {
 ```go {file="main.go" at="below app.RegisterPageType(&models.Story"}
 	app.RegisterPageType(&models.FeedPage{})
 ```
+
+The addresses in the feed are complete as soon as your program knows its [BaseURL](../reference/configuration.md#baseurl).

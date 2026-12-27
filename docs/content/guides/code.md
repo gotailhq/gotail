@@ -319,4 +319,6 @@ func TestAnOldStoryIsOnline(t *testing.T) {
 }
 ```
 
+What your templates need from `main.go` has to be in the test as well. For the function `hours`, that is `TemplateFuncs` in this `Config`, and below it `app.RegisterSetting(&models.OpeningHours{})`, because the function reads that table.
+
 A program can have only one app at a time, so leave out `t.Parallel()`. The first two lines of `newApp` forget the types of the test before. `setting.ResetSettings()` and `hooks.Reset()` do the same for settings and signals.

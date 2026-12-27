@@ -21,7 +21,13 @@ Two settings, and nobody sees a rabbit in the admin any more:
 		AdminLogo: "/static/anchor.svg",
 ```
 
-The logo is a file in your `static` folder. In the admin it is also the icon in the tab of the browser. Your site has an icon of its own, `static/favicon.ico`. For more than that, a style sheet of yours is loaded after the admin's own:
+The logo is a file in your `static` folder. Take this one for a start:
+
+[anchor.svg](anchor.svg)
+
+It is on the dark sidebar and on the white sign-in screen, so a logo needs a color that you can see on both. In the admin it is also the icon in the tab of the browser. Your site has the rabbit there until you put a `favicon.ico` into `static`.
+
+For more than that, a style sheet of yours is loaded after the admin's own:
 
 ```go {file="main.go" at="below AdminLogo:"}
 		AdminStyles:  []string{"/static/admin.css"},
@@ -76,6 +82,8 @@ It needs a call in `main.go`, before `app.Setup()`:
 
 ```
 
+The addresses in the table are complete as soon as your program knows its [BaseURL](../../reference/configuration.md#baseurl).
+
 ## A button that asks
 
 ```js {file="static/admin.js"}
@@ -101,7 +109,7 @@ Select some stories in the list, and the button is there. `toolbar` is the bar a
 - a button in the text editor,
 - something of yours whenever a screen opens or a page is saved.
 
-All of it is in [Admin scripts](../reference/admin-scripts.md). To run Go code when content changes, there are [signals](../reference/signals.md).
+All of it is in [Admin scripts](../../reference/admin-scripts.md). To run Go code when content changes, there are [signals](../../reference/signals.md).
 
 ## As a package for others
 

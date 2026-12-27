@@ -90,6 +90,8 @@ Slack wants the message in `text`, and Discord in `content`. Whoever knows the a
 
 The `go` in front of `deliver` matters. Without it, your editor would wait until the chat has answered.
 
+The address of a story is complete as soon as your program knows its [BaseURL](../reference/configuration.md#baseurl).
+
 > [!NOTE]
 > When nobody answers, `deliver` tries again after 1, 10 and 60 minutes. If your program stops before that, the message is lost.
 
