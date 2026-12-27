@@ -74,7 +74,7 @@ function watch(main: HTMLElement) {
   };
 
   const look = () => {
-    if (main.closest("[inert], [aria-hidden=true]")) return; // a dialog is open
+    if (!main.isConnected || main.closest("[inert], [aria-hidden=true]")) return; // the admin is gone, or a dialog is open
     const at = document.activeElement;
     if (opened && main.querySelector("h1")) {
       const link = opened.link && main.querySelector<HTMLElement>(`a[href="${CSS.escape(opened.link)}"]`);

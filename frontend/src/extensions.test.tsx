@@ -185,7 +185,7 @@ describe("an action for pages", () => {
     action("Page", { label: "Save it", place: "form", types: ["fx.Saved"], run: ({ save }) => save!() });
     const { user, sent } = await openPage("fx.Saved");
     await user.type(screen.getByLabelText("Title"), " edited");
-    expect(screen.getByText("Unsaved edits")).toBeInTheDocument();
+    await says("Unsaved edits");
 
     await user.click(button("Save it"));
     await says("Draft saved");
@@ -289,7 +289,7 @@ describe("an action in a form", () => {
     expect(within(screen.getByTitle("Set a hostname first.")).getByRole("button", { name: "Ping host" })).toBeDisabled();
 
     await user.type(hostname, "example.com");
-    expect(within(screen.getByTitle("Ask the host whether it answers.")).getByRole("button", { name: "Ping host" })).toBeEnabled();
+    expect(within(await screen.findByTitle("Ask the host whether it answers.")).getByRole("button", { name: "Ping host" })).toBeEnabled();
     await user.click(button("Ping host"));
     await says("Pinged example.com");
   });

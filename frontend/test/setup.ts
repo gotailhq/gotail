@@ -27,4 +27,8 @@ afterEach(() => {
   queryClient.clear();
   server.resetHandlers();
 });
-afterAll(() => server.close());
+const wait = setTimeout; // a test may have replaced it
+afterAll(async () => {
+  await new Promise((done) => wait(done, 150)); // what the admin does a moment later still finds a page
+  server.close();
+});
