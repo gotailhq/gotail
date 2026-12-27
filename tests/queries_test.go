@@ -162,6 +162,7 @@ func (p *post) send(cards int) {
 func (p *post) count(path string) (body string, queries int) {
 	p.t.Helper()
 	for range 2 {
+		p.Media().Wait() // the pictures that the visit before has begun to make ahead
 		p.ReloadSite()
 		p.queries.Store(0)
 		var code int
