@@ -83,7 +83,7 @@ Every page knows its site, in its own template and in the frame around it:
 The pages of all sites are in one table. A query for the newest stories finds those of the other sites, too, unless you narrow it down:
 
 ```go {file="models/page.go" at="in place of newest := request.DB()"}
-	newest := request.DB().Scopes(request.Site().Pages).Where("live").Order("date DESC")
+	newest := request.DB().Scopes(request.Site().Pages).Where("live").Order("featured DESC, date DESC")
 ```
 
 Do the same with every query of yours: for the archive, the feed, the other stories by an author. `.Children`, `.Parent` and `.Home` stay on the site of their page by themselves, as long as every front page is at the top level.

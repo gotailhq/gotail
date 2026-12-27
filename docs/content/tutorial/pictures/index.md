@@ -16,7 +16,7 @@ The pictures on your site are as large as the photographer made them, and every 
 
 In `templates/story.html`, give the cover a filter:
 
-```go-html-template {file="templates/story.html" at="in place of .Cover.HTML"}
+```go-html-template {file="templates/story.html" at="in place of the line with .Cover.HTML"}
 {{.Cover.HTML "fill-1600x700|format-webp"}}
 ```
 
@@ -56,7 +56,7 @@ type homeContext struct {
 
 func (p HomePage) GetContext(request *gotail.Request) (any, error) {
 	context := homeContext{HomePage: p}
-	newest := request.DB().Where("live").Order("date DESC")
+	newest := request.DB().Where("live").Order("featured DESC, date DESC")
 	err := newest.Limit(6).Find(&context.Latest).Error
 	return context, err
 }
@@ -68,7 +68,7 @@ And one more import:
 	"gotail.org"
 ```
 
-`homeContext` has the page in it, so `{{.Title}}` and everything else goes on working. The `request` knows the database you opened in `main.go`, the site, and who is signed in. A story is a GORM model, so the rest is a query like any other. `live` is true for the pages that are online.
+`homeContext` has the page in it, so `{{.Title}}` and everything else goes on working. The `request` knows the database you opened in `main.go`, the site, and who is signed in. A story is a GORM model, so the rest is a query like any other. `live` is true for the pages that are online. The stories that you have marked as **Featured** come first, and then the newest.
 
 What else you can do there is in [What a template gets](../../guides/request.md).
 
