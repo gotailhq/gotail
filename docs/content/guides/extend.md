@@ -21,7 +21,7 @@ Two settings, and nobody sees a rabbit in the admin any more:
 		AdminLogo: "/static/anchor.svg",
 ```
 
-The logo is a file in your `static` folder. So is the icon in the tab of the browser: `static/favicon.ico`. For more than that, a style sheet of yours is loaded after the admin's own:
+The logo is a file in your `static` folder. In the admin it is also the icon in the tab of the browser. Your site has an icon of its own, `static/favicon.ico`. For more than that, a style sheet of yours is loaded after the admin's own:
 
 ```go {file="main.go" at="below AdminLogo:"}
 		AdminStyles:  []string{"/static/admin.css"},
