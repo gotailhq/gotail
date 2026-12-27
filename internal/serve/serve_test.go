@@ -74,6 +74,41 @@ func TestAPanicIsLogged(t *testing.T) {
 	}
 }
 
+// Print is there with Config.Debug.
+func TestPrintHidesNothingFromAHandler(t *testing.T) {
+	read := make(chan struct{})
+	url, stop, _ := start(t, Print(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/socket" {
+			c, _, err := w.(http.Hijacker).Hijack()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer c.Close()
+			_, _ = io.WriteString(c, "HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nsocket")
+			return
+		}
+		_, _ = io.WriteString(w, "stream")
+		w.(http.Flusher).Flush()
+		<-read
+	}), io.Discard).ServeHTTP, nil)
+	defer stop()
+	for _, want := range []string{"stream", "socket"} {
+		res, err := http.Get(url + "/" + want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make([]byte, 6)
+		if _, err := io.ReadFull(res.Body, got); err != nil || string(got) != want {
+			t.Errorf("/%s sends %q, %v", want, got, err)
+		}
+		if want == "stream" {
+			close(read) // not before the first words have arrived
+		}
+		res.Body.Close()
+	}
+}
+
 func TestTheAddressOpensInABrowser(t *testing.T) {
 	for addr, want := range map[string]string{
 		"localhost:8080":    "http://localhost:8080",

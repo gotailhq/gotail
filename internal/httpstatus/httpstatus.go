@@ -2,7 +2,9 @@
 package httpstatus
 
 import (
+	"bufio"
 	"cmp"
+	"net"
 	"net/http"
 )
 
@@ -23,6 +25,19 @@ func (w *Recorder) WriteHeader(code int) {
 func (w *Recorder) Write(b []byte) (int, error) {
 	w.status = w.Status()
 	return w.ResponseWriter.Write(b)
+}
+
+// A live stream asks for http.Flusher and a WebSocket for http.Hijacker, without a look at Unwrap.
+
+func (w *Recorder) Flush() { _ = w.FlushError() }
+
+func (w *Recorder) FlushError() error {
+	w.status = w.Status()
+	return http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+func (w *Recorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	return http.NewResponseController(w.ResponseWriter).Hijack()
 }
 
 // Unwrap lets http.ResponseController reach the underlying writer.
