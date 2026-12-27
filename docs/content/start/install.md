@@ -38,6 +38,17 @@ gotail help
 
 If your terminal does not know `gotail`, the folder where Go puts its programs is not in your `PATH`. `go env GOPATH` prints a folder, and the programs are in `bin` below it.
 
+## Update GoTail
+
+In the folder of your project:
+
+```sh
+go get gotail.org@latest
+go mod tidy
+```
+
+The [changelog](https://github.com/gotailhq/gotail/blob/main/CHANGELOG.md) says what is new, and what you have to change in your code for it. Before the new version starts on your server, [make a backup](../tutorial/online/index.md#keep-it-safe).
+
 ## Without the command
 
 The command only writes a few files. In a project of your own, `go get gotail.org` and a `main.go` like this are enough:

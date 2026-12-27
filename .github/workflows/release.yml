@@ -6,12 +6,9 @@ on:
       version:
         description: "The version, such as v0.1.0"
         required: true
-      notes:
-        description: "What is new, for the release page"
 
 env:
   VERSION: ${{ inputs.version }}
-  NOTES: ${{ inputs.notes }}
 
 permissions:
   contents: read
@@ -27,6 +24,7 @@ jobs:
         run: |
           [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::A version looks like v0.1.0, not $VERSION"; exit 1; }
           if git ls-remote --exit-code --tags origin "refs/tags/$VERSION"; then echo "::error::$VERSION is there already"; exit 1; fi
+          grep -qx "## $VERSION" CHANGELOG.md || { echo "::error::CHANGELOG.md says nothing about $VERSION"; exit 1; }
 
   tests:
     needs: version
@@ -72,6 +70,8 @@ jobs:
           done
           exit 1
       - name: Make the release page
-        run: gh release create "$VERSION" --title "GoTail $VERSION" --notes "$NOTES"
+        run: |
+          awk -v title="## $VERSION" '/^## /{ours = $0 == title; next} ours' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          gh release create "$VERSION" --title "GoTail $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
         env:
           GH_TOKEN: ${{ github.token }}
