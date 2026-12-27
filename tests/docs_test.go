@@ -56,7 +56,7 @@ func (f fence) write(t *testing.T, dir string) {
 	text, how, line := f.code, "", ""
 	for _, word := range []string{"at the end", "above ", "below ", "in place of "} {
 		if after, ok := strings.CutPrefix(f.at, word); ok {
-			how, line = word, after
+			how, line = word, strings.TrimPrefix(after, "the line with ")
 		}
 	}
 	if how != "" {
