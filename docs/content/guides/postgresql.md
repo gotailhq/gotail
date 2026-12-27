@@ -3,56 +3,26 @@ title: Go live with PostgreSQL
 description: For a site with many editors, or more than one server.
 meta:
   title: Use PostgreSQL instead of SQLite
-  description: A few lines in main.go and an empty database, and your site runs on PostgreSQL. With connection limits, several servers and a backup.
+  description: "Connect your site to Cloud SQL, Amazon RDS or any other PostgreSQL: a few lines in main.go, and one command that copies what you have in SQLite."
 weight: 13
 project: any
-also: postgres database scale backup redis load balancer docker compose systemd
+also: postgres database scale backup redis load balancer docker compose systemd pgloader sqlite copy move migrate import managed hosted cloud google aws amazon rds aurora azure pooler pgbouncer
 thing: barrel
-things: [barrel, barrel, pencil, plug, server, buoy, buoy]
+things: [barrel, pencil, crate, plug, server]
 choices: [way]
 ---
 
 SQLite is a good home for a site on one server, also for a busy one. PostgreSQL is the better one when many people write at the same time, when you have more than one server, or when somebody else looks after your databases.
 
-GoTail does not copy what is in an SQLite file. The new site starts empty, and uses neither the old `gotail.db` nor the old pictures. So switch before there is much to lose. This guide goes on where [Put it online](../tutorial/online/index.md) has ended, in the way that you have chosen there.
+This guide goes on where [Put it online](../tutorial/online/index.md) has ended, and describes how to move your site to a hosted PostgreSQL database. Your stories and pictures [come along](#take-your-stories-along), but the trash bin does not. Empty it in the admin before you begin.
 
-## Start with an empty database {data-for="ancestors"}
+## Get a database
 
-Install PostgreSQL on your server, and open its prompt:
+[Cloud SQL](https://cloud.google.com/sql/postgresql) from Google, [Amazon RDS](https://aws.amazon.com/rds/postgresql/) and many others run PostgreSQL for you, with updates and backups. Take one that is close to your server, and allow your server to reach it.
 
-```sh
-sudo apt install postgresql
-sudo -u postgres psql
-```
+You need four things from there: the host, the user, the password and the name of the database. User and database are often both called `postgres`, as in this guide. If yours have other names, use those instead.
 
-Make an account for your program there, and a database that belongs to it:
-
-```sql
-CREATE USER gotail WITH PASSWORD 'YOUR_DB_PASSWORD';
-CREATE DATABASE gotail OWNER gotail;
-```
-
-`gotail secret` makes a good password, too, and so does `openssl rand -hex 24`. GoTail makes its tables at the first start. If somebody else looks after your database, all you need from them is its address.
-
-## Start with an empty database {#a-database-in-a-container data-for="docker"}
-
-In `docker-compose.yaml`, PostgreSQL becomes a second service, with a folder of its own on your server:
-
-```yaml {file="docker-compose.yaml" at="below services:"}
-  postgres:
-    image: postgres:17
-    restart: always
-    ports:
-      - "127.0.0.1:5432:5432"
-    environment:
-      POSTGRES_USER: gotail
-      POSTGRES_PASSWORD: YOUR_DB_PASSWORD
-    volumes:
-      - ./postgres:/var/lib/postgresql/data
-
-```
-
-`gotail secret` makes a good password, too, and so does `openssl rand -hex 24`. GoTail makes its tables at the first start.
+A PostgreSQL of your own works just as well, but then the updates and the backups are your work.
 
 ## Open the other database
 
@@ -60,47 +30,39 @@ In `docker-compose.yaml`, PostgreSQL becomes a second service, with a folder of 
 go get gorm.io/driver/postgres
 ```
 
-`main.go` opens PostgreSQL when there is an address for it. On your own computer there is none, so everything stays as it is there:
+Two lines change in `main.go`:
 
-```go {file="main.go" at="in place of gorm.Open(sqlite.Open"}
-	source := sqlite.Open("gotail.db")
-	if address := os.Getenv("DATABASE_URL"); address != "" {
-		source = postgres.Open(address)
-	}
-	db, err := gorm.Open(source, &gorm.Config{})
+```go {file="main.go" at="in place of the line with sqlite.Open"}
+	db, err := gorm.Open(postgres.Open(os.Getenv("DATABASE_URL")), &gorm.Config{})
 ```
 
-```go {file="main.go" at="below glebarez/sqlite"}
+```go {file="main.go" at="in place of glebarez/sqlite"}
 	"gorm.io/driver/postgres"
 ```
 
-If `os` is not among your imports yet, add it. On the server the address comes from the environment, like the secret key:
+If `os` is not among your imports yet, add it. `DATABASE_URL` contains the password of your database, so it does not belong in your code. Put it beside the secret key, and don't share it with anyone:
 
 ```text {file="/etc/YOUR_PROJECT.env" at="below SECRET_KEY=" data-for="ancestors"}
-DATABASE_URL=postgres://gotail:YOUR_DB_PASSWORD@localhost:5432/gotail?TimeZone=Europe/Paris
+DATABASE_URL=postgres://postgres:YOUR_DB_PASSWORD@YOUR_DB_HOST:5432/postgres
 ```
 
 ```yaml {file="docker-compose.yaml" at="below SECRET_KEY:" data-for="docker"}
-      DATABASE_URL: postgres://gotail:YOUR_DB_PASSWORD@localhost:5432/gotail?TimeZone=Europe/Paris
+      DATABASE_URL: postgres://postgres:YOUR_DB_PASSWORD@YOUR_DB_HOST:5432/postgres
 ```
 
-`TimeZone` is the zone of your server. It makes sure that a time comes back exactly as somebody typed it, also when a connection pooler such as PgBouncer is in between.
+On your own computer, set `DATABASE_URL` as well. If it cannot connect, allow your IP address in the settings of your database.
 
-Build the program, put it in place of the old one, and `docker compose up -d --build` starts both services. Until the database is ready, the program tries again every few seconds.
+Build the program, put it in place of the old one, and run `docker compose up -d --build`. It makes its tables at the first start.
 {data-for="docker"}
 
-When the database is on the same server as your program, tell systemd to wait for it. Without that, the program may give up while the server is still starting:
+When the database does not answer for a moment, systemd starts the program a few times, and then gives up. With this line it goes on trying:
 {data-for="ancestors"}
 
-```ini {file="/etc/systemd/system/YOUR_PROJECT.service" at="at the top" data-for="ancestors"}
-[Unit]
-After=postgresql.service
-
-[Service]
+```ini {file="/etc/systemd/system/YOUR_PROJECT.service" at="below Restart=always" data-for="ancestors"}
 RestartSec=5
 ```
 
-Build the program, and copy it into your home folder on the server. This puts it in place of the old one, and starts it:
+Build the program, and copy it into your home folder on the server. This puts it in place of the old one, and starts it. It makes its tables at the first start:
 {data-for="ancestors"}
 
 ```sh {data-for="ancestors"}
@@ -109,62 +71,57 @@ sudo systemctl daemon-reload
 sudo systemctl restart YOUR_PROJECT
 ```
 
+## Take your stories along
+
+The new database has all tables now, but nothing of yours in them. [pgloader](https://pgloader.io) fills them with what is in `gotail.db`: stories, accounts, settings and all the rest. Your program has to stand still for that:
+
+```sh {data-for="docker"}
+sudo apt install pgloader
+docker compose stop app
+sudo pgloader --with "data only" --with truncate --with "reset sequences" \
+  data/gotail.db \
+  "postgres://postgres:YOUR_DB_PASSWORD@YOUR_DB_HOST:5432/postgres?sslmode=prefer"
+docker compose start app
+```
+
+```sh {data-for="ancestors"}
+sudo apt install pgloader
+sudo systemctl stop YOUR_PROJECT
+sudo pgloader --with "data only" --with truncate --with "reset sequences" \
+  /srv/YOUR_PROJECT/gotail.db \
+  "postgres://postgres:YOUR_DB_PASSWORD@YOUR_DB_HOST:5432/postgres?sslmode=prefer"
+sudo systemctl start YOUR_PROJECT
+```
+
+`sslmode=prefer` encrypts the connection. Most providers want that, and pgloader does not do it by itself.
+
+It warns about columns of another type, and it finds no place for `sqlite_stat1` and `sqlite_stat4`, which belong to SQLite itself. Both are fine. All is well when the table at the end has only zeros below `errors`. Your pictures stay in `media`. Keep `gotail.db` until you have looked around.
+
+If it stops with `failed to find column`, that is a field that you once removed from your struct. [Remove its column](changes.md#remove-a-field) from `gotail.db` as well, and run it again.
+
 ## Limit the connections
 
-Go opens as many connections as it likes, and PostgreSQL has 100 for everybody. Leave some for others:
+Go opens as many connections as it likes, but a database allows only so many, and the smallest ones no more than 25. Leave some for others:
 
 ```go {file="main.go" at="above // Keep the SecretKey"}
 	pool, err := db.DB()
 	if err != nil {
 		log.Fatal(err)
 	}
-	pool.SetMaxOpenConns(20)
-	pool.SetMaxIdleConns(20)
+	pool.SetMaxOpenConns(10)
+	pool.SetMaxIdleConns(10)
 
 ```
 
 ## More than one server
 
-Several copies of your program can work on one database. When you start a new version, they change the tables one after the other, so you can replace them one at a time. Only if a field has [a new name](changes.md#rename-a-field) or another type, stop them all first, because the old version cannot read it any more. Two things they have to share:
+Several copies of your program can work on one database. When you start a new version, they change the tables one after the other, so you can replace them one at a time. Only if a field has [a new name](changes.md#rename-a-field) or another type, stop them all first, because the old version cannot read it any more. Two things are different with several servers:
 
-**Uploads.** Every server needs the same pictures. Put `media` on a disk that all of them see, or give the setting [Storage](../reference/configuration.md#storage) a type of yours that keeps files somewhere else. It has five methods: `Save`, `Get`, `Delete`, `URL` and `Exists`. `URL` returns `/media/` and the path if GoTail serves the file, or else its whole address. When you move to it, copy every file with the path that it has in `media`. Your content stays the same. The files of deleted pictures and documents are below `trash/`, which should not be public there.
+**Uploads.** Every server needs the same pictures, so put the folder `media` on a disk that all of them see.
 
-**News.** Every server keeps finished pages in its own memory. When an editor publishes on one of them, the others show the page itself at once, but a list of pages, such as the front page, may be up to a minute old. If that is too long, give the setting [Cache](../reference/configuration.md#cache) something that all of them share, such as Redis. It has three methods: `Get`, `Set` and `Incr`.
+**News.** Every server keeps finished pages in its own memory. When an editor publishes on one of them, the others show the page itself at once, but a list of pages, such as the front page, may be up to a minute old.
 
-## Save it every night {#save-the-container-every-night data-for="docker"}
-
-```sh
-docker compose exec -T postgres pg_dump -U gotail > new.sql && mv new.sql backup.sql
-```
-
-When it fails, the file from last night is still there. Save the folder `media` as well. But a copy of the folder `postgres` is no backup, because the database writes into it all the time.
-
-To bring it back, the database has to be empty first. Stop your program, make a new database in place of the old one, and put your pictures back into `data/media` before you start it again:
-
-```sh
-docker compose stop app
-docker compose exec -T postgres dropdb -U gotail gotail
-docker compose exec -T postgres createdb -U gotail gotail
-docker compose exec -T postgres psql -U gotail -q < backup.sql
-sudo chown -R 1000:1000 data
-docker compose start app
-```
-
-## Save it every night {data-for="ancestors"}
-
-```sh
-sudo -u postgres pg_dump gotail > new.sql && mv new.sql backup.sql
-```
-
-When it fails, the file from last night is still there. Save the folder `media` as well, or wherever your pictures are.
-
-To bring it back, the database has to be empty first. Stop your program, make a new database in place of the old one, and put your pictures back before you start it again:
-
-```sh
-sudo systemctl stop YOUR_PROJECT
-sudo -u postgres dropdb gotail
-sudo -u postgres createdb -O gotail gotail
-sudo -u postgres psql -q gotail < backup.sql
-sudo chown -R YOUR_PROJECT: /srv/YOUR_PROJECT
-sudo systemctl start YOUR_PROJECT
-```
+> [!TIP]
+> Cloud Storage and S3 for the pictures, and Redis for finished pages, are planned. Future versions will support them.
+>
+> If your project can't wait, you can write your own. For pictures, that is a type for the setting [Storage](../reference/configuration.md#storage). It has five methods: `Save`, `Get`, `Delete`, `URL` and `Exists`. For finished pages, it is one for the setting [Cache](../reference/configuration.md#cache). It has three methods: `Get`, `Set` and `Incr`.

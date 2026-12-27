@@ -24,7 +24,7 @@ Change the name, in your templates as well, and say what it was before:
 Teaser string `json:"teaser" gotail:"was=summary"`
 ```
 
-At the next start GoTail renames the field in the database, in drafts, in old versions and in the trash bin. All content stays. Keep `was=summary` until your server has started with it as well.
+At the next start GoTail renames the field in the database, in drafts, in old versions and in the trash bin. All content stays. Keep `was=summary` until your server has started with it as well. If your computer and your server share one database, put the new version online right after that, because the old one cannot read the field any more.
 
 If the new field already has content, GoTail does not rename it. In that case, move that content to the old column, drop the new one, and start again:
 

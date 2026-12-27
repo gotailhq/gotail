@@ -210,7 +210,7 @@ Default: `media.Document`
 
 `media.StorageBackend`
 
-Keeps uploads somewhere else.
+Keeps uploads somewhere else. `URL` returns `/media/` and the path if GoTail serves the file, or else its whole address. Deleted files are below `trash/`, which should not be public. When you move to another storage, copy every file with the path that it has in `media`.
 
 Default: files on disk
 
