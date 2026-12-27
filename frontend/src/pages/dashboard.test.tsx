@@ -69,7 +69,7 @@ it("says that a newer GoTail is out, until somebody closes the note", async () =
     await act(() => router.navigate("/settings"));
     await screen.findByRole("heading", { name: "Settings" });
     await act(() => router.navigate("/"));
-    await screen.findByRole("heading", { name: "Dashboard" });
+    await screen.findByRole("heading", { name: /^Dashboard/ });
   };
   const user = await openAdmin("/");
   const note = await screen.findByRole("link", { name: "GoTail 0.2.0 is out" });

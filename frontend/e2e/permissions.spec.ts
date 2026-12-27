@@ -17,7 +17,7 @@ const test = base.extend<{ account: Account }>({
   storageState: async ({ account }, use) => use(account.session),
 });
 
-const dashboard = { name: "Dashboard", exact: true };
+const dashboard = { name: /^Dashboard/ };
 const refusal = "You do not have access to this section";
 
 test("the sidebar offers only what the group may open", async ({ page, cms }) => {

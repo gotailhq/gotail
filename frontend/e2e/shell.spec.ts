@@ -39,6 +39,6 @@ test("the account is asked for once, and does not wait for the scripts", async (
     await route.continue();
   });
   await page.goto("./");
-  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Dashboard/ })).toBeVisible();
   expect(asked).toHaveLength(1);
 });

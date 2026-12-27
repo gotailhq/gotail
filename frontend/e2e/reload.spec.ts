@@ -55,7 +55,7 @@ test("a screen that is opened for the first time appears in one piece", async ({
   const path = await cms.page();
   await waitForScreens(page);
   await page.goto("./");
-  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Dashboard/ })).toBeVisible();
   const gaps = await page.evaluateHandle(() => {
     const seen: string[] = [];
     const look = () => document.querySelectorAll("#root .animate-pulse").forEach((el) => seen.push(el.className));

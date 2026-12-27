@@ -2,6 +2,7 @@ import { PERM, useAuth, useCan } from "../auth";
 import { StatCard, typeIcon } from "../cards";
 import { ExtensionCards, Slot } from "../extension-hosts";
 import { formatDateTime } from "../format";
+import { Greeting } from "../greeting";
 import { useDocumentTitle, useFailure } from "../hooks";
 import { FileIcon, HistoryIcon, ImageIcon, PagesIcon, SnippetIcon } from "../icons";
 import { ListTable } from "../list";
@@ -10,7 +11,7 @@ import { useReviews } from "../review";
 import { useDue } from "../schedule";
 import type { PageRow, Review, Schedule, TypeEntry } from "../types";
 import { ButtonLink, TextLink } from "../buttons";
-import { EmptyState, FailureBanner, MutedText, notLive, PageHeader, PageStatus, SectionTitle, When } from "../ui";
+import { EmptyState, FailureBanner, MutedText, notLive, PageStatus, SectionTitle, When } from "../ui";
 import { UpdateNote, type Update } from "../update-note";
 
 type Edit = { edited_by: string; edited_at: string };
@@ -25,7 +26,7 @@ const lastEdit = [
 ];
 
 export function DashboardPage() {
-  const { user, hasPages } = useAuth();
+  const { hasPages } = useAuth();
   const can = useCan();
   useDocumentTitle("Dashboard");
   const counted = !hasPages && can(PERM.snippetView);
@@ -36,9 +37,7 @@ export function DashboardPage() {
   useDue([...(data?.scheduled ?? []), ...(data?.edited ?? [])], refetch);
   return (
     <div>
-      <PageHeader title="Dashboard" description={user?.first_name ? `Welcome back, ${user.first_name}.` : "Welcome back."}>
-        {data?.update && <UpdateNote {...data.update} />}
-      </PageHeader>
+      <Greeting>{data?.update && <UpdateNote {...data.update} />}</Greeting>
       <FailureBanner failure={failure} retry={refetch} />
 
       {(can(PERM.pageView) || can(PERM.mediaView) || types.length > 0) && (

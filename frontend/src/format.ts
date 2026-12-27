@@ -66,6 +66,9 @@ export const formatTime = (d: Date, timeZone: string | undefined) => d.toLocaleT
 // "2026-03-14T07:00:00Z" -> "Saturday, 14 March 2026 at 09:00".
 export const formatMoment = (iso: string) => new Date(iso).toLocaleString(english, { dateStyle: "full", timeStyle: "short", hourCycle, timeZone: zone() });
 
+// "Sunday 27 December", or "Sunday, December 27".
+export const formatDay = (d: Date) => d.toLocaleDateString(english, { weekday: "long", day: "numeric", month: "long", timeZone: zone() });
+
 // "demo.ArticlePage" -> "Article page"; "root.RootPage" -> "Root page".
 export function humanizeContentType(contentType: string): string {
   if (!contentType) return "";
