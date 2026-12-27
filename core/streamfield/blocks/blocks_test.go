@@ -417,6 +417,14 @@ func TestChooserBlocks(t *testing.T) {
 	if err := wrongType.Validate(); err == nil {
 		t.Error("snippet type outside the registered table should be invalid")
 	}
+	var renderedType string
+	typeCtx := streamfield.WithResolvers(ctx, streamfield.Resolvers{Snippet: func(_ context.Context, typ string, _ uint) (template.HTML, error) {
+		renderedType = typ
+		return template.HTML(`<span>Author</span>`), nil
+	}})
+	if _, err := wrongType.RenderPublic(typeCtx); err != nil || renderedType != "author_snippets" {
+		t.Errorf("a stored snippet_type chose the renderer: %q, %v", renderedType, err)
+	}
 
 	for _, empty := range []string{`{}`, `{"snippet_type":"","snippet_id":0}`, `{"snippet_type":"author_snippets","snippet_id":0}`} {
 		none, _ := streamfield.LookupBlock("snippet_ref.author")
@@ -453,6 +461,22 @@ func TestEmbedBlock(t *testing.T) {
 	bad := blocks.EmbedBlock{URL: "notaurl"}
 	if err := bad.Validate(); err == nil {
 		t.Error("invalid embed URL should fail")
+	}
+}
+
+func TestAStoredUnsafeURLIsRenderedAsText(t *testing.T) {
+	setup(t)
+	for _, b := range []streamfield.Block{
+		blocks.URLBlock{Value: "javascript:alert(1)"},
+		blocks.EmbedBlock{URL: "javascript:alert(1)"},
+	} {
+		out, err := b.RenderPublic(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(out), "<a") || strings.Contains(string(out), "href=") {
+			t.Errorf("%T turned an invalid stored URL into a link: %s", b, out)
+		}
 	}
 }
 

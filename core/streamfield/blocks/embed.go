@@ -53,6 +53,9 @@ func (b EmbedBlock) Player() string {
 }
 
 func (b EmbedBlock) RenderPublic(_ context.Context) (template.HTML, error) {
+	if !validURL(b.URL) {
+		return template.HTML(html.EscapeString(b.URL)), nil
+	}
 	if src := b.Player(); src != "" {
 		return template.HTML(fmt.Sprintf(
 			`<iframe class="embed" src="%s" width="560" height="315" frameborder="0" allowfullscreen></iframe>`,

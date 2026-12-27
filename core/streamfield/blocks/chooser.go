@@ -401,7 +401,9 @@ func (c *snippetRefInstance) RenderPublic(ctx context.Context) (template.HTML, e
 	if renderer == nil {
 		return "", errors.New("snippet ref requires a snippet renderer in the render context")
 	}
-	return renderer(ctx, c.SnippetType, c.SnippetID)
+	// Render from the table the block was registered with, as TemplateData and References
+	// do; a stored snippet_type does not get to choose another registered snippet kind.
+	return renderer(ctx, c.Table, c.SnippetID)
 }
 
 func (c *snippetRefInstance) TemplateData(ctx context.Context) (any, error) {
