@@ -109,7 +109,7 @@ func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
 	}
 	inst := reg.New()
 	var vals map[string]string
-	if !readJSON(w, r, &vals) {
+	if !s.readJSON(w, r, &vals) {
 		return
 	}
 	formfield.SetDefaults(inst, reg.Defaults())
@@ -191,7 +191,7 @@ func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var vals map[string]string
-	if !readJSON(w, r, &vals) {
+	if !s.readJSON(w, r, &vals) {
 		return
 	}
 	err := bindForm(inst, vals, nil, false)

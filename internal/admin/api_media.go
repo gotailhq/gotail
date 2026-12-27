@@ -213,7 +213,7 @@ func (s *Server) apiMediaUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in map[string]string
-	if !readJSON(w, r, &in) {
+	if !s.readJSON(w, r, &in) {
 		return
 	}
 	img := m.Base()

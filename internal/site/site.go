@@ -26,6 +26,7 @@ import (
 	"gotail.org/core/page"
 	"gotail.org/core/redirect"
 	"gotail.org/core/streamfield"
+	"gotail.org/internal/sameorigin"
 )
 
 // Options is what the public site works with. Only the first three have to be set.
@@ -133,7 +134,7 @@ func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodPost {
-		if err := fromSameSite(asked, site); err != nil {
+		if err := sameorigin.Check(asked, site.Origin); err != nil {
 			h.Logger.Warn("gotail: site: a form was refused", "path", asked.URL.Path, "origin", asked.Header.Get("Origin"), "error", err)
 			http.Error(w, "This form was sent from another site.", http.StatusForbidden)
 			return
@@ -226,16 +227,6 @@ func writePage(w http.ResponseWriter, status int, body []byte, who Audience) {
 		w.Header().Add("Vary", "Cookie")
 	}
 	writeBody(w, status, "text/html; charset=utf-8", body)
-}
-
-var sameOrigin http.CrossOriginProtection
-
-// fromSameSite refuses the forms of other sites, also behind a proxy that changes the host.
-func fromSameSite(r *http.Request, site page.SiteTree) error {
-	if origin := r.Header.Get("Origin"); origin != "" && strings.HasPrefix(site.Origin+"/", origin+"/") {
-		return nil
-	}
-	return sameOrigin.Check(r)
 }
 
 func (h *Handler) serveRedirect(w http.ResponseWriter, r *http.Request, siteID uint) bool {

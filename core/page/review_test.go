@@ -53,6 +53,10 @@ func TestReviewOfAPage(t *testing.T) {
 	refused(s.SendBack(ctx, p, reviewer, "No"), "not waiting")
 	refused(s.Withdraw(ctx, p, author), "not waiting")
 	accepted(s.Submit(ctx, p, author, " Please look "))
+	refused(s.Withdraw(ctx, p, other), "asked for the review")
+	if got := state(); got != "waiting, live false" {
+		t.Errorf("another account's withdrawal changed the request: %s", got)
+	}
 	refused(s.Submit(ctx, p, other, ""), "waiting for a review already")
 	refused(s.Approve(ctx, p, author), "Somebody else has to approve")
 	if got := state(); got != "waiting, live false" {

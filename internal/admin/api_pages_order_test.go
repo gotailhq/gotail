@@ -28,6 +28,9 @@ func TestPagesGetAnOrderOfTheirOwn(t *testing.T) {
 		ids[title] = createPage(t, env, home, title, strings.ToLower(title))
 	}
 	ids["Below"] = createPage(t, env, ids["A"], "Below", "below")
+	for _, title := range []string{"A", "C"} { // an editor may also move what is published
+		ask(t, env, "POST", fmt.Sprintf("/admin/api/pages/%d/publish", ids[title]), nil)
+	}
 	put := func(session, title string, body any) (int, string) {
 		t.Helper()
 		w, out := doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/pages/%d/position", ids[title]), session, body)

@@ -24,6 +24,7 @@ type H = map[string]any
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	if v == nil {
 		return
@@ -35,8 +36,9 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 // readJSON reads a JSON request body into v, or answers with an error. The Content-Type has
-// to be JSON, which a cross-site page cannot send without a CORS preflight.
-func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+// to be JSON, which a cross-site page cannot send without a CORS preflight. After the body
+// has arrived the caller's session and permissions are checked again (see recheckRequest).
+func (s *Server) readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	limit := int64(16 << 20)
 	if currentSession(r) == nil {
 		limit = 64 << 10
@@ -56,7 +58,10 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	case err != nil:
 		apiError(w, http.StatusBadRequest, "invalid JSON body")
 	}
-	return err == nil
+	if err != nil {
+		return false
+	}
+	return s.recheckRequest(w, r)
 }
 
 // withoutNUL drops NUL, which PostgreSQL cannot store, from a JSON text but keeps "\\u0000".
@@ -82,6 +87,10 @@ func (s *Server) uploadedFile(w http.ResponseWriter, r *http.Request) (file mult
 		return nil, "", "", false
 	case err != nil:
 		apiError(w, http.StatusBadRequest, "No file uploaded.")
+		return nil, "", "", false
+	}
+	if !s.recheckRequest(w, r) {
+		_ = file.Close()
 		return nil, "", "", false
 	}
 	return file, cmp.Or(strings.TrimSpace(r.PostFormValue("title")), header.Filename), header.Filename, true

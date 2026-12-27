@@ -273,3 +273,15 @@ func TestDeletingAPageTogetherWithOneBelowIt(t *testing.T) {
 		t.Errorf("the audit log lacks the page below: %s", log)
 	}
 }
+
+func TestABulkActionIsBounded(t *testing.T) {
+	env := newEnv(t)
+	ids := make([]uint, 201)
+	for i := range ids {
+		ids[i] = uint(i + 1)
+	}
+	code, _, out := bulk(t, env, env.admin, "publish", ids, nil)
+	if code != http.StatusBadRequest || !strings.Contains(fmt.Sprint(out["error"]), "at most 200") {
+		t.Errorf("a bulk action on 201 pages: %d %v, want 400 and a limit", code, out)
+	}
+}

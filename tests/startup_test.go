@@ -557,7 +557,8 @@ func TestARouterInFront(t *testing.T) {
 		if string(body) != want {
 			t.Errorf("%s: %d %q, want %q", path, res.StatusCode, body, want)
 		}
-		if isPreview := strings.Contains(path, "token="); isPreview != (res.Header.Get("Cache-Control") == "no-store") {
+		wantNoStore := strings.Contains(path, "token=") || strings.HasPrefix(path, "/admin/")
+		if wantNoStore != (res.Header.Get("Cache-Control") == "no-store") {
 			t.Errorf("%s has the headers %v", path, res.Header)
 		}
 		// The admin may be open at another address than BaseURL, where such a route is.

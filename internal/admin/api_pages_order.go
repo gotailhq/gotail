@@ -14,7 +14,7 @@ func (s *Server) apiPagePosition(w http.ResponseWriter, r *http.Request) {
 		Index *int `json:"index"`
 		After uint `json:"after"`
 	}
-	if !readJSON(w, r, &in) {
+	if !s.readJSON(w, r, &in) {
 		return
 	}
 	if in.Index == nil {

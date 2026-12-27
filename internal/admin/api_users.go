@@ -12,6 +12,7 @@ import (
 	"gotail.org/core/auth"
 	"gotail.org/core/hooks"
 	"gotail.org/core/rbac"
+	"gotail.org/internal/rowlock"
 )
 
 type userRow struct {
@@ -203,8 +204,12 @@ func (s *Server) apiUserNewForm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiUserNew(w http.ResponseWriter, r *http.Request) {
+	var in map[string]string
+	if !s.readJSON(w, r, &in) {
+		return
+	}
 	u := auth.NewUser()
-	if s.saveAccount(w, r, u) {
+	if s.saveAccount(w, r, u, in) {
 		auditObject(r, "account", u.Base().ID, u.Base().Email)
 		writeJSON(w, http.StatusCreated, H{"id": u.Base().ID})
 	}
@@ -231,7 +236,11 @@ func (s *Server) apiUserGet(w http.ResponseWriter, r *http.Request) {
 
 // apiUserUpdate saves an account. Without user:manage only your own profile is editable.
 func (s *Server) apiUserUpdate(w http.ResponseWriter, r *http.Request) {
-	u, ok := s.loadUser(w, r)
+	var in map[string]string
+	if !s.readJSON(w, r, &in) {
+		return
+	}
+	u, ok := s.loadUser(w, r) // after the form, which can take long to arrive
 	if !ok {
 		return
 	}
@@ -239,20 +248,16 @@ func (s *Server) apiUserUpdate(w http.ResponseWriter, r *http.Request) {
 		s.refuseEdit(w, r)
 		return
 	}
-	if s.saveAccount(w, r, u) {
+	if s.saveAccount(w, r, u, in) {
 		writeJSON(w, http.StatusOK, H{"user": userRowOf(u.Base(), s.roleLabels())})
 	}
 }
 
 // saveAccount puts the submitted form into u and stores it, or answers with the reason why
 // not. A value that was not sent stays as it is, and so does a blank password.
-func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.UserModel) bool {
+func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.UserModel, in map[string]string) bool {
 	refuse := func(status int, field, reason string) bool {
 		apiFieldError(w, status, reason, field)
-		return false
-	}
-	var in map[string]string
-	if !readJSON(w, r, &in) {
 		return false
 	}
 	text := func(key, current string) string {
@@ -268,7 +273,7 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 		return current
 	}
 
-	ctx, b := r.Context(), u.Base()
+	ctx, b, before := r.Context(), u.Base(), *u.Base()
 	creating, self := b.ID == 0, s.isSelf(r, b.ID)
 	email, password := auth.NormalizeEmail(text("email", b.Email)), in["password"]
 	zone := b.TimeZone
@@ -300,8 +305,6 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 		return refuse(http.StatusBadRequest, "is_active", "You cannot deactivate your own account.")
 	case self && role != b.Role:
 		return refuse(http.StatusBadRequest, "role", "You cannot change your own group — ask another account manager to do it.")
-	case !(superuser && active) && s.isLastActiveSuperuser(ctx, u):
-		return refuse(http.StatusBadRequest, "is_superuser", "At least one active superuser must remain.")
 	}
 	if role != b.Role && !s.mayAssign(w, r, role) {
 		return false
@@ -328,13 +331,13 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 		s.saveError(w, r, err)
 		return false
 	}
-	store := s.users.Save
+	var err error
 	if creating {
-		store = func(ctx context.Context, u auth.UserModel) error {
-			return keepZeros(s.DB.WithContext(ctx), u, func() error { return s.users.Create(ctx, u) })
-		}
+		err = keepZeros(s.DB.WithContext(ctx), u, func() error { return s.users.Create(ctx, u) })
+	} else {
+		err = s.changeAccount(r, before, func(users *auth.UserStore) error { return users.Save(ctx, u) })
 	}
-	if err := store(ctx, u); err != nil {
+	if err != nil {
 		s.saveError(w, r, err)
 		return false
 	}
@@ -348,6 +351,36 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 		s.Sessions.UpdateAuthKey(currentSession(r).Token, b.ID)
 	}
 	return true
+}
+
+// changeAccount lets change save or delete an account that the request has read as before. It locks
+// the account and that of the caller, and what both may do must still be the same. So a slow save
+// brings back neither an old password nor a deleted account, and two superusers cannot deactivate
+// each other: one of them is always left.
+func (s *Server) changeAccount(r *http.Request, before auth.User, change func(users *auth.UserStore) error) error {
+	ctx, caller := r.Context(), currentSession(r)
+	// Both in the order of their ids, or two requests could wait for each other.
+	both := func(tx *gorm.DB) *gorm.DB {
+		return tx.Model(auth.NewUser()).Where("id IN ?", []uint{before.ID, caller.UserID}).Order("id")
+	}
+	return rowlock.Transaction(s.DB.WithContext(ctx), both, "id", func(tx *gorm.DB) error {
+		asks, err := s.Sessions.GetIn(tx, caller.Token)
+		if err != nil {
+			return err
+		}
+		users := auth.NewUserStore(tx)
+		u, err := users.ByID(ctx, before.ID)
+		if err != nil {
+			return err
+		}
+		now := u.Base()
+		isSame := asks.Superuser == caller.Superuser && asks.Role == caller.Role && now.PasswordHash == before.PasswordHash &&
+			now.IsActive == before.IsActive && now.IsSuperuser == before.IsSuperuser && now.Role == before.Role
+		if !isSame {
+			return errOutdated
+		}
+		return change(users)
+	})
 }
 
 func (s *Server) apiUserDelete(w http.ResponseWriter, r *http.Request) {
@@ -364,11 +397,7 @@ func (s *Server) apiUserDelete(w http.ResponseWriter, r *http.Request) {
 		s.refuseEdit(w, r)
 		return
 	}
-	if s.isLastActiveSuperuser(r.Context(), u) {
-		apiError(w, http.StatusBadRequest, "At least one active superuser must remain.")
-		return
-	}
-	if err := s.users.Delete(r.Context(), b.ID); err != nil {
+	if err := s.changeAccount(r, *b, func(users *auth.UserStore) error { return users.Delete(r.Context(), b.ID) }); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -415,14 +444,4 @@ func (s *Server) mayAssign(w http.ResponseWriter, r *http.Request, name string) 
 		return false
 	}
 	return true
-}
-
-// isLastActiveSuperuser reports whether u is the only active superuser left.
-func (s *Server) isLastActiveSuperuser(ctx context.Context, u auth.UserModel) bool {
-	b := u.Base()
-	if !b.IsSuperuser || !b.IsActive {
-		return false
-	}
-	others, err := s.users.Count(ctx, "is_superuser = ? AND is_active = ? AND id <> ?", true, true, b.ID)
-	return err != nil || others == 0
 }

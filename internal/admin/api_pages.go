@@ -65,7 +65,7 @@ func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 		Title       string `json:"title"`
 		Slug        string `json:"slug"`
 	}
-	if !readJSON(w, r, &in) {
+	if !s.readJSON(w, r, &in) {
 		return
 	}
 	in.Title = strings.TrimSpace(in.Title)
@@ -149,7 +149,7 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var vals map[string]string
-	if !readJSON(w, r, &vals) {
+	if !s.readJSON(w, r, &vals) {
 		return
 	}
 	b := obj.GetBasePage()

@@ -2,8 +2,8 @@ package admin
 
 import (
 	"context"
+	"fmt"
 	"net/http"
-	"slices"
 
 	"gotail.org/core/audit"
 	"gotail.org/core/page"
@@ -17,6 +17,9 @@ type bulkPageIn struct {
 	IDs    []uint `json:"ids"`
 	Parent uint   `json:"parent"`
 }
+
+// maxBulkPages keeps one request's loop, audit writes and database lookups bounded.
+const maxBulkPages = 200
 
 // bulkPageResult is one page's outcome. A refusal does not stop the others.
 type bulkPageResult struct {
@@ -54,7 +57,11 @@ var bulkPageActions = map[string]struct {
 // apiPagesBulk applies one action to several pages.
 func (s *Server) apiPagesBulk(w http.ResponseWriter, r *http.Request) {
 	var in bulkPageIn
-	if !readJSON(w, r, &in) {
+	if !s.readJSON(w, r, &in) {
+		return
+	}
+	if len(in.IDs) > maxBulkPages {
+		apiError(w, http.StatusBadRequest, fmt.Sprintf("A bulk action can touch at most %d pages.", maxBulkPages))
 		return
 	}
 	action, ok := bulkPageActions[in.Action]
@@ -93,11 +100,13 @@ func (s *Server) apiPagesBulk(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	results := make([]bulkPageResult, 0, len(in.IDs))
+	seen := make(map[uint]bool, len(in.IDs))
 	// Each page is loaded when its turn comes: moving a parent changes the paths below it.
-	for i, id := range in.IDs {
-		if id == 0 || slices.Contains(in.IDs[:i], id) {
+	for _, id := range in.IDs {
+		if id == 0 || seen[id] {
 			continue
 		}
+		seen[id] = true
 		result := bulkPageResult{ID: id}
 		base, obj, err := s.findPage(r.Context(), id)
 		if p, was := before[id]; was && notFound(err) {

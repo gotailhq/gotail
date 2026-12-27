@@ -62,7 +62,7 @@ func (s *Server) apiPageSubmit(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Note string `json:"note"`
 	}
-	if !readJSON(w, r, &in) {
+	if !s.readJSON(w, r, &in) {
 		return
 	}
 	s.reviewAction(w, r, func(ctx context.Context, obj page.PageInterface) error {
@@ -83,7 +83,7 @@ func (s *Server) apiPageSendBack(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Comment string `json:"comment"`
 	}
-	if !readJSON(w, r, &in) {
+	if !s.readJSON(w, r, &in) {
 		return
 	}
 	s.reviewAction(w, r, func(ctx context.Context, obj page.PageInterface) error {
@@ -94,7 +94,7 @@ func (s *Server) apiPageSendBack(w http.ResponseWriter, r *http.Request) {
 // apiPageApprove publishes a waiting page. The version that the reviewer has seen is required.
 func (s *Server) apiPageApprove(w http.ResponseWriter, r *http.Request) {
 	s.reviewAction(w, r, func(ctx context.Context, obj page.PageInterface) error {
-		if !r.URL.Query().Has("version") {
+		if r.URL.Query().Get("version") == "" {
 			return refusal.New("Say which version you have looked at.")
 		}
 		if err := checkPublishable(obj); err != nil {

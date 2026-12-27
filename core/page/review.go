@@ -73,8 +73,21 @@ func (s *Store) Submit(ctx context.Context, p PageInterface, by uint, note strin
 
 // Withdraw takes the page out of the review again.
 func (s *Store) Withdraw(ctx context.Context, p PageInterface, by uint) error {
-	_, err := s.decide(ctx, p, ReviewWithdrawn, by, "", nil)
-	return err
+	base := p.GetBasePage()
+	return s.changePage(ctx, base.ID, nil, func(tx *gorm.DB, _ *BasePage) error {
+		var found []Review
+		if err := reviewsOf(tx, base.ID, ReviewWaiting).Limit(1).Find(&found).Error; err != nil {
+			return err
+		}
+		if len(found) == 0 {
+			return errNotWaiting
+		}
+		if found[0].SubmittedBy != by {
+			return refusal.New("Only the account that asked for the review can withdraw it.")
+		}
+		_, err := decideReview(tx, base.ID, ReviewWithdrawn, by, "")
+		return err
+	})
 }
 
 // SendBack returns a waiting page to its author, with what has to change.

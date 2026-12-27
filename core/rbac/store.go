@@ -278,9 +278,15 @@ func (s *Store) UpdateRole(name string, role Role, perms []Perm) error {
 				Update("role_name", newName).Error; err != nil {
 				return fmt.Errorf("rbac: renaming role permissions: %w", err)
 			}
-			// Accounts follow the rename: the role column stores the name.
-			if err := tx.Table(auth.UserTable()).Where("role = ?", existing.Name).
-				Update("role", newName).Error; err != nil {
+			// Accounts follow the rename: the role column stores the name. They are locked in the
+			// order in which saving one locks them, or the two could wait for each other.
+			members := tx.Table(auth.UserTable()).Where("role = ?", existing.Name).Session(&gorm.Session{})
+			var ids []uint
+			err := members.Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).Order("id").Pluck("id", &ids).Error
+			if err == nil {
+				err = members.Update("role", newName).Error
+			}
+			if err != nil {
 				return fmt.Errorf("rbac: moving users to role %q: %w", newName, err)
 			}
 		}

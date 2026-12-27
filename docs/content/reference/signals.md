@@ -19,7 +19,7 @@ A signal runs your own code when something happens to your content: a page goes 
 
 `hooks.BeforeSave(fn, models...)`
 
-Before a page, a snippet, a setting, a picture, a document or an account is written. An error refuses it, and the editor reads your message.
+Before a page, a snippet, a setting, a picture, a document or an account is written. What your code changes in it is saved as well. An error refuses it, and the editor reads your message.
 
 ### AfterSave
 

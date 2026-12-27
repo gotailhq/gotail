@@ -418,6 +418,45 @@ func TestAGroupWithoutItsViewPermission(t *testing.T) {
 	}
 }
 
+// An unregistered key has no permission of its own, but its object's view permission is
+// registered. Adding views before unknown keys are dropped used to let a settings editor
+// grant themselves page:view, user:view and audit:view this way.
+func TestUnknownPermissionKeysDoNotGrantTheirView(t *testing.T) {
+	env := newEnv(t)
+	w, out := doJSON(t, env, "POST", "/admin/api/roles", env.admin, map[string]any{
+		"name": "settings-only", "display_name": "Settings only",
+		"permissions": []string{
+			rbac.PermAdminAccess.Key(), rbac.PermSettingsView.Key(), rbac.PermSettingsEdit.Key(),
+		},
+	})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create settings-only group: %d %v", w.Code, out)
+	}
+	w, out = doJSON(t, env, "POST", "/admin/api/users", env.admin, map[string]string{
+		"email": "settings@test.dev", "password": "pw-settings-1", "role": "settings-only", "is_active": "1",
+	})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create settings account: %d %v", w.Code, out)
+	}
+	tok := signIn(t, env, "settings@test.dev", "pw-settings-1")
+
+	w, out = doJSON(t, env, "PUT", "/admin/api/roles/settings-only", tok, map[string]any{
+		"name": "settings-only", "display_name": "Settings only",
+		"permissions": []string{
+			rbac.PermAdminAccess.Key(), rbac.PermSettingsView.Key(), rbac.PermSettingsEdit.Key(),
+			"page:bogus", "user:bogus", "audit:bogus",
+		},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("saving the group with unknown keys: %d %v", w.Code, out)
+	}
+	for _, path := range []string{"/admin/api/pages", "/admin/api/users", "/admin/api/audit"} {
+		if w, _ := doJSON(t, env, "GET", path, tok, nil); w.Code != http.StatusForbidden {
+			t.Errorf("GET %s after the save = %d, want 403", path, w.Code)
+		}
+	}
+}
+
 func TestWrongIdentifiersOfGroups(t *testing.T) {
 	env := newEnv(t)
 	for _, name := range []string{"", "2nd-line", "new", "editor", strings.Repeat("a", 51)} {

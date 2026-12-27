@@ -113,7 +113,7 @@ func (s *Server) apiSettingSave(w http.ResponseWriter, r *http.Request) {
 	}
 	auditObject(r, "settings", 0, reg.Proto.DisplayName())
 	var vals map[string]string
-	if !readJSON(w, r, &vals) {
+	if !s.readJSON(w, r, &vals) {
 		return
 	}
 	ctx := r.Context()

@@ -35,6 +35,13 @@ func TestDatabaseThatIsAwayForAMoment(t *testing.T) {
 				t.Errorf("%s without %s: %d %v", request, table, w.Code, out)
 			}
 		}
+		rename("away", table)
+		release, done := startStaleRequest(t, env, "PUT", "/admin/api/settings/test_site_settings", env.admin, "{}")
+		rename(table, "away")
+		release()
+		if code := <-done; code != http.StatusServiceUnavailable {
+			t.Errorf("a form that is half here without %s: %d", table, code)
+		}
 		if !strings.Contains(log.String(), table) {
 			t.Errorf("the log does not say what is wrong: %s", &log)
 		}

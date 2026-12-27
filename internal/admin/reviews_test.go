@@ -92,6 +92,7 @@ func TestReviewWorkflow(t *testing.T) {
 	}
 	newer := save(editor, "Third") // while it waits
 	refused(moderator, "POST", path+"/approve", nil, http.StatusBadRequest, "which version")
+	refused(moderator, "POST", path+"/approve?version=", nil, http.StatusBadRequest, "which version")
 	refused(moderator, "POST", path+"/approve?version="+seen, nil, http.StatusPreconditionFailed, "has changed since you opened it")
 	refused(moderator, "POST", path+"/send-back?version="+seen, map[string]string{"comment": "No"}, http.StatusPreconditionFailed, "has changed since you opened it")
 	ok(moderator, "POST", path+"/approve?version="+newer, nil)

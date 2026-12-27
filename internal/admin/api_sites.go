@@ -167,7 +167,7 @@ func (s *Server) siteFromBody(w http.ResponseWriter, r *http.Request, stored pag
 		RootPage      string  `json:"root_page"`
 		IsDefaultSite *string `json:"is_default_site"`
 	}
-	if !readJSON(w, r, &in) {
+	if !s.readJSON(w, r, &in) {
 		return page.Site{}, false
 	}
 	host := strings.TrimSpace(in.Hostname)

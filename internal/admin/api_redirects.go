@@ -188,7 +188,7 @@ func (s *Server) loadRedirect(w http.ResponseWriter, r *http.Request) (*redirect
 // apiRedirectCreate stores a redirect from raw form values.
 func (s *Server) apiRedirectCreate(w http.ResponseWriter, r *http.Request) {
 	var vals map[string]string
-	if !readJSON(w, r, &vals) {
+	if !s.readJSON(w, r, &vals) {
 		return
 	}
 	siteID := parseID(vals["site"])
@@ -216,7 +216,7 @@ func (s *Server) apiRedirectUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var vals map[string]string
-	if !readJSON(w, r, &vals) {
+	if !s.readJSON(w, r, &vals) {
 		return
 	}
 	rd, ok := redirectFromValues(w, vals)

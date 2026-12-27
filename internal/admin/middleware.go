@@ -2,7 +2,6 @@ package admin
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -12,6 +11,7 @@ import (
 	"gotail.org/core/audit"
 	"gotail.org/core/auth"
 	"gotail.org/core/rbac"
+	"gotail.org/internal/sameorigin"
 )
 
 // currentSession returns the authenticated session on the request, or nil.
@@ -19,12 +19,40 @@ func currentSession(r *http.Request) *auth.Session {
 	return auth.SessionFrom(r.Context())
 }
 
+// routePermsKey carries the permissions that guarded checked before the handler could
+// read its body, so they can be checked again once the body has arrived.
+type routePermsKey struct{}
+
 // guarded lets h answer accounts that hold all of perms, and records what they change.
 func (s *Server) guarded(h http.Handler, perms ...rbac.Perm) http.Handler {
 	for _, perm := range slices.Backward(perms) {
 		h = s.requirePerm(perm, h)
 	}
-	return s.requireSession(s.audited(h)) // the audit log needs the session
+	inner := s.sameOrigin(s.requireSession(s.audited(h))) // the audit log needs the session
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		inner.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), routePermsKey{}, perms)))
+	})
+}
+
+// sameOrigin refuses state-changing browser requests from another origin. The session
+// cookie is SameSite=Lax, which keeps it from a cross-site form but not from a page on a
+// sibling subdomain (a "same-site" origin). Non-browser clients do not say where they come
+// from, and are allowed.
+func (s *Server) sameOrigin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		err := sameorigin.Check(r, s.Pages.BaseURL())
+		if err != nil {
+			site, _ := s.Pages.SiteForHost(r.Context(), r.Host) // one of several has its own address
+			err = sameorigin.Check(r, site.Origin)
+		}
+		if err != nil {
+			s.Logger.Warn("gotail admin: a request from another site was refused", "path", r.URL.Path, "origin", r.Header.Get("Origin"), "host", r.Host,
+				"hint", "if the origin is the address of your admin, set Config.BaseURL to it")
+			apiError(w, http.StatusForbidden, "This request was sent from another site.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // requireSession puts the session on the context, or answers 401 without a valid one.
@@ -36,12 +64,8 @@ func (s *Server) requireSession(next http.Handler) http.Handler {
 			return
 		}
 		sess, err := s.Sessions.Get(cookie.Value)
-		if errors.Is(err, auth.ErrNoSession) {
-			apiError(w, http.StatusUnauthorized, "authentication required")
-			return
-		}
 		if err != nil {
-			s.unavailable(w, r, err)
+			s.noSession(w, r, err)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(auth.WithSession(r.Context(), sess)))
@@ -52,6 +76,32 @@ func (s *Server) requireSession(next http.Handler) http.Handler {
 func (s *Server) can(r *http.Request, perm rbac.Perm) bool {
 	sess := currentSession(r)
 	return sess != nil && (sess.Superuser || s.Enforcer.HasPerm(sess.Role, perm))
+}
+
+// recheckRequest runs after a request body has been read. The caller may have been
+// deactivated, demoted or had a permission removed while the body was arriving: its
+// session is checked again, the request gets the current role, and the route's
+// permissions are checked again. Responses are written here.
+func (s *Server) recheckRequest(w http.ResponseWriter, r *http.Request) bool {
+	sess := currentSession(r)
+	if sess == nil {
+		return true // sign-in and setup have no session yet
+	}
+	fresh, err := s.Sessions.GetIn(s.DB.WithContext(r.Context()), sess.Token)
+	if err != nil {
+		s.noSession(w, r, err)
+		return false
+	}
+	*r = *r.WithContext(auth.WithSession(r.Context(), fresh))
+	perms, _ := r.Context().Value(routePermsKey{}).([]rbac.Perm)
+	s.roles.WatchPolicies(r.Context())
+	for _, perm := range perms {
+		if !s.can(r, perm) {
+			s.refusePerm(w, r, perm)
+			return false
+		}
+	}
+	return true
 }
 
 // beyondCaller returns the permissions that the caller does not hold and so may not grant.

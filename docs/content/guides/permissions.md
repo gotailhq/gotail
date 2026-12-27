@@ -36,7 +36,7 @@ A **superuser** is outside of all this and may do everything. Your first account
 | `page:publish` | Publish without a review, now or at a set time |
 | `page:unpublish` | Take pages offline |
 | `page:delete` | Delete pages; those that are online only together with `page:unpublish` |
-| `page:move` | Change the order of pages, and move them in the tree; those that are online move only together with `page:publish` |
+| `page:move` | Change the order of pages, and move them to another section; those that are online move there only together with `page:publish` |
 | `page:approve` | Approve what waits for a review |
 | `page:reject` | Send it back |
 | `snippet:view`, `snippet:create`, `snippet:edit`, `snippet:delete` | The same for snippets |

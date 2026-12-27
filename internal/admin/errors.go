@@ -7,6 +7,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"gotail.org/core/auth"
 	"gotail.org/core/hooks"
 	"gotail.org/core/page"
 	"gotail.org/internal/refusal"
@@ -27,6 +28,15 @@ const serverFailure = "Something went wrong on the server. Its log has the detai
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, doing string, err error) {
 	s.logFailure(r, doing, err)
 	apiError(w, http.StatusInternalServerError, serverFailure)
+}
+
+// noSession answers when a session has ended, or cannot be read.
+func (s *Server) noSession(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, auth.ErrNoSession) {
+		apiError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	s.unavailable(w, r, err)
 }
 
 func (s *Server) unavailable(w http.ResponseWriter, r *http.Request, err error) {
@@ -75,6 +85,8 @@ func reasonOf(err error) (status int, text string, fields []string) {
 		return http.StatusConflict, refused.Error(), refused.Fields
 	case errors.As(err, &refused):
 		return http.StatusBadRequest, refused.Error(), refused.Fields
+	case errors.Is(err, auth.ErrNoSession):
+		return http.StatusUnauthorized, "authentication required", nil
 	case errors.Is(err, errOutdated):
 		return http.StatusPreconditionFailed, "This has changed since you opened it. Please look at it again.", nil
 	case errors.Is(err, page.ErrUnknownType):

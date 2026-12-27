@@ -234,7 +234,7 @@ func (s *Server) apiTrashRestore(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Parent *uint `json:"parent"`
 	}
-	if !readJSON(w, r, &in) {
+	if !s.readJSON(w, r, &in) {
 		return
 	}
 	ctx, id := r.Context(), idValue(&e.ObjectID)
@@ -365,7 +365,7 @@ func (s *Server) apiTrashEmpty(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Newest uint `json:"newest"`
 	}
-	if !readJSON(w, r, &in) {
+	if !s.readJSON(w, r, &in) {
 		return
 	}
 	n, err := s.emptyTrash(r.Context(), func(q *gorm.DB) *gorm.DB {

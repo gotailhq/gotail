@@ -37,7 +37,7 @@ func (s *Server) apiPagePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var vals map[string]string
-	if !readJSON(w, r, &vals) {
+	if !s.readJSON(w, r, &vals) {
 		return
 	}
 	ctx, base := r.Context(), obj.GetBasePage()

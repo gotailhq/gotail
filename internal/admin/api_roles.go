@@ -180,15 +180,19 @@ type roleInput struct {
 }
 
 func (s *Server) apiRoleCreate(w http.ResponseWriter, r *http.Request) {
-	in, ok := bindRoleInput(w, r)
-	if !ok || !s.mayGrant(w, r, rbac.Role{}, in) {
+	in, ok := s.bindRoleInput(w, r)
+	if !ok {
+		return
+	}
+	perms, ok := s.allowedRolePermissions(w, r, rbac.Role{}, in)
+	if !ok {
 		return
 	}
 	if err := s.roles.CreateRole(rbac.Role{
 		Name:        in.Name,
 		DisplayName: in.DisplayName,
 		Description: in.Description,
-	}, rbac.Perms(withViews(in.Permissions))); err != nil {
+	}, perms); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -204,19 +208,25 @@ func (s *Server) apiRoleCreate(w http.ResponseWriter, r *http.Request) {
 // moves the accounts that hold the group along.
 func (s *Server) apiRoleUpdate(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
+	in, ok := s.bindRoleInput(w, r)
+	if !ok {
+		return
+	}
+	// Read the group after the body: another manager may have changed it while the request
+	// was still arriving. Permissions that it no longer has must not be kept "as before".
 	role, ok := s.loadRole(w, r)
 	if !ok {
 		return
 	}
-	in, ok := bindRoleInput(w, r)
-	if !ok || !s.mayGrant(w, r, *role, in) {
+	perms, ok := s.allowedRolePermissions(w, r, *role, in)
+	if !ok {
 		return
 	}
 	if err := s.roles.UpdateRole(name, rbac.Role{
 		Name:        in.Name,
 		DisplayName: in.DisplayName,
 		Description: in.Description,
-	}, rbac.Perms(withViews(in.Permissions))); err != nil {
+	}, perms); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -227,19 +237,23 @@ func (s *Server) apiRoleUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, form)
 }
 
-// mayGrant refuses permissions that neither the group nor the caller holds.
-func (s *Server) mayGrant(w http.ResponseWriter, r *http.Request, role rbac.Role, in roleInput) bool {
+// allowedRolePermissions reads the permissions of the group that would be saved, and refuses
+// ones that neither the group nor the caller holds. A key that is not registered is dropped
+// before its object's view permission is added: otherwise an invented key could ask for a
+// view the caller may not grant.
+func (s *Server) allowedRolePermissions(w http.ResponseWriter, r *http.Request, role rbac.Role, in roleInput) ([]rbac.Perm, bool) {
+	perms := s.rolePermissions(r, role, in.Permissions)
 	var labels []string
-	for _, p := range s.beyondCaller(r, rbac.Perms(in.Permissions)) {
+	for _, p := range s.beyondCaller(r, perms) {
 		if !slices.Contains(role.Permissions, p) {
 			labels = append(labels, rbac.PermissionLabel(p.Key()))
 		}
 	}
 	if len(labels) == 0 {
-		return true
+		return perms, true
 	}
 	apiError(w, http.StatusForbidden, "You can only grant permissions you hold yourself. Not yours: "+strings.Join(labels, ", ")+".")
-	return false
+	return nil, false
 }
 
 func (s *Server) roleFormAfterWrite(w http.ResponseWriter, r *http.Request, name string) (roleForm, bool) {
@@ -298,9 +312,9 @@ func (s *Server) loadRole(w http.ResponseWriter, r *http.Request) (*rbac.Role, b
 	return role, true
 }
 
-func bindRoleInput(w http.ResponseWriter, r *http.Request) (roleInput, bool) {
+func (s *Server) bindRoleInput(w http.ResponseWriter, r *http.Request) (roleInput, bool) {
 	var in roleInput
-	if !readJSON(w, r, &in) {
+	if !s.readJSON(w, r, &in) {
 		return in, false
 	}
 	in.Name = rbac.NormalizeRoleName(in.Name)
@@ -309,13 +323,23 @@ func bindRoleInput(w http.ResponseWriter, r *http.Request) (roleInput, bool) {
 	return in, true
 }
 
-// withViews adds what is needed to get to the rest: "page:view" for "page:edit".
-func withViews(keys []string) []string {
-	for _, key := range keys {
-		object, _ := rbac.SplitPerm(key)
-		if view := object + ":view"; rbac.IsPermission(view) && !slices.Contains(keys, view) {
-			keys = append(keys, view)
+// rolePermissions keeps the known permissions and adds what is needed to get to the rest:
+// "page:view" for "page:edit". A view that the caller does not hold is only kept when the
+// group already has it, so saving a group can never hand out a permission the caller lacks.
+func (s *Server) rolePermissions(r *http.Request, role rbac.Role, keys []string) []rbac.Perm {
+	known := make([]string, 0, len(keys))
+	for _, p := range rbac.Perms(keys) {
+		if rbac.IsPermission(p.Key()) {
+			known = append(known, p.Key())
 		}
 	}
-	return keys
+	for _, key := range known {
+		object, _ := rbac.SplitPerm(key)
+		view := rbac.Perm(object + ":view")
+		if rbac.IsPermission(view.Key()) && !slices.Contains(known, view.Key()) &&
+			(s.can(r, view) || slices.Contains(role.Permissions, view)) {
+			known = append(known, view.Key())
+		}
+	}
+	return rbac.Perms(known)
 }

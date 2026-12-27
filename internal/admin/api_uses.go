@@ -60,7 +60,12 @@ func (s *Server) apiUses(kind string) http.HandlerFunc {
 
 // apiPageUses tells what links to the pages ?ids=, for the question before all of them are deleted.
 func (s *Server) apiPageUses(w http.ResponseWriter, r *http.Request) {
-	s.writeUses(w, r, "page", idsOf(r, "ids")...)
+	ids := idsOf(r, "ids")
+	if len(ids) > 200 {
+		apiError(w, http.StatusBadRequest, "At most 200 pages can be asked about at once.")
+		return
+	}
+	s.writeUses(w, r, "page", ids...)
 }
 
 func (s *Server) writeUses(w http.ResponseWriter, r *http.Request, kind string, ids ...uint) {

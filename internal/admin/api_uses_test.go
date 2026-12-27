@@ -105,3 +105,12 @@ func TestPagesTellWhatLinksToThem(t *testing.T) {
 		}
 	}
 }
+
+func TestPageUsesAreBounded(t *testing.T) {
+	env := newEnv(t)
+	ids := strings.TrimSuffix(strings.Repeat("1,", 201), ",")
+	w, out := doJSON(t, env, "GET", "/admin/api/pages/uses?ids="+ids, env.admin, nil)
+	if w.Code != http.StatusBadRequest || !strings.Contains(fmt.Sprint(out["error"]), "At most 200") {
+		t.Errorf("a uses query for 201 pages: %d %v, want 400 and a limit", w.Code, out)
+	}
+}

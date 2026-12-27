@@ -142,40 +142,53 @@ var ErrNoSession = errors.New("auth: no such session")
 // every time, so that a new password, a deactivation or another group takes effect at
 // once. Any error means that the request must not go on.
 func (s *Store) Get(token string) (*Session, error) {
-	var row sessionRow
-	err := lookup.First(s.db.Where("token_hash = ?", tokenHash(token)), &row)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, ErrNoSession
+	sess, row, err := s.read(s.db, token)
+	if errors.Is(err, ErrNoSession) && row.TokenHash != "" { // it has ended
+		s.db.Where("token_hash = ?", row.TokenHash).Delete(&sessionRow{})
 	}
 	if err != nil {
-		return nil, fmt.Errorf("auth: reading the session: %w", err)
+		return nil, err
 	}
-	user, err := s.users.ByID(context.Background(), row.UserID)
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, fmt.Errorf("auth: reading the account: %w", err)
-	}
-	now := time.Now()
-	if err != nil || !row.ExpiresAt.After(now) || !user.Base().IsActive || !hmac.Equal([]byte(row.AuthKey), []byte(s.authKey(user))) {
-		s.db.Where("token_hash = ?", row.TokenHash).Delete(&sessionRow{})
-		return nil, ErrNoSession
-	}
-	base := user.Base()
-
-	sess := &Session{
-		UserID:    base.ID,
-		Email:     base.Email,
-		Superuser: base.IsSuperuser,
-		Role:      base.Role,
-		ExpiresAt: row.ExpiresAt,
-		Token:     token,
-	}
-	if extended := now.Add(s.lifetime(row.Remembered)); extended.Sub(row.ExpiresAt) >= touchInterval {
+	if extended := time.Now().Add(s.lifetime(row.Remembered)); extended.Sub(row.ExpiresAt) >= touchInterval {
 		if err := s.db.Model(&sessionRow{}).Where("token_hash = ?", row.TokenHash).
 			Update("expires_at", extended).Error; err == nil {
 			sess.ExpiresAt = extended
 		}
 	}
 	return sess, nil
+}
+
+// GetIn is Get as db sees it, such as a transaction. It only reads.
+func (s *Store) GetIn(db *gorm.DB, token string) (*Session, error) {
+	sess, _, err := s.read(db, token)
+	return sess, err
+}
+
+func (s *Store) read(db *gorm.DB, token string) (*Session, sessionRow, error) {
+	var row sessionRow
+	err := lookup.First(db.Where("token_hash = ?", tokenHash(token)), &row)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, row, ErrNoSession
+	}
+	if err != nil {
+		return nil, row, fmt.Errorf("auth: reading the session: %w", err)
+	}
+	user, err := NewUserStore(db).ByID(context.Background(), row.UserID)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, row, fmt.Errorf("auth: reading the account: %w", err)
+	}
+	if err != nil || !row.ExpiresAt.After(time.Now()) || !user.Base().IsActive || !hmac.Equal([]byte(row.AuthKey), []byte(s.authKey(user))) {
+		return nil, row, ErrNoSession
+	}
+	base := user.Base()
+	return &Session{
+		UserID:    base.ID,
+		Email:     base.Email,
+		Superuser: base.IsSuperuser,
+		Role:      base.Role,
+		ExpiresAt: row.ExpiresAt,
+		Token:     token,
+	}, row, nil
 }
 
 // Destroy ends a session.

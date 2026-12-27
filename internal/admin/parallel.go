@@ -70,7 +70,7 @@ func (s *Server) apiChangedSince(of historyOf) http.HandlerFunc {
 			return
 		}
 		var vals map[string]string
-		if !readJSON(w, r, &vals) {
+		if !s.readJSON(w, r, &vals) {
 			return
 		}
 		old := slices.Clone(h.fields)

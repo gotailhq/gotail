@@ -125,7 +125,7 @@ func (s *Server) apiPageSchedule(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		At string `json:"at"`
 	}
-	if !readJSON(w, r, &in) {
+	if !s.readJSON(w, r, &in) {
 		return
 	}
 	_, obj, ok := s.loadPage(w, r)
