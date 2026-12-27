@@ -7,7 +7,7 @@ meta:
 weight: 7
 also: deploy deployment production hosting server systemd nginx caddy apache proxy proxy_pass certbot letsencrypt certificate ssl https domain dns ip address firewall environment docker dockerfile docker-compose compose container image volume
 thing: ship
-things: [lock, cog, crate, server, browser, signpost, buoy, buoy]
+things: [lock, cog, crate, server, browser, signpost, buoy]
 choices: [way, server]
 ---
 
@@ -154,7 +154,14 @@ sudo journalctl -u YOUR_PROJECT -o cat -f
 
 The last line shows what the program prints, until you press Ctrl+C. If you left your database at home, the link for the first account is there. It works after the next step.
 
-**For a new version of your site**, build the program again, replace `app` on the server, and run `sudo systemctl restart YOUR_PROJECT`. GoTail changes the tables by itself when a struct has changed.
+**For a new version of your site**, build the program again, and copy `app` into your home folder on the server. This puts it in place of the old one, and starts it:
+
+```sh
+sudo install -o YOUR_PROJECT -m 750 app /srv/YOUR_PROJECT/app
+sudo systemctl restart YOUR_PROJECT
+```
+
+GoTail changes the tables by itself when a struct has changed.
 
 ## Let your readers in
 
@@ -256,29 +263,27 @@ In `/etc/YOUR_PROJECT.env`, write `BASE_URL=https://YOUR_DOMAIN`, and run `sudo 
 
 From now on you sign in at `https://YOUR_DOMAIN/admin/`, and only there.
 
-## Keep it safe {#keep-the-container-safe data-for="docker"}
+## Keep it safe
 
 Save your content on another computer, every night: the folder `media`, and a copy of the database. SQLite itself makes the best one while the program is running:
 
-```sh
+```sh {data-for="docker"}
 sudo apt install sqlite3
 sudo sqlite3 data/gotail.db ".backup backup.db"
 ```
 
-To bring it back, run `docker compose stop`, put `backup.db` in place of `data/gotail.db`, and your pictures into `data/media`. Then repeat `sudo chown -R 1000:1000 data`, and start the program again with `docker compose up -d`.
-
-## Keep it safe {data-for="ancestors"}
-
-Save your content on another computer, every night: the folder `media`, and a copy of the database. SQLite itself makes the best one while the program is running:
-
-```sh
+```sh {data-for="ancestors"}
 sudo apt install sqlite3
 sudo sqlite3 /srv/YOUR_PROJECT/gotail.db \
   ".backup /srv/YOUR_PROJECT/backup.db"
 ```
 
+To bring it back, run `docker compose stop`, put `backup.db` in place of `data/gotail.db`, and your pictures into `data/media`. Then repeat `sudo chown -R 1000:1000 data`, and start the program again with `docker compose up -d`.
+{data-for="docker"}
+
 To bring it back, stop the program with `sudo systemctl stop YOUR_PROJECT`, and put `backup.db` in place of `gotail.db` and `media` beside it. Then repeat `sudo chown -R YOUR_PROJECT: /srv/YOUR_PROJECT`, and start the program again.
+{data-for="ancestors"}
 
 ## What you have now
 
-A newspaper on the internet, with stories, authors and a newsroom. When it grows, [move it to PostgreSQL](../../guides/postgresql.md). When it needs something that GoTail does not have, [extend the admin](../../guides/extend.md).
+A newspaper on the internet, with stories, authors and a newsroom. If many people will write for it, or one server is not enough, [switch to PostgreSQL](../../guides/postgresql.md) early, because your stories do not move along. When it needs something that GoTail does not have, [extend the admin](../../guides/extend.md).

@@ -3,7 +3,7 @@ title: Go live with PostgreSQL
 description: For a site with many editors, or more than one server.
 meta:
   title: Use PostgreSQL instead of SQLite
-  description: Two changed lines in main.go and an empty database, and your site runs on PostgreSQL. With connection limits, several servers and a backup.
+  description: A few lines in main.go and an empty database, and your site runs on PostgreSQL. With connection limits, several servers and a backup.
 weight: 13
 also: postgres database scale backup redis load balancer docker compose systemd
 thing: barrel
@@ -13,7 +13,7 @@ choices: [way]
 
 SQLite is a good home for a site on one server, also for a busy one. PostgreSQL is the better one when many people write at the same time, when you have more than one server, or when somebody else looks after your databases.
 
-GoTail does not copy what is in an SQLite file, so switch before there is much to lose. This guide goes on where [Put it online](../tutorial/online/index.md) has ended, in the way that you have chosen there.
+GoTail does not copy what is in an SQLite file. The new site starts empty, and uses neither the old `gotail.db` nor the old pictures. So switch before there is much to lose. This guide goes on where [Put it online](../tutorial/online/index.md) has ended, in the way that you have chosen there.
 
 ## Start with an empty database {data-for="ancestors"}
 
@@ -31,7 +31,7 @@ CREATE USER gotail WITH PASSWORD 'YOUR_DB_PASSWORD';
 CREATE DATABASE gotail OWNER gotail;
 ```
 
-`gotail secret` makes a good password, too. GoTail makes its tables at the first start. If somebody else looks after your database, all you need from them is its address.
+`gotail secret` makes a good password, too, and so does `openssl rand -hex 24`. GoTail makes its tables at the first start. If somebody else looks after your database, all you need from them is its address.
 
 ## Start with an empty database {#a-database-in-a-container data-for="docker"}
 
@@ -51,25 +51,29 @@ In `docker-compose.yaml`, PostgreSQL becomes a second service, with a folder of 
 
 ```
 
-`gotail secret` makes a good password, too. GoTail makes its tables at the first start.
+`gotail secret` makes a good password, too, and so does `openssl rand -hex 24`. GoTail makes its tables at the first start.
 
-## Change two lines
+## Open the other database
 
 ```sh
 go get gorm.io/driver/postgres
 ```
 
-In `main.go`, open the other database:
+`main.go` opens PostgreSQL when there is an address for it. On your own computer there is none, so everything stays as it is there:
 
 ```go {file="main.go" at="in place of gorm.Open(sqlite.Open"}
-	db, err := gorm.Open(postgres.Open(os.Getenv("DATABASE_URL")), &gorm.Config{})
+	source := sqlite.Open("gotail.db")
+	if address := os.Getenv("DATABASE_URL"); address != "" {
+		source = postgres.Open(address)
+	}
+	db, err := gorm.Open(source, &gorm.Config{})
 ```
 
-```go {file="main.go" at="in place of glebarez/sqlite"}
+```go {file="main.go" at="below glebarez/sqlite"}
 	"gorm.io/driver/postgres"
 ```
 
-If `os` is not among your imports yet, add it. The address of the database comes from the environment, like the secret key:
+If `os` is not among your imports yet, add it. On the server the address comes from the environment, like the secret key:
 
 ```text {file="/etc/YOUR_PROJECT.env" at="below SECRET_KEY=" data-for="ancestors"}
 DATABASE_URL=postgres://gotail:YOUR_DB_PASSWORD@localhost:5432/gotail?TimeZone=Europe/Paris
@@ -95,10 +99,11 @@ After=postgresql.service
 RestartSec=5
 ```
 
-Build the program, put it in place of the old one, and start it again:
+Build the program, and copy it into your home folder on the server. This puts it in place of the old one, and starts it:
 {data-for="ancestors"}
 
 ```sh {data-for="ancestors"}
+sudo install -o YOUR_PROJECT -m 750 app /srv/YOUR_PROJECT/app
 sudo systemctl daemon-reload
 sudo systemctl restart YOUR_PROJECT
 ```
@@ -140,6 +145,7 @@ docker compose stop app
 docker compose exec -T postgres dropdb -U gotail gotail
 docker compose exec -T postgres createdb -U gotail gotail
 docker compose exec -T postgres psql -U gotail -q < backup.sql
+sudo chown -R 1000:1000 data
 docker compose start app
 ```
 
@@ -158,5 +164,6 @@ sudo systemctl stop YOUR_PROJECT
 sudo -u postgres dropdb gotail
 sudo -u postgres createdb -O gotail gotail
 sudo -u postgres psql -q gotail < backup.sql
+sudo chown -R YOUR_PROJECT: /srv/YOUR_PROJECT
 sudo systemctl start YOUR_PROJECT
 ```
