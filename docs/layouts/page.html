@@ -7,6 +7,9 @@
 {{- with .CurrentSection.Params.book }}<p class="book"><a href="{{ $.CurrentSection.RelPermalink }}">{{ . }}</a></p>{{ end }}
     <h1>{{ .Title }}</h1>
     <div class="intro">{{ index $parts 0 | safeHTML }}</div>
+{{- if and (eq .Section "guides") (ne .Params.project "any") }}
+    <p class="project">The code here is for the newspaper from the <a href="{{ (site.GetPage "/tutorial").RelPermalink }}">tutorial</a>. <code>harbour</code> is the name of that project, and <code>Story</code> its page type.</p>
+{{- end }}
 {{- if in .Params.choices "way" }}{{ partial "ways.html" . }}{{ end }}
 {{- with findRE $names .Content | uniq }}{{ if gt (len .) 2 }}
     <p class="names"><b>Make it yours.</b> Click on one of these names, here or further down, and write your own. It changes everywhere on this page, and stays in your browser.

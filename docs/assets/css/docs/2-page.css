@@ -17,6 +17,7 @@
 .page .intro { max-width: 27em; margin-top: 26px; font-size: 22px; line-height: 1.5; }
 .page p { max-width: 38em; margin-top: 22px; text-wrap: pretty; }
 .page .book { margin: 0 0 12px; font-weight: 600; }
+.page .project { font-size: 17px; }
 .book a { text-underline-offset: 4px; }
 .page :not(pre) > code { padding: 2px 6px; border-radius: 6px; background: #e6f1fd; font: 500 .88em var(--code); }
 

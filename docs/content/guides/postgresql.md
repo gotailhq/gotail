@@ -5,6 +5,7 @@ meta:
   title: Use PostgreSQL instead of SQLite
   description: A few lines in main.go and an empty database, and your site runs on PostgreSQL. With connection limits, several servers and a backup.
 weight: 13
+project: any
 also: postgres database scale backup redis load balancer docker compose systemd
 thing: barrel
 things: [barrel, barrel, pencil, plug, server, buoy, buoy]
