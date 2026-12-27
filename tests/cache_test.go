@@ -208,6 +208,7 @@ func TestRenderedPageIsCachedAcrossInstances(t *testing.T) {
 		t.Errorf("the second request stored %d entries, want the %d already there", shared.Size(), rendered)
 	}
 
+	time.Sleep(20 * time.Millisecond) // a page is kept by the time of its last change, and the clock of Windows moves in steps
 	if err := db.Model(&page.BasePage{}).Where("id = ?", other.ID).Update("title", "Renamed").Error; err != nil {
 		t.Fatal(err)
 	}
