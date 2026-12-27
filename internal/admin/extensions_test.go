@@ -1,7 +1,9 @@
 package admin_test
 
 import (
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"gotail.org/core/rbac"
@@ -54,5 +56,19 @@ func TestAnUnknownAddressOfTheAPI(t *testing.T) {
 		if w, body := doJSON(t, env, "GET", path, env.admin, nil); w.Code != http.StatusNotFound || body["error"] == nil {
 			t.Errorf("%s: %d %s", path, w.Code, w.Body)
 		}
+	}
+}
+
+func TestARouteThatCannotBeIsNamed(t *testing.T) {
+	env := newEnv(t)
+	for name, perm := range map[string]rbac.Perm{"GET tides/today": rbac.PermPageView, "": rbac.PermPageView, "POST tides": ""} {
+		func() {
+			defer func() {
+				if why := fmt.Sprint(recover()); !strings.Contains(why, fmt.Sprintf("RegisterAdminRoute(%q)", name)) {
+					t.Errorf("%q: %s", name, why)
+				}
+			}()
+			env.server.HandleExtension(name, perm, http.NotFoundHandler())
+		}()
 	}
 }

@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -14,8 +15,11 @@ func (s *Server) HandleExtension(name string, perm rbac.Perm, h http.Handler) {
 	if !one {
 		method, path = "", name
 	}
-	if path == "" || strings.ContainsAny(path, `/\ `) || perm == "" {
-		panic("gotail admin: HandleExtension needs a name without slashes and a permission")
+	if path == "" || strings.ContainsAny(path, `/\ `) {
+		panic(fmt.Sprintf("gotail: RegisterAdminRoute(%q): the name has to be one word, and the route gets everything below it as well", name))
+	}
+	if perm == "" {
+		panic(fmt.Sprintf("gotail: RegisterAdminRoute(%q) needs a permission", name))
 	}
 	handler := s.guarded(h, rbac.PermAdminAccess, perm)
 	pattern := strings.TrimSpace(method + " /admin/api/ext/" + path)
