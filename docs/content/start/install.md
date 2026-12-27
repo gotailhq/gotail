@@ -7,7 +7,7 @@ meta:
 weight: 1
 also: installation download setup requirements version windows mac linux
 thing: terminal
-things: [cog, terminal, paper]
+things: [cog, terminal, paper, braces]
 ---
 
 GoTail is a Go module, and there is a small command that starts new projects with it. All you need is Go.
