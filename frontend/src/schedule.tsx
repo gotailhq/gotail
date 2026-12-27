@@ -6,7 +6,7 @@ import { api } from "./api";
 import { PERM, useCan } from "./auth";
 import { ExternalButton } from "./buttons";
 import { addDays, dayOf } from "./dayrange";
-import { FormDialog } from "./form-dialog";
+import { FormDialog, type Asking } from "./form-dialog";
 import { formatDateTime, formatMoment, formatTime, relativeTime } from "./format";
 import { reasonOf, somebodyIsHere, useClock, usePoll } from "./hooks";
 import { CalendarIcon, CheckIcon, WarningIcon } from "./icons";
@@ -182,7 +182,7 @@ export function quickTimes(now: Date): { label: string; at: string }[] {
 // "Eastern European Time", also in summer.
 const zoneName = () => new Intl.DateTimeFormat("en", { timeZone: zone(), timeZoneName: "longGeneric" }).formatToParts().find((part) => part.type === "timeZoneName")?.value;
 
-export function ScheduleDialog({ schedule, onClose, action }: { schedule?: Schedule; onClose: () => void; action: (at: string) => Promise<void> }) {
+export function ScheduleDialog({ schedule, onClose, action, ...asking }: Pick<Asking, "onClose" | "onRefusedField"> & { schedule?: Schedule; action: (at: string) => Promise<void> }) {
   const [quick] = useState(() => quickTimes(new Date()));
   const [text, setText] = useState(schedule && !isOver(schedule.at) ? `${wallTime(new Date(schedule.at)).slice(0, 16)}:00` : quick[0].at);
   const at = momentOf(text);
@@ -195,6 +195,7 @@ export function ScheduleDialog({ schedule, onClose, action }: { schedule?: Sched
       isReady={!!left}
       onClose={onClose}
       action={() => action(at)}
+      {...asking}
     >
       <div className="flex flex-wrap gap-2">
         {quick.map((q) => (

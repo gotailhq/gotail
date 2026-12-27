@@ -369,6 +369,40 @@ test("a quote that is not finished can wait in a draft, and publishing asks for 
   await expect(page.getByText("Page published")).toBeVisible();
 });
 
+test("a block that is not finished is marked in the form after asking for a later time or a review", async ({ page, cms, browser, site, baseURL }) => {
+  const path = await cms.page({ parts: parts(char("Fine"), { type: "block_quote", value: { content: "", citation: "Ines" } }) });
+  const words = (page: Page) => page.locator("[data-block-card]").nth(1).getByLabel("Content");
+  const isMarked = async (page: Page) => {
+    await expect(page.getByRole("alert")).toContainText("Parts is not valid: block 2 (Block Quote): the quote is empty.");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(words(page)).toBeFocused();
+    expect(await refusals(page).red()).toEqual([1]);
+  };
+  await page.goto(`.${path}`);
+  await page.getByRole("button", { name: "Publishing actions" }).click();
+  await page.getByRole("menuitem", { name: "Publish later" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Publish later" }).click();
+  await isMarked(page);
+
+  await cms.send("POST", "/users", { email: "ines@example.com", password: "secret123", first_name: "Ines", role: "editor", is_active: "1" });
+  const editor = await (await browser.newContext({ storageState: await site.signIn("ines@example.com"), baseURL })).newPage();
+  const note = editor.getByLabel("Note for the reviewer (optional)");
+  const submit = async () => {
+    await editor.getByRole("button", { name: "Submit for review" }).click();
+    await note.waitFor();
+  };
+  await editor.goto(`.${path}`);
+  await submit();
+  await note.fill("Please look");
+  await editor.getByRole("button", { name: "Submit", exact: true }).click();
+  await isMarked(editor);
+  await words(editor).fill("Come early");
+  await submit();
+  await expect(note).toHaveValue("Please look");
+  await editor.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(editor.getByRole("region", { name: "Review" })).toContainText("You asked for a review");
+});
+
 test("at the end of a long form the reason of a refusal is in view, and messages do not cover the buttons", async ({ page, cms }) => {
   await page.setViewportSize({ width: 390, height: 700 });
   await page.goto(`.${await cms.page()}`);

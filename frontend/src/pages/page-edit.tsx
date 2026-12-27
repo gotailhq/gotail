@@ -174,6 +174,10 @@ export function PageEditPage() {
     failure.show(err, fallback);
     if (err instanceof ApiError) openBlamedTab(err.fields);
   };
+  const showInForm = (err: ApiError) => {
+    setAsking(null);
+    refused("")(err);
+  };
   const publish = () => act("publish", isLive ? "Changes published" : "Page published").catch(refused("Failed to publish"));
   const unpublish = () => {
     mine.current = data?.version;
@@ -510,7 +514,7 @@ export function PageEditPage() {
         onOpenChange={() => setDiscarding(undefined)}
         action={discard}
       />
-      {asking === "schedule" && <ScheduleDialog schedule={page.schedule} onClose={() => setAsking(null)} action={(at) => act("schedule", "Page scheduled", { at })} />}
+      {asking === "schedule" && <ScheduleDialog schedule={page.schedule} onClose={() => setAsking(null)} onRefusedField={showInForm} action={(at) => act("schedule", "Page scheduled", { at })} />}
       {asking === "submit" && (
         <NoteDialog
           title="Submit for review?"
@@ -519,6 +523,7 @@ export function PageEditPage() {
           confirmLabel="Submit"
           words={words.current.submit}
           onClose={() => setAsking(null)}
+          onRefusedField={showInForm}
           action={(note) => act("submit", "Submitted for review", { note })}
         />
       )}

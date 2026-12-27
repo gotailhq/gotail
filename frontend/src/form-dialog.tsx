@@ -2,13 +2,22 @@
 
 import { useId, useState, type ReactNode } from "react";
 import { Button, Modal } from "@heroui/react";
+import { ApiError } from "./api";
 import { reasonOf } from "./hooks";
 import { Asked } from "./parallel";
 import { DialogError } from "./ui";
 
-export type Asking = { title: string; text: string; confirmLabel: string; isReady: boolean; onClose: () => void; action: () => Promise<void> };
+export type Asking = {
+  title: string;
+  text: string;
+  confirmLabel: string;
+  isReady: boolean;
+  onClose: () => void;
+  action: () => Promise<void>;
+  onRefusedField?: (err: ApiError) => void; // what is wrong is in the form behind it, which goes on from here
+};
 
-export function FormDialog({ title, text, confirmLabel, isReady, onClose, action, children }: Asking & { children: ReactNode }) {
+export function FormDialog({ title, text, confirmLabel, isReady, onClose, action, onRefusedField, children }: Asking & { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const told = useId();
@@ -20,6 +29,7 @@ export function FormDialog({ title, text, confirmLabel, isReady, onClose, action
       await action();
       onClose();
     } catch (err) {
+      if (onRefusedField && err instanceof ApiError && err.fields.length > 0) return onRefusedField(err);
       setError(err instanceof Asked ? err.message : reasonOf(err, "That did not work."));
       setBusy(false);
     }
