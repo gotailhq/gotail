@@ -18,6 +18,7 @@ export function UserDetailPage() {
     base: "/users",
     id,
     noun: "account",
+    editsOnly: true, // or it would switch an account on again that somebody else has deactivated meanwhile
     whyReadOnly: ({ user }) => {
       if (user.can_edit) return "";
       return can(PERM.userManage) ? "This account is a superuser. Only another superuser can change it." : SEE_ONLY;

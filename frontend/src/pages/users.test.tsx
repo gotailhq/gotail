@@ -124,3 +124,19 @@ it("somebody who has left the form is not taken to the new record", async () => 
   expect(await screen.findByText("new@example.com can now sign in")).toBeInTheDocument();
   expect(currentPath()).toBe("/documents");
 });
+
+it("an account keeps what somebody else has changed since its form was opened", async () => {
+  answer("get", "/users/2", {
+    user: { ...bob, is_active: true, is_self: false, can_edit: true },
+    fields: [
+      { name: "first_name", label: "First name", kind: "text", value: "Bob" },
+      { name: "role", label: "Group", kind: "select", value: "editor", options: [{ value: "editor", label: "Editor" }, { value: "viewer", label: "Viewer" }] },
+      { name: "is_active", label: "Active", kind: "checkbox", value: "1" },
+    ],
+  });
+  const sent = answer("put", "/users/2", { user: bob });
+  const user = await openAdmin("/users/2");
+  await user.type(await screen.findByLabelText("First name"), "by");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(sent.map((r) => r.body)).toEqual([{ first_name: "Bobby" }]));
+});
