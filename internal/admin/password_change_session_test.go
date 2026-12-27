@@ -1,12 +1,15 @@
 package admin_test
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"testing"
 
 	"gotail.org/core/audit"
 	"gotail.org/core/auth"
+	"gotail.org/core/hooks"
+	"gotail.org/core/rbac"
 )
 
 func accountID(t *testing.T, env *testEnv, email string) uint {
@@ -166,5 +169,26 @@ func TestSigningInAgainAfterAPasswordChangeIsAudited(t *testing.T) {
 	rows, _ := auditRows(t, env, env.admin, "action="+audit.ActionLogin)
 	if len(rows) == 0 {
 		t.Error("no sign-in was recorded after the password change")
+	}
+}
+
+// Another tab asks for something while a signal still runs, such as one that sends an e-mail.
+func TestTheSessionSurvivesASlowSignal(t *testing.T) {
+	env := newEnv(t)
+	mine := addAccount(t, env, "tabs@test.dev", rbac.RoleEditor)
+	var meanwhile int
+	hooks.AfterSave(func(_ context.Context, u *auth.User) error {
+		if u.Email == "tabs@test.dev" {
+			w, _ := doJSON(t, env, "GET", "/admin/api/me", mine, nil)
+			meanwhile = w.Code
+		}
+		return nil
+	})
+	path := "/admin/api/users/" + itoa(accountID(t, env, "tabs@test.dev"))
+	if w, out := doJSON(t, env, "PUT", path, mine, map[string]string{"password": "the-password-i-just-chose"}); w.Code != http.StatusOK {
+		t.Fatalf("changing my own password: %d %v", w.Code, out)
+	}
+	if w, _ := doJSON(t, env, "GET", "/admin/api/me", mine, nil); meanwhile != http.StatusOK || w.Code != http.StatusOK {
+		t.Errorf("the session answers %d while the signal runs, and %d afterwards", meanwhile, w.Code)
 	}
 }

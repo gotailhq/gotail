@@ -341,14 +341,15 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 		s.saveError(w, r, err)
 		return false
 	}
+	if password != "" && self {
+		// A new password ends every session of the account but this one. First of all, because
+		// the signals can take long, and this session may ask for something else meanwhile.
+		s.Sessions.UpdateAuthKey(currentSession(r).Token, b.ID)
+	}
 	s.Pages.ReloadSites(ctx)
 	hooks.Fire(ctx, hooks.HookAfterSave, u)
 	if !active {
 		s.lockOut(ctx, b.ID)
-	}
-	if password != "" && self {
-		// A new password ends every session of the account but this one.
-		s.Sessions.UpdateAuthKey(currentSession(r).Token, b.ID)
 	}
 	return true
 }
