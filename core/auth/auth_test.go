@@ -82,6 +82,17 @@ func TestPasswordHashing(t *testing.T) {
 	}
 }
 
+// Phones like to put a space behind a word.
+func TestCreateSuperuserTidiesWhatWasTyped(t *testing.T) {
+	u, err := auth.CreateSuperuser(setup(t), " Ada@Example.com ", "pw123", "Ada ", " Marsh ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Email != "ada@example.com" || u.FirstName != "Ada" || u.LastName != "Marsh" {
+		t.Errorf("%q, %q, %q", u.Email, u.FirstName, u.LastName)
+	}
+}
+
 func TestAuthenticate(t *testing.T) {
 	db := setup(t)
 

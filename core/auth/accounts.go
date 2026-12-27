@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"sync"
 	"time"
 
@@ -174,8 +175,8 @@ func CreateSuperuser(db *gorm.DB, email, password, firstName, lastName string) (
 	b := u.Base()
 	b.Email = email
 	b.PasswordHash = hash
-	b.FirstName = firstName
-	b.LastName = lastName
+	b.FirstName = strings.TrimSpace(firstName)
+	b.LastName = strings.TrimSpace(lastName)
 	b.IsSuperuser = true
 	if err := NewUserStore(db).Create(context.Background(), u); err != nil {
 		return nil, fmt.Errorf("auth: creating superuser: %w", err)
