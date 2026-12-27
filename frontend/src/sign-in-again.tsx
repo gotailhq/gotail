@@ -1,9 +1,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Button, Modal } from "@heroui/react";
 import { api, ApiError, onSignedOut, SIGNED_IN } from "./api";
-import { useAuth } from "./auth";
+import { REMEMBER, useAuth } from "./auth";
 import { hasUnsavedEdits } from "./unsaved";
-import { REMEMBER } from "./pages/login";
 import { toast } from "./toast";
 import { PasswordField } from "./sign-in-layout";
 import { DialogError } from "./ui";

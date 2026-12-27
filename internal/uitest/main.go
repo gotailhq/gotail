@@ -165,7 +165,7 @@ func front(w http.ResponseWriter, r *http.Request) {
 func main() {
 	noAudit := flag.Bool("no-audit", false, "turn the audit log off")
 	noTrash := flag.Bool("no-trash", false, "delete everything right away")
-	empty := flag.Bool("empty", false, "create no superuser")
+	empty := flag.Bool("empty", false, "create no superuser, and print the link for the first one")
 	branded := flag.Bool("brand", false, "give the admin a name and a logo of its own")
 	templates := flag.Bool("templates", false, "give the articles a template")
 	restless := flag.Bool("restless", false, "and one that does a lot by itself")
@@ -219,9 +219,14 @@ func main() {
 
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	check(err)
-	app.StartJobs()
-	go func() { check(http.Serve(l, app.Handler())) }()
 	fmt.Println("http://" + l.Addr().String())
+	if *empty { // Run prints the link for the first account
+		check(l.Close())
+		go func() { check(app.Run(l.Addr().String())) }()
+	} else {
+		app.StartJobs()
+		go func() { check(http.Serve(l, app.Handler())) }()
+	}
 	_, _ = io.Copy(io.Discard, os.Stdin)
 	_ = app.Close()
 	_ = os.RemoveAll(dir)

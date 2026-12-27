@@ -38,6 +38,15 @@ type Auth = { user: User | null; siteName: string; hasPages: boolean; sites: Sit
 
 const AuthContext = createContext<Auth>({ user: null, siteName: "", hasPages: true, sites: [], trashDays: 0, loading: true, failure: null });
 
+// REMEMBER keeps what was chosen on the sign-in screen, for signing in again.
+export const REMEMBER = "gotail.remember";
+
+export async function signIn(email: string, password: string, remember: boolean) {
+  const choice = remember ? "1" : ""; // as the API reads a checkbox
+  await api.post("/login", { email, password, remember: choice });
+  localStorage.setItem(REMEMBER, choice);
+}
+
 // askWhoIsIn asks /me again. Without it RequireAuth would send a user who has just signed in back to /login.
 export const askWhoIsIn = () => queryClient.invalidateQueries({ queryKey: apiKey("/me") });
 

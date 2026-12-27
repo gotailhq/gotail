@@ -43,18 +43,42 @@ test("a wrong link makes no account and keeps what was typed", async ({ page, re
   expect((await request.post("api/login", { data: account })).status()).toBe(401);
 });
 
-test("a good link sends the account once it is complete, and the sign-in screen opens", async ({ page }) => {
+test("the printed link leads to the dashboard, once the account is complete", async ({ page, site, request }) => {
   const sent: unknown[] = [];
-  await page.route("**/admin/api/setup", (route) => {
-    if (route.request().method() === "GET") return route.continue();
-    sent.push(route.request().postDataJSON());
-    return route.fulfill({ status: 204 });
-  });
-  await page.goto("./setup?token=tok-123");
+  page.on("request", (r) => r.url().endsWith("/api/setup") && r.method() === "POST" && sent.push(r.postDataJSON()));
+  const link = await site.setupLink();
+  await page.goto(link);
   await create(page).click();
   await expect(page.getByLabel("Email")).toBeFocused();
+  expect(sent).toEqual([]);
+  await fillIn(page);
+  const seen = await page.evaluateHandle(() => {
+    const seen: string[] = [];
+    new MutationObserver(() => seen.push(document.body.innerText)).observe(document.body, { childList: true, subtree: true, characterData: true });
+    return seen;
+  });
+  await create(page).click();
+  await expect(page.getByRole("heading", { name: /^Dashboard.*, Ada/ })).toBeVisible();
+  expect(sent).toHaveLength(1);
+  expect((await seen.jsonValue()).filter((text) => /There is (no|an) account/.test(text))).toEqual([]); // on the way
+  await page.reload();
+  await expect(page.getByRole("link", { name: "Ada Admin ada@example.com" })).toBeVisible();
+  expect(await (await request.get("api/setup")).json()).toEqual({ open: false });
+
+  await page.context().clearCookies();
+  await page.goto(link);
+  await expect(page.getByText("There is an account already")).toBeVisible();
+});
+
+test("the sign-in screen comes when signing in fails right after the account was made", async ({ page, site }) => {
+  await page.route("**/admin/api/login", (route) => route.fulfill({ status: 503, json: { error: "The database does not answer." } }), { times: 1 });
+  await page.goto(await site.setupLink());
   await fillIn(page);
   await create(page).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  expect(sent).toEqual([{ token: "tok-123", ...account, first_name: "Ada", last_name: "Admin" }]);
+  await expect(page.getByText("There is no account yet.")).toHaveCount(0);
+  await page.getByLabel("Email").fill(account.email);
+  await page.getByRole("textbox", { name: "Password" }).fill(account.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: /^Dashboard/ })).toBeVisible();
 });

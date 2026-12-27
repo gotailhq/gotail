@@ -2,10 +2,11 @@ import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Alert, Button, FieldError, Input, Label, TextField } from "@heroui/react";
 import { api, ApiError } from "../api";
+import { askWhoIsIn, signIn } from "../auth";
 import { AuthLayout, PasswordField } from "../sign-in-layout";
 import { MutedText } from "../ui";
 import { useDocumentTitle } from "../hooks";
-import { useApiQuery } from "../query";
+import { answerApi, useApiQuery } from "../query";
 
 export const useSetup = () => useApiQuery<{ open: boolean }>("/setup").data;
 
@@ -29,14 +30,16 @@ export function SetupPage() {
     setError("");
     try {
       await api.post("/setup", { token, email, password, first_name: firstName, last_name: lastName });
-      nav("/login", { replace: true });
+      answerApi("/setup", { open: false }); // or the sign-in screen would say that there is no account yet
+      await signIn(email, password, true).then(askWhoIsIn, () => {}); // or the sign-in screen comes next
+      nav("/", { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Setup failed");
       setBusy(false);
     }
   }
 
-  if (setup && !setup.open) {
+  if (setup && !setup.open && !busy) {
     return (
       <AuthLayout title="There is an account already" subtitle="This link has done its work.">
         <Button size="lg" fullWidth onPress={() => nav("/login")}>

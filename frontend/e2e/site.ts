@@ -12,7 +12,7 @@ export { expect };
 export type SiteOptions = { siteFlags: string[] };
 
 type Session = Exclude<BrowserContextOptions["storageState"], string | undefined>;
-type Site = { url: string; signIn: (email: string, password?: string) => Promise<Session> };
+type Site = { url: string; signIn: (email: string, password?: string) => Promise<Session>; setupLink: () => Promise<string> };
 
 export const SIGNED_OUT = { cookies: [], origins: [] };
 
@@ -24,8 +24,10 @@ export const test = base.extend<Fixtures>({
   site: async ({ siteFlags }, use) => {
     const child = spawn(process.env.GOTAIL_SITE!, siteFlags, { cwd: resolve(import.meta.dirname, "../..") });
     child.stderr.pipe(process.stderr);
-    const [line] = await once(child.stdout, "data");
-    const url = String(line).trim();
+    let printed = "";
+    child.stdout.on("data", (text) => (printed += text));
+    await once(child.stdout, "data");
+    const url = printed.split("\n")[0].trim();
     await use({
       url,
       signIn: async (email, password = "secret123") => {
@@ -34,6 +36,10 @@ export const test = base.extend<Fixtures>({
         const session = await api.storageState();
         await api.dispose();
         return session;
+      },
+      setupLink: async () => {
+        await expect.poll(() => printed).toMatch(/token=\w+/);
+        return /http\S+token=\w+/.exec(printed)![0];
       },
     });
     child.stdin.end(); // the site stops and removes its files

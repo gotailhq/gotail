@@ -32,7 +32,7 @@ No account exists yet: create the first admin at
 http://localhost:8080/admin/setup?token=K7QX2MZ5RVH4...
 ```
 
-Open it, fill in the form, and sign in. From now on the admin is at [localhost:8080/admin/](http://localhost:8080/admin/).
+Open it and fill in the form, and you are in the admin. From now on you find it at [localhost:8080/admin/](http://localhost:8080/admin/).
 
 ## Change a page
 

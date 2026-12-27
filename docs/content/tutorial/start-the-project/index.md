@@ -26,7 +26,7 @@ The site is at [localhost:8080](http://localhost:8080/) now. It greets you with 
 
 ## Create your account
 
-The program has printed a link that works once. Open it, create your account, and sign in with it. You are the editor in chief now.
+The program has printed a link that works once. Open it and create your account, and you are in the admin. You are the editor in chief now.
 
 ![The setup page: first name, last name, e-mail address and password.](setup.webp)
 

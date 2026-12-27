@@ -1,16 +1,14 @@
 import { useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { Alert, Button, Checkbox, FieldError, Input, Label, TextField } from "@heroui/react";
-import { api, ApiError } from "../api";
+import { ApiError } from "../api";
 import { AuthLayout, PasswordField } from "../sign-in-layout";
-import { askWhoIsIn, useAuth } from "../auth";
+import { askWhoIsIn, signIn, useAuth } from "../auth";
 import { useDocumentTitle } from "../hooks";
 import { useSetup } from "./setup";
 
 // Mirrors RememberedSessionTTL in core/auth/session.go: change both together.
 const REMEMBER_DAYS = 30;
-
-export const REMEMBER = "gotail.remember";
 
 // siteAddress is the page of the site that asked for a sign-in with ?next=/archive. Any other site is refused.
 export function siteAddress(search: string): string {
@@ -45,9 +43,7 @@ export function LoginPage() {
     setBusy(true);
     setError("");
     try {
-      // The API reads a checkbox as "1" or "".
-      await api.post("/login", { email, password, remember: remember ? "1" : "" });
-      localStorage.setItem(REMEMBER, remember ? "1" : "");
+      await signIn(email, password, remember);
       if (next) return window.location.replace(next);
       // First, or RequireAuth would still see no user and go back to /login.
       await askWhoIsIn();
