@@ -23,6 +23,7 @@ import (
 	"gotail.org/core/search"
 	"gotail.org/core/versioning"
 	"gotail.org/internal/trash"
+	"gotail.org/internal/update"
 )
 
 // Options is what the admin works with. It must not change while the server runs.
@@ -37,6 +38,8 @@ type Options struct {
 	Redirects *redirect.Store // nil means no redirects
 	Logger    *slog.Logger    // nil means slog.Default
 	SiteName  string
+	Version   string        // of GoTail, or "" when it is not known
+	Updates   *update.Check // nil means that nobody looks for a newer GoTail
 	// PreviewURL is where a front end of the project shows a page without a template while it
 	// is edited. It is nil without such a front end.
 	PreviewURL func(p *page.BasePage) *url.URL

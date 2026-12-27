@@ -59,3 +59,30 @@ it("shows the project's own types where there are no pages", async () => {
   await act(() => router.navigate("/pages"));
   expect(await screen.findByRole("heading", { name: "Not found" })).toBeInTheDocument();
 });
+
+it("says that a newer GoTail is out, until somebody closes the note", async () => {
+  let update = { version: "0.2.0", running: "0.1.0" };
+  answer("get", "/dashboard", () => ({ images: 1, documents: 0, update }));
+  answer("get", "/settings", {});
+  answer("get", "/settings-types", { types: [] });
+  const comeBack = async () => {
+    await act(() => router.navigate("/settings"));
+    await screen.findByRole("heading", { name: "Settings" });
+    await act(() => router.navigate("/"));
+    await screen.findByRole("heading", { name: "Dashboard" });
+  };
+  const user = await openAdmin("/");
+  const note = await screen.findByRole("link", { name: "GoTail 0.2.0 is out" });
+  expect(note).toHaveAttribute("title", "You have 0.1.0. See what's new.");
+  expect(note).toHaveAttribute("href", expect.stringMatching(/CHANGELOG\.md$/));
+  await user.click(screen.getByRole("button", { name: "Hide until the next version" }));
+  expect(screen.queryByText(/is out/)).not.toBeInTheDocument();
+
+  await comeBack();
+  expect(await screen.findByText("Image")).toBeInTheDocument();
+  expect(screen.queryByText(/is out/)).not.toBeInTheDocument();
+
+  update = { version: "0.3.0", running: "0.0.0-20270115093000-8c386bfbce56" };
+  await comeBack();
+  expect(await screen.findByRole("link", { name: "GoTail 0.3.0 is out" })).toHaveAttribute("title", "See what's new."); // the name of a commit says nothing
+});

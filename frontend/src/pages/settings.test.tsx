@@ -12,9 +12,10 @@ const cards = () => within(screen.getByRole("main")).getAllByRole("link").map((c
 describe("the settings screen", () => {
   it("leads to the project's own settings, and to the admin's sections", async () => {
     answer("get", "/settings-types", { types });
-    answer("get", "/settings", { sites: true, groups: true, redirects: true, audit: true });
+    answer("get", "/settings", { version: "0.1.0", sites: true, groups: true, redirects: true, audit: true });
     const user = await openAdmin("/settings");
     await screen.findByRole("link", { name: /^Audit log/ });
+    expect(screen.getByText("GoTail 0.1.0")).toBeInTheDocument();
     expect(cards()).toHaveLength(5);
     expect(cards()[0]).toBe("Site settingsName and logo.");
     await user.click(screen.getByRole("link", { name: /^Sites/ }));
@@ -23,9 +24,10 @@ describe("the settings screen", () => {
 
   it("leaves out what is switched off or not allowed", async () => {
     answer("get", "/settings-types", { types: [] });
-    answer("get", "/settings", { sites: true, groups: true, redirects: false, audit: false });
+    answer("get", "/settings", { version: "", sites: true, groups: true, redirects: false, audit: false });
     await openAdmin("/settings");
     await screen.findByRole("link", { name: /^Groups/ });
+    expect(screen.queryByText(/^GoTail /)).not.toBeInTheDocument();
     expect(cards()).toHaveLength(2);
   });
 });

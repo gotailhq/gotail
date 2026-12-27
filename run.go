@@ -110,8 +110,9 @@ func (a *App) setupLink(addr string) string {
 
 // StartJobs does until Close what nobody has to press a button for. It publishes pages at the
 // time that was set for them, and once a day it removes what is too old: entries of the audit
-// log, what is in the trash bin, revisions and sessions that have ended. Run calls it; an app
-// that serves Handler itself must do so too, after Setup.
+// log, what is in the trash bin, revisions and sessions that have ended. It also looks for a
+// newer GoTail once a day, unless Config.DisableUpdateCheck is set. Run calls it; an app that
+// serves Handler itself must do so too, after Setup.
 func (a *App) StartJobs() {
 	ctx, stop := context.WithCancel(a.open)
 	a.cleanUp(ctx) // not in the goroutine: callers may rely on the first pass being done
@@ -122,6 +123,9 @@ func (a *App) StartJobs() {
 		jobs.Go(func() {
 			a.adminSrv.PublishDue(ctx) // what was due while the program was not running
 			repeat(ctx, 10*time.Second, a.adminSrv.PublishDue)
+		})
+		jobs.Go(func() {
+			a.adminSrv.Updates.Run(ctx, func(err error) { a.logger.Info("gotail: looking for a newer version", "error", err) })
 		})
 	}
 	a.stopJobs = sync.OnceFunc(func() {

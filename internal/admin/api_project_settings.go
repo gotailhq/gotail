@@ -62,16 +62,20 @@ func (s *Server) apiSettingTypes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{"types": types})
 }
 
-// apiSettings says which of the admin's own sections the account may open.
+// apiSettings says which of the admin's own sections the account may open, and which GoTail is running.
 func (s *Server) apiSettings(w http.ResponseWriter, r *http.Request) {
 	canView := s.can(r, rbac.PermSettingsView)
-	writeJSON(w, http.StatusOK, H{
+	out := H{
 		"sites":     canView && page.AnyPageType(),
 		"groups":    canView,
 		"redirects": canView && page.AnyPageType() && s.Redirects != nil,
 		"trash":     s.hasTrash && len(s.trashKinds(r)) > 0,
 		"audit":     s.can(r, rbac.PermAuditView) && !s.DisableAudit,
-	})
+	}
+	if canView {
+		out["version"] = s.Version
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // settingInstance loads the setting's row, or its declared defaults until it is saved.

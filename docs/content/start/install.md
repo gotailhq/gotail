@@ -47,7 +47,7 @@ go get gotail.org@latest
 go mod tidy
 ```
 
-The [changelog](https://github.com/gotailhq/gotail/blob/main/CHANGELOG.md) says what is new, and what you have to change in your code for it. Before the new version starts on your server, [make a backup](../tutorial/online/index.md#keep-it-safe).
+When there is a newer version, superusers see it on the dashboard ([you can switch that off](../reference/configuration.md#disableupdatecheck)). The [changelog](https://github.com/gotailhq/gotail/blob/main/CHANGELOG.md) says what is new, and what you have to change in your code for it. Before the new version starts on your server, [make a backup](../tutorial/online/index.md#keep-it-safe).
 
 ## Without the command
 

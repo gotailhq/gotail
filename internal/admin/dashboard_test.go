@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"gotail.org/core/rbac"
+	"gotail.org/internal/update"
 )
 
 func TestDashboardCountsLivePages(t *testing.T) {
@@ -84,6 +85,31 @@ func TestDashboardShowsOnlyWhatTheAccountMaySee(t *testing.T) {
 		}
 		if len(out) != 0 {
 			t.Errorf("%s: also sees %v", name, out)
+		}
+	}
+}
+
+func TestOnlySuperusersHearOfANewerGoTail(t *testing.T) {
+	env := newEnv(t)
+	boss := addAccount(t, env, "boss@test.dev", rbac.RoleAdmin)
+	of := func(session string) any {
+		_, out := doJSON(t, env, "GET", "/admin/api/dashboard", session, nil)
+		return out["update"]
+	}
+	if got := of(env.admin); got != nil {
+		t.Errorf("nobody has looked for a newer version, and there is %v", got)
+	}
+	env.server.Version, env.server.Updates = "0.1.0", update.Found("0.2.0")
+	if got := fmt.Sprint(of(env.admin)); got != "map[running:0.1.0 version:0.2.0]" {
+		t.Errorf("a superuser hears of %s", got)
+	}
+	if got := of(boss); got != nil {
+		t.Errorf("somebody who cannot update GoTail hears of %v", got)
+	}
+	// Whoever may open the settings sees which one is running.
+	for session, want := range map[string]any{env.admin: "0.1.0", boss: "0.1.0", env.editor: nil} {
+		if _, out := doJSON(t, env, "GET", "/admin/api/settings", session, nil); out["version"] != want {
+			t.Errorf("the settings say version %v, want %v", out["version"], want)
 		}
 	}
 }

@@ -92,6 +92,9 @@ type Config struct {
 	// uses slog.Default, for warnings and errors only unless Debug is on. The packages in core
 	// share one logger in the whole process: that of the app made last.
 	Logger *slog.Logger
+	// DisableUpdateCheck stops the program from asking once a day whether there is a newer
+	// GoTail. With the check, superusers see on their dashboard when there is one.
+	DisableUpdateCheck bool
 	// AuthUserModel is the project's own account model: a struct that embeds auth.User and
 	// adds fields. The accounts that are there stay, and get them too.
 	AuthUserModel auth.UserModel

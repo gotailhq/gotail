@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"testing"
 	"time"
 
 	"gorm.io/gorm"
@@ -26,6 +27,7 @@ import (
 	"gotail.org/internal/site"
 	"gotail.org/internal/spa"
 	"gotail.org/internal/tables"
+	"gotail.org/internal/update"
 )
 
 // RegisterPageType registers a page type. All types have to be registered before Setup.
@@ -247,6 +249,7 @@ func (a *App) mountAdmin() {
 		Redirects: a.Redirects(),
 		Logger:    a.logger,
 		SiteName:  a.cfg.SiteName,
+		Version:   update.Running(),
 		// Over plain HTTP a browser would not send a Secure cookie back.
 		SecureCookies:         strings.HasPrefix(strings.ToLower(a.cfg.BaseURL), "https://"),
 		DisableAudit:          a.cfg.DisableAudit,
@@ -257,6 +260,10 @@ func (a *App) mountAdmin() {
 	}
 	if a.previewAt != nil {
 		options.PreviewURL = a.previewOf
+	}
+	// The tests of a project ask nobody.
+	if options.Version != "" && !a.cfg.DisableUpdateCheck && !testing.Testing() {
+		options.Updates = update.NewCheck(options.Version)
 	}
 	a.adminSrv = admin.NewServer(options)
 	for _, r := range a.extRoutes {

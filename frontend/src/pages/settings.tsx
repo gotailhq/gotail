@@ -16,7 +16,7 @@ const SECTIONS: [name: string, to: string, title: string, icon: ReactNode, text:
 
 export function SettingsPage() {
   useDocumentTitle("Settings");
-  const { data, error, refetch } = useApiQuery<Record<string, boolean>>("/settings");
+  const { data, error, refetch } = useApiQuery<{ version?: string; [section: string]: unknown }>("/settings");
   const failure = useFailure(error, "Failed to load settings");
   const types = useSettingTypes().filter((t) => !t.direct);
   const sections = SECTIONS.filter(([name]) => data?.[name]);
@@ -42,6 +42,7 @@ export function SettingsPage() {
           ))}
         </CardGrid>
       )}
+      {data?.version && <p className="text-xs text-muted">GoTail {data.version}</p>}
     </div>
   );
 }

@@ -18,6 +18,7 @@ import (
 )
 
 // apiDashboard returns the counts and the recently edited pages, as far as the account may see.
+// Superusers also hear of a newer GoTail: nobody else can do anything about it.
 func (s *Server) apiDashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	out := H{}
@@ -46,6 +47,9 @@ func (s *Server) apiDashboard(w http.ResponseWriter, r *http.Request) {
 	if s.can(r, rbac.PermMediaView) {
 		counted["images"] = s.DB.Model(media.NewImage())
 		counted["documents"] = s.DB.Model(media.NewDocument())
+	}
+	if newer := s.Updates.Newer(); newer != "" && s.isSuperuserCaller(r) {
+		out["update"] = H{"version": newer, "running": s.Version}
 	}
 	totals, err := s.counts(ctx, counted)
 	if err != nil {

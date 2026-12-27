@@ -20,6 +20,7 @@ config:
   - { name: PreviewURL, value: '"/preview"' }
   - { name: Debug, value: "true" }
   - { name: Logger, value: logger }
+  - { name: DisableUpdateCheck, value: "true" }
   - { name: MediaDir, value: '"media"' }
   - { name: StaticDir, value: '"static"' }
   - { name: Embed, value: files }
@@ -100,6 +101,12 @@ Prints every request, and tells what GoTail is doing.
 Gets everything that GoTail writes to the log, such as why a page could not be shown. Its own level decides what is kept. The requests that `Debug` prints are not part of it.
 
 Default: `slog.Default()`, with warnings and errors only unless `Debug` is on
+
+### DisableUpdateCheck
+
+`bool`
+
+Does not look for a newer GoTail. Otherwise your program asks `proxy.golang.org`, the server that `go get` uses, once a day, and superusers see on the dashboard when there is a newer version. The request says nothing about your site.
 
 ## Files and templates
 

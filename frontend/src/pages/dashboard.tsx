@@ -11,12 +11,13 @@ import { useDue } from "../schedule";
 import type { PageRow, Review, Schedule, TypeEntry } from "../types";
 import { ButtonLink, TextLink } from "../buttons";
 import { EmptyState, FailureBanner, MutedText, notLive, PageHeader, PageStatus, SectionTitle, When } from "../ui";
+import { UpdateNote, type Update } from "../update-note";
 
 type Edit = { edited_by: string; edited_at: string };
 type EditedEntry = Edit & { title: string; url: string; type_label: string };
 
 // The API leaves out what the account may not see. Entries take the place of pages where there are none.
-type Dash = { live_pages?: number; images?: number; documents?: number; edited?: (PageRow & Edit)[]; scheduled?: PageRow[]; edited_entries?: EditedEntry[] };
+type Dash = { live_pages?: number; images?: number; documents?: number; edited?: (PageRow & Edit)[]; scheduled?: PageRow[]; edited_entries?: EditedEntry[]; update?: Update };
 
 const lastEdit = [
   { title: "Edited by", className: "text-muted", cell: (row: Edit) => row.edited_by },
@@ -35,7 +36,9 @@ export function DashboardPage() {
   useDue([...(data?.scheduled ?? []), ...(data?.edited ?? [])], refetch);
   return (
     <div>
-      <PageHeader title="Dashboard" description={user?.first_name ? `Welcome back, ${user.first_name}.` : "Welcome back."} />
+      <PageHeader title="Dashboard" description={user?.first_name ? `Welcome back, ${user.first_name}.` : "Welcome back."}>
+        {data?.update && <UpdateNote {...data.update} />}
+      </PageHeader>
       <FailureBanner failure={failure} retry={refetch} />
 
       {(can(PERM.pageView) || can(PERM.mediaView) || types.length > 0) && (
