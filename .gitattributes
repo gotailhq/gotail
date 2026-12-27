@@ -1,2 +1,2 @@
-# Or a build on Windows would change frontend/dist.
+# The same files on every computer, or bash could not read docs/build.sh on Windows.
 * text=auto eol=lf
