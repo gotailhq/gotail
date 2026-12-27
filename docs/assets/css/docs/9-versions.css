@@ -1,0 +1,17 @@
+/* 9 Versions --------------------------------------------------------------- */
+
+/* Which version one reads about, below the search. */
+.versions { display: flex; gap: 2px; width: 194px; margin: -6px 0 18px 66px; padding: 3px; border-radius: 30px; background: var(--pale); }
+.depth .versions a { flex: 1; min-width: 0; padding: 3px 0; border-radius: 30px; font: 600 15px/22px var(--text); text-align: center; }
+.depth .versions a:not([aria-current]):hover { background: var(--light); text-decoration: none; }
+.depth .versions [aria-current] { background: var(--navy); color: var(--white); }
+.depth .versions [aria-current]::after { content: none; }
+
+/* What stands on top of every page about the version that is not out yet: somebody is still digging. */
+.ahead { display: flex; align-items: flex-end; gap: 18px; max-width: 610px; margin: 0 0 34px; padding: 0 24px 0 18px; border-radius: 22px; background: var(--pale); }
+.ahead img { flex: none; width: 92px; height: auto; margin-top: -14px; }
+.page .ahead p { margin: 0; padding: 16px 0 17px; align-self: center; font-size: 17px; line-height: 1.45; }
+.ahead a { font-weight: 600; text-underline-offset: 4px; }
+@media (min-width: 861px) and (max-width: 1180px) { .ahead { margin-right: 74px; } } /* beside the rings of the burrow */
+@media (max-width: 860px) { .versions { margin-top: 0; } }
+@media (max-width: 620px) { .ahead { align-items: center; gap: 14px; padding: 0 16px 0 12px; } .ahead img { width: 72px; } .page .ahead p { font-size: 16px; } }

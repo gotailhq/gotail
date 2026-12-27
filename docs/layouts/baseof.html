@@ -9,12 +9,15 @@
 <header>{{ partial "bar.html" . }}<button class="bar-all" type="button" popovertarget="pages">All pages</button><button class="ask" type="button" aria-label="Search"><svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="7.5" cy="7.5" r="5.7"/><path d="m12 12 4.6 4.6"/></svg></button></header>
 <div class="docs-body">
   <main class="page">
+    {{- with partial "version.html" . }}{{ if eq .here "dev" }}
+    <aside class="ahead"><img src="{{ "family/digger.svg" | relURL }}" alt="" width="160" height="140"><p><b>This version of GoTail is not out yet.</b> {{ if .isOut }}Some of it may not be in {{ .release }}.{{ else }}{{ .release }} does not have this page.{{ end }} <a href="{{ .released }}">Docs of {{ .release }}</a></p></aside>
+    {{- end }}{{ end }}
     {{ block "main" . }}{{ end }}
   </main>
   {{ block "toc" . }}{{ end }}
   {{ partial "pages.html" . }}
 </div>
-<footer class="docs-foot"><a href="{{ site.Home.RelPermalink }}">{{ partial "art/word-plain.html" . }}</a><span>{{ site.Params.needs }}</span><a href="{{ site.Params.repo }}">{{ strings.TrimPrefix "https://" site.Params.repo }}</a></footer>
+<footer class="docs-foot"><a href="{{ strings.TrimSuffix "dev/" site.Home.RelPermalink }}">{{ partial "art/word-plain.html" . }}</a><span>{{ site.Params.needs }}</span><a href="{{ site.Params.repo }}">{{ strings.TrimPrefix "https://" site.Params.repo }}</a></footer>
 <dialog class="search" data-index="{{ "search.json" | relURL }}" aria-label="Search the docs">
 {{ partial "art/peek.html" . }}
 <div class="search-card">

@@ -1,0 +1,8 @@
+{{- /* Two versions are online, see build.sh: the docs of the newest release at /, and those of the last commit at /dev/. This says
+       where a page is in both. A new page is not in the release, and has the first page of the docs there. */ -}}
+{{- $dev := site.Params.dev }}{{ $home := site.Home.RelPermalink -}}
+{{- $first := strings.TrimPrefix $home (index (index site.Sections.ByWeight 0).RegularPages 0).RelPermalink -}}
+{{- $page := cond (eq .Kind "404") $first (strings.TrimPrefix $home .RelPermalink) -}}
+{{- $root := cond (not $dev) $home (strings.TrimSuffix "dev/" $home) -}}
+{{- $isOut := or (not $dev) (in hugo.Data.released (print $root $page)) -}}
+{{- return dict "release" site.Params.release "here" (cond (not $dev) "released" "dev") "isOut" $isOut "released" (print $root (cond $isOut $page $first)) "dev" (print $root "dev/" $page) -}}

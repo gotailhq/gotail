@@ -5,6 +5,8 @@ often does not say what the page is about. */ -}}
 <title>{{ $title }}{{ if not .IsHome }} | GoTail CMS{{ end }}</title>
 <meta name="description" content="{{ $about }}">
 <link rel="canonical" href="{{ .Permalink }}">
+{{ if site.Params.dev }}<meta name="robots" content="noindex">
+{{ end -}}
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="GoTail">
 <meta property="og:title" content="{{ $title }}">
