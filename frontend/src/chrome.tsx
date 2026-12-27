@@ -9,7 +9,7 @@ import { useAuth } from "./auth";
 import { mark, name as brandName } from "./brand";
 import { NameAtKeyboard } from "./buttons";
 import { useScreenWatch } from "./extension-hosts";
-import { ActionBarSlotContext, SidePanelSlotContext } from "./form-layout";
+import { ActionBarSlotContext, measureBar, SidePanelSlotContext } from "./form-layout";
 import { useLate } from "./hooks";
 import { MenuIcon } from "./icons";
 import { toTitle, useKeyboardPlace } from "./keyboard";
@@ -52,10 +52,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null);
   const [sideSlot, setSideSlot] = useState<HTMLDivElement | null>(null);
 
-  // The bar covers the end of the page: messages and what is scrolled to stay clear of it.
   useEffect(() => {
     if (!barSlot) return;
-    const watch = new ResizeObserver(() => document.documentElement.style.setProperty("--action-bar", `${barSlot.offsetHeight}px`));
+    const watch = new ResizeObserver(() => measureBar(barSlot));
     watch.observe(barSlot);
     return () => watch.disconnect();
   }, [barSlot]);

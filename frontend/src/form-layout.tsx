@@ -1,6 +1,6 @@
 // What a form is made of around its fields: sections, the bar at the bottom, and small parts of controls.
 
-import { createContext, type ReactNode, useContext, useId, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useId, useLayoutEffect, useRef, useState } from "react";
 import { Card, Checkbox, ListBox, Select } from "@heroui/react";
 import { createPortal } from "react-dom";
 import { IconAction } from "./buttons";
@@ -69,6 +69,9 @@ export function FormSkeleton() {
 // The node below the content column, where FormActionBar puts the bar.
 export const ActionBarSlotContext = createContext<HTMLElement | null>(null);
 
+// The bar covers the end of the page: messages and what is scrolled to stay clear of it.
+export const measureBar = (slot: HTMLElement) => document.documentElement.style.setProperty("--action-bar", `${slot.offsetHeight}px`);
+
 // SidePanelSlotContext is a place beside the content column, for what goes along with a form.
 export const SidePanelSlotContext = createContext<HTMLElement | null>(null);
 
@@ -94,6 +97,10 @@ export function FormActionBar({
   destructive?: ReactNode;
 }) {
   const slot = useContext(ActionBarSlotContext);
+  // A message makes it taller, and the keyboard goes into the refused field right after that.
+  useLayoutEffect(() => {
+    if (slot) measureBar(slot);
+  }, [slot, failure?.message]);
   return (
     slot &&
     createPortal(

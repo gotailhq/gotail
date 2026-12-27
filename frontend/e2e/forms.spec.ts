@@ -403,6 +403,20 @@ test("a block that is not finished is marked in the form after asking for a late
   await expect(editor.getByRole("region", { name: "Review" })).toContainText("You asked for a review");
 });
 
+test("the field that has the keyboard after a refusal is above the message", async ({ page, cms }) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto(`.${await cms.page({ parts: parts(...Array(9).fill(char("Fine"))) })}`);
+  const { cards, refuse } = refusals(page);
+  await expect(cards).toHaveCount(9);
+  await page.getByRole("textbox", { name: "Notes" }).fill("Refused");
+  const field = cards.nth(4).getByRole("textbox");
+  const room = async () => (await page.locator(".action-bar").boundingBox())!.y - (await field.evaluate((el) => el.getBoundingClientRect().bottom));
+  await page.evaluate((by) => scrollBy(0, by), 20 - (await room())); // just above the buttons, where the message comes
+  await refuse("Parts is not valid: block 5 (Char): the text is too long.");
+  await expect(field).toBeFocused();
+  expect(await room()).toBeGreaterThan(0);
+});
+
 test("at the end of a long form the reason of a refusal is in view, and messages do not cover the buttons", async ({ page, cms }) => {
   await page.setViewportSize({ width: 390, height: 700 });
   await page.goto(`.${await cms.page()}`);
