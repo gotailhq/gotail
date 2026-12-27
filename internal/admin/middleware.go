@@ -136,7 +136,17 @@ func (s *Server) refusePerm(w http.ResponseWriter, r *http.Request, perm rbac.Pe
 // finished runs h to its end even if the browser leaves, or a save could stop halfway.
 func finished(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		h(w, r.WithContext(context.WithoutCancel(r.Context())))
+		r = r.WithContext(context.WithoutCancel(r.Context()))
+		defer removeFiles(r)
+		h(w, r)
+	}
+}
+
+// removeFiles deletes what a large form has left on the disk. http.Server only does so for the
+// request that it has made itself, not for a copy with another context.
+func removeFiles(r *http.Request) {
+	if r.MultipartForm != nil {
+		_ = r.MultipartForm.RemoveAll()
 	}
 }
 

@@ -7,11 +7,14 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"gotail.org/core/auth"
 	"gotail.org/core/media"
+	"gotail.org/core/rbac"
 )
 
 // uploadStatus uploads a file as the superuser and returns the response unchecked.
@@ -163,4 +166,35 @@ func TestASmallerLimitDoesNotHideAlreadyStoredFiles(t *testing.T) {
 
 func asTooLarge(err error, target **media.TooLargeError) bool {
 	return errors.As(err, target)
+}
+
+// Go keeps what a form has beyond 32 MB in files.
+func TestALargeUploadLeavesNoFileBehind(t *testing.T) {
+	env := newEnv(t)
+	env.setMaxUploadSize(64 << 20)
+	env.server.HandleExtension("POST import", rbac.PermMediaUpload, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		file, _, err := r.FormFile("file")
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer file.Close()
+		w.WriteHeader(http.StatusCreated)
+	}))
+	const size = 33<<20 + 54321 // tells ours from the files of other programs
+	for _, path := range []string{"/admin/api/documents/upload", "/admin/api/ext/import"} {
+		if w := uploadStatus(t, env, path, "film.zip", make([]byte, size)); w.Code != http.StatusCreated {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
+		}
+		left, err := filepath.Glob(filepath.Join(os.TempDir(), "multipart-*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range left {
+			if info, err := os.Stat(name); err == nil && info.Size() == size {
+				t.Errorf("%s leaves %s", path, name)
+				_ = os.Remove(name)
+			}
+		}
+	}
 }

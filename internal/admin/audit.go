@@ -119,6 +119,7 @@ func (s *Server) audited(next http.Handler) http.Handler {
 		wrapped := &httpstatus.Recorder{ResponseWriter: w}
 		action, objectType := actionOf(r) // now, because a router in an extension writes its own pattern into r
 
+		defer removeFiles(r) // of an extension
 		next.ServeHTTP(wrapped, r)
 
 		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions || st.recorded {
