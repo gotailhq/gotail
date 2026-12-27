@@ -20,6 +20,11 @@ import (
 // describe a huge picture, and decoding it takes up to 4 bytes of memory a pixel.
 const MaxImagePixels = 128_000_000
 
+// MaxImageDimension is the longest side accepted for an image. The pixels limit alone allows
+// a one-pixel-wide picture to be millions of pixels long, and scaling such a strip makes
+// weights for all of its pixels at once.
+const MaxImageDimension = 16384
+
 var formatExts = map[string]string{"jpeg": ".jpg", "png": ".png", "gif": ".gif", "webp": ".webp"}
 
 // imageHeader reads the format and size of an image from its first bytes.
@@ -27,6 +32,9 @@ func imageHeader(data []byte) (format string, w, h int, err error) {
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || formatExts[format] == "" {
 		return "", 0, 0, refusal.New("This is not a JPEG, PNG, GIF or WebP image.")
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 {
+		return "", 0, 0, refusal.New("This image has no width or height.")
 	}
 	return format, cfg.Width, cfg.Height, nil
 }
@@ -44,6 +52,10 @@ func decodeImage(data []byte) (*original, error) {
 	format, w, h, err := imageHeader(data)
 	if err != nil {
 		return nil, err
+	}
+	if w > MaxImageDimension || h > MaxImageDimension {
+		return nil, refusal.New("The image is %dx%d; each side may be at most %d pixels.",
+			w, h, MaxImageDimension)
 	}
 	if int64(w)*int64(h) > MaxImagePixels {
 		return nil, refusal.New("The image is %dx%d, and the limit is %d million pixels.",

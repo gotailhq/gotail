@@ -40,6 +40,9 @@ type searchResult struct {
 // leaves out the pages of other sites.
 func (s *Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 	q, types := strings.TrimSpace(r.URL.Query().Get("q")), s.searchableTypes(r)
+	if runes := []rune(q); len(runes) > 512 {
+		q = string(runes[:512])
+	}
 	if q == "" || len(types) == 0 {
 		writeJSON(w, http.StatusOK, H{"q": q, "count": 0, "results": []searchResult{}})
 		return

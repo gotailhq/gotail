@@ -15,17 +15,26 @@ import (
 	"gotail.org/internal/httpstatus"
 )
 
-const shutdownTimeout = 10 * time.Second
+const (
+	shutdownTimeout = 10 * time.Second
+	maxHeaderBytes  = 128 << 10
+)
 
 // Until serves handler on l until ctx ends, and lets the requests finish that are running then.
 // What the server itself has to say, such as a panic of a handler, goes to failures unless it is nil.
 func Until(ctx context.Context, l net.Listener, handler http.Handler, failures *slog.Logger) error {
-	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	srv := &http.Server{
+		Handler:           patient(handler),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    maxHeaderBytes,
+		ConnContext:       withConn,
+	}
 	if failures != nil {
 		srv.ErrorLog = slog.NewLogLogger(failures.Handler(), slog.LevelError)
 	}
 	failed := make(chan error, 1)
-	go func() { failed <- srv.Serve(l) }()
+	go func() { failed <- srv.Serve(listener{l}) }()
 	select {
 	case err := <-failed:
 		return err

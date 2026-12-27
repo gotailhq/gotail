@@ -89,6 +89,22 @@ func TestSimpleSearch(t *testing.T) {
 	}
 }
 
+func TestTheBestPageOfALargeSiteComesFirst(t *testing.T) {
+	b := setup(t)
+	var entries []search.Entry
+	for i := range 1500 {
+		entries = append(entries, search.Entry{Type: "blog.BlogPage", ID: uint(i + 1), Title: fmt.Sprint("Story ", i), Body: "News from the harbour"})
+	}
+	entries = append(entries, search.Entry{Type: "blog.BlogPage", ID: 5000, Title: "The Harbour Festival", Body: "Boats and music"})
+	if err := b.Index(context.Background(), entries...); err != nil {
+		t.Fatal(err)
+	}
+	found, err := b.Search(context.Background(), "harbour", search.SearchOptions{Limit: 3})
+	if err != nil || len(found) != 3 || found[0].Title != "The Harbour Festival" {
+		t.Errorf("the first three are %+v, %v", found, err)
+	}
+}
+
 func TestDraftsDoNotPushLivePagesOut(t *testing.T) {
 	b := setup(t)
 	err := b.Index(context.Background(),

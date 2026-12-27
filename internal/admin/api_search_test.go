@@ -311,3 +311,11 @@ func TestTheSearchOfOneSite(t *testing.T) {
 		t.Errorf("somebody who may not see pages can choose from %v", got)
 	}
 }
+
+func TestSearchTextIsBounded(t *testing.T) {
+	env := newEnv(t)
+	w, out := doJSON(t, env, "GET", "/admin/api/search?q="+strings.Repeat("a", 513), env.admin, nil)
+	if w.Code != http.StatusOK || fmt.Sprint(out["q"]) != strings.Repeat("a", 512) {
+		t.Errorf("a query of 513 characters: %d %v, want a 512-character query", w.Code, out)
+	}
+}

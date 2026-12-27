@@ -34,18 +34,35 @@ func (p Path) IsAncestorOf(other Path) bool {
 	return p == other || strings.HasPrefix(string(other), string(p)+".")
 }
 
+// MaxURLPathLength is the longest page address whose path is looked up. A limit keeps
+// PathForURL from spending time and memory on an address that no page can have.
+const MaxURLPathLength = 64 << 10
+
 // PathForURL is the reverse of RelativeURL. It is "" for a URL that no page can have.
 func (p Path) PathForURL(url string) Path {
-	for _, slug := range strings.Split(strings.Trim(url, "/"), "/") {
+	url = strings.Trim(url, "/")
+	if url == "" {
+		return p
+	}
+	if len(url) > MaxURLPathLength {
+		return ""
+	}
+	var out strings.Builder
+	out.Grow(len(p) + len(url))
+	out.WriteString(string(p))
+	for url != "" {
+		slug, rest, _ := strings.Cut(url, "/")
+		url = rest
 		if slug == "" {
 			continue
 		}
 		if ValidateSlug(slug) != nil {
 			return ""
 		}
-		p = p.ChildPath(slug)
+		out.WriteByte('.')
+		out.WriteString(slug)
 	}
-	return p
+	return Path(out.String())
 }
 
 // Slug returns the last segment.

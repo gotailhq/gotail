@@ -71,6 +71,10 @@ func (h *Handler) Register(mux *http.ServeMux) {
 // ServePage answers with the live page at the URL, or else with a redirect. It can be the
 // fallback route of your own router.
 func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) {
+	if len(r.URL.Path) > page.MaxURLPathLength {
+		h.notFound(w, r)
+		return
+	}
 	if contentType, token, ok := page.PreviewAsked(r.URL); ok {
 		if _, known := page.LookupPageType(contentType); known && h.servePreview(w, r, contentType, token) {
 			return

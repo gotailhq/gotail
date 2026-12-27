@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/hex"
 	"hash/crc32"
 	"image"
 	"image/color"
@@ -97,6 +98,52 @@ func TestRenditionsOfATurnedPhotoStandUpright(t *testing.T) {
 		if r, _, b, _ := out.At(x, y).RGBA(); out.Bounds().Dx() != w || r>>8 < 200 || b>>8 > 60 {
 			t.Errorf("orientation %d: the rendition is %v and (%d,%d) is not red", o, out.Bounds(), x, y)
 		}
+	}
+}
+
+// A GIF may describe a canvas of no pixels. Decoding it gives an empty image, and scaling
+// that used to panic while making the thumbnail. It must be refused as an image like any
+// other damaged one.
+func TestAnImageWithNoPixelsIsRefused(t *testing.T) {
+	// GIF89a, a 0x0 screen and frame, an empty LZW stream and the trailer.
+	const zeroGIF = "47494638396100000000800000000000ffffff2c00000000000000000002012c003b"
+	data, err := hex.DecodeString(zeroGIF)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, storage := newProbeStore(t)
+	_, err = store.UploadImage(context.Background(), media.Image{Title: "empty", OriginalFilename: "empty.gif"}, bytes.NewReader(data))
+	if err == nil || !strings.Contains(err.Error(), "no width or height") {
+		t.Fatalf("UploadImage of a 0x0 GIF: %v, want a refusal", err)
+	}
+	if paths := storage.paths; len(paths) != 0 {
+		// No file may be written until the whole image has been read and checked.
+		t.Errorf("stored paths = %v, want none", paths)
+	}
+	// A document with the same bytes is not an image, and may be stored as a document.
+	if _, err := store.UploadDocument(context.Background(), media.Document{Title: "empty", DownloadFilename: "empty.gif"}, bytes.NewReader(data)); err != nil {
+		t.Errorf("UploadDocument of the 0x0 GIF: %v", err)
+	}
+}
+
+// A very thin or long image used to pass the pixel limit and make the scaler build
+// weights for every one of its millions of pixels at once.
+func TestAnImageWithAnOverlongSideIsRefused(t *testing.T) {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewGray(image.Rect(0, 0, 1, media.MaxImageDimension+1))); err != nil {
+		t.Fatal(err)
+	}
+	store, storage := newProbeStore(t)
+	_, err := store.UploadImage(context.Background(), media.Image{Title: "strip", OriginalFilename: "strip.png"}, bytes.NewReader(buf.Bytes()))
+	if err == nil || !strings.Contains(err.Error(), "each side") {
+		t.Fatalf("UploadImage of a 1x%d PNG: %v, want a refusal", media.MaxImageDimension+1, err)
+	}
+	// It is still an image, and no document.
+	if _, err := store.UploadDocument(context.Background(), media.Document{Title: "strip", DownloadFilename: "strip.png"}, &buf); err == nil || !strings.Contains(err.Error(), "is an image") {
+		t.Errorf("UploadDocument of a 1x%d PNG: %v, want a refusal", media.MaxImageDimension+1, err)
+	}
+	if len(storage.paths) != 0 {
+		t.Errorf("stored paths = %v, want none", storage.paths)
 	}
 }
 

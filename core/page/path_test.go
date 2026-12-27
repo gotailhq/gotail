@@ -2,6 +2,7 @@ package page_test
 
 import (
 	"database/sql/driver"
+	"strings"
 	"testing"
 
 	"gotail.org/core/page"
@@ -86,5 +87,33 @@ func TestValidateSlug(t *testing.T) {
 		if err := page.ValidateSlug(s); err == nil {
 			t.Errorf("ValidateSlug(%q) should fail", s)
 		}
+	}
+}
+
+func TestPathForURLRefusesAddressesNoPageCanHave(t *testing.T) {
+	root := page.Path("root")
+	if got := root.PathForURL("/"); got != root {
+		t.Errorf("PathForURL(/) = %q, want root", got)
+	}
+	if got := root.PathForURL("/blog/hello"); got != "root.blog.hello" {
+		t.Errorf("PathForURL(/blog/hello) = %q", got)
+	}
+	if got := root.PathForURL("/a//b/"); got != "root.a.b" {
+		t.Errorf("PathForURL(/a//b/) = %q", got)
+	}
+	if got := root.PathForURL("/bad.slug/x"); got != "" {
+		t.Errorf("PathForURL with a dot in a slug = %q, want empty", got)
+	}
+	deep := strings.Repeat("a/", 1000) + "a"
+	if got := root.PathForURL("/" + deep); string(got) != "root."+strings.ReplaceAll(deep, "/", ".") {
+		t.Errorf("a path of 1000 segments was refused")
+	}
+	huge := "/" + strings.Repeat("a/", 40_000)
+	if got := root.PathForURL(huge); got != "" {
+		t.Errorf("an 80 KB path gave %q, want empty", got)
+	}
+	// Building a deep path used to copy the whole path for every slug.
+	if allocs := testing.AllocsPerRun(20, func() { _ = root.PathForURL(deep) }); allocs > 10 {
+		t.Errorf("a path of 1000 segments took %.0f allocations", allocs)
 	}
 }

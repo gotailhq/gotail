@@ -120,3 +120,16 @@ func TestDamagedMetadataIsIgnored(t *testing.T) {
 		t.Error("a GIF has no profile")
 	}
 }
+
+func TestAProfileTooLargeForAJPEGIsLeftOut(t *testing.T) {
+	const most = 0xFFFF - 16
+	encoded := []byte{0xFF, 0xD8, 0xFF, 0xD9}
+	// 256 parts would wrap the one-byte part count to zero.
+	if got := withProfile(encoded, "jpeg", make([]byte, 256*most)); !bytes.Equal(got, encoded) {
+		t.Errorf("a profile of 256 parts was written into the JPEG: %d bytes", len(got))
+	}
+	// The largest profile that fits still goes in.
+	if got := withProfile(encoded, "jpeg", make([]byte, 255*most)); len(got) <= len(encoded) {
+		t.Error("a profile of 255 parts was left out")
+	}
+}

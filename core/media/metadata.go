@@ -98,6 +98,11 @@ func withProfile(encoded []byte, format string, profile []byte) []byte {
 	case "jpeg":
 		const most = 0xFFFF - 16 // in one part
 		count := (len(profile) + most - 1) / most
+		if count > 255 {
+			// The part number and the part count are one byte each. Leaving the profile
+			// out is better than writing numbers that wrap around.
+			return encoded
+		}
 		n := 0
 		for part := range slices.Chunk(profile, most) {
 			n++
