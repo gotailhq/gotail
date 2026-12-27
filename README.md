@@ -62,7 +62,7 @@ go mod tidy
 go run .
 ```
 
-The first start gives you a one-shot setup link. Open it, and create a superuser account, then use it to log in to the admin at [http://localhost:8080/admin/](http://localhost:8080/admin/).
+The first start gives you a one-shot setup link. Open it, and create a superuser account, and you are in. From then on the admin is at [http://localhost:8080/admin/](http://localhost:8080/admin/).
 
 What comes next is in [Your first site](https://gotail.org/start/first-site/).
 
