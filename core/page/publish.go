@@ -83,6 +83,9 @@ func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, 
 		if renamed, err = s.writePage(ctx, tx, existing, p, updates); err != nil {
 			return err
 		}
+		if err := deleteDrafts(tx, base.ID); err != nil { // also one with something that this version cannot show
+			return err
+		}
 		if err := deletePreviews(tx, base.ID); err != nil { // or an old link would show what comes next
 			return err
 		}
@@ -129,9 +132,9 @@ func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
 	return nil
 }
 
-// writePage writes p's content over the stored page existing, with the columns in updates,
-// and drops its draft. A changed slug rewrites the paths of the whole subtree, except on
-// the root, whose path is fixed.
+// writePage writes p's content over the stored page existing, with the columns in updates.
+// Its draft only stays when another version of the type has more in it. A changed slug
+// rewrites the paths of the whole subtree, except on the root, whose path is fixed.
 func (s *Store) writePage(ctx context.Context, tx *gorm.DB, existing *BasePage, p PageInterface, updates map[string]any) (renamed bool, err error) {
 	base := p.GetBasePage()
 	if !IsRoot(existing) && existing.Slug != base.Slug {
@@ -153,10 +156,15 @@ func (s *Store) writePage(ctx context.Context, tx *gorm.DB, existing *BasePage, 
 	if err := tx.Model(&BasePage{}).Where("id = ?", base.ID).Updates(updates).Error; err != nil {
 		return false, err
 	}
-	if err := deleteDrafts(tx, base.ID); err != nil {
+	if err := saveExtras(ctx, tx, p); err != nil {
 		return false, err
 	}
-	return renamed, saveExtras(ctx, tx, p)
+	now, err := contentOf(ctx, tx, p)
+	if err != nil {
+		return false, err
+	}
+	_, err = now.storeBeside(tx, base.ID, now)
+	return renamed, err
 }
 
 func validateBase(base *BasePage) error {

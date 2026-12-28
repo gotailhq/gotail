@@ -311,6 +311,73 @@ func TestADraftKeepsTheFieldsOfAnotherVersion(t *testing.T) {
 	}
 }
 
+type shapeBoth struct {
+	page.BasePage
+	Intro, Place string
+}
+
+func (shapeBoth) ContentType() string          { return "shape.Later" }
+func (shapeBoth) AllowedParentTypes() []string { return nil }
+func (shapeBoth) AllowedChildTypes() []string  { return nil }
+func (shapeBoth) TemplatePath() string         { return "" }
+
+// The program goes back to an older version for a while, which does not have the field for the place yet.
+func TestAnOlderVersionLeavesInADraftWhatItDoesNotKnow(t *testing.T) {
+	s, root, start := newVersions(t)
+	ctx := context.Background()
+	for i, tc := range []struct {
+		name string
+		do   func(p *shapeAfter) error
+		want string // in the editor of the newer version
+	}{
+		{"saving it offline", func(p *shapeAfter) error {
+			p.Intro = "older"
+			return errors.Join(s.Unpublish(ctx, p), s.SavePage(ctx, p))
+		}, "older, at the dock, unpublished changes: false"},
+		{"going back to what is online", func(p *shapeAfter) error {
+			p.Intro = "online"
+			return s.SavePage(ctx, p)
+		}, "online, at the dock, unpublished changes: true"},
+		// Nothing goes online that nobody could see. The place is only in the history then.
+		{"publishing it", func(p *shapeAfter) error { return s.Publish(ctx, p) }, "draft, at the pier, unpublished changes: false"},
+	} {
+		start(&shapeBoth{})
+		p := &shapeBoth{Intro: "online", Place: "at the pier"}
+		p.Title, p.Slug = tc.name, fmt.Sprint("page-", i)
+		if err := errors.Join(s.CreatePage(ctx, root, p), s.Publish(ctx, p)); err != nil {
+			t.Fatal(err)
+		}
+		p.Intro, p.Place = "draft", "at the dock"
+		if err := s.SavePage(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		start(&shapeAfter{})
+		older, err := s.GetDraft(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tc.do(older.(*shapeAfter)); err != nil {
+			t.Fatal(tc.name, err)
+		}
+		start(&shapeBoth{})
+		again, err := s.GetDraft(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SavePage(ctx, again); err != nil {
+			t.Fatal(err)
+		}
+		now := again.(*shapeBoth)
+		if got := fmt.Sprintf("%s, %s, unpublished changes: %v", now.Intro, now.Place, now.HasUnpublishedChanges); got != tc.want {
+			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
+		}
+	}
+	var drafts int64
+	if err := s.DB().Table("gotail_page_drafts").Count(&drafts).Error; err != nil || drafts != 1 {
+		t.Errorf("the newer version leaves %d drafts (%v), want the one with unpublished changes", drafts, err)
+	}
+}
+
 type shapeHidden struct {
 	page.BasePage
 	hiddenGroup

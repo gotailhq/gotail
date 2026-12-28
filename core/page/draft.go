@@ -185,27 +185,33 @@ func saveDraft(ctx context.Context, tx *gorm.DB, existing *BasePage, p PageInter
 	if err != nil {
 		return err
 	}
-	base.HasUnpublishedChanges = !edited.equal(published)
+	if base.HasUnpublishedChanges, err = edited.storeBeside(tx, base.ID, published); err != nil {
+		return err
+	}
 	if base.HasUnpublishedChanges {
 		if err := checkUnique(ctx, tx, p); err != nil {
 			return err
 		}
-		if err := edited.keepOthers(tx, base.ID); err != nil {
-			return err
-		}
-		data, err := json.Marshal(edited)
-		if err != nil {
-			return fmt.Errorf("page: storing the draft of page %d: %w", base.ID, err)
-		}
-		if err := tx.Save(&pageDraft{PageID: base.ID, Slug: base.Slug, Data: string(data)}).Error; err != nil {
-			return err
-		}
-	} else if err := deleteDrafts(tx, base.ID); err != nil {
-		return err
 	}
 	// UpdateColumn, because a draft does not change when the live page was last updated.
 	return tx.Model(&BasePage{}).Where("id = ?", base.ID).
 		UpdateColumn("has_unpublished_changes", base.HasUnpublishedChanges).Error
+}
+
+// storeBeside makes c the draft of a page that has the content now, or drops the draft when the two are the same. What only
+// another version of the type has stays in the draft: the program may have gone back to an older one for a while.
+func (c pageContent) storeBeside(tx *gorm.DB, id uint, now pageContent) (isDraft bool, err error) {
+	if err := c.keepOthers(tx, id); err != nil {
+		return false, err
+	}
+	if c.equal(now) {
+		return false, deleteDrafts(tx, id)
+	}
+	data, err := json.Marshal(c)
+	if err != nil {
+		return false, fmt.Errorf("page: storing the draft of page %d: %w", id, err)
+	}
+	return true, tx.Save(&pageDraft{PageID: id, Slug: c.Slug, Data: string(data)}).Error
 }
 
 // keepOthers takes over from the stored draft what only another version of the type has.
