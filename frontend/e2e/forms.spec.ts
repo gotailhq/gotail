@@ -281,6 +281,23 @@ test("a refused text has the keyboard, and says at the field what is wrong with 
   await saveDraft(page);
 });
 
+test("a refusal does not take the keyboard from somebody who has gone on writing", async ({ page, cms }) => {
+  await page.goto(`.${await cms.page()}`);
+  await title(page).fill("");
+  const headline = page.getByLabel("Headline");
+  await headline.fill("The ferry leaves at ten.");
+  const go = await holdAnswers(page, "**/api/pages/*");
+  await saveKey(page);
+  await page.keyboard.type(" It comes", { delay: 30 });
+  go();
+  await expect(page.getByRole("alert")).toContainText("Title is required.");
+  await page.keyboard.type(" back at noon.");
+  await expect(headline).toHaveValue("The ferry leaves at ten. It comes back at noon.");
+  await expect(title(page)).toHaveValue("");
+  await saveKey(page); // and waits
+  await expect(title(page)).toBeFocused();
+});
+
 // refusals answers a save with an error about the blocks, and red has the numbers of the cards that are marked for it.
 function refusals(page: Page) {
   const cards = page.locator("[data-block-card]");

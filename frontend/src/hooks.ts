@@ -57,7 +57,7 @@ export function useDocumentTitle(title?: string) {
 export type Failure = {
   message: string;
   isLoad: boolean; // loading failed, and not an action
-  // Shows why an action failed, what the API said or else the fallback, and focuses the refused field.
+  // Shows why an action failed, what the API said or else the fallback, and focuses the refused field, unless somebody types on.
   show: (err: unknown, fallback?: string) => void;
   of: (field: string) => string; // why this one was refused, if it was
   clear: () => void;
@@ -80,19 +80,20 @@ const isReachable = (el: Element) => !el.closest("[inert]"); // and not in a blo
 export const reasonOf = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
 
 export function useFailure(loadError: Error | null, fallback: string): Failure {
-  const [action, setAction] = useState({ text: "", fields: [] as string[] });
+  const [action, setAction] = useState({ text: "", fields: [] as string[], asked: 0 });
   const [dismissed, setDismissed] = useState<Error | null>(null);
   useEffect(() => {
-    // A dialog with a form of its own comes after the others, and a block after the one around it.
-    if (action.fields.length > 0) enter([...document.querySelectorAll(`[data-field="${CSS.escape(action.fields[0])}"]`)].filter(isReachable).at(-1));
+    // A dialog with a form of its own comes after the others, and a block after the one around it. Who has gone on writing since the
+    // request would write the rest of the sentence into another field.
+    if (action.fields.length > 0 && lastTyped <= action.asked) enter([...document.querySelectorAll(`[data-field="${CSS.escape(action.fields[0])}"]`)].filter(isReachable).at(-1));
   }, [action]);
-  const clear = () => setAction({ text: "", fields: [] });
+  const clear = () => setAction({ text: "", fields: [], asked: 0 });
   return {
     message: action.text || (loadError && loadError !== dismissed ? reasonOf(loadError, fallback) : ""),
     isLoad: !action.text,
     show: (err, text = "") => {
       if (err instanceof ApiError && err.status === 401) return; // SignInAgain asks
-      setAction({ text: reasonOf(err, text), fields: err instanceof ApiError ? err.fields : [] });
+      setAction({ text: reasonOf(err, text), ...(err instanceof ApiError ? { fields: err.fields, asked: err.asked } : { fields: [], asked: 0 }) });
     },
     of: (field) => (!action.fields.includes(field) ? "" : action.fields.length > 1 ? "This is required." : action.text),
     clear,
@@ -120,6 +121,9 @@ export function useIsOpen() {
   }, []);
   return isOpen;
 }
+
+let lastTyped = 0;
+window.addEventListener("input", () => void (lastTyped = Date.now()), true);
 
 let lastInput = Date.now();
 

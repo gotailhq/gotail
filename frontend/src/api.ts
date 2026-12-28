@@ -9,10 +9,12 @@ export class ApiError extends Error {
   status: number;
   // The names of the refused fields, when the server gives them (Go: apiFieldError).
   fields: string[];
-  constructor(status: number, message: string, fields: string[] = []) {
+  asked: number; // when the request began
+  constructor(status: number, message: string, fields: string[] = [], asked = Date.now()) {
     super(message);
     this.status = status;
     this.fields = fields;
+    this.asked = asked;
   }
 }
 
@@ -37,6 +39,7 @@ export const SIGNED_IN = "gotail:signed-in"; // an event on window, when the pas
 
 // send throws an ApiError for every answer that is not a success.
 async function send(path: string, init?: RequestInit, isWrite = !!init?.method && init.method !== "GET"): Promise<Response> {
+  const asked = Date.now();
   const res = await fetch(BASE + path, { credentials: "same-origin", ...init }).catch((err) => {
     throw err instanceof TypeError ? new ApiError(0, NO_ANSWER) : err; // the other one is a request that was called off
   });
@@ -48,7 +51,7 @@ async function send(path: string, init?: RequestInit, isWrite = !!init?.method &
   }
   const body = parse(await res.text()) as { error?: unknown; fields?: unknown } | null;
   const fields = Array.isArray(body?.fields) ? body.fields.map(String) : [];
-  throw new ApiError(res.status, String(body?.error || noAnswer(res.status)), fields);
+  throw new ApiError(res.status, String(body?.error || noAnswer(res.status)), fields, asked);
 }
 
 async function request<T>(method: string, path: string, body?: unknown, isWrite?: boolean, signal?: AbortSignal): Promise<T> {
