@@ -51,6 +51,8 @@ ALTER TABLE models_story DROP COLUMN teaser;
 
 A text can become a [rich text](../reference/fields-and-tags.md#richtextrichtext), and both can become [blocks](../tutorial/blocks/index.md#use-them-in-the-story). The text is the first block then.
 
+When a date gets a time, it begins at midnight. The other way round the day stays, and the time is gone.
+
 Any other type has to fit what is stored. When "Saturday at eight" is in a field that is a `time.Time` now, the program does not start, and says so. The database stays as it was, so the version from before still runs. Give the field a new column, and it begins empty:
 
 ```go

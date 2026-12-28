@@ -13,10 +13,12 @@ import (
 	"gotail.org/internal/logs"
 )
 
-// Renames are the fields of a table that have a new name now, in the order in which they got it.
-type Renames struct {
+// Changes are the fields of a table that have a new name now, in the order in which they got it, and those that have become a day
+// or were one.
+type Changes struct {
 	Table  string
 	Fields []Rename
+	Days   []Day
 }
 
 // Rename is a new name for a field.
@@ -27,15 +29,15 @@ type Rename struct {
 }
 
 // Model is Tables for a model of the project and those that it refers to. The columns of fields with gotail:"was=summary" get
-// their new names first. renamed does the same wherever else they are stored.
-func Model(db *gorm.DB, model any, renamed func(tx *gorm.DB, r Renames) error) error {
+// their new names first. changed does the same wherever else they are stored.
+func Model(db *gorm.DB, model any, changed func(tx *gorm.DB, c Changes) error) error {
 	return AllOrNothing(db, func(tx *gorm.DB) error {
 		plain := tx.Session(&gorm.Session{NewDB: true})
 		models := []any{model}
 		if gorm, ok := tx.Migrator().(interface{ ReorderModels([]any, bool) []any }); ok && tx.Statement.Table == "" {
 			models = gorm.ReorderModels(models, true)
 		}
-		var all []Renames
+		var all []Changes
 		for _, m := range models {
 			stmt := &gorm.Statement{DB: tx}
 			if err := stmt.ParseWithSpecialTableName(m, tx.Statement.Table); err != nil {
@@ -45,14 +47,12 @@ func Model(db *gorm.DB, model any, renamed func(tx *gorm.DB, r Renames) error) e
 			if err := n.change(); err != nil {
 				return fmt.Errorf("new names in %q: %w", stmt.Schema.Table, err)
 			}
-			if len(n.renamed) > 0 {
-				all = append(all, Renames{stmt.Schema.Table, n.renamed})
-			}
+			all = append(all, Changes{Table: stmt.Schema.Table, Fields: n.renamed})
 		}
-		err := tables(tx, []any{model})
-		for _, r := range all {
-			if err == nil {
-				err = renamed(plain, r)
+		days, err := tables(tx, []any{model})
+		for _, c := range all {
+			if c.Days = days[c.Table]; err == nil && len(c.Fields)+len(c.Days) > 0 {
+				err = changed(plain, c)
 			}
 		}
 		return err

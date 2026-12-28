@@ -1,5 +1,4 @@
-// Package rename gives fields their new names where their content is kept besides their table: in drafts, in old versions and in
-// the trash bin.
+// Package rename changes fields where their content is kept besides their table: in drafts, in old versions and in the trash bin.
 package rename
 
 import (
@@ -17,11 +16,32 @@ import (
 	"gotail.org/internal/trash"
 )
 
-// Columns gives the values of a row, or of a draft, the new names of their columns.
-func Columns(values map[string]stored.Value, fields []migrate.Rename) {
-	for _, f := range fields {
+// Columns gives the values of a row, or of a draft, the new names of their columns, and those that became a day what they are now.
+func Columns(values map[string]stored.Value, c migrate.Changes) {
+	for _, f := range c.Fields {
 		move(values, f.Was, f.Is, isNothing)
 	}
+	for _, d := range c.Days {
+		if v, has := values[d.Column]; has {
+			values[d.Column] = dayOf(v, d)
+		}
+	}
+}
+
+// dayOf changes the value of a field that has become a day, or was one. In the trash bin it is the text that the database had for it.
+func dayOf(v stored.Value, d migrate.Day) stored.Value {
+	if v.Time != nil {
+		return stored.Value{Time: new(d.Of(*v.Time))}
+	}
+	for _, layout := range []string{"2006-01-02 15:04:05.999999999-07:00", "2006-01-02 15:04:05.999999999-07", time.DateOnly} {
+		if v.Text == nil {
+			break
+		}
+		if t, err := time.Parse(layout, *v.Text); err == nil {
+			return stored.Value{Text: new(d.Of(t).Format("2006-01-02 15:04:05-07:00"))}
+		}
+	}
+	return v
 }
 
 // move gives a value its new name. What somebody has written under that already stays there. When it is empty and there is
@@ -40,25 +60,32 @@ func move[V any](values map[string]V, was, is string, isEmpty func(V) bool) (isC
 	return true
 }
 
-// MayHave is a condition for the rows that may have one of the names in a column with JSON.
-func MayHave(db *gorm.DB, column string, fields []migrate.Rename) *gorm.DB {
+// MayHave is a condition for the rows that may have one of the fields in a column with JSON.
+func MayHave(db *gorm.DB, column string, c migrate.Changes) *gorm.DB {
+	var names []string
+	for _, f := range c.Fields {
+		names = append(names, f.Was, f.Is)
+	}
+	for _, d := range c.Days {
+		names = append(names, d.Column)
+	}
 	either := db.Session(&gorm.Session{NewDB: true}).Where("1 = 0")
-	for _, f := range fields {
-		for _, name := range []string{f.Was, f.Is} {
-			either = either.Or("CAST("+column+" AS text) LIKE ?", `%"`+name+`"%`)
-		}
+	for _, name := range names {
+		either = either.Or("CAST("+column+" AS text) LIKE ?", `%"`+name+`"%`)
 	}
 	return either
 }
 
-// Stored renames the fields in the old versions of a type, and in the rows of its table that are in the trash bin. inside does
+// Stored changes the fields in the old versions of a type, and in the rows of its table that are in the trash bin. inside does
 // so in what else is in an entry of the trash, and may be nil.
-func Stored(db *gorm.DB, contentType string, r migrate.Renames, inside func(e *trash.Entry) error) error {
-	if err := inVersions(db, contentType, r.Fields); err != nil {
-		return fmt.Errorf("renaming fields in the versions of %s: %w", contentType, err)
+func Stored(db *gorm.DB, contentType string, c migrate.Changes, inside func(e *trash.Entry) error) error {
+	if len(c.Fields) > 0 { // a version has a day as somebody typed it
+		if err := inVersions(db, contentType, c.Fields); err != nil {
+			return fmt.Errorf("renaming fields in the versions of %s: %w", contentType, err)
+		}
 	}
-	if err := inTrash(db, r, inside); err != nil {
-		return fmt.Errorf("renaming fields in the trash: %w", err)
+	if err := inTrash(db, c, inside); err != nil {
+		return fmt.Errorf("changing fields in the trash: %w", err)
 	}
 	return nil
 }
@@ -117,9 +144,9 @@ func inVersions(db *gorm.DB, contentType string, fields []migrate.Rename) error 
 	return nil
 }
 
-func inTrash(db *gorm.DB, r migrate.Renames, inside func(e *trash.Entry) error) error {
+func inTrash(db *gorm.DB, c migrate.Changes, inside func(e *trash.Entry) error) error {
 	var ids []uint
-	old := db.Model(&trash.Entry{}).Where(MayHave(db, "data", r.Fields)).Or(MayHave(db, "belongings", r.Fields))
+	old := db.Model(&trash.Entry{}).Where(MayHave(db, "data", c)).Or(MayHave(db, "belongings", c))
 	if err := old.Order("id").Pluck("id", &ids).Error; err != nil {
 		return err
 	}
@@ -130,8 +157,8 @@ func inTrash(db *gorm.DB, r migrate.Renames, inside func(e *trash.Entry) error) 
 		}
 		for _, tables := range [][]trash.Table{e.Data, e.Belongings} {
 			for i := range tables {
-				if tables[i].Name == r.Table {
-					tables[i].Change(func(row map[string]stored.Value) { Columns(row, r.Fields) })
+				if tables[i].Name == c.Table {
+					tables[i].Change(func(row map[string]stored.Value) { Columns(row, c) })
 				}
 			}
 		}

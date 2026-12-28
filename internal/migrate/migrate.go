@@ -83,61 +83,69 @@ func (begun) Rollback() error { return nil }
 
 // Tables is GORM's AutoMigrate, but with the types of columnType, and new rows get new ids.
 func Tables(db *gorm.DB, models ...any) error {
-	return AllOrNothing(db, func(tx *gorm.DB) error { return tables(tx, models) })
+	return AllOrNothing(db, func(tx *gorm.DB) error {
+		_, err := tables(tx, models)
+		return err
+	})
 }
 
-func tables(db *gorm.DB, models []any) error {
+// tables returns by the name of a table which fields of it have become a day, or were one.
+func tables(db *gorm.DB, models []any) (changed map[string][]Day, err error) {
 	postgres := db.Dialector.Name() == "postgres"
+	changed = map[string][]Day{}
 	var schemas []*schema.Schema
 	var wereJSON []func() error   // for columns of SQLite
 	if db.Statement.Table != "" { // GORM would look for the related models under that name
 		db = db.Session(&gorm.Session{})
 		db.IgnoreRelationshipsWhenMigrating = true
 	}
+	before, err := indexesAndTriggers(db)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := lastIDs(db)
+	if err != nil {
+		return nil, err
+	}
 	for _, model := range models {
 		stmt := &gorm.Statement{DB: db}
 		if err := stmt.ParseWithSpecialTableName(model, db.Statement.Table); err != nil {
-			return err
+			return nil, err
 		}
 		for _, f := range stmt.Schema.Fields {
 			f.DataType = columnType(f, postgres)
 		}
+		if changed[stmt.Schema.Table], err = days(db, model, stmt.Schema); err != nil {
+			return nil, err
+		}
 		if postgres {
 			if err := errors.Join(checkCasts(db, stmt.Schema), textToJSON(db, stmt.Schema)); err != nil {
-				return err
+				return nil, err
 			}
 		} else if texts, err := checkValues(db, stmt.Schema); err != nil {
-			return err
+			return nil, err
 		} else {
 			wereJSON = append(wereJSON, texts...)
 		}
 		schemas = append(schemas, stmt.Schema)
 	}
-	before, err := indexesAndTriggers(db)
-	if err != nil {
-		return err
-	}
-	ids, err := lastIDs(db)
-	if err != nil {
-		return err
-	}
 	if err := db.AutoMigrate(models...); err != nil {
-		return whatToDo(err, schemas[0].Table)
+		return nil, whatToDo(err, schemas[0].Table)
 	}
 	for _, makeText := range wereJSON {
 		if err := makeText(); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if err := errors.Join(bringBack(db, before), keepLastIDs(db, ids)); err != nil || !postgres || db.Statement.Table != "" {
-		return err
+		return changed, err
 	}
 	for _, s := range schemas {
 		if err := raiseSequence(db, s); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return changed, nil
 }
 
 // What helps when a field got another type and its column has values that do not fit.

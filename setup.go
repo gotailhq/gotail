@@ -122,7 +122,7 @@ func migrateRegistered(db *gorm.DB) error {
 		models = append(models, reg.Proto)
 	}
 	for _, m := range models {
-		if err := migrate.Model(db, m, tables.Renamed); err != nil {
+		if err := migrate.Model(db, m, tables.Changed); err != nil {
 			return fmt.Errorf("migrating %T: %w", m, err)
 		}
 	}

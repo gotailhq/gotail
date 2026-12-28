@@ -222,8 +222,8 @@ func MigrateExtras(db *gorm.DB) error {
 			return fmt.Errorf("page: migrating drafts, previews, reviews and schedules: %w", err)
 		}
 		for ct, model := range AllExtrasModels() {
-			renamed := func(tx *gorm.DB, r migrate.Renames) error { return renameStored(tx, ct, r) }
-			if err := migrate.Model(db.Table(ExtrasTableName(ct)), model, renamed); err != nil {
+			changed := func(tx *gorm.DB, c migrate.Changes) error { return changeStored(tx, ct, c) }
+			if err := migrate.Model(db.Table(ExtrasTableName(ct)), model, changed); err != nil {
 				return fmt.Errorf("page: migrating extras for %s: %w", ct, err)
 			}
 		}

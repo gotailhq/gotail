@@ -240,7 +240,7 @@ func startWith(db *gorm.DB, model any) (said string, err error) {
 	var out bytes.Buffer
 	logs.UseDefault(slog.New(slog.NewTextHandler(&out, nil)))
 	defer logs.UseDefault(nil)
-	err = migrate.Model(db, model, func(*gorm.DB, migrate.Renames) error { return nil })
+	err = migrate.Model(db, model, func(*gorm.DB, migrate.Changes) error { return nil })
 	return out.String(), err
 }
 

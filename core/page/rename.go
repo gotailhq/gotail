@@ -11,26 +11,26 @@ import (
 	"gotail.org/internal/trash"
 )
 
-// renameStored gives the fields of a page type their new names in drafts, previews, old versions and the trash bin.
-func renameStored(db *gorm.DB, contentType string, r migrate.Renames) error {
+// changeStored changes the fields of a page type in drafts, previews, old versions and the trash bin.
+func changeStored(db *gorm.DB, contentType string, c migrate.Changes) error {
 	ofType := db.Model(&BasePage{}).Select("id").Where("content_type = ?", contentType)
 	for _, table := range []struct{ name, key string }{{(pageDraft{}).TableName(), "page_id"}, {(preview{}).TableName(), "token"}} {
 		var rows []struct{ Key, Data string }
 		found := db.Table(table.name).Select("CAST("+table.key+" AS text) AS key", "data").Where("page_id IN (?)", ofType)
-		if err := found.Where(rename.MayHave(db, "data", r.Fields)).Find(&rows).Error; err != nil {
+		if err := found.Where(rename.MayHave(db, "data", c)).Find(&rows).Error; err != nil {
 			return err
 		}
 		for _, row := range rows {
-			data, err := renameInContent(row.Data, r.Fields)
+			data, err := changeInContent(row.Data, c)
 			if err != nil {
-				return fmt.Errorf("page: renaming fields in %s, %s: %w", table.name, row.Key, err)
+				return fmt.Errorf("page: changing fields in %s, %s: %w", table.name, row.Key, err)
 			}
 			if err := db.Table(table.name).Where("CAST("+table.key+" AS text) = ?", row.Key).UpdateColumn("data", data).Error; err != nil {
 				return err
 			}
 		}
 	}
-	return rename.Stored(db, contentType, r, func(e *trash.Entry) error {
+	return rename.Stored(db, contentType, c, func(e *trash.Entry) error {
 		types := map[uint]string{} // the pages come first, see takeSection
 		for i := range e.Data[0].Rows {
 			types[e.Data[0].ID(i, "id")] = e.Data[0].Text(i, "content_type")
@@ -40,7 +40,7 @@ func renameStored(db *gorm.DB, contentType string, r migrate.Renames) error {
 				if t.Name != (pageDraft{}).TableName() || types[t.ID(i, "page_id")] != contentType {
 					continue
 				}
-				data, err := renameInContent(t.Text(i, "data"), r.Fields)
+				data, err := changeInContent(t.Text(i, "data"), c)
 				if err != nil {
 					return err
 				}
@@ -53,12 +53,12 @@ func renameStored(db *gorm.DB, contentType string, r migrate.Renames) error {
 	})
 }
 
-func renameInContent(data string, fields []migrate.Rename) (string, error) {
-	var c pageContent
-	if err := json.Unmarshal([]byte(data), &c); err != nil {
+func changeInContent(data string, c migrate.Changes) (string, error) {
+	var content pageContent
+	if err := json.Unmarshal([]byte(data), &content); err != nil {
 		return "", err
 	}
-	rename.Columns(c.Fields, fields)
-	now, err := json.Marshal(c)
+	rename.Columns(content.Fields, c)
+	now, err := json.Marshal(content)
 	return string(now), err
 }

@@ -79,10 +79,9 @@ func claim(owners map[string]string, table, owner string) error {
 	return nil
 }
 
-// Renamed gives the fields of a snippet, or of whatever else has a table of its own, their new names in its old versions and
-// in the trash bin.
-func Renamed(db *gorm.DB, r migrate.Renames) error {
-	return rename.Stored(db, search.SnippetKey(r.Table), r, nil)
+// Changed changes the fields of a snippet, or of whatever else has a table of its own, in its old versions and in the trash bin.
+func Changed(db *gorm.DB, c migrate.Changes) error {
+	return rename.Stored(db, search.SnippetKey(c.Table), c, nil)
 }
 
 // Migrate brings the tables of GoTail itself up to date.
@@ -96,7 +95,7 @@ func Migrate(db *gorm.DB) error {
 		media.DocumentPrototype(),
 		auth.UserPrototype(),
 	} {
-		if err := migrate.Model(db, m, Renamed); err != nil {
+		if err := migrate.Model(db, m, Changed); err != nil {
 			return fmt.Errorf("migrating %T: %w", m, err)
 		}
 	}

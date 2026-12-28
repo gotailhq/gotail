@@ -331,8 +331,11 @@ func parseTime(mode string, v reflect.Value, text string) error {
 		return nil
 	}
 	zone := time.UTC
-	if mode == "datetime" {
+	switch mode {
+	case "datetime":
 		zone = time.Local
+	case "date":
+		text, _, _ = strings.Cut(text, "T") // in an old version, from when the field had a time as well
 	}
 	for _, layout := range timeLayouts[mode] {
 		t, err := time.ParseInLocation(layout, text, zone)
