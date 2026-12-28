@@ -53,7 +53,8 @@ export function useShared<D extends Shared>(path: string, noun: string, options:
   const form = useFormState(seen?.fields ?? [], opts);
 
   const isOther = !!newest && !!seen && newest.version !== seen.version;
-  const waits = isOther && (form.dirty || reviews);
+  // When the answer to a save gets lost, the version of somebody else is one's own: there is nothing to decide.
+  const waits = isOther && (form.dirty ? !form.isIn(newest.fields) : reviews);
   const also = isOther ? alsoNew?.(seen, newest) : undefined;
   if (newest && newest !== seen && !waits) {
     setSeen(newest);
@@ -81,6 +82,7 @@ export function useShared<D extends Shared>(path: string, noun: string, options:
       const { data, error } = await refetch();
       if (isGone(error)) throw new Asked(`This ${noun} has been deleted.`);
       if (error || data?.version === now.current?.version || !(form.dirty || reviews)) throw err;
+      if (form.dirty && form.isIn(data!.fields)) return run(isAboutContent ? `?version=${data!.version}` : "");
       ask(true);
       throw new Asked();
     }

@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { editor, expect, parts, saveDraft, saveKey, test } from "./site";
 
 async function passes(page: Page) {
@@ -64,6 +64,24 @@ test("an entry that was changed in another window", async ({ page, context, cms 
   await question.getByRole("button", { name: "Discard my edits" }).click();
   await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue("Dune: Part One");
   await expect(page.getByText("Unsaved edits", { exact: true })).toHaveCount(0);
+});
+
+test("when the answer to a save gets lost, the next one just saves again", async ({ page, cms }) => {
+  const path = await cms.page();
+  await page.goto(`.${path}`);
+  await page.getByRole("textbox", { name: "Headline" }).fill("Fog in the harbour");
+  const lose = async (route: Route) => {
+    await route.fetch();
+    await route.abort();
+  };
+  await page.route("**/api/pages/*", lose, { times: 1 });
+  await saveKey(page);
+  await expect(page.getByRole("alert")).toContainText("The server does not answer.");
+  expect(await cms.field(path, "headline")).toBe("Fog in the harbour");
+  await saveKey(page);
+  await expect(page.getByText("Draft saved")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("Unsaved edits", { exact: true })).toBeHidden();
 });
 
 test("a page that was deleted does not open from the browser's memory", async ({ page, cms }) => {

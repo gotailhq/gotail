@@ -112,6 +112,12 @@ export class FormState {
     });
   }
 
+  // isIn tells whether a version has all that is in the form.
+  isIn(version: FieldView[]) {
+    const [mine, theirs] = [this.values, valuesOf(version)];
+    return Object.keys(theirs).every((name) => theirs[name].trim() === mine[name]?.trim());
+  }
+
   join(newer: FieldView[]) { this.store.set(load(this.store.state, newer, true)); }
   discard() { this.store.set({ ...this.store.state, values: this.saved }); }
 
