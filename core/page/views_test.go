@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"gotail.org/core/page"
 	"gotail.org/internal/testutil"
 )
@@ -327,4 +329,55 @@ func TestTypeNamesThatPostgresWouldCut(t *testing.T) {
 		}
 	}()
 	page.RegisterPageType(&longNamedPage{})
+}
+
+// SQLite would carry all stories with their texts through the sorting, for the ten newest.
+func TestAListSortsOnlyTheIDs(t *testing.T) {
+	s, root := newTestStore(t)
+	db := s.DB()
+	if err := page.ReadTypes(db); err != nil {
+		t.Fatal(err)
+	}
+	news := mustCreate(t, s, root, "news")
+	for _, name := range []string{"a", "b", "c", "d", "e"} {
+		if err := s.Publish(t.Context(), mustCreate(t, s, &news.BasePage, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	titles := func(pages []*SectionPage) (all string) {
+		for _, p := range pages {
+			if p.Intro != "intro of "+p.Title {
+				t.Errorf("%s has the intro %q", p.Title, p.Intro)
+			}
+			all += p.Title + " "
+		}
+		return all
+	}
+	live := func() *gorm.DB { return db.Where("live AND intro <> ?", "intro of c") }
+	for want, q := range map[string]*gorm.DB{
+		"e d ":            live().Order("title DESC").Limit(2),
+		"b a ":            live().Order("title DESC, id").Limit(2).Offset(2),
+		"b d ":            live().Or("title = ?", "news").Order("title").Limit(2).Offset(1),
+		"a b c d e news ": db.Order("title").Limit(10),
+		"news a b ":       db.Order("depth").Order("title").Limit(3),
+	} {
+		var some []*SectionPage
+		if err := q.Find(&some).Error; err != nil || titles(some) != want {
+			t.Errorf("%q instead of %q, %v", titles(some), want, err)
+		}
+	}
+
+	var some []*SectionPage
+	var n int64
+	q := live().Order("title").Limit(2)
+	if err := q.Find(&some).Error; err != nil || len(some) != 2 {
+		t.Fatalf("%d pages, %v", len(some), err)
+	}
+	if err := q.Model(&SectionPage{}).Count(&n).Error; err != nil || n != 4 {
+		t.Errorf("counting with the same query gives %d, %v", n, err)
+	}
+	sql := db.ToSQL(func(tx *gorm.DB) *gorm.DB { return tx.Order("title").Limit(2).Find(&some) })
+	if db.Name() == "sqlite" && strings.Count(sql, "SELECT") != 2 {
+		t.Errorf("everything is sorted: %s", sql)
+	}
 }

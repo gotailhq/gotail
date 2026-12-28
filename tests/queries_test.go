@@ -384,8 +384,10 @@ func TestTheNewestPagesAreReadInOrder(t *testing.T) {
 		if err := db.Raw(explain + sql).Scan(&plan).Error; err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(fmt.Sprint(plan), sorting) {
-			t.Errorf("ORDER BY %s sorts all of them: %v", order, plan)
+		for _, step := range plan { // the last one of SQLite, which has no parent, sorts the ten that were found
+			if strings.Contains(fmt.Sprint(step), sorting) && fmt.Sprint(step["parent"]) != "0" {
+				t.Errorf("ORDER BY %s sorts all of them: %v", order, plan)
+			}
 		}
 	}
 }

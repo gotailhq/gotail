@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -91,6 +92,7 @@ func (r typeReader) Initialize(db *gorm.DB) error {
 	return errors.Join(
 		db.Callback().Query().Before("gorm:query").Register(r.Name(), r.read),
 		db.Callback().Query().Before("gorm:preload").Register(r.Name()+":blocks", r.bind),
+		db.Callback().Query().After("gorm:query").Register(r.Name()+":list", func(db *gorm.DB) { giveBack(db.Statement) }),
 		db.Callback().Row().Before("gorm:row").Register(r.Name(), r.read),
 		db.Callback().Row().Before("gorm:row").Register(r.Name()+":preview", func(db *gorm.DB) {
 			if _, isPreview := db.Get(keptContent); isPreview {
@@ -154,6 +156,55 @@ func (typeReader) read(db *gorm.DB) {
 	named := *db.Config
 	named.QueryFields = true // PostgreSQL refuses a prepared SELECT * once a newer server has added a column
 	db.Config = &named
+	if isList(stmt) && db.Dialector.Name() == "sqlite" {
+		sortIDsFirst(stmt)
+	}
+}
+
+// isList reports whether a query reads some of many pages, in an order.
+func isList(stmt *gorm.Statement) bool {
+	has := func(name string) bool { return stmt.Clauses[name].Expression != nil }
+	return has("ORDER BY") && has("LIMIT") && !has("GROUP BY") && !has("FROM") && stmt.ReflectValue.Kind() == reflect.Slice &&
+		len(stmt.Joins)+len(stmt.Selects)+len(stmt.Schema.QueryClauses) == 0 && !stmt.Distinct
+}
+
+// sortIDsFirst lets a query find the ids of its pages, and only then read these. SQLite sorts whole rows with all their texts
+// otherwise: for the ten newest stories it carries every story along.
+func sortIDsFirst(stmt *gorm.Statement) {
+	some := pick{}
+	for _, name := range []string{"WHERE", "ORDER BY", "LIMIT"} {
+		some[name] = stmt.Clauses[name]
+	}
+	delete(stmt.Clauses, "LIMIT")
+	stmt.Clauses["WHERE"] = clause.Clause{Name: "WHERE", Expression: clause.Where{Exprs: []clause.Expression{some}}}
+}
+
+// pick is the condition of sortIDsFirst, made of the clauses that a query had before.
+type pick map[string]clause.Clause
+
+// giveBack undoes sortIDsFirst, for code that goes on with the same query, such as q.Find(&stories) and then q.Count(&n).
+func giveBack(stmt *gorm.Statement) {
+	if where, _ := stmt.Clauses["WHERE"].Expression.(clause.Where); len(where.Exprs) == 1 {
+		if some, ok := where.Exprs[0].(pick); ok {
+			maps.Copy(stmt.Clauses, some)
+		}
+	}
+}
+
+func (some pick) Build(builder clause.Builder) {
+	stmt := builder.(*gorm.Statement)
+	id := clause.Column{Table: stmt.Table, Name: clause.PrimaryKey}
+	stmt.WriteQuoted(id)
+	_, _ = stmt.WriteString(" IN (SELECT ")
+	stmt.WriteQuoted(id)
+	_, _ = stmt.WriteString(" FROM ")
+	stmt.TableExpr.Build(stmt)
+	_ = stmt.WriteByte(' ')
+	whole := stmt.Clauses
+	stmt.Clauses = some
+	stmt.Build("WHERE", "ORDER BY", "LIMIT")
+	stmt.Clauses = whole
+	_ = stmt.WriteByte(')')
 }
 
 // bind gives the blocks on the pages that were read what the context of the query knows, and
