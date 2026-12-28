@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { expect, it } from "vitest";
-import { currentPath, openAdmin } from "../../test/admin";
+import { currentPath, currentSearch, openAdmin } from "../../test/admin";
 import { answer, superuser } from "../../test/server";
 
 const row = (id: number, title: string, more = {}) => ({ id, title, type: "models.Article", type_label: "Article", live: true, numchild: 0, ...more });
@@ -38,7 +38,7 @@ it("a section shows its pages, and a search finds pages everywhere and says wher
     query.includes("q=ferry")
       ? { rows: [row(9, "The ferry", { location: "Home › Stories" })], total: 1 }
       : query.includes("parent_id=3")
-        ? { rows: [row(7, "New crane", { url: "/new-crane", link: "https://front.test/new-crane" }), row(8, "Contact", { type_label: "Contact page", live: false })], total: 2, takes_pages: true, crumbs: [{ label: "Pages", url: "/pages" }, { label: "Stories" }] }
+        ? { rows: [row(7, "New crane", { url: "/new-crane", link: "https://front.test/new-crane" }), row(8, "Contact", { type_label: "Contact page", live: false, changed: { at: new Date(Date.now() - 30 * 3600e3).toISOString(), by: "Yann" } })], total: 2, takes_pages: true, crumbs: [{ label: "Pages", url: "/pages" }, { label: "Stories" }] }
         : { rows: [row(3, "Stories", { numchild: 2, takes_pages: true })], total: 1, takes_pages: false, crumbs: [{ label: "Pages" }] }
   );
   const user = await openAdmin("/pages");
@@ -46,7 +46,9 @@ it("a section shows its pages, and a search finds pages everywhere and says wher
   expect(await screen.findByRole("heading", { name: "Stories" })).toBeInTheDocument();
   const cells = (title: string) => within(screen.getByRole("link", { name: title }).closest("tr")!).getAllByRole("cell").map((c) => c.textContent);
   await screen.findByRole("link", { name: "Contact" });
-  expect(cells("Contact")).toEqual(["", "Contact page", "Not on any site", "Draft", ""]);
+  expect(cells("Contact")).toEqual(["", "Contact page", "yesterday", "Draft", ""]);
+  expect(screen.getByRole("rowheader", { name: /^Contact/ })).toHaveTextContent("ContactNot on any site");
+  expect(screen.getByText("yesterday")).toHaveAttribute("title", expect.stringMatching(/, by Yann$/));
   expect(screen.getByRole("link", { name: "/new-crane" })).toHaveAttribute("href", "https://front.test/new-crane");
   expect(screen.getByText("2 pages")).toBeInTheDocument();
 
@@ -56,6 +58,29 @@ it("a section shows its pages, and a search finds pages everywhere and says wher
   expect(screen.getByRole("heading", { name: "Stories" })).toBeInTheDocument();
   await user.click(screen.getByRole("link", { name: "Edit this page" }));
   await waitFor(() => expect(currentPath()).toBe("/pages/3"));
+});
+
+it("shows the drafts below a section, and its address keeps that", async () => {
+  const asked = answer("get", "/pages", ({ query }) =>
+    query.includes("show=waiting")
+      ? { rows: [], total: 0, crumbs: [{ label: "Pages" }, { label: "Stories" }] }
+      : { rows: [row(7, "New crane"), row(8, "Old crane")], total: 2, crumbs: [{ label: "Pages" }, { label: "Stories" }] }
+  );
+  const user = await openAdmin("/pages?section=3&page=2");
+  await user.click(await screen.findByRole("button", { name: /Show/ }));
+  await user.click(await screen.findByRole("option", { name: "Drafts" }));
+  await waitFor(() => expect(currentSearch()).toBe("?section=3&show=drafts")); // from the first screen again
+  await waitFor(() => expect(asked.at(-1)!.query).toMatch(/parent_id=3&?.*&show=drafts$/));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Change order" })).not.toBeInTheDocument());
+  expect(await screen.findByText("New crane")).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: /Show/ }));
+  await user.click(await screen.findByRole("option", { name: "Waiting for review" }));
+  expect(await screen.findByText("Nothing waits for a review here.")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /Show/ }));
+  await user.click(await screen.findByRole("option", { name: "Default" }));
+  await waitFor(() => expect(currentSearch()).toBe("?section=3"));
+  expect(await screen.findByRole("button", { name: "Change order" })).toBeInTheDocument();
 });
 
 it("offers new pages only where some type fits", async () => {

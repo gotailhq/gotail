@@ -128,13 +128,13 @@ const pagesOf = ({ total = 0 }: SearchList) => Math.ceil(total / CHOOSER_PER_PAG
 // children are filters, and action is a button behind the number of rows.
 export function ListSearch({ list, placeholder, noun, nouns, children, action }: { list: SearchList; placeholder: string; noun: string; nouns?: string; children?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-      <div className={`w-full ${children ? "sm:max-w-xs" : "sm:max-w-md"}`}>
+    <div className={`mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 ${action ? "md:flex-nowrap" : ""}`}>
+      <div className={`w-full min-w-0 ${children ? "sm:max-w-xs" : "sm:max-w-md"}`}>
         <SearchInput value={list.query} onChange={list.setQuery} placeholder={placeholder} />
       </div>
       {children}
       {list.total !== undefined && (
-        <div role="status" className="ml-auto">
+        <div role="status" className="ml-auto whitespace-nowrap">
           <MutedText>
             {count(list.total, noun, nouns)}
             {list.q && !list.isFromBefore && " found"}

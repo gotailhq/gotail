@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"gotail.org/core/auth"
 	"gotail.org/core/page"
@@ -224,4 +225,60 @@ func asInt(v any) int {
 		return -1
 	}
 	return int(f)
+}
+
+func TestWhatOneCanLookForInTheListOfPages(t *testing.T) {
+	env := newEnv(t)
+	home := fmt.Sprint(homePageID(t, env))
+	add := func(parent, slug string) string {
+		t.Helper()
+		out := ask(t, env, "POST", "/admin/api/pages", map[string]string{"parent": parent, "content_type": "test.TestPage", "title": slug, "slug": slug})
+		return fmt.Sprint(out["id"])
+	}
+	news := add(home, "news")
+	online, changed, planned, waiting := add(news, "online"), add(news, "changed"), add(news, "planned"), add(news, "waiting")
+	elsewhere := add(home, "elsewhere")
+	path := func(id string) string { return "/admin/api/pages/" + id }
+	env.server.JobsRunSince(time.Now())
+	for _, id := range []string{news, online, changed, elsewhere} {
+		ask(t, env, "POST", path(id)+"/publish", nil)
+	}
+	for _, id := range []string{planned, waiting} {
+		ask(t, env, "POST", path(id)+"/submit", map[string]string{"note": "Please"})
+	}
+	ask(t, env, "POST", path(planned)+"/schedule", map[string]string{"at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)})
+	ask(t, env, "PUT", path(changed), map[string]string{"title": "changed", "slug": "changed", "body": "New"})
+
+	look := func(query string) string {
+		t.Helper()
+		_, out := doJSON(t, env, "GET", "/admin/api/pages?"+query, env.admin, nil)
+		var titles []string
+		for _, r := range out["rows"].([]any) {
+			row := r.(map[string]any)
+			titles = append(titles, row["title"].(string))
+			if last, _ := row["changed"].(map[string]any); last["by"] != "Admin User" || last["own"] != true || last["at"] == "" {
+				t.Errorf("%s was changed by %v", row["title"], last)
+			}
+		}
+		if out["total"] != float64(len(titles)) {
+			t.Errorf("%s: %v pages in all, and %d are shown", query, out["total"], len(titles))
+		}
+		return strings.Join(titles, " ")
+	}
+	for query, want := range map[string]string{
+		"parent_id=" + news:                       "online changed planned waiting",
+		"parent_id=" + news + "&show=changed":     "changed waiting planned online",
+		"parent_id=" + news + "&show=drafts":      "changed waiting planned",
+		"parent_id=" + news + "&show=waiting":     "waiting",
+		"parent_id=" + news + "&show=planned":     "planned",
+		"parent_id=" + home + "&show=waiting":     "waiting",
+		"show=planned":                            "planned",
+		"flat=true&q=elsewhere&show=changed":      "elsewhere",
+		"flat=true&q=elsewhere&show=drafts":       "",
+		"parent_id=" + elsewhere + "&show=drafts": "",
+	} {
+		if got := look(query); got != want {
+			t.Errorf("%s shows %q, want %q", query, got, want)
+		}
+	}
 }

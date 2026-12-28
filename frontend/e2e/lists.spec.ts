@@ -135,7 +135,7 @@ test("on a phone every value of a list has its label", async ({ page, cms }) => 
   const values = page.getByRole("row").filter({ hasText: "Labelled" }).locator("td[data-label]");
   await expect(values.first()).toBeVisible();
   const labels = await values.evaluateAll((all) => all.map((td) => `${getComputedStyle(td, "::before").content} ${td.textContent}`));
-  expect(labels).toEqual(['"Type" Article', '"Address" ', '"Status" Draft'].map((label, i) => (i === 1 ? expect.stringContaining(label) : label)));
+  expect(labels).toEqual(['"Type" Article', '"Changed" just now', '"Status" Draft']);
 });
 
 test.describe("several sites", () => {

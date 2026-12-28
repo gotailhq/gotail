@@ -162,6 +162,10 @@ type PageQuery struct {
 	ID uint
 	// ChildrenOf keeps the pages right below this path, in the order that editors gave them.
 	ChildrenOf Path
+	// Below keeps every page below this path, whatever its level.
+	Below Path
+	// Show keeps some pages, and gives them another order.
+	Show Show
 	// Types keeps pages of these content types; nil keeps every one.
 	Types []string
 	// Live keeps published pages only.
@@ -175,6 +179,31 @@ type PageQuery struct {
 	// Limit and Offset page the result; Limit 0 means every row.
 	Limit  int
 	Offset int
+}
+
+// Show says which pages somebody looks for.
+type Show string
+
+const (
+	ShowChanged Show = "changed" // all, and those first that were saved last
+	ShowDrafts  Show = "drafts"  // that are not online, or have changes that are not
+	ShowWaiting Show = "waiting" // for a review, and not for a set time
+	ShowPlanned Show = "planned" // for a set time, the next one first, with those that could not go online
+)
+
+// narrow returns q with the pages of s only, and their order.
+func (s Show) narrow(q *gorm.DB) (*gorm.DB, string) {
+	last := "latest_revision_id DESC NULLS LAST, id DESC"
+	about := func(model any) *gorm.DB { return q.Session(&gorm.Session{NewDB: true}).Model(model).Select("page_id") }
+	switch s {
+	case ShowDrafts:
+		return q.Where("live = ? OR has_unpublished_changes = ?", false, true), last
+	case ShowWaiting:
+		return q.Where("id IN (?)", about(&Review{}).Where("status = ? AND page_id NOT IN (?)", ReviewWaiting, about(&Schedule{}).Where("failure = ''"))), last
+	case ShowPlanned:
+		return q.Where("id IN (?)", about(&Schedule{})), "(SELECT at FROM gotail_page_schedules WHERE page_id = gotail_pages.id), id"
+	}
+	return q, last
 }
 
 // PageList returns the pages matching q, by path or as children, and the total before paging.
@@ -194,6 +223,12 @@ func (s *Store) PageList(ctx context.Context, q PageQuery) ([]BasePage, int, err
 	if q.ChildrenOf != "" {
 		tx = childrenWhere(tx, q.ChildrenOf)
 		order = "sort_order, id"
+	}
+	if q.Below != "" {
+		tx = subtreeWhere(tx, q.Below, false)
+	}
+	if q.Show != "" {
+		tx, order = q.Show.narrow(tx)
 	}
 	if q.Types != nil {
 		tx = tx.Where("content_type IN ?", q.Types)

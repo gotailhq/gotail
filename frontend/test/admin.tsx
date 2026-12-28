@@ -14,6 +14,7 @@ export async function openAdmin(path: string, user?: User | null | "away", more 
 }
 
 export const currentPath = () => router.state.location.pathname.replace(/^\/admin/, "") || "/";
+export const currentSearch = () => router.state.location.search;
 
 // seen is the text on the screen, without what only a screen reader says.
 export function seen(el: Element) {

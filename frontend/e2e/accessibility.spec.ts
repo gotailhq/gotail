@@ -11,7 +11,7 @@ for (const [device, width, theme] of [["a computer", 1280, "light"], ["a phone",
     await cms.send("DELETE", await cms.page({ title: "Gone" }));
     const author = await cms.snippet("authors", { Name: "Ada" });
     const redirect = await cms.send("POST", "/redirects", { site: "1", old_path: "/old", url: "https://example.com" });
-    const screens = ["", "/pages", "/pages/new", story, `${story}/revisions`, "/snippets", "/snippets/authors", "/snippets/authors/new", author, `${author}/revisions`];
+    const screens = ["", "/pages", "/pages?section=2", "/pages/new", story, `${story}/revisions`, "/snippets", "/snippets/authors", "/snippets/authors/new", author, `${author}/revisions`];
     screens.push("/media", image, "/documents", "/users", "/users/new", "/users/1", "/settings", "/settings/options", "/settings/sites", "/settings/sites/new", "/settings/sites/1");
     screens.push("/settings/groups", "/settings/groups/new", "/settings/groups/editor", "/settings/redirects", "/settings/redirects/new", `/settings/redirects/${redirect.id}`);
     screens.push("/trash", "/audit", "/nowhere", "/pages/999");

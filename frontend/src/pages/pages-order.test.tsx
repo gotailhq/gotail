@@ -30,7 +30,7 @@ function tree(count: number, refuse?: () => Response | undefined, listed?: (scre
   return saved;
 }
 
-const shown = () => within(screen.getByRole("table")).getAllByRole("rowheader").map((c) => c.textContent);
+const shown = () => within(screen.getByRole("table")).getAllByRole("rowheader").map((c) => c.textContent!.match(/^Page \d+/)?.[0]); // without the address below it
 const handle = (n: number) => screen.findByRole("button", { name: `Move Page ${n}` });
 const changeOrder = () => screen.findByRole("button", { name: "Change order" });
 const says = (text: string) => waitFor(() => expect(within(screen.getByRole("main")).getByRole("status")).toHaveTextContent(text));
@@ -199,7 +199,7 @@ it("a list that cannot be loaded is reported once", async () => {
 it("one page has no order", async () => {
   tree(1);
   await openAdmin("/pages");
-  await screen.findByRole("rowheader", { name: "Page 1" });
+  await screen.findByRole("rowheader", { name: /^Page 1/ });
   expect(screen.queryByRole("button", { name: "Change order" })).not.toBeInTheDocument();
 });
 
@@ -218,7 +218,7 @@ it("what a search has found has no order", async () => {
 it("somebody who may not move pages does not see the button", async () => {
   tree(3);
   await openAdmin("/pages", { ...superuser, is_superuser: false, permissions: ["admin:access", "page:view", "page:edit"] });
-  await screen.findByRole("rowheader", { name: "Page 1" });
+  await screen.findByRole("rowheader", { name: /^Page 1/ });
   expect(screen.queryByRole("button", { name: "Change order" })).not.toBeInTheDocument();
 });
 

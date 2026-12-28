@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"gotail.org/core/page"
+	"gotail.org/core/versioning"
 )
 
 type pageRow struct {
@@ -26,10 +27,12 @@ type pageRow struct {
 	Review   string `json:"review,omitempty"` // "waiting", or "rejected" when it was sent back
 	// Schedule is filled in by addSchedules.
 	Schedule *scheduleView `json:"schedule,omitempty"`
+	Changed  *lastChange   `json:"changed,omitempty"` // filled in by addChanges
 }
 
 // apiPagesList lists one level of the page tree: the children of parent_id, or the top
-// level. With flat=true it lists every page instead, narrowed by types and live_only.
+// level. With flat=true it lists every page instead, narrowed by types and live_only. With
+// show it lists every page below parent_id that somebody looks for, see page.Show.
 // For the move dialog, exclude leaves out pages with everything below them, and with
 // child_type takes_pages is about that type alone.
 func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +43,7 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "listing pages", err)
 		return
 	}
-	q := page.PageQuery{Search: p.Query, NoSubtree: p.Exclude, Limit: p.PerPage, Offset: (p.Page - 1) * p.PerPage}
+	q := page.PageQuery{Search: p.Query, Show: page.Show(params.Get("show")), NoSubtree: p.Exclude, Limit: p.PerPage, Offset: (p.Page - 1) * p.PerPage}
 	flat, section := params.Get("flat") == "true", root
 	if flat {
 		q.ID, q.Live = p.ID, params.Get("live_only") == "true"
@@ -63,7 +66,11 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		q.ChildrenOf = section.Path
+		if q.Show == "" {
+			q.ChildrenOf = section.Path
+		} else {
+			q.Below = section.Path
+		}
 	}
 	pages, total, err := s.Pages.PageList(ctx, q)
 	if err != nil {
@@ -88,10 +95,11 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "listing the schedules", err)
 		return
 	}
-	out := H{"rows": rows, "total": total, "page": p.Page, "per_page": effectivePerPage(p, total)}
-	if flat {
+	if err = s.addChanges(ctx, pages, rows); err == nil && q.ChildrenOf == "" {
 		err = s.addLocations(ctx, pages, rows)
-	} else {
+	}
+	out := H{"rows": rows, "total": total, "page": p.Page, "per_page": effectivePerPage(p, total)}
+	if err == nil && !flat {
 		out["takes_pages"] = takesPages(section.ContentType)
 		out["crumbs"], err = s.pageCrumbs(ctx, section)
 	}
@@ -100,6 +108,30 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// addChanges says who has saved each page last. Code of the project leaves no name.
+func (s *Server) addChanges(ctx context.Context, pages []page.BasePage, rows []pageRow) error {
+	var ids []uint
+	for _, p := range pages {
+		if p.LatestRevisionID != nil {
+			ids = append(ids, *p.LatestRevisionID)
+		}
+	}
+	var last []versioning.Revision
+	if err := s.DB.WithContext(ctx).Select("id", "created_by", "created_at").Where("id IN ?", ids).Find(&last).Error; err != nil {
+		return err
+	}
+	names, err := s.revisionAuthors(ctx, last)
+	for i := range pages {
+		rows[i].Changed = &lastChange{At: fmtTime(&pages[i].UpdatedAt)}
+		for _, rev := range last {
+			if id := pages[i].LatestRevisionID; id != nil && rev.ID == *id {
+				rows[i].Changed = &lastChange{names[rev.CreatedBy], fmtTime(&rev.CreatedAt), rev.CreatedBy == accountID(ctx)}
+			}
+		}
+	}
+	return err
 }
 
 func (s *Server) rowOf(p *page.BasePage) pageRow {

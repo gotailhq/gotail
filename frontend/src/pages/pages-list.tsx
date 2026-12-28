@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Button, Checkbox, Modal } from "@heroui/react";
+import { Button, Checkbox, Modal, Select } from "@heroui/react";
 import { keepPreviousData } from "@tanstack/react-query";
 import { api, ApiError } from "../api";
 import { Allowed, PERM, useCan } from "../auth";
@@ -8,7 +8,7 @@ import { ChooseModal } from "../blocks/chooser-modal";
 import { pageChoices, pagesBrowsePath, pagesPath } from "../blocks/chooserdata";
 import { ActionControls, RowActions, useActionItems } from "../action-buttons";
 import { actionContext, useActions, type ActionQuery, type ActionTarget } from "../actions";
-import { andList, count } from "../format";
+import { andList, count, formatDateTime, relativeTime } from "../format";
 import { reasonOf, useDocumentTitle, useFailure } from "../hooks";
 import { useListSearch } from "../list-address";
 import { ChevronRightIcon, ChevronsUpDownIcon, ExternalLinkIcon, EyeIcon, MoveIcon, PagesIcon, PencilIcon, PlusIcon, TrashIcon, UploadIcon } from "../icons";
@@ -17,27 +17,46 @@ import { invalidateApi, useApiQuery } from "../query";
 import { sayDone, useDue } from "../schedule";
 import { toast } from "../toast";
 import type { Crumb, PageRow } from "../types";
-import { ButtonLink, ExternalLink, IconLink, TextLink } from "../buttons";
+import { BarButton, ButtonLink, ExternalLink, IconLink, TextLink } from "../buttons";
 import { ConfirmDialog } from "../confirm";
 import { EmptyState, FailureBanner, MutedText, PageHeader, PageStatus, Part } from "../ui";
-import { Tick } from "../form-layout";
+import { SelectList, Tick } from "../form-layout";
 import { toastDeleted, TrashLink, WhatHappens } from "../trash";
 import { lossOf } from "../uses";
 import { openOrder, PagesOrder } from "./pages-order";
 
 type ListData = { rows: PageRow[]; total: number; takes_pages?: boolean; crumbs?: Crumb[] };
 
+// What one can look for in a list. All but the first are about every page below this one, whatever its level.
+const SHOWS = [
+  { value: "", label: "Default" },
+  { value: "changed", label: "Last changed first" },
+  { value: "drafts", label: "Drafts" },
+  { value: "waiting", label: "Waiting for review" },
+  { value: "planned", label: "Planned" },
+];
+const NOTHING: Record<string, string> = {
+  changed: "No pages here yet.",
+  drafts: "No drafts here.",
+  waiting: "Nothing waits for a review here.",
+  planned: "Nothing is planned here.",
+};
+// The address of a page, below its title. Both are high enough for a finger.
+const ADDRESS = "mt-0.5 -mb-1 block w-fit max-w-full min-w-6 truncate py-1 text-xs text-muted";
+
 // One level of the page tree: the top level, or the pages below ?section=<id>.
 export function PagesListPage() {
-  const section = useSearchParams()[0].get("section") ?? "";
+  const params = useSearchParams()[0];
+  const [section, show] = [params.get("section") ?? "", params.get("show") ?? ""];
   // The key starts the search, the paging and the selection anew when another section opens.
-  return <PagesLevel key={section} section={section} />;
+  return <PagesLevel key={`${section} ${show}`} section={section} show={show} />;
 }
 
-function PagesLevel({ section }: { section: string }) {
+function PagesLevel({ section, show }: { section: string; show: string }) {
+  const [, setParams] = useSearchParams();
   const search = useListSearch();
   const { q, page } = search;
-  const { data, error, refetch, isPlaceholderData } = useApiQuery<ListData>(q ? pagesPath(q, page) : pagesBrowsePath(Number(section), page), {
+  const { data, error, refetch, isPlaceholderData } = useApiQuery<ListData>((q ? pagesPath(q, page) : pagesBrowsePath(Number(section), page)) + (show && `&show=${show}`), {
     placeholderData: keepPreviousData,
   });
   const failure = useFailure(error, "Failed to load pages");
@@ -92,7 +111,7 @@ function PagesLevel({ section }: { section: string }) {
         {newPage}
       </PageHeader>
       {!ordering && <FailureBanner failure={failure} retry={refetch} />}
-      {data && data.total === 0 && !q && !search.query ? (
+      {data && data.total === 0 && !q && !search.query && !show ? (
         <EmptyState
           icon={<PagesIcon className="size-5" />}
           title={section ? "No pages below this one yet" : "No pages yet"}
@@ -108,15 +127,31 @@ function PagesLevel({ section }: { section: string }) {
             placeholder="Search all pages by title"
             noun="page"
             action={
-              data && data.total > 1 && !q && !search.query && can(PERM.pageMove) && (
-                <Button size="sm" variant="outline" autoFocus={wasOrdering.current} isPending={isOpening} onPress={() => void changeOrder()}>
-                  <ChevronsUpDownIcon className="size-4" />
+              data && data.total > 1 && !q && !search.query && !show && can(PERM.pageMove) && (
+                <BarButton variant="outline" icon={<ChevronsUpDownIcon className="size-4" />} autoFocus={wasOrdering.current} isPending={isOpening} onPress={() => void changeOrder()}>
                   Change order
-                </Button>
+                </BarButton>
               )
             }
-          />
-          <PagesTable rows={data?.rows} error={error} nothing={q && data?.rows.length === 0 ? `No page matches “${q}”.` : undefined} />
+          >
+            <Select
+              aria-label="Show"
+              className="w-52 shrink-0 max-sm:w-auto max-sm:min-w-0 max-sm:flex-1"
+              value={show || "site"}
+              onChange={(next) =>
+                setParams((now) => {
+                  const then = new URLSearchParams(now);
+                  then.delete("page");
+                  then.delete("show");
+                  if (next !== "site") then.set("show", String(next));
+                  return then;
+                })
+              }
+            >
+              <SelectList options={SHOWS.map((s) => ({ ...s, value: s.value || "site" }))} />
+            </Select>
+          </ListSearch>
+          <PagesTable rows={data?.rows} error={error} nothing={data?.rows.length === 0 ? (q ? `No page matches “${q}”.` : NOTHING[show]) : undefined} />
           <ListPager list={list} />
         </>
       )}
@@ -322,35 +357,37 @@ const PagesTable = memo(function PagesTable({ rows: loaded, error, nothing }: { 
           {
             title: "Title",
             names: true,
+            className: "w-full @min-[40rem]:max-w-0", // what the others leave
             cell: (r) => (
               <>
                 <span className="flex flex-wrap items-baseline gap-x-3">
-                  <TextLink to={"/pages/" + r.id} className="font-medium">
+                  <TextLink to={"/pages/" + r.id} className="-my-0.5 py-0.5 font-medium">
                     {r.title || "(untitled)"}
                   </TextLink>
                   {r.numchild > 0 && (
-                    <Link to={`/pages?section=${r.id}`} className="inline-flex items-center text-xs text-accent-soft-foreground hover:underline">
+                    <Link to={`/pages?section=${r.id}`} className="-my-1 inline-flex items-center py-1 text-xs text-accent-soft-foreground hover:underline">
                       {count(r.numchild, "page")}
                       <ChevronRightIcon className="size-3.5" />
                     </Link>
                   )}
                 </span>
-                {r.location && <MutedText className="block text-xs">{r.location}</MutedText>}
+                {r.live && r.link ? (
+                  <ExternalLink href={r.link} className={`${ADDRESS} hover:text-accent-soft-foreground hover:underline`} title={`Open ${r.url}`}>
+                    {r.url}
+                  </ExternalLink>
+                ) : (
+                  <span className={ADDRESS} title={r.url}>
+                    {r.url || r.location || "Not on any site"}
+                  </span>
+                )}
               </>
             ),
           },
-          { title: "Type", className: "text-muted", cell: (r) => r.type_label },
+          { title: "Type", className: "whitespace-nowrap text-muted", cell: (r) => r.type_label },
           {
-            title: "Address",
-            className: "text-muted",
-            cell: (r) =>
-              r.live && r.link ? (
-                <ExternalLink href={r.link} className="break-all hover:text-accent-soft-foreground hover:underline" title="Open the page">
-                  {r.url}
-                </ExternalLink>
-              ) : (
-                <span className="break-all">{r.url || "Not on any site"}</span>
-              ),
+            title: "Changed",
+            className: "whitespace-nowrap text-muted",
+            cell: ({ changed }) => changed && <span title={formatDateTime(changed.at) + (changed.by && `, by ${changed.by}`)}>{relativeTime(changed.at)}</span>,
           },
           { title: "Status", cell: (r) => <PageStatus live={r.live} changed={r.has_unpublished_changes} review={r.review} schedule={r.schedule} /> },
         ]}

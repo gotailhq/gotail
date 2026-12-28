@@ -76,6 +76,7 @@ export type PageRow = {
   location?: string;
   review?: "waiting" | "rejected";
   schedule?: Schedule;
+  changed?: { at: string; by: string; own: boolean }; // by is empty when it was not an account
 };
 
 // A page that goes live at a set time, or could not.

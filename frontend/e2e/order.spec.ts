@@ -1,7 +1,8 @@
 import type { Page } from "@playwright/test";
 import { expect, test, type CMS } from "./site";
 
-const titles = (page: Page) => page.getByRole("table", { name: "Pages" }).getByRole("rowheader").allTextContents();
+const TITLES = "tbody th .font-medium"; // without the address below them
+const titles = (page: Page) => page.getByRole("table", { name: "Pages" }).locator(TITLES).allTextContents();
 const handles = (page: Page) => page.getByRole("button", { name: /^Move / });
 
 // openLevel makes a section with these pages and opens it to change the order.
@@ -21,15 +22,15 @@ const centres = (page: Page) =>
 test("a page is dragged to another place, which is saved at once", async ({ page, cms }) => {
   const { stored } = await openLevel(page, cms, "One", "Two", "Three", "Four");
   // Every order that is drawn, from now on.
-  await page.evaluate(() => {
+  await page.evaluate((titles) => {
     const seen: string[] = ((window as any).seen = []);
     const look = () => {
-      const now = [...document.querySelectorAll("tbody th")].map((th) => th.textContent).join(" ");
+      const now = [...document.querySelectorAll(titles)].map((title) => title.textContent).join(" ");
       if (seen.at(-1) !== now) seen.push(now);
       requestAnimationFrame(look);
     };
     look();
-  });
+  }, TITLES);
   const [from, , to] = await centres(page);
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
