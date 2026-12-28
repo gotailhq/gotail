@@ -113,11 +113,11 @@ func TestHistoryOfAPage(t *testing.T) {
 	const want = `Title changed: Poster > The poster
 Cover changed: Harbour (#1) > Lighthouse (#2)
 Made by changed:  > Ines Crane (#1)
-Body › Rich Text changed: The first ferry of the day > The last ferry of the day
-Body › Block Quote removed: Content: A quote
+Body › Text changed: The first ferry of the day > The last ferry of the day
+Body › Quote removed: Content: A quote
 Citation: Someone > 
-Body › Page Chooser added:  > Home (#2)
-Body › Image Chooser added:  > no longer there (#99)`
+Body › Link to a page added:  > Home (#2)
+Body › Image added:  > no longer there (#99)`
 	if got := changesOf(t, env, path, "previous", newest); got != want {
 		t.Errorf("the last save changed\n%s\nwant\n%s", got, want)
 	}

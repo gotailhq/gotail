@@ -19,7 +19,7 @@ func (b BooleanBlock) Type() string      { return "boolean" }
 func (b BooleanBlock) ScalarKey() string { return "value" }
 
 func (b BooleanBlock) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "Boolean", Icon: "toggle-right", Description: "Yes / No", Category: "Field"}
+	return streamfield.BlockMeta{Label: "Yes or no", Icon: "toggle-right", Description: "A switch", Category: "Values"}
 }
 
 func (b BooleanBlock) Validate() error { return nil }
@@ -39,6 +39,14 @@ func (b BooleanBlock) Describe() streamfield.BlockView {
 
 type ChoiceOption = streamfield.BlockOption
 
+func labels(options []ChoiceOption) string {
+	all := make([]string, len(options))
+	for i, o := range options {
+		all[i] = o.Label
+	}
+	return strings.Join(all, ", ")
+}
+
 type choiceInstance struct {
 	TypeID  string         `json:"-"`
 	Options []ChoiceOption `json:"-"`
@@ -49,7 +57,7 @@ func (c *choiceInstance) Type() string      { return c.TypeID }
 func (c *choiceInstance) ScalarKey() string { return "value" }
 
 func (c *choiceInstance) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: humanize(c.TypeID), Icon: "list", Description: "Single choice field", Category: "Field"}
+	return streamfield.BlockMeta{Label: humanize(c.TypeID), Icon: "list", Description: labels(c.Options), Category: "Values"}
 }
 
 func (c *choiceInstance) Validate() error {
@@ -100,7 +108,7 @@ func (c *multiChoiceInstance) Type() string      { return c.TypeID }
 func (c *multiChoiceInstance) ScalarKey() string { return "values" }
 
 func (c *multiChoiceInstance) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: humanize(c.TypeID), Icon: "list-checks", Description: "Multiple choice field", Category: "Field"}
+	return streamfield.BlockMeta{Label: humanize(c.TypeID), Icon: "list-checks", Description: labels(c.Options), Category: "Values"}
 }
 
 func (c *multiChoiceInstance) Validate() error {

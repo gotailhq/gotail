@@ -788,17 +788,17 @@ func TestErrorsAreWrittenForEditors(t *testing.T) {
 		blocks.RegisterStreamBlock("stream.links", blocks.URLBlock{}),
 	}
 	for _, tc := range []struct{ blockType, value, want string }{
-		{"char", `"abcd"`, "block 2 (Char): the text has 4 characters, and the maximum is 3"},
+		{"char", `"abcd"`, "block 2 (Short text): the text has 4 characters, and the maximum is 3"},
 		{"email", `"ada"`, "block 2 (Email): “ada” is not an email address"},
-		{"integer", `1.5`, "block 2 (Integer): the value is not a whole number"},
-		{"boolean", `"maybe"`, "block 2 (Boolean): the value is of the wrong kind"},
-		{"embed", `""`, "block 2 (Embed): the URL is empty"},
+		{"integer", `1.5`, "block 2 (Number): the value is not a whole number"},
+		{"boolean", `"maybe"`, "block 2 (Yes or no): the value is of the wrong kind"},
+		{"embed", `""`, "block 2 (Video): the URL is empty"},
 		{"number.rating", `6`, "block 2 (Rating): the maximum is 5"},
 		{"number.budget", `3000000`, "block 2 (Budget): the maximum is 2500000"},
 		{"number.budget", `0`, "block 2 (Budget): the minimum is 0.00001"},
 		{"number.rating", `2.5`, "block 2 (Rating): 2.5 is not a whole number"},
 		{"struct.event", `{"starts_on":"soon"}`, "block 2 (Event): Starts on: “soon” is not a date such as 2026-01-31"},
-		{"stream.links", `{"items":[{"type":"url","value":"news"}]}`, "block 2 (Links): block 1 (URL): “news” is not a URL such as https://example.com or a path such as /news"},
+		{"stream.links", `{"items":[{"type":"url","value":"news"}]}`, "block 2 (Links): block 1 (Web address): “news” is not a URL such as https://example.com or a path such as /news"},
 		{"stream.links", `{"items":[{"type":"char","value":"a"}]}`, "block 2 (Links): block 1: the type “char” cannot be used here"},
 		{"stream.links", `{"first":"/news","second":"/shop"}`, "block 2 (Links): the value is of the wrong kind"}, // it was a struct once
 	} {
@@ -832,10 +832,10 @@ func TestAnUnusableBlockIsToldOfFirst(t *testing.T) {
 		items, want string
 		unusable    bool
 	}{
-		{quote, "block 1 (Block Quote): the quote is empty", false},
-		{quote + `,{"type":"stream.links","value":{"items":[{"type":"url","value":"news"}]}}`, "block 1 (Block Quote): the quote is empty", false},
+		{quote, "block 1 (Quote): the quote is empty", false},
+		{quote + `,{"type":"stream.links","value":{"items":[{"type":"url","value":"news"}]}}`, "block 1 (Quote): the quote is empty", false},
 		{quote + `,{"type":"gone","value":1}`, "block 2: the type “gone” cannot be used here", true},
-		{quote + `,{"type":"integer","value":1.5}`, "block 2 (Integer): the value is not a whole number", true},
+		{quote + `,{"type":"integer","value":1.5}`, "block 2 (Number): the value is not a whole number", true},
 		{`{"type":"stream.links","value":{"items":[{"type":"url","value":"news"},{"type":"gone","value":1}]}}`, "block 1 (Links): block 2: the type “gone” cannot be used here", true},
 		{`{"type":"struct.stop","value":{"link":"news","minutes":3}}`, "block 1 (Stop): Link: “news” is not a URL such as https://example.com or a path such as /news", false},
 		{`{"type":"struct.stop","value":{"link":"news","minutes":"three"}}`, "block 1 (Stop): Minutes: the value is not a whole number", true},
@@ -873,7 +873,7 @@ func TestADraftDoesNotTakeHalfADate(t *testing.T) {
 	for item, want := range map[string]string{
 		`{"type":"date","value":"unfinished"}`:                        "block 1 (Date): the date is not complete",
 		`{"type":"time","value":"unfinished"}`:                        "block 1 (Time): the time is not complete",
-		`{"type":"datetime","value":"unfinished"}`:                    "block 1 (DateTime): the date or the time is not complete",
+		`{"type":"datetime","value":"unfinished"}`:                    "block 1 (Date and time): the date or the time is not complete",
 		`{"type":"stop","value":{"leaves_at":"unfinished"}}`:          "block 1 (Stop): Leaves at: the time is not complete",
 		`{"type":"festival","value":{"name":"x","day":"unfinished"}}`: "block 1 (Festival): On which day: the date is not complete",
 		`{"type":"char","value":"unfinished"}`:                        "",

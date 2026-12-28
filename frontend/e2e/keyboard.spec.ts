@@ -121,19 +121,19 @@ test("the keyboard goes on beside what it has moved or taken away", async ({ pag
   await expect(page.getByRole("heading", { name: "Movies", level: 1 })).toBeFocused();
 
   await page.goto(`.${await cms.page({ parts: parts({ type: "char", value: "One" }, { type: "rich_text", value: "<p>Two</p>" }) })}`);
-  await page.getByRole("button", { name: "Move down: Char" }).press("Enter");
-  await expect(page.getByRole("button", { name: "Move up: Char" })).toBeFocused(); // it is the last one now
-  await expect(page.getByRole("status").filter({ hasText: "Char, 2 of 2" })).toBeAttached();
-  await page.getByRole("button", { name: "Remove block: Char" }).press("Enter");
-  await expect(page.getByRole("list", { name: "Parts" }).getByRole("button", { name: "Rich Text", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "Move down: Short text" }).press("Enter");
+  await expect(page.getByRole("button", { name: "Move up: Short text" })).toBeFocused(); // it is the last one now
+  await expect(page.getByRole("status").filter({ hasText: "Short text, 2 of 2" })).toBeAttached();
+  await page.getByRole("button", { name: "Remove block: Short text" }).press("Enter");
+  await expect(page.getByRole("list", { name: "Parts" }).getByRole("button", { name: "Text", exact: true })).toBeFocused();
 });
 
 test("a block that is moved to the end keeps the keyboard on its arrows", async ({ page, cms }) => {
   await page.goto(`.${await cms.page({ parts: parts({ type: "char", value: "One" }, { type: "rich_text", value: "<p>Two</p>" }, { type: "char", value: "Three" }) })}`);
-  await page.getByRole("button", { name: "Move down: Rich Text" }).press("Enter");
-  await expect(page.getByRole("button", { name: "Move up: Rich Text" })).toBeFocused();
+  await page.getByRole("button", { name: "Move down: Text" }).press("Enter");
+  await expect(page.getByRole("button", { name: "Move up: Text" })).toBeFocused();
   for (let i = 0; i < 3; i++) await page.keyboard.press("Enter"); // whoever is quick does not remove it
-  await expect(page.getByRole("list", { name: "Parts" }).getByRole("button", { name: "Rich Text", exact: true })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Parts" }).getByRole("button", { name: "Text", exact: true })).toBeVisible();
 });
 
 test("a new block has the keyboard, also when there is something to choose in it", async ({ page, cms }) => {
@@ -145,8 +145,8 @@ test("a new block has the keyboard, also when there is something to choose in it
   };
   await add("Any snippet");
   await expect(page.getByRole("button", { name: "Choose snippet" })).toBeFocused();
-  await add("Char");
-  await expect(page.getByRole("textbox", { name: "Char" })).toBeFocused();
+  await add("Short text");
+  await expect(page.getByRole("textbox", { name: "Short text" })).toBeFocused();
 });
 
 test("on a tablet the open navigation has the keyboard, and gives it back", async ({ page, cms }) => {
@@ -189,19 +189,19 @@ test("a long comparison can be scrolled with the keys", async ({ page, cms }) =>
 test("Ctrl+Z takes back what was removed, and the keyboard is on it again", async ({ page, cms }) => {
   await page.goto(`.${await cms.page({ parts: parts({ type: "char", value: "One" }, { type: "rich_text", value: "<p>Two</p>" }) })}`);
   const list = page.getByRole("list", { name: "Parts" });
-  await page.getByRole("button", { name: "Remove block: Char" }).press("Enter");
-  await expect(list.getByRole("button", { name: "Rich Text", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "Remove block: Short text" }).press("Enter");
+  await expect(list.getByRole("button", { name: "Text", exact: true })).toBeFocused();
   await page.keyboard.press("Control+z");
-  await expect(list.getByRole("button", { name: "Char", exact: true })).toBeFocused();
+  await expect(list.getByRole("button", { name: "Short text", exact: true })).toBeFocused();
   await expect(page.getByText("Block removed")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Remove block: Char" }).press("Enter");
+  await page.getByRole("button", { name: "Remove block: Short text" }).press("Enter");
   await expect(page.getByText("Block removed")).toBeVisible();
   const title = page.getByRole("textbox", { name: /^Title/ });
   await title.focus();
   await page.keyboard.type("x");
   await page.keyboard.press("Control+z"); // is for the text
-  await expect(list.getByRole("button", { name: "Char", exact: true })).toHaveCount(0);
+  await expect(list.getByRole("button", { name: "Short text", exact: true })).toHaveCount(0);
 });
 
 test("the keyboard comes back from a message, and to a button that has worked", async ({ page, cms }) => {

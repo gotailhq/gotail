@@ -145,7 +145,7 @@ func (s structInstance) MarshalJSON() ([]byte, error) {
 func (s *structInstance) Type() string { return s.typeID }
 
 func (s *structInstance) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: humanize(s.typeID), Icon: "braces", Description: "Named group of fields", Category: "Structure"}
+	return streamfield.BlockMeta{Label: humanize(s.typeID), Icon: "panel", Description: "Several fields"}
 }
 
 // Validate checks each present field. Absent fields are optional, and unknown keys
@@ -246,9 +246,11 @@ func (s *structInstance) TemplateData(ctx context.Context) (any, error) {
 	return data, nil
 }
 
+// Describe says what is in the block, because its name is all that the project has told about it.
 func (s *structInstance) Describe() streamfield.BlockView {
 	v := streamfield.ViewOf(s, "struct")
 	fields := make([]streamfield.BlockField, 0, len(s.fields))
+	names, kinds := make([]string, 0, len(s.fields)), map[string]int{}
 	for _, f := range s.fields {
 		bf := streamfield.BlockField{
 			Name:  f.Name,
@@ -260,8 +262,19 @@ func (s *structInstance) Describe() streamfield.BlockView {
 			bf.Default = d
 		}
 		fields = append(fields, bf)
+		names = append(names, f.Name)
+		kinds[bf.Block.Kind]++
 	}
 	v.Fields = fields
+	v.Description = humanize(strings.Join(names, ", "))
+	switch {
+	case kinds["image_chooser"] > 0:
+		v.Icon = "image"
+	case kinds["stream"] > 1:
+		v.Icon = "columns"
+	case kinds["url"]+kinds["page_chooser"] > 0:
+		v.Icon = "button"
+	}
 	return v
 }
 

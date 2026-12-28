@@ -24,7 +24,7 @@ func (b EmbedBlock) Type() string      { return "embed" }
 func (b EmbedBlock) ScalarKey() string { return "url" }
 
 func (b EmbedBlock) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "Embed", Icon: "video", Description: "Embedded video or media", Category: "Media"}
+	return streamfield.BlockMeta{Label: "Video", Icon: "video", Description: "From YouTube or Vimeo", Category: "Media"}
 }
 
 func (b EmbedBlock) Validate() error {

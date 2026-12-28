@@ -26,7 +26,7 @@ func (b CharBlock) Type() string      { return "char" }
 func (b CharBlock) ScalarKey() string { return "value" }
 
 func (b CharBlock) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "Char", Icon: "text", Description: "Short text field", Category: "Field"}
+	return streamfield.BlockMeta{Label: "Short text", Icon: "text", Description: "One line", Category: "Text"}
 }
 
 func (b CharBlock) Validate() error {
@@ -64,7 +64,7 @@ func (b TextBlock) Type() string      { return "text" }
 func (b TextBlock) ScalarKey() string { return "value" }
 
 func (b TextBlock) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "Text", Icon: "align-left", Description: "Long text field", Category: "Field"}
+	return streamfield.BlockMeta{Label: "Plain text", Icon: "align-left", Description: "Several lines, no formatting", Category: "Text"}
 }
 
 func (b TextBlock) Validate() error { return nil }
@@ -89,7 +89,7 @@ func (b EmailBlock) Type() string      { return "email" }
 func (b EmailBlock) ScalarKey() string { return "value" }
 
 func (b EmailBlock) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "Email", Icon: "at", Description: "Email address", Category: "Field"}
+	return streamfield.BlockMeta{Label: "Email", Icon: "at", Description: "An email address", Category: "Links"}
 }
 
 func (b EmailBlock) Validate() error {
@@ -131,9 +131,9 @@ func (b RegexBlock) Type() string {
 func (b RegexBlock) ScalarKey() string { return "value" }
 
 func (b RegexBlock) Meta() streamfield.BlockMeta {
-	meta := streamfield.BlockMeta{Label: humanize(b.Type()), Icon: "bracket", Description: b.Hint, Category: "Field"}
+	meta := streamfield.BlockMeta{Label: humanize(b.Type()), Icon: "bracket", Description: b.Hint, Category: "Values"}
 	if meta.Description == "" {
-		meta.Description = "Text validated by a regular expression"
+		meta.Description = "Text of a certain form"
 	}
 	return meta
 }
@@ -194,7 +194,7 @@ func (b URLBlock) Type() string      { return "url" }
 func (b URLBlock) ScalarKey() string { return "value" }
 
 func (b URLBlock) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "URL", Icon: "link", Description: "Web address", Category: "Field"}
+	return streamfield.BlockMeta{Label: "Web address", Icon: "link", Description: "A link to another website", Category: "Links"}
 }
 
 func (b URLBlock) Validate() error {
@@ -250,7 +250,7 @@ type BlockQuoteBlock struct {
 func (b BlockQuoteBlock) Type() string { return "block_quote" }
 
 func (b BlockQuoteBlock) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "Block Quote", Icon: "quote", Description: "Quoted text with citation", Category: "Text"}
+	return streamfield.BlockMeta{Label: "Quote", Icon: "quote", Description: "What somebody said, and who", Category: "Text"}
 }
 
 func (b BlockQuoteBlock) Validate() error {

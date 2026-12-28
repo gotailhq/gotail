@@ -15,6 +15,8 @@ find:
 
 Every block that comes with GoTail, and what its template gets. A template is a file with the name of the block, such as `templates/blocks/block_quote.html`, and it is never required: each block has plain HTML of its own.
 
+Editors see a block that you register under the name that you give it: `fact_box` is “Fact box”.
+
 ## Text
 
 ### rich_text

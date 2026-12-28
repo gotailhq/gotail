@@ -1,6 +1,7 @@
 package blocks
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -27,7 +28,7 @@ func (b PageChooserBlock) Type() string      { return "page_chooser" }
 func (b PageChooserBlock) ScalarKey() string { return "page_id" }
 
 func (b PageChooserBlock) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "Page Chooser", Icon: "link", Description: "Link to a page", Category: "Chooser"}
+	return streamfield.BlockMeta{Label: "Link to a page", Icon: "link", Description: "A page of this site", Category: "Links"}
 }
 
 func (b PageChooserBlock) Validate() error { return nil }
@@ -66,7 +67,7 @@ func (b DocumentChooserBlock) Type() string      { return "document_chooser" }
 func (b DocumentChooserBlock) ScalarKey() string { return "document_id" }
 
 func (b DocumentChooserBlock) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "Document Chooser", Icon: "file", Description: "Downloadable document", Category: "Chooser"}
+	return streamfield.BlockMeta{Label: "Document", Icon: "file", Description: "A file to download", Category: "Media"}
 }
 
 func (b DocumentChooserBlock) Validate() error { return nil }
@@ -108,7 +109,7 @@ func (b ImageChooserBlock) Type() string      { return "image_chooser" }
 func (b ImageChooserBlock) ScalarKey() string { return "image_id" }
 
 func (b ImageChooserBlock) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "Image Chooser", Icon: "image", Description: "Image from the media library", Category: "Chooser"}
+	return streamfield.BlockMeta{Label: "Image", Icon: "image", Description: "From the library, or a new one", Category: "Media"}
 }
 
 func (b ImageChooserBlock) Validate() error { return nil }
@@ -148,12 +149,11 @@ func livePage(ctx context.Context, id uint) (any, error) {
 // RegisterPageChooser registers a page chooser that accepts only published pages of
 // the given types. With no types it accepts any page, drafts included.
 //
-//	blocks.RegisterPageChooser("page_chooser.shop",
-//		&models.ProductPage{}, &models.VariantPage{})
+//	blocks.RegisterPageChooser("related_story", &models.Story{})
 //
-// This one and the choosers for documents and images need a name for each set of what they
-// accept, because a stored block holds only its type and an id. A stored reference that is
-// no longer allowed renders nothing and is logged.
+// Editors see "Related story". This one and the choosers for documents and images need a name for
+// each set of what they accept, because a stored block holds only its type and an id. A stored
+// reference that is no longer allowed renders nothing and is logged.
 func RegisterPageChooser(typeID string, protos ...page.PageInterface) streamfield.Block {
 	var types []string
 	for _, proto := range protos {
@@ -175,7 +175,11 @@ type pageChooserInstance struct {
 func (p *pageChooserInstance) Type() string { return p.typeID }
 
 func (p *pageChooserInstance) Meta() streamfield.BlockMeta {
-	return onlyFor(p.PageChooserBlock.Meta(), p.types)
+	types := make([]string, len(p.types))
+	for i, contentType := range p.types {
+		types[i] = page.TypeLabel(contentType)
+	}
+	return own(p.PageChooserBlock, p.typeID, "A page of the type ", types)
 }
 
 func (p *pageChooserInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
@@ -233,7 +237,7 @@ type documentChooserInstance struct {
 func (d *documentChooserInstance) Type() string { return d.typeID }
 
 func (d *documentChooserInstance) Meta() streamfield.BlockMeta {
-	return onlyFor(d.DocumentChooserBlock.Meta(), d.extensions)
+	return own(d.DocumentChooserBlock, d.typeID, "Only ", upper(d.extensions))
 }
 
 func (d *documentChooserInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
@@ -276,7 +280,7 @@ type imageChooserInstance struct {
 func (i *imageChooserInstance) Type() string { return i.typeID }
 
 func (i *imageChooserInstance) Meta() streamfield.BlockMeta {
-	return onlyFor(i.ImageChooserBlock.Meta(), i.formats)
+	return own(i.ImageChooserBlock, i.typeID, "Only ", upper(i.formats))
 }
 
 func (i *imageChooserInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
@@ -343,33 +347,38 @@ func normalizeList(typeID string, in []string) []string {
 	return out
 }
 
-// onlyFor adds what a chooser accepts to its wording: "Page Chooser (JPEG or PNG)".
-func onlyFor(m streamfield.BlockMeta, allowed []string) streamfield.BlockMeta {
-	if len(allowed) == 0 {
-		return m
+// own is the wording of a chooser with a name of the project, and says what it accepts: "Price list" and "Only
+// PDF" for "price_list". One that is called "image_chooser.png" is "Image (PNG)".
+func own(chooser streamfield.Block, typeID, says string, accepts []string) streamfield.BlockMeta {
+	m := chooser.Meta()
+	only := strings.Join(accepts, ", ")
+	if last := len(accepts) - 1; last > 0 {
+		only = strings.Join(accepts[:last], ", ") + " or " + accepts[last]
 	}
-	names := make([]string, len(allowed))
-	for i, name := range allowed {
-		if dot := strings.LastIndexByte(name, '.'); dot >= 0 {
-			names[i] = name[dot+1:] // "ProductPage"
-		} else {
-			names[i] = strings.ToUpper(name) // "PDF"
-		}
+	if !strings.HasPrefix(typeID, chooser.Type()+".") {
+		m.Label = humanize(typeID)
+	} else if only != "" {
+		m.Label += " (" + only + ")"
 	}
-	only := names[0]
-	if last := len(names) - 1; last > 0 {
-		only = strings.Join(names[:last], ", ") + " or " + names[last]
+	if only != "" {
+		m.Description = says + only
 	}
-	m.Label += " (" + only + ")"
-	m.Description += " — only " + only
 	return m
+}
+
+func upper(extensions []string) []string {
+	out := make([]string, len(extensions))
+	for i, ext := range extensions {
+		out[i] = strings.ToUpper(ext)
+	}
+	return out
 }
 
 // RegisterSnippetChooser registers a reference to one snippet of proto's type. The
 // type ID is saved with the content, so renaming it orphans existing blocks.
 func RegisterSnippetChooser(typeID string, proto snippet.SnippetInterface) streamfield.Block {
 	table := proto.TableName()
-	return streamfield.RegisterBlock(&snippetRefInstance{TypeID: typeID, Table: table})
+	return streamfield.RegisterBlock(&snippetRefInstance{TypeID: typeID, Table: table, from: cmp.Or(proto.DisplayName(), table)})
 }
 
 // snippetRefInstance references one snippet of a type fixed at registration.
@@ -378,12 +387,13 @@ type snippetRefInstance struct {
 	Table       string `json:"-"`
 	SnippetType string `json:"snippet_type"`
 	SnippetID   uint   `json:"snippet_id"`
+	from        string // "Authors"
 }
 
 func (c *snippetRefInstance) Type() string { return c.TypeID }
 
 func (c *snippetRefInstance) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: humanize(c.TypeID), Icon: "boxes", Description: "Reference to one snippet of the registered type", Category: "Chooser"}
+	return streamfield.BlockMeta{Label: humanize(c.TypeID), Icon: "boxes", Description: "From “" + c.from + "”"}
 }
 
 func (c *snippetRefInstance) Validate() error {

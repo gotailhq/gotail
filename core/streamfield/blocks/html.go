@@ -19,7 +19,7 @@ func (b RichTextBlock) Type() string      { return "rich_text" }
 func (b RichTextBlock) ScalarKey() string { return "html" }
 
 func (b RichTextBlock) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "Rich Text", Icon: "type", Description: "Formatted text with links and media", Category: "Text"}
+	return streamfield.BlockMeta{Label: "Text", Icon: "type", Description: "With headings, links and pictures", Category: "Text"}
 }
 
 func (b RichTextBlock) Validate() error { return nil }
@@ -48,7 +48,7 @@ func (r *richTextInstance) Type() string { return r.typeID }
 
 func (r *richTextInstance) Meta() streamfield.BlockMeta {
 	m := r.RichTextBlock.Meta()
-	m.Label = humanize(r.typeID)
+	m.Label, m.Description = humanize(r.typeID), "Formatted text"
 	return m
 }
 
@@ -72,7 +72,7 @@ func (b RawHTMLBlock) Type() string      { return "raw_html" }
 func (b RawHTMLBlock) ScalarKey() string { return "html" }
 
 func (b RawHTMLBlock) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "Raw HTML", Icon: "code-2", Description: "Dangerous: raw HTML, admin only", Category: "Advanced"}
+	return streamfield.BlockMeta{Label: "HTML", Icon: "code-2", Description: "Code that you write yourself", Category: "Advanced"}
 }
 
 func (b RawHTMLBlock) Validate() error { return nil }

@@ -3,7 +3,7 @@ import { editor, expect, holdAnswers, parts, saveDraft, test, type CMS } from ".
 
 const char = (value: string) => ({ type: "char", value });
 const cards = (page: Page) => page.locator("[data-block-card]");
-const texts = (page: Page) => page.getByRole("textbox", { name: "Char" }).evaluateAll((all) => all.map((input) => (input as HTMLInputElement).value));
+const texts = (page: Page) => page.getByRole("textbox", { name: "Short text" }).evaluateAll((all) => all.map((input) => (input as HTMLInputElement).value));
 const values = async (cms: CMS, path: string) => JSON.parse(await cms.field(path, "parts")).items.map((b: { value: unknown }) => b.value);
 
 const toTheTop = (card: Locator) => card.evaluate((el) => scrollTo(0, el.getBoundingClientRect().top + scrollY - 120));
@@ -96,7 +96,7 @@ test("the view stays where it is when a block low in the window is removed", asy
   const before = await page.evaluate(() => scrollY);
   await remove.click();
   await expect(cards(page)).toHaveCount(11);
-  await expect(cards(page).nth(6).getByRole("button", { name: "Char", exact: true })).toBeFocused();
+  await expect(cards(page).nth(6).getByRole("button", { name: "Short text", exact: true })).toBeFocused();
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => scrollY)).toBe(before);
 });
@@ -181,13 +181,13 @@ test("a new text can be written in at once, also when its editor is still loadin
   const path = await cms.page();
   const go = await holdAnswers(page, "**/editor.js");
   await page.goto(`.${path}`);
-  await page.getByRole("button", { name: /^Char/ }).click();
-  await page.getByRole("option", { name: "Rich Text", exact: true }).click();
+  await page.getByRole("button", { name: /^Short text/ }).click();
+  await page.getByRole("option", { name: "Text", exact: true }).click();
   await page.getByRole("button", { name: "Add block" }).click();
   await expect(cards(page)).toHaveCount(1);
   await expect(editor(page)).toHaveCount(0);
   go();
-  const text = cards(page).getByRole("textbox", { name: "Rich Text" });
+  const text = cards(page).getByRole("textbox", { name: "Text" });
   await expect(text).toBeFocused();
   await page.keyboard.type("Hello there");
   await expect(text).toHaveText("Hello there");

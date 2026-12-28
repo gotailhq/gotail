@@ -53,7 +53,7 @@ test.describe("with a template", () => {
     await page.keyboard.press("Control+End");
     await page.keyboard.type(" The boats stay in.");
     await expect(shown(page).getByText("Text The boats stay in.")).toBeVisible();
-    await page.getByRole("textbox", { name: "Char" }).fill("two");
+    await page.getByRole("textbox", { name: "Short text" }).fill("two");
     await expect(shown(page).locator("main")).toContainText("two");
     await expect(page.getByText("Unsaved edits", { exact: true })).toBeVisible();
     expect(await cms.field(path, "headline")).toBe("Fog");

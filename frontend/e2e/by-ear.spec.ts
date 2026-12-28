@@ -40,7 +40,7 @@ test("a dialog says more than its title when it opens", async ({ page, context, 
 
 test("a field says how much room is left in it", async ({ page, cms }) => {
   await page.goto(`.${await cms.page({ parts: parts({ type: "char", value: "a".repeat(190) }) })}`);
-  const text = page.getByRole("textbox", { name: "Char" });
+  const text = page.getByRole("textbox", { name: "Short text" });
   const said = page.getByRole("listitem").filter({ has: text }).getByRole("status");
   await expect(text).toHaveAccessibleDescription("10 characters left");
   await text.press("End");
@@ -202,12 +202,12 @@ test("a block says its place, and one hears what has become of it", async ({ pag
   await page.goto(`.${await cms.page({ parts: parts({ type: "char", value: "Quay" }, { type: "char", value: "" }, { type: "struct.card", value: { title: "Ferry", tone: "calm" } }) })}`);
   const said = (text: string) => page.getByRole("status").filter({ hasText: text });
   await expect(page.getByRole("button", { name: "Card", exact: true })).toHaveAccessibleDescription("Block 3 of 3");
-  await page.getByRole("button", { name: "Remove block: Char" }).last().click();
-  await expect(said("Char removed, 2 blocks left")).toBeAttached();
-  await page.getByRole("list", { name: "Parts" }).getByRole("button", { name: "Remove block: Char" }).click(); // and not in the copy that fades out
+  await page.getByRole("button", { name: "Remove block: Short text" }).last().click();
+  await expect(said("Short text removed, 2 blocks left")).toBeAttached();
+  await page.getByRole("list", { name: "Parts" }).getByRole("button", { name: "Remove block: Short text" }).click(); // and not in the copy that fades out
   await expect(page.getByText("Block removed")).toBeVisible();
   await page.getByRole("button", { name: "Undo", exact: true }).last().click();
-  await expect(said("Char is back, 1 of 2")).toBeAttached();
+  await expect(said("Short text is back, 1 of 2")).toBeAttached();
 
   await page.getByRole("button", { name: /Block type$/ }).click();
   await page.getByRole("option", { name: "Any snippet" }).click();

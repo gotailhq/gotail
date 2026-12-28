@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"html/template"
+	"strings"
 
 	"gotail.org/core/streamfield"
 	"gotail.org/internal/logs"
@@ -61,7 +62,7 @@ func (s streamInstance) MarshalJSON() ([]byte, error) {
 func (s *streamInstance) Type() string { return s.typeID }
 
 func (s *streamInstance) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: humanize(s.typeID), Icon: "list-tree", Description: "Nested list of blocks", Category: "Structure"}
+	return streamfield.BlockMeta{Label: humanize(s.typeID), Icon: "list-tree", Description: "Several blocks"}
 }
 
 func (s *streamInstance) Validate() error {
@@ -87,9 +88,12 @@ func (s *streamInstance) TemplateData(ctx context.Context) (any, error) {
 func (s *streamInstance) Describe() streamfield.BlockView {
 	v := streamfield.ViewOf(s, "stream")
 	v.Allowed = make([]streamfield.BlockView, 0, len(s.allowed))
+	labels := make([]string, 0, len(s.allowed))
 	for _, b := range s.allowed {
 		v.Allowed = append(v.Allowed, streamfield.DescribeBlock(b))
+		labels = append(labels, v.Allowed[len(v.Allowed)-1].Label)
 	}
+	v.Description = strings.Join(labels, ", ")
 	return v
 }
 

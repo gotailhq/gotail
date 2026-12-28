@@ -10,7 +10,7 @@ test("two people at one page: the second one is told, and keeps what both have w
   const path = await cms.page({ headline: "Times", parts: parts({ type: "char", value: "one" }, { type: "char", value: "two" }) });
   await cms.send("POST", "/users", { email: "ines@parallel.example", password: "secret123", first_name: "Ines", role: "editor", is_active: "1" });
   const ines = await (await browser.newContext({ storageState: await site.signIn("ines@parallel.example"), baseURL })).newPage();
-  const block = (who: typeof page, n: number) => who.getByRole("textbox", { name: "Char" }).nth(n);
+  const block = (who: typeof page, n: number) => who.getByRole("textbox", { name: "Short text" }).nth(n);
   const headline = (who: typeof page) => who.getByRole("textbox", { name: "Headline" });
 
   await page.clock.install();
@@ -36,7 +36,7 @@ test("two people at one page: the second one is told, and keeps what both have w
 
   await saveKey(page);
   const question = page.getByRole("dialog", { name: "Ines changed this page" });
-  await expect(question.getByRole("listitem")).toHaveText([/^Title/, /^Parts › Char/]);
+  await expect(question.getByRole("listitem")).toHaveText([/^Title/, /^Parts › Short text/]);
   await expect(question).toContainText("None of this touches your edits.");
   await question.getByRole("button", { name: "Keep my edits" }).click();
   await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("From Ines");
@@ -131,6 +131,6 @@ test("an open dialog in a block stays when somebody else adds a block", async ({
   await search.fill("Ferry");
   await cms.send("PUT", path, { ...values, parts: parts({ type: "char", value: "new" }, first, second) });
   await passes(page);
-  await expect(page.getByRole("textbox", { name: "Char", includeHidden: true })).toHaveValue("new");
+  await expect(page.getByRole("textbox", { name: "Short text", includeHidden: true })).toHaveValue("new");
   await expect(search).toHaveValue("Ferry");
 });

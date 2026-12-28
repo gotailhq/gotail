@@ -54,9 +54,6 @@ func TestRegisterPageChooserCarriesItsTypes(t *testing.T) {
 	if !v.LiveOnly {
 		t.Error("a chooser with declared types is offered published pages only")
 	}
-	if !strings.Contains(v.Label, "ProductPage") || !strings.Contains(v.Description, "ProductPage") {
-		t.Errorf("the restriction is not visible in the picker: %q / %q", v.Label, v.Description)
-	}
 
 	// A block read back from storage knows the same constraint.
 	stored := decode(t, "page_chooser.product", "5")
@@ -173,6 +170,27 @@ func TestConstrainedDocumentAndImageChoosers(t *testing.T) {
 
 	if _, err := img.RenderPublic(imgCtx("", errors.New("no such image"))); err == nil {
 		t.Error("an unreadable reference should be reported")
+	}
+}
+
+func TestAChooserHasTheNameThatItWasGiven(t *testing.T) {
+	setup(t)
+	for _, tt := range []struct {
+		block       streamfield.Block
+		label, says string
+	}{
+		{blocks.RegisterPageChooser("related_product", &productPage{}, &variantPage{}), "Related product", "A page of the type Product page or Variant page"},
+		{blocks.RegisterPageChooser("next_page"), "Next page", "A page of this site"},
+		{blocks.RegisterPageChooser("page_chooser.product", &productPage{}), "Link to a page (Product page)", "A page of the type Product page"},
+		{blocks.RegisterPageChooser("page_chooser.any"), "Link to a page", "A page of this site"},
+		{blocks.RegisterDocumentChooser("price_list", "pdf"), "Price list", "Only PDF"},
+		{blocks.RegisterImageChooser("photo", "jpg", "webp", "png"), "Photo", "Only JPEG, WEBP or PNG"},
+		{blocks.RegisterImageChooser("image_chooser.png", "png"), "Image (PNG)", "Only PNG"},
+		{blocks.RegisterSnippetChooser("byline", authorTestSnippet{}), "Byline", "From “Authors”"},
+	} {
+		if v := streamfield.DescribeBlock(tt.block); v.Label != tt.label || v.Description != tt.says {
+			t.Errorf("%s is %q and %q, want %q and %q", v.Type, v.Label, v.Description, tt.label, tt.says)
+		}
 	}
 }
 

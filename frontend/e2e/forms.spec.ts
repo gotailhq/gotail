@@ -209,7 +209,7 @@ test("a new group gets its identifier from its name, and keeps its form open whe
 
 test("a text says how much room is left", async ({ page, cms }) => {
   await page.goto(`.${await cms.page({ parts: parts({ type: "char", value: "Short" }) })}`);
-  const block = page.getByRole("listitem").filter({ has: page.getByRole("textbox", { name: "Char" }) });
+  const block = page.getByRole("listitem").filter({ has: page.getByRole("textbox", { name: "Short text" }) });
   await expect(block.getByText(/left|too many/)).toBeHidden();
   await block.getByRole("textbox").fill("a".repeat(195));
   await expect(block.getByText("5 characters left")).toBeVisible();
@@ -326,11 +326,11 @@ test("of a refused list of blocks the one that is wrong is red and has the keybo
   const notes = page.getByRole("textbox", { name: "Notes" });
   await notes.fill("Refused");
 
-  await refuse("Parts is not valid: block 2 (Char): the text is too long.");
+  await refuse("Parts is not valid: block 2 (Short text): the text is too long.");
   await expect(cards.nth(1).getByRole("textbox")).toBeFocused();
   await expect.poll(red).toEqual([1]);
 
-  await refuse("Parts is not valid: block 4 (Box): Parts: block 2 (Char): the text is too long.");
+  await refuse("Parts is not valid: block 4 (Box): Parts: block 2 (Short text): the text is too long.");
   await expect(cards.nth(5).getByRole("textbox")).toBeFocused();
   await expect.poll(red).toEqual([5]);
   await cards.nth(3).getByTitle("Collapse block").first().click();
@@ -348,17 +348,17 @@ test("only the list that a refusal names is red, and a block that shows no other
   await expect(cards).toHaveCount(18);
   await page.getByRole("textbox", { name: "Notes" }).fill("Refused");
 
-  await refuse("Parts is not valid: block 1 (Columns): Left: block 2 (Char): the text is too long.");
+  await refuse("Parts is not valid: block 1 (Columns): Left: block 2 (Short text): the text is too long.");
   await expect(cards.nth(2).getByRole("textbox")).toBeFocused();
   await expect.poll(red).toEqual([2]);
-  await refuse("Parts is not valid: block 2 (Any snippet): block 1 (Char): a script draws what is in it.");
+  await refuse("Parts is not valid: block 2 (Any snippet): block 1 (Short text): a script draws what is in it.");
   await expect(cards.nth(5).getByRole("button", { name: "Choose snippet" })).toBeFocused(); // and not what folds the block
   await expect.poll(red).toEqual([5]);
 
   await cards.first().getByTitle("Collapse block").first().click();
   await cards.last().getByRole("textbox").click();
   await expect(cards.first()).not.toBeInViewport();
-  await refuse("Parts is not valid: block 1 (Columns): Right: block 1 (Char): the text is too long.");
+  await refuse("Parts is not valid: block 1 (Columns): Right: block 1 (Short text): the text is too long.");
   await expect(cards.first().getByTitle("Expand block")).toBeFocused();
   await expect(cards.first()).toBeInViewport();
   await expect.poll(red).toEqual([0]);
@@ -378,7 +378,7 @@ test("a quote that is not finished can wait in a draft, and publishing asks for 
     await page.getByRole("menuitem", { name: /^Publish(?! later)/ }).click();
   };
   await publish();
-  await expect(page.getByRole("alert")).toContainText("Parts is not valid: block 2 (Block Quote): the quote is empty.");
+  await expect(page.getByRole("alert")).toContainText("Parts is not valid: block 2 (Quote): the quote is empty.");
   await expect(words).toBeFocused();
   await expect(quote).toHaveCSS("outline-style", "solid");
   await words.fill("Come early");
@@ -390,7 +390,7 @@ test("a block that is not finished is marked in the form after asking for a late
   const path = await cms.page({ parts: parts(char("Fine"), { type: "block_quote", value: { content: "", citation: "Ines" } }) });
   const words = (page: Page) => page.locator("[data-block-card]").nth(1).getByLabel("Content");
   const isMarked = async (page: Page) => {
-    await expect(page.getByRole("alert")).toContainText("Parts is not valid: block 2 (Block Quote): the quote is empty.");
+    await expect(page.getByRole("alert")).toContainText("Parts is not valid: block 2 (Quote): the quote is empty.");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(words(page)).toBeFocused();
     expect(await refusals(page).red()).toEqual([1]);
@@ -429,7 +429,7 @@ test("the field that has the keyboard after a refusal is above the message", asy
   const field = cards.nth(4).getByRole("textbox");
   const room = async () => (await page.locator(".action-bar").boundingBox())!.y - (await field.evaluate((el) => el.getBoundingClientRect().bottom));
   await page.evaluate((by) => scrollBy(0, by), 20 - (await room())); // just above the buttons, where the message comes
-  await refuse("Parts is not valid: block 5 (Char): the text is too long.");
+  await refuse("Parts is not valid: block 5 (Short text): the text is too long.");
   await expect(field).toBeFocused();
   expect(await room()).toBeGreaterThan(0);
 });

@@ -95,7 +95,7 @@ func TestADraftMayHaveAnUnfinishedBlock(t *testing.T) {
 	if err := env.db.Scopes(page.Preview(at.Query().Get("token"))).First(&asked).Error; err != nil || len(asked.Body.Items) != 1 {
 		t.Errorf("a query for the preview gets %v, %v", asked.Body.Items, err)
 	}
-	const why = "Body is not valid: block 2 (Block Quote): the quote is empty."
+	const why = "Body is not valid: block 2 (Quote): the quote is empty."
 	refused("POST", "/publish", nil, http.StatusBadRequest, why)
 	refused("POST", "/submit", map[string]string{}, http.StatusBadRequest, why)
 	env.server.JobsRunSince(time.Now())

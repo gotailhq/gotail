@@ -21,7 +21,7 @@ func (b IntegerBlock) Type() string      { return "integer" }
 func (b IntegerBlock) ScalarKey() string { return "value" }
 
 func (b IntegerBlock) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "Integer", Icon: "hash", Description: "Whole number", Category: "Field"}
+	return streamfield.BlockMeta{Label: "Number", Icon: "hash", Description: "A whole number", Category: "Values"}
 }
 
 func (b IntegerBlock) Validate() error { return nil }
@@ -54,7 +54,7 @@ func (b FloatBlock) Type() string      { return "float" }
 func (b FloatBlock) ScalarKey() string { return "value" }
 
 func (b FloatBlock) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "Float", Icon: "sigma", Description: "Decimal number (binary precision)", Category: "Field"}
+	return streamfield.BlockMeta{Label: "Decimal number", Icon: "sigma", Description: "Such as 2.5", Category: "Values"}
 }
 
 func (b FloatBlock) Validate() error { return nil }
@@ -102,7 +102,7 @@ func (b DecimalBlock) Type() string      { return "decimal" }
 func (b DecimalBlock) ScalarKey() string { return "value" }
 
 func (b DecimalBlock) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "Decimal", Icon: "circle-dot", Description: "Exact decimal number", Category: "Field"}
+	return streamfield.BlockMeta{Label: "Exact number", Icon: "circle-dot", Description: "Keeps every digit, such as a price", Category: "Values"}
 }
 
 func (b DecimalBlock) Validate() error {
@@ -168,9 +168,9 @@ var numberMeta = map[numberKind]struct {
 	icon string
 	desc string
 }{
-	NumberInt:     {"hash", "Whole number"},
-	NumberFloat:   {"sigma", "Decimal number (binary precision)"},
-	NumberDecimal: {"circle-dot", "Exact decimal number"},
+	NumberInt:     {"hash", "A whole number"},
+	NumberFloat:   {"sigma", "Such as 2.5"},
+	NumberDecimal: {"circle-dot", "Keeps every digit, such as a price"},
 }
 
 func (n *numberInstance) TemplateData(context.Context) (any, error) {
@@ -193,7 +193,7 @@ func (n *numberInstance) ScalarKey() string { return "value" }
 
 func (n *numberInstance) Meta() streamfield.BlockMeta {
 	m := numberMeta[n.kind]
-	return streamfield.BlockMeta{Label: humanize(n.TypeID), Icon: m.icon, Description: m.desc, Category: "Field"}
+	return streamfield.BlockMeta{Label: humanize(n.TypeID), Icon: m.icon, Description: m.desc, Category: "Values"}
 }
 
 // UnmarshalJSON parses the value for its kind.

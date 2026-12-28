@@ -87,6 +87,24 @@ func TestDescribeBlocks(t *testing.T) {
 		t.Errorf("stream allowed = %+v", sv2.Allowed)
 	}
 
+	for _, tt := range []struct {
+		block               streamfield.Block
+		icon, says, heading string
+	}{
+		{structB, "panel", "Title, Body", ""},
+		{RegisterStructBlock("photo", StructField{Name: "image", Block: ImageChooserBlock{}}, StructField{Name: "alt_text", Block: CharBlock{}}), "image", "Image, alt text", ""},
+		{RegisterStructBlock("two", StructField{Name: "left", Block: streamB}, StructField{Name: "right", Block: streamB}), "columns", "Left, right", ""},
+		{RegisterStructBlock("link", StructField{Name: "text", Block: CharBlock{}}, StructField{Name: "to", Block: URLBlock{}}), "button", "Text, to", ""},
+		{streamB, "list-tree", "Image, Short text", ""},
+		{BlockQuoteBlock{}, "quote", "What somebody said, and who", "Text"},
+		{choiceB, "list", "Draft, Live", "Values"},
+		{RegisterMultipleChoiceBlock("days", ChoiceOption{Value: "sat", Label: "Saturday"}, ChoiceOption{Value: "sun", Label: "Sunday"}), "list-checks", "Saturday, Sunday", "Values"},
+	} {
+		if v := streamfield.DescribeBlock(tt.block); v.Icon != tt.icon || v.Description != tt.says || v.Category != tt.heading {
+			t.Errorf("%s says %q, %q and %q, want %q, %q and %q", v.Type, v.Icon, v.Description, v.Category, tt.icon, tt.says, tt.heading)
+		}
+	}
+
 	cv := streamfield.DescribeBlock(choiceB)
 	if len(cv.Options) != 2 || cv.Options[0].Value != "draft" {
 		t.Errorf("choice options = %+v", cv.Options)

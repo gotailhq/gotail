@@ -175,7 +175,7 @@ func TestAFieldThatTheFormHidesIsNoDraft(t *testing.T) {
 	if err := bindDraft(p, map[string]string{"has_film": "", "body": body}); err != nil || len(p.Body.Items) != 2 {
 		t.Fatalf("a draft with an unfinished quote: %v, %v", p.Body.Items, err)
 	}
-	if err := bindDraft(&filmPage{}, map[string]string{"has_film": "1", "body": body}); fmt.Sprint(err) != "Body is not valid: block 1 (Block Quote): the quote is empty." {
+	if err := bindDraft(&filmPage{}, map[string]string{"has_film": "1", "body": body}); fmt.Sprint(err) != "Body is not valid: block 1 (Quote): the quote is empty." {
 		t.Errorf("the form hides the quote after this, and nobody asks for it: %v", err)
 	}
 	dropUnfinished(p)

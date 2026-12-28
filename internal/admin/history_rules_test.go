@@ -55,7 +55,7 @@ func TestTheHistoryNamesWhatATextRefersTo(t *testing.T) {
 	}
 	savePoster(t, env, path, text(`<p>See <a href="page:99">us</a></p>`))
 	savePoster(t, env, path, text(fmt.Sprintf(`<p>See <a href="page:%s#team">us</a> <img src="image:1"></p>`, id)))
-	if got := changesOf(t, env, path, "previous", revisionsOf(t, env, path)[0]["id"]); got != "Body › Rich Text changed: See us (no longer there (#99)) > See us (Poster (#"+id+")#team) [Crane (#1)]" {
+	if got := changesOf(t, env, path, "previous", revisionsOf(t, env, path)[0]["id"]); got != "Body › Text changed: See us (no longer there (#99)) > See us (Poster (#"+id+")#team) [Crane (#1)]" {
 		t.Errorf("the change is %q", got)
 	}
 }
@@ -67,10 +67,10 @@ func TestBlocksWithoutWordsAreChanges(t *testing.T) {
 	savePoster(t, env, path, map[string]string{"body": streamBodyJSON(one)})
 	savePoster(t, env, path, map[string]string{"body": streamBodyJSON(one, map[string]any{"type": "rich_text", "value": "<hr>"})})
 	rows := revisionsOf(t, env, path)
-	if got := changesOf(t, env, path, "previous", rows[0]["id"]); got != "Body › Rich Text added:  > " {
+	if got := changesOf(t, env, path, "previous", rows[0]["id"]); got != "Body › Text added:  > " {
 		t.Errorf("a new line across the page is %q", got)
 	}
-	if got := changesOf(t, env, path, "current", rows[1]["id"]); got != "Body › Rich Text removed:  > " {
+	if got := changesOf(t, env, path, "current", rows[1]["id"]); got != "Body › Text removed:  > " {
 		t.Errorf("taking it away again is %q", got)
 	}
 }
@@ -159,7 +159,7 @@ func TestAVersionFromBeforeATextWasBlocks(t *testing.T) {
 	if err := env.db.Exec("UPDATE gotail_revisions SET data = ? WHERE id = ?", `{"title": "Poster", "slug": "poster", "body": "<p>One</p>"}`, older).Error; err != nil {
 		t.Fatal(err)
 	}
-	if got := changesOf(t, env, path, "current", older); got != "Body › Rich Text changed: Two > One" {
+	if got := changesOf(t, env, path, "current", older); got != "Body › Text changed: Two > One" {
 		t.Errorf("restoring would change\n%s", got)
 	}
 	ask(t, env, "POST", fmt.Sprintf("%s/revisions/%v/restore", path, older), nil)
@@ -187,7 +187,7 @@ func TestAVersionFromBeforeABlockWasRenamed(t *testing.T) {
 	if err := env.db.Exec("UPDATE gotail_revisions SET data = ? WHERE id = ?", `{"title": "Poster", "slug": "poster", "body": {"items": [{"type": "text_with_style", "value": "<p>One</p>"}]}}`, older).Error; err != nil {
 		t.Fatal(err)
 	}
-	if got := changesOf(t, env, path, "current", older); got != "Body › Rich Text changed: Two > One" {
+	if got := changesOf(t, env, path, "current", older); got != "Body › Text changed: Two > One" {
 		t.Errorf("restoring would change\n%s", got)
 	}
 }
@@ -278,7 +278,7 @@ func TestVersionsKeepLargeNumbers(t *testing.T) {
 	post("1234567890123456789")
 	post("1234567890123456788")
 	rows := revisionsOf(t, env, path)
-	if got := changesOf(t, env, path, "previous", rows[0]["id"]); got != "Body › Integer changed: 1234567890123456789 > 1234567890123456788" {
+	if got := changesOf(t, env, path, "previous", rows[0]["id"]); got != "Body › Number changed: 1234567890123456789 > 1234567890123456788" {
 		t.Errorf("the change is %q", got)
 	}
 	ask(t, env, "POST", fmt.Sprintf("%s/revisions/%v/restore", path, rows[1]["id"]), nil)

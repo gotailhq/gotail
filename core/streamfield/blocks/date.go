@@ -20,7 +20,7 @@ func (b DateBlock) Type() string      { return "date" }
 func (b DateBlock) ScalarKey() string { return "value" }
 
 func (b DateBlock) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "Date", Icon: "calendar", Description: "Calendar date", Category: "Field"}
+	return streamfield.BlockMeta{Label: "Date", Icon: "calendar", Description: "A day", Category: "Values"}
 }
 
 func (b DateBlock) Validate() error {
@@ -52,7 +52,7 @@ func (b TimeBlock) Type() string      { return "time" }
 func (b TimeBlock) ScalarKey() string { return "value" }
 
 func (b TimeBlock) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "Time", Icon: "clock", Description: "Time of day", Category: "Field"}
+	return streamfield.BlockMeta{Label: "Time", Icon: "clock", Description: "A time of day", Category: "Values"}
 }
 
 func (b TimeBlock) Validate() error {
@@ -84,7 +84,7 @@ func (b DateTimeBlock) Type() string      { return "datetime" }
 func (b DateTimeBlock) ScalarKey() string { return "value" }
 
 func (b DateTimeBlock) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "DateTime", Icon: "calendar-clock", Description: "Date and time", Category: "Field"}
+	return streamfield.BlockMeta{Label: "Date and time", Icon: "calendar-clock", Description: "A day and a time", Category: "Values"}
 }
 
 func (b DateTimeBlock) Validate() error {

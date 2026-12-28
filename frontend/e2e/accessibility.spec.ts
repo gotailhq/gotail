@@ -40,7 +40,7 @@ test("with a large zoom nothing lies beside the screen", async ({ page, cms }) =
     expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(320);
   }
   await page.goto(`.${story}`);
-  const name = page.getByRole("button", { name: "Char", exact: true });
+  const name = page.getByRole("button", { name: "Short text", exact: true });
   expect(await name.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(false); // its buttons go below it
 });
 

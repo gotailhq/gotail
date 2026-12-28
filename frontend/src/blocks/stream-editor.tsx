@@ -20,7 +20,7 @@ const EXIT_MS = 160;
 export const Refusal = createContext({ field: "", why: "" });
 const FINE = { field: "", why: "" };
 
-// refusedIn finds the block that a refusal names, such as "Body is not valid: block 2 (Box): Parts: block 1 (Char): ...". What
+// refusedIn finds the block that a refusal names, such as "Body is not valid: block 2 (Box): Parts: block 1 (Short text): ...". What
 // follows can be about a block inside of it.
 function refusedIn({ field, why }: typeof FINE) {
   const found = /\bblock (\d+) \(.*?\): /.exec(why);
