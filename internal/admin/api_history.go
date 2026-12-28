@@ -28,8 +28,7 @@ type history struct {
 	model       any
 	fields      []FieldView // of the content as it is now
 	published   func() (map[string]any, error)
-	restore     func(content map[string]any) (answer H, err error)
-	record      func(comment string)
+	restore     func(content map[string]any, comment string) (answer H, err error)
 }
 
 type historyOf func(w http.ResponseWriter, r *http.Request) (history, bool)
@@ -67,8 +66,8 @@ func (s *Server) pageHistory(w http.ResponseWriter, r *http.Request) (history, b
 			}
 			return contentSnapshot(pageFormFields(online)), nil
 		},
-		restore: func(content map[string]any) (H, error) {
-			keptSlug, err := s.restorePage(r, obj, content)
+		restore: func(content map[string]any, comment string) (H, error) {
+			keptSlug, err := s.restorePage(r, obj, content, comment)
 			if err != nil {
 				return nil, err
 			}
@@ -78,7 +77,6 @@ func (s *Server) pageHistory(w http.ResponseWriter, r *http.Request) (history, b
 			}
 			return withUnscheduled(ctx, answer, unscheduledAt(obj)), nil
 		},
-		record: func(comment string) { s.recordPageRevision(ctx, p.ID, comment) },
 	}, true
 }
 
@@ -103,8 +101,9 @@ func (s *Server) snippetHistory(w http.ResponseWriter, r *http.Request) (history
 		model:       inst,
 		fields:      fields,
 		published:   func() (map[string]any, error) { return contentSnapshot(fields), nil },
-		restore:     func(content map[string]any) (H, error) { return H{}, s.restoreSnippet(r, reg, inst, content) },
-		record:      func(comment string) { s.recordSnippetRevision(r.Context(), reg, id, comment) },
+		restore: func(content map[string]any, comment string) (H, error) {
+			return H{}, s.restoreSnippet(r, reg, inst, content, comment)
+		},
 	}, true
 }
 
@@ -283,12 +282,11 @@ func (s *Server) apiRevisionRestore(of historyOf) http.HandlerFunc {
 			return
 		}
 		h.dropUnfit(content)
-		answer, err := h.restore(content)
+		answer, err := h.restore(content, fmt.Sprintf("Restored version #%d", rev.ID))
 		if err != nil {
 			s.saveError(w, r, err)
 			return
 		}
-		h.record(fmt.Sprintf("Restored version #%d", rev.ID))
 		answer["message"] = "Version restored"
 		writeJSON(w, http.StatusOK, answer)
 	}

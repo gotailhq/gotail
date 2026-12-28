@@ -256,9 +256,5 @@ func (s *Server) publishScheduled(ctx context.Context, due page.Schedule) (title
 	}
 	limited, stop := context.WithTimeout(ctx, patience) // for a signal that waits without an end
 	defer stop()
-	if err := s.Pages.PublishScheduled(limited, obj, due); err != nil {
-		return title, err
-	}
-	s.markLatestRevisionPublished(ctx, obj)
-	return title, nil
+	return title, s.publishing(ctx).PublishScheduled(limited, obj, due)
 }

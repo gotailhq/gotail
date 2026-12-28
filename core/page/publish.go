@@ -61,7 +61,7 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface, when ...Condition
 // the links to previews.
 func (s *Store) Publish(ctx context.Context, p PageInterface) error { return s.PublishBy(ctx, p, 0) }
 
-func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, also func(tx *gorm.DB) error) error {
+func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, settle func(tx *gorm.DB) error) error {
 	base := p.GetBasePage()
 	if err := validateBase(base); err != nil {
 		return err
@@ -86,7 +86,7 @@ func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, 
 		if err := deletePreviews(tx, base.ID); err != nil { // or an old link would show what comes next
 			return err
 		}
-		if err := also(tx); err != nil {
+		if err := settle(tx); err != nil {
 			return err
 		}
 		return deleteSchedules(tx, base.ID).Error

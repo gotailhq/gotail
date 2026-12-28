@@ -8,11 +8,17 @@ import (
 	"net/http"
 	"strings"
 
+	"gorm.io/gorm"
+
 	"gotail.org/core/auth"
+	"gotail.org/core/hooks"
 	"gotail.org/core/page"
 	"gotail.org/core/snippet"
 	"gotail.org/core/versioning"
+	"gotail.org/internal/lookup"
 	"gotail.org/internal/samejson"
+	"gotail.org/internal/sectionctx"
+	"gotail.org/internal/txctx"
 )
 
 // contentSnapshot builds a revision from form fields. Stream values are stored parsed, so
@@ -56,80 +62,103 @@ func snapshotStrings(data map[string]any) map[string]string {
 // snippetContentType is a snippet type's revision key, prefixed to tell it from a page's.
 func snippetContentType(table string) string { return "snippet:" + table }
 
-// recordRevision adds a revision by the signed-in account and applies the revision limit.
-// It only logs an error, because that must not fail the save that triggered it.
-func (s *Server) recordRevision(ctx context.Context, contentType string, id uint, data map[string]any, comment, status string) *versioning.Revision {
-	rev, err := s.revisions.CreateRevision(ctx, contentType, id, data, accountID(ctx), comment, status)
-	if err == nil && s.RevisionMax > 0 {
-		_, err = s.revisions.PruneObject(ctx, contentType, id, s.RevisionMax)
+// recordRevision adds a revision by the signed-in account and applies the revision limit. It is a part of
+// the transaction that changes the object, or a program that ends in between would leave a gap in the history.
+func (s *Server) recordRevision(ctx context.Context, tx *gorm.DB, contentType string, id uint, data map[string]any, comment, status string) (*versioning.Revision, error) {
+	revisions := versioning.NewStore(tx)
+	rev, err := revisions.CreateRevision(ctx, contentType, id, data, accountID(ctx), comment, status)
+	if err == nil {
+		_, err = revisions.PruneObject(ctx, contentType, id, s.RevisionMax)
 	}
-	if err != nil {
-		s.logf("revisions of %s %d: %v", contentType, id, err)
-	}
-	return rev
+	return rev, err
 }
 
-func (s *Server) recordPageRevision(ctx context.Context, id uint, comment string) {
-	_, obj, err := s.findPage(ctx, id)
-	if err != nil {
-		s.logf("recording a revision of page %d: %v", id, err)
-		return
-	}
-	base, status := obj.GetBasePage(), pageStatus(obj.GetBasePage())
+// recording returns the page store for a change that goes into the history of the page, as comment.
+func (s *Server) recording(ctx context.Context, comment string) *page.Store {
+	return s.Pages.Also(func(tx *gorm.DB, p page.PageInterface) error { return s.recordPageRevision(ctx, tx, p, comment) })
+}
+
+func (s *Server) recordPageRevision(ctx context.Context, tx *gorm.DB, p page.PageInterface, comment string) error {
+	base, status := p.GetBasePage(), pageStatus(p.GetBasePage())
 	if comment == "Unpublished" {
 		status = "unpublished"
 	}
-	rev := s.recordRevision(ctx, base.ContentType, base.ID, contentSnapshot(pageFormFields(obj)), comment, status)
-	if rev == nil {
-		return
+	rev, err := s.recordRevision(ctx, tx, base.ContentType, base.ID, contentSnapshot(pageFormFields(p)), comment, status)
+	if err != nil {
+		return err
 	}
-	_ = s.DB.WithContext(ctx).Model(&page.BasePage{}).Where("id = ?", base.ID).
+	return tx.Model(&page.BasePage{}).Where("id = ?", base.ID).
 		UpdateColumn("latest_revision_id", rev.ID).Error // the live page did not change
 }
 
-// recordSnippetRevision stores a snippet as the database has it as a revision, unless the
-// latest one is identical. The status is always "published": a snippet has no draft.
-func (s *Server) recordSnippetRevision(ctx context.Context, reg *snippet.Registration, id uint, comment string) {
-	inst, err := s.snippetInstance(ctx, reg, id)
-	if err != nil {
-		s.logf("recording a revision of %s %d: %v", reg.Proto.TableName(), id, err)
-		return
-	}
-	contentType, data := snippetContentType(reg.Proto.TableName()), contentSnapshot(snippetFormFields(reg, inst))
-	if s.revisionMatchesLatest(ctx, contentType, id, data) {
-		return
-	}
-	s.recordRevision(ctx, contentType, id, data, comment, "published")
+// publishing is recording for a page that goes online.
+func (s *Server) publishing(ctx context.Context) *page.Store {
+	return s.Pages.Also(func(tx *gorm.DB, p page.PageInterface) error { return s.recordPublished(ctx, tx, p, false) })
 }
 
-// revisionMatchesLatest reports whether the newest revision already holds this content.
-func (s *Server) revisionMatchesLatest(ctx context.Context, contentType string, id uint, data map[string]any) bool {
-	latest, err := s.revisions.LatestRevision(ctx, contentType, id)
-	if err != nil {
-		return false
-	}
-	stored, err := latest.Content()
-	return err == nil && len(versioning.Diff(stored, data)) == 0
+// Watch keeps the history right when code publishes a page, such as a handler of AfterSave, until ctx ends.
+func (s *Server) Watch(ctx context.Context) {
+	hooks.AfterPublish(func(of context.Context, p *page.BasePage) error {
+		if ctx.Err() != nil || sectionctx.Pages(of) != nil {
+			return nil // the hooks outlive the app, and what comes back from the trash bin has its history already
+		}
+		db := txctx.From(of, s.DB)
+		online, err := page.MaterializePage(of, db, p)
+		if err != nil {
+			return err
+		}
+		return s.recordPublished(of, db, online, true)
+	})
 }
 
-// markLatestRevisionPublished marks the newest revision as published, or records one when
-// there is none, it tells of going offline, or code has changed the page since.
-func (s *Server) markLatestRevisionPublished(ctx context.Context, obj page.PageInterface) {
-	base := obj.GetBasePage()
-	if base == nil {
-		return
+// recordPublished marks the newest revision as published. It records one when that tells of going offline, or does not hold
+// what is online now. What only code has written stays out, or a job would push the texts of the editors out of the history.
+func (s *Server) recordPublished(ctx context.Context, tx *gorm.DB, p page.PageInterface, byCode bool) error {
+	base := p.GetBasePage()
+	latest, err := latestWith(ctx, tx, base.ContentType, base.ID, contentSnapshot(pageFormFields(p)))
+	switch {
+	case err != nil || latest == nil && byCode:
+		return err
+	case latest == nil || latest.Status == "unpublished":
+		return s.recordPageRevision(ctx, tx, p, "Published")
+	case latest.Status == "published":
+		return nil
 	}
-	latest, err := s.revisions.LatestRevision(ctx, base.ContentType, base.ID)
-	if err != nil || latest.Status == "unpublished" ||
-		!s.revisionMatchesLatest(ctx, base.ContentType, base.ID, contentSnapshot(pageFormFields(obj))) {
-		s.recordPageRevision(ctx, base.ID, "Published")
-		return
+	return versioning.NewStore(tx).MarkPublished(ctx, latest.ID)
+}
+
+// latestWith returns the newest revision if it holds this content already, or else nil.
+func latestWith(ctx context.Context, tx *gorm.DB, contentType string, id uint, data map[string]any) (*versioning.Revision, error) {
+	latest, err := versioning.NewStore(tx).LatestRevision(ctx, contentType, id)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
 	}
-	_ = s.revisions.MarkPublished(ctx, latest.ID)
+	if err != nil {
+		return nil, err
+	}
+	if stored, err := latest.Content(); err == nil && len(versioning.Diff(stored, data)) == 0 {
+		return latest, nil
+	}
+	return nil, nil
+}
+
+// recordSnippetRevision stores a snippet as tx has it as a revision, unless the latest one is identical.
+// The status is always "published": a snippet has no draft.
+func (s *Server) recordSnippetRevision(ctx context.Context, tx *gorm.DB, reg *snippet.Registration, id uint, comment string) error {
+	stored := reg.New()
+	if err := lookup.First(tx, stored, id); err != nil {
+		return err
+	}
+	contentType, data := snippetContentType(reg.Proto.TableName()), contentSnapshot(snippetFormFields(reg, stored))
+	latest, err := latestWith(ctx, tx, contentType, id, data)
+	if err == nil && latest == nil {
+		_, err = s.recordRevision(ctx, tx, contentType, id, data, comment, "published")
+	}
+	return err
 }
 
 // restorePage returns the slug that the page keeps when another page has the one of that revision.
-func (s *Server) restorePage(r *http.Request, obj page.PageInterface, data map[string]any) (keptSlug string, err error) {
+func (s *Server) restorePage(r *http.Request, obj page.PageInterface, data map[string]any, comment string) (keptSlug string, err error) {
 	b, seen := obj.GetBasePage(), asSeen(r, obj)
 	slug := b.Slug
 	vals := snapshotStrings(data)
@@ -150,20 +179,20 @@ func (s *Server) restorePage(r *http.Request, obj page.PageInterface, data map[s
 	if err := s.mayRename(r, b, slug); err != nil {
 		return "", err
 	}
-	err = s.savePage(r.Context(), obj, seen)
+	err = s.savePage(r.Context(), obj, comment, seen)
 	if errors.Is(err, page.ErrSlugTaken) && b.Slug != slug {
 		b.Slug = slug
-		return slug, s.savePage(r.Context(), obj, seen)
+		return slug, s.savePage(r.Context(), obj, comment, seen)
 	}
 	return "", err
 }
 
-func (s *Server) restoreSnippet(r *http.Request, reg *snippet.Registration, inst any, data map[string]any) error {
+func (s *Server) restoreSnippet(r *http.Request, reg *snippet.Registration, inst any, data map[string]any, comment string) error {
 	read := versionOf(snippetFormFields(reg, inst))
 	if err := setFields(inst, snapshotStrings(data), nil, toPublish); err != nil {
 		return err
 	}
-	return s.saveSnippet(r, reg, inst, read)
+	return s.saveSnippet(r, reg, inst, read, comment)
 }
 
 func (s *Server) revisionAuthors(ctx context.Context, revs []versioning.Revision) (map[uint]string, error) {

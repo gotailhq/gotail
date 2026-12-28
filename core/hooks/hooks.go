@@ -76,8 +76,8 @@ func Fire(ctx context.Context, hookType HookType, model any, more ...any) error 
 	return nil
 }
 
-// run makes an error of a panic: the write has happened, and the other handlers and the history
-// of the page have to hear of it. A broken BeforeSave refuses the save, but has no text for the editor.
+// run makes an error of a panic: the write has happened, and the other handlers have to hear of it.
+// A broken BeforeSave refuses the save, but has no text for the editor.
 func (handle handler) run(ctx context.Context, hookType HookType, model any, more []any) (err error) {
 	defer func() {
 		if v := recover(); v != nil {

@@ -20,6 +20,7 @@ import (
 	"gorm.io/gorm"
 
 	"gotail.org"
+	"gotail.org/core/hooks"
 	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/richtext"
@@ -439,6 +440,67 @@ func TestTheHistoryKeepsAnUnpublishing(t *testing.T) {
 	if !slices.Equal(history, []string{"published", "unpublished", "published"}) {
 		t.Errorf("the history says %v", history)
 	}
+}
+
+// A site without drafts publishes each save in a handler of AfterSave, and another one in the evening what the day has brought.
+func TestTheHistoryKnowsWhatCodeHasPublished(t *testing.T) {
+	env := newEnv(t)
+	defer hooks.Reset()
+	ctx, app := context.Background(), env.app
+	save := func(body string) {
+		env.must(t, "PUT", "pages/2", fmt.Sprintf(`{"title":"Home","slug":"home","body":%q}`, body))
+	}
+	publish := func(store *page.Store) error {
+		p, err := store.GetDraft(ctx, 2)
+		if err != nil {
+			return err
+		}
+		return store.Publish(ctx, p)
+	}
+	check := func(when string, want ...string) {
+		t.Helper()
+		out := env.must(t, "GET", "pages/2/revisions", "")
+		var got []string
+		for _, r := range out["rows"].([]any) {
+			status := fmt.Sprint(r.(map[string]any)["status"])
+			if r.(map[string]any)["id"] == out["published_id"] {
+				status = "online"
+			}
+			got = append(got, status)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: the history says %v, want %v", when, got, want)
+		}
+	}
+
+	save("One")
+	if err := publish(app.Pages()); err != nil {
+		t.Fatal(err)
+	}
+	check("published by a job", "online")
+	save("Two")
+	if err := app.DB().Transaction(func(tx *gorm.DB) error { return publish(page.NewStore(tx)) }); err != nil {
+		t.Fatal(err)
+	}
+	check("published in a transaction of the project", "online", "published")
+	env.must(t, "POST", "pages/2/unpublish", "")
+	if err := publish(app.Pages()); err != nil {
+		t.Fatal(err)
+	}
+	check("published again", "online", "unpublished", "published", "published")
+	hooks.AfterSave(func(ctx context.Context, p *e2ePage) error { return app.Pages().Publish(ctx, p) })
+	save("Three")
+	check("published by a handler", "online", "published", "unpublished", "published", "published")
+
+	p, err := app.Pages().GetDraft(ctx, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.(*e2ePage).Body = "By code"
+	if err := app.Pages().Publish(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	check("published with a text that nobody has saved", "online", "published", "unpublished", "published", "published")
 }
 
 func TestALinkFollowsItsPage(t *testing.T) {

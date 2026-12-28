@@ -70,8 +70,8 @@ func (s *Server) apiPagePreview(w http.ResponseWriter, r *http.Request) {
 }
 
 // savePage saves a page for the signed-in account, and shows it to whom it has given a link.
-func (s *Server) savePage(ctx context.Context, p page.PageInterface, when ...page.Condition) error {
-	if err := s.Pages.SavePage(ctx, p, when...); err != nil {
+func (s *Server) savePage(ctx context.Context, p page.PageInterface, comment string, when ...page.Condition) error {
+	if err := s.recording(ctx, comment).SavePage(ctx, p, when...); err != nil {
 		return err
 	}
 	dropUnfinished(p)

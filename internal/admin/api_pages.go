@@ -100,12 +100,11 @@ func (s *Server) apiPageNew(w http.ResponseWriter, r *http.Request) {
 	base := p.GetBasePage()
 	base.Title = in.Title
 	base.Slug = in.Slug
-	if err := s.Pages.CreatePage(ctx, &parent, p); err != nil {
+	if err := s.recording(ctx, "Created").CreatePage(ctx, &parent, p); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
 	auditObject(r, "page", base.ID, base.Title)
-	s.recordPageRevision(ctx, base.ID, "Created")
 	writeJSON(w, http.StatusCreated, H{"id": base.ID})
 }
 
@@ -172,13 +171,12 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 		err = s.mayRename(r, b, slug)
 	}
 	if err == nil {
-		err = s.savePage(r.Context(), obj, seen)
+		err = s.savePage(r.Context(), obj, "Draft saved", seen)
 	}
 	if err != nil {
 		s.saveError(w, r, err)
 		return
 	}
-	s.recordPageRevision(r.Context(), b.ID, "Draft saved")
 	s.answerPage(w, r, unscheduledAt(obj))
 }
 
@@ -208,19 +206,11 @@ func (s *Server) publish(r *http.Request, obj page.PageInterface) error {
 		return err
 	}
 	ctx := r.Context()
-	if err := s.Pages.PublishBy(ctx, obj, accountID(ctx), asSeen(r, obj)); err != nil {
-		return err
-	}
-	s.markLatestRevisionPublished(ctx, obj)
-	return nil
+	return s.publishing(ctx).PublishBy(ctx, obj, accountID(ctx), asSeen(r, obj))
 }
 
 func (s *Server) unpublish(ctx context.Context, obj page.PageInterface) error {
-	if err := s.Pages.Unpublish(ctx, obj); err != nil {
-		return err
-	}
-	s.recordPageRevision(ctx, obj.GetBasePage().ID, "Unpublished")
-	return nil
+	return s.recording(ctx, "Unpublished").Unpublish(ctx, obj)
 }
 
 // pageStatus names a page's state for its revision history.

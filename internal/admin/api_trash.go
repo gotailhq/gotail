@@ -282,12 +282,9 @@ func (s *Server) restoreTrashedPage(r *http.Request, e *trash.Entry, parent *uin
 			return nil, refusal.New("Your group may not move pages, so this one can only go back to where it was.")
 		}
 	}
-	back, err := s.Pages.RestorePage(ctx, e.ID, under, s.can(r, rbac.PermPagePublish))
+	back, err := s.recording(ctx, "Unpublished").RestorePage(ctx, e.ID, under, s.can(r, rbac.PermPagePublish))
 	if err != nil {
 		return nil, err
-	}
-	for _, id := range back.Drafts {
-		s.recordPageRevision(ctx, id, "Unpublished")
 	}
 	out := H{"url": "/pages/" + idValue(&e.ObjectID), "is_draft": len(back.Drafts) > 0}
 	if back.IsRenamed {

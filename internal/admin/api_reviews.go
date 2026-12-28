@@ -100,11 +100,7 @@ func (s *Server) apiPageApprove(w http.ResponseWriter, r *http.Request) {
 		if err := checkPublishable(obj); err != nil {
 			return err
 		}
-		if err := s.Pages.Approve(ctx, obj, accountID(ctx), asSeen(r, obj)); err != nil {
-			return err
-		}
-		s.markLatestRevisionPublished(ctx, obj)
-		return nil
+		return s.publishing(ctx).Approve(ctx, obj, accountID(ctx), asSeen(r, obj))
 	})
 }
 

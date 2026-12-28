@@ -117,12 +117,11 @@ func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
 		s.saveError(w, r, err)
 		return
 	}
-	if err := s.saveSnippet(r, reg, inst, ""); err != nil {
+	if err := s.saveSnippet(r, reg, inst, "", "Created"); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
 	auditObject(r, "snippet", reg.ID(inst), snippetName(reg, inst))
-	s.recordSnippetRevision(r.Context(), reg, reg.ID(inst), "Created")
 	writeJSON(w, http.StatusCreated, H{"id": reg.ID(inst)})
 }
 
@@ -160,7 +159,7 @@ func snippetName(reg *snippet.Registration, inst any) string {
 }
 
 // saveSnippet stores inst. read is the version that a snippet had before the request changed it.
-func (s *Server) saveSnippet(r *http.Request, reg *snippet.Registration, inst any, read string) error {
+func (s *Server) saveSnippet(r *http.Request, reg *snippet.Registration, inst any, read, comment string) error {
 	ctx := r.Context()
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, inst); err != nil {
 		return err
@@ -176,7 +175,10 @@ func (s *Server) saveSnippet(r *http.Request, reg *snippet.Registration, inst an
 				return err
 			}
 		}
-		return saveForm(tx, inst)
+		if err := saveForm(tx, inst); err != nil {
+			return err
+		}
+		return s.recordSnippetRevision(ctx, tx, reg, reg.ID(inst), comment)
 	})
 	if err != nil {
 		return err
@@ -198,13 +200,12 @@ func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
 	read := versionOf(snippetFormFields(reg, inst))
 	err := bindForm(inst, vals, nil, false)
 	if err == nil {
-		err = s.saveSnippet(r, reg, inst, read)
+		err = s.saveSnippet(r, reg, inst, read, "")
 	}
 	if err != nil {
 		s.saveError(w, r, err)
 		return
 	}
-	s.recordSnippetRevision(r.Context(), reg, reg.ID(inst), "")
 	s.apiSnippetGet(w, r)
 }
 

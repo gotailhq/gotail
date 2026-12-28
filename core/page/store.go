@@ -23,15 +23,25 @@ type Store struct {
 	db *gorm.DB
 	// baseURL is the public base URL. Empty means URLs stay relative.
 	baseURL string
-	sites   atomic.Pointer[siteTable]
+	sites   *atomic.Pointer[siteTable]
 	// gens carries the counters of a shared cache, when one is set.
 	gens      *cache.Generations
-	lastStamp atomic.Pointer[string]
+	lastStamp *atomic.Pointer[string]
 	hasTrash  bool
+	also      func(tx *gorm.DB, p PageInterface) error
 }
 
 func NewStore(db *gorm.DB) *Store {
-	return &Store{db: db, gens: defaultGens.Load(), hasTrash: trash.On()}
+	return &Store{db: db, sites: new(atomic.Pointer[siteTable]), lastStamp: new(atomic.Pointer[string]), gens: defaultGens.Load(), hasTrash: trash.On()}
+}
+
+// Also returns a store that calls fn at the end of the transaction of every change, with the page as its
+// editors see it then. What fn writes with tx is stored together with the change, or not at all. Moving
+// and deleting a page does not call it, and RestorePage calls it only for what it takes offline.
+func (s *Store) Also(fn func(tx *gorm.DB, p PageInterface) error) *Store {
+	own := *s
+	own.also = fn
+	return &own
 }
 
 // UseCache shares site changes with other instances through c.
@@ -65,10 +75,7 @@ func (s *Store) changePage(ctx context.Context, id uint, when []Condition, fn fu
 			return err
 		}
 		if len(when) > 0 {
-			draft, err := draftOf(ctx, tx, stored)
-			if errors.Is(err, ErrUnknownType) {
-				draft, err = &OrphanPage{BasePage: *stored}, nil
-			}
+			draft, err := inEditor(ctx, tx, stored)
 			for _, met := range when {
 				if err == nil {
 					err = met(draft)
@@ -78,8 +85,41 @@ func (s *Store) changePage(ctx context.Context, id uint, when []Condition, fn fu
 				return err
 			}
 		}
-		return fn(tx, stored)
+		if err := fn(tx, stored); err != nil {
+			return err
+		}
+		return s.callAlso(ctx, tx, id)
 	})
+}
+
+// callAlso is the end of a transaction that has changed these pages.
+func (s *Store) callAlso(ctx context.Context, tx *gorm.DB, ids ...uint) error {
+	if s.also == nil {
+		return nil
+	}
+	for _, id := range ids {
+		stored, err := readPage(tx, id)
+		if err != nil {
+			return err
+		}
+		p, err := inEditor(ctx, tx, stored)
+		if err != nil {
+			return err
+		}
+		if err := s.also(tx, p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// inEditor is the page as its editors see it, also when the project does not have its type.
+func inEditor(ctx context.Context, tx *gorm.DB, stored *BasePage) (PageInterface, error) {
+	p, err := draftOf(ctx, tx, stored)
+	if errors.Is(err, ErrUnknownType) {
+		return &OrphanPage{BasePage: *stored}, nil
+	}
+	return p, err
 }
 
 // hookContext lets the hooks see what a transaction of the project has written so far.

@@ -266,6 +266,7 @@ func (a *App) mountAdmin() {
 		options.Updates = update.NewCheck(options.Version)
 	}
 	a.adminSrv = admin.NewServer(options)
+	a.adminSrv.Watch(a.open)
 	for _, r := range a.extRoutes {
 		a.adminSrv.HandleExtension(r.name, r.perm, r.handler)
 	}

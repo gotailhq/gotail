@@ -151,7 +151,10 @@ func (s *Store) RestorePage(ctx context.Context, trashed uint, under *BasePage, 
 				return err
 			}
 		}
-		return countChild(tx, above.Path, 1)
+		if err := countChild(tx, above.Path, 1); err != nil {
+			return err
+		}
+		return s.callAlso(ctx, tx, back.Drafts...)
 	})
 	if err != nil {
 		return nil, err
