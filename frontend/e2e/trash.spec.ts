@@ -46,6 +46,21 @@ test("an image in the trash cannot be seen any more, and is at its address again
   await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("quay.png");
 });
 
+test("a double click on Restore brings back one thing, and not the next one as well", async ({ page, cms }) => {
+  for (const title of ["Harbour", "Lighthouse", "Ferry"]) await cms.send("DELETE", await cms.page({ title }, "2"));
+  await page.goto("./trash");
+  const first = (await page.getByRole("button", { name: "Restore Ferry" }).boundingBox())!;
+  const [x, y] = [first.x + first.width / 2, first.y + first.height / 2];
+  await page.mouse.click(x, y);
+  await expect(page.getByText("2 things")).toBeVisible();
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  await page.waitForTimeout(300);
+  expect(await trashed(cms)).toEqual(["Lighthouse", "Harbour"]);
+  await page.getByRole("button", { name: "Restore Lighthouse" }).click();
+  await expect.poll(() => trashed(cms)).toEqual(["Harbour"]);
+});
+
 test("of two people at the trash, the second hears that the first was faster", async ({ page, cms }) => {
   for (const name of ["Alien", "Brazil"]) await cms.send("DELETE", await cms.snippet("movies", { Name: name }));
   await page.goto("./trash");

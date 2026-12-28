@@ -163,9 +163,12 @@ function Trash({ trashDays }: { trashDays: number }) {
             hasWideActions
             actions={(row) => (
               <>
-                <Button size="sm" variant="ghost" aria-label={`Restore ${nameOf(row)}`} isPending={busy === row.id} isDisabled={busy !== 0} onPress={() => void bringBack(row)}>
-                  Restore
-                </Button>
+                {/* Not for the second click of a double click: by then the next row may have come below the mouse. */}
+                <span className="contents" onClickCapture={(e) => e.detail > 1 && e.stopPropagation()}>
+                  <Button size="sm" variant="ghost" aria-label={`Restore ${nameOf(row)}`} isPending={busy === row.id} isDisabled={busy !== 0} onPress={() => void bringBack(row)}>
+                    Restore
+                  </Button>
+                </span>
                 {row.may_delete ? (
                   <DeleteAction
                     of={nameOf(row)}
