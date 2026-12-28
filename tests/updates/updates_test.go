@@ -11,12 +11,10 @@ import (
 	"archive/zip"
 	"bytes"
 	"cmp"
+	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"fmt"
-	"image"
-	"image/color"
-	"image/png"
 	"io"
 	"log/slog"
 	"maps"
@@ -55,6 +53,7 @@ var (
 )
 
 func TestAnUpdateKeepsEverything(t *testing.T) {
+	testutil.SetTimeZone(t, "Harbour", 2) // people type times in that of the server, and the kept sites are from there
 	kind := "sqlite"
 	if os.Getenv("GOTAIL_TEST_POSTGRES") != "" {
 		kind = "postgres"
@@ -155,7 +154,7 @@ func (contact) TableName() string   { return "contact" }
 func (contact) DisplayName() string { return "Contact" }
 
 const storyHTML = `<html><title>{{.Title}}</title><p>{{.Summary}}</p>{{.Body.HTML}}{{.Parts.HTML}}
-{{with .Cover}}{{.HTML "width-600"}}{{end}}{{with .Paper}}{{.HTML}}{{end}}{{with .Author}}{{.Get.Name}}{{.Get.Bio.HTML}}{{end}}
+{{with .Cover}}{{.HTML "width-200"}}{{end}}{{with .Paper}}{{.HTML}}{{end}}{{with .Author}}{{.Get.Name}}{{.Get.Bio.HTML}}{{end}}
 {{.Stars}} {{.Price}} {{with .Seats}}{{.}}{{end}} {{.IsOpen}} {{.Day.Format "2 January 2006"}} {{with .Hour}}{{.Format "15:04"}}{{end}}
 {{with .Starts}}{{.Format "2 January 2006 15:04"}}{{end}} {{with .Number}}{{.}}{{end}}</html>`
 
@@ -274,16 +273,15 @@ func (s *site) upload(what, name string, content []byte) {
 	}
 }
 
-// picture has a different colour in each corner.
-func picture(width, height int) []byte {
-	img := image.NewPaletted(image.Rect(0, 0, width, height), color.Palette{color.White, color.RGBA{0, 90, 200, 255}, color.RGBA{250, 100, 140, 255}, color.Black})
-	for i := range img.Pix {
-		x, y := i%width*2/width, i/width*2/height
-		img.Pix[i] = uint8(2*y + x)
-	}
-	var out bytes.Buffer
-	_ = png.Encode(&out, img)
-	return out.Bytes()
+// The pictures are as they were packed once, because Go packs them in another way now and then. The first has 400 x 200 pixels.
+const (
+	quay  = "iVBORw0KGgoAAAANSUhEUgAAAZAAAADIAQAAAADubopPAAAAOklEQVR42u3LIQEAAAwCMPpHISUZLu42v/QsiqIoiqIoiqIoiqIoiqIoiqIoiqIoiqIoiqIoiqL8lAEktPIYsNm1tAAAAABJRU5ErkJggg=="
+	crane = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+)
+
+func unpacked(picture string) []byte {
+	content, _ := base64.StdEncoding.DecodeString(picture)
+	return content
 }
 
 // form is what the form of a page, a snippet or a setting sends, with some of it changed.
@@ -346,8 +344,8 @@ func (s *site) fill() {
 	s.must(err)
 	s.signIn()
 
-	s.upload("media", "quay.png", picture(800, 500))
-	s.upload("media", "crane.png", picture(300, 200))
+	s.upload("media", "quay.png", unpacked(quay))
+	s.upload("media", "crane.png", unpacked(crane))
 	s.upload("documents", "menu.txt", []byte("Fish on Friday"))
 	s.upload("documents", "tides.txt", []byte("High at noon"))
 	s.do("PUT", "/media/1", values{"title": "The quay", "alt_text": `A quay "at night"`, "focal_point": "10,20"})
