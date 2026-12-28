@@ -590,6 +590,26 @@ func TestABlockThatFailsLeavesThePageWhole(t *testing.T) {
 	}
 }
 
+func TestALinkToAPageOutsideOfTheSiteIsLeftOut(t *testing.T) {
+	streamfield.ResetBlocks()
+	defer streamfield.ResetBlocks()
+	longreadBlocks = []streamfield.Block{blocks.CharBlock{}, blocks.PageChooserBlock{}}
+	project := newProject(t, gotail.Config{}, map[string]string{"longread.html": `{{.Body.HTML}}`}, &longread{}, &section{})
+	root, err := project.Pages().EnsureAbstractRoot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := project.publish(root, "outside", &section{})
+	story := &longread{}
+	if err := json.Unmarshal(fmt.Appendf(nil, `{"items":[{"type":"char","value":"Before"},{"type":"page_chooser","value":%d}]}`, outside.ID), &story.Body); err != nil {
+		t.Fatal(err)
+	}
+	project.publish(project.home, "long", story)
+	if code, body := project.visit("/long"); code != 200 || body != "Before" {
+		t.Errorf("a visitor gets %d %s", code, body)
+	}
+}
+
 type friend struct {
 	ID     uint                `gorm:"primarykey"`
 	Name   string              `json:"name"`

@@ -48,7 +48,10 @@ func (h *Handler) livePage(ctx context.Context, id uint) (url, title string, err
 	if err := together.First(h.DB.WithContext(ctx), &base, id); err != nil || !base.Live {
 		return "", "", fmt.Errorf("page %d is not live", id)
 	}
-	return base.URL(), base.Title, nil
+	if url = base.URL(); url == "" {
+		return "", "", fmt.Errorf("page %d has no address, because it belongs to no site", id)
+	}
+	return url, base.Title, nil
 }
 
 func (h *Handler) pageInfo(ctx context.Context, id uint) (contentType string, live bool, err error) {
