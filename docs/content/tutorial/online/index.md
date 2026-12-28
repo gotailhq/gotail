@@ -106,7 +106,7 @@ docker compose up -d --build
 docker compose logs -f
 ```
 
-In the container the program runs as user 1000, so the folder has to belong to that user. If you want to go on with the stories you've made locally, put `gotail.db` and `media` into `data` before the third line.
+In the container the program runs as user 1000, so the folder has to belong to that user. If you want to go on with the stories you've made locally, stop the program there, and put `gotail.db` and `media` into `data` before the third line.
 
 The last line shows what the program prints, until you press Ctrl+C. If you left your database at home, the link for the first account is there. It works after the next step.
 
@@ -114,7 +114,7 @@ The last line shows what the program prints, until you press Ctrl+C. If you left
 
 ## Start it on the server {data-for="ancestors"}
 
-Copy `app` to your server, into a folder such as `/srv/YOUR_PROJECT`. If you want to go on with the stories you've made locally, put `gotail.db` and `media` beside it. Then give the folder to an account that can do nothing but run the program:
+Copy `app` to your server, into a folder such as `/srv/YOUR_PROJECT`. If you want to go on with the stories you've made locally, stop the program there, and put `gotail.db` and `media` beside it. Then give the folder to an account that can do nothing but run the program:
 
 ```sh
 sudo useradd --system YOUR_PROJECT
@@ -278,10 +278,12 @@ sudo sqlite3 /srv/YOUR_PROJECT/gotail.db \
   ".backup /srv/YOUR_PROJECT/backup.db"
 ```
 
-To bring it back, run `docker compose stop`, put `backup.db` in place of `data/gotail.db`, and your pictures into `data/media`. Then repeat `sudo chown -R 1000:1000 data`, and start the program again with `docker compose up -d`.
+Copy the file itself only while the program is stopped.
+
+To bring it back, run `docker compose stop`, put `backup.db` in place of `data/gotail.db`, delete `data/gotail.db-wal` and `data/gotail.db-shm`, and put your pictures into `data/media`. Then repeat `sudo chown -R 1000:1000 data`, and start the program again with `docker compose up -d`.
 {data-for="docker"}
 
-To bring it back, stop the program with `sudo systemctl stop YOUR_PROJECT`, and put `backup.db` in place of `gotail.db` and `media` beside it. Then repeat `sudo chown -R YOUR_PROJECT: /srv/YOUR_PROJECT`, and start the program again.
+To bring it back, stop the program with `sudo systemctl stop YOUR_PROJECT`, put `backup.db` in place of `gotail.db` and `media` beside it, and delete `gotail.db-wal` and `gotail.db-shm`. Then repeat `sudo chown -R YOUR_PROJECT: /srv/YOUR_PROJECT`, and start the program again.
 {data-for="ancestors"}
 
 ## What you have now

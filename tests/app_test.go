@@ -226,6 +226,99 @@ func TestAuditRetention(t *testing.T) {
 	}
 }
 
+// SQLite remembers the mode of a file. Nobody has to write it into the address of the database.
+func TestANewDatabaseIsFast(t *testing.T) {
+	for name, c := range map[string]struct{ address, before, want string }{
+		"a new one":                  {"", "", "wal"},
+		"one with tables in it":      {"", "CREATE TABLE boats (id INTEGER)", "delete"},
+		"one whose mode is chosen":   {"?_pragma=journal_mode(DELETE)", "", "delete"},
+		"one with another parameter": {"?_pragma=busy_timeout(9000)", "", "wal"},
+	} {
+		file := filepath.Join(t.TempDir(), "gotail.db")
+		open := func(address string) (*gorm.DB, func() error) {
+			t.Helper()
+			db, err := gorm.Open(sqlite.Open(file+address), &gorm.Config{Logger: logger.Discard})
+			if err != nil {
+				t.Fatal(err)
+			}
+			pool, err := db.DB()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return db, pool.Close
+		}
+		db, end := open(c.address)
+		db.Exec(c.before)
+		if err := errors.Join(start(t, db).Close(), end()); err != nil {
+			t.Fatal(err)
+		}
+		db, end = open("")
+		var mode string
+		if err := db.Raw("PRAGMA journal_mode").Scan(&mode).Error; err != nil || mode != c.want {
+			t.Errorf("%s is in the mode %q, %v, want %q", name, mode, err, c.want)
+		}
+		_ = end()
+	}
+}
+
+// Whoever takes a site to a server may copy gotail.db alone, without the file that SQLite keeps beside it.
+func TestTheDatabaseFileIsCompleteByItself(t *testing.T) {
+	defer hooks.Reset() // the search listens to them, with the clock of this test
+	synctest.Test(t, func(t *testing.T) {
+		file := filepath.Join(t.TempDir(), "gotail.db")
+		db, err := gorm.Open(sqlite.Open(file), &gorm.Config{Logger: logger.Discard})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pool, err := db.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pool.Close()
+		app := start(t, db)
+		app.StartJobs()
+		accounts := func(when string, want int64) {
+			t.Helper()
+			content, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			alone := filepath.Join(t.TempDir(), "copy.db")
+			if err := os.WriteFile(alone, content, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			db, err := gorm.Open(sqlite.Open(alone), &gorm.Config{Logger: logger.Discard})
+			if err != nil {
+				t.Fatal(err)
+			}
+			pool, err := db.DB()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer pool.Close()
+			var n int64
+			if err := db.Table("gotail_users").Count(&n).Error; err != nil || n != want {
+				t.Errorf("%s the file has %d accounts, %v, want %d", when, n, err, want)
+			}
+		}
+		if _, err := app.CreateSuperuser("ada@example.com", "secret123", "Ada", "Marsh"); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Minute + time.Second)
+		accounts("after a minute", 1)
+		if _, err := auth.CreateSuperuser(db, "yann@example.com", "secret123", "Yann", "Le Goff"); err != nil {
+			t.Fatal(err)
+		}
+		if err := app.Close(); err != nil {
+			t.Fatal(err)
+		}
+		accounts("after the end", 2)
+		if left, err := os.Stat(file + "-wal"); err != nil || left.Size() != 0 {
+			t.Errorf("beside it is %v, %v", left, err)
+		}
+	})
+}
+
 // A program may run for months.
 func TestCleaningUpGoesOnUntilClose(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

@@ -13,9 +13,11 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"strings"
 	"sync/atomic"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"gotail.org/core/auth"
 	"gotail.org/core/cache"
@@ -109,6 +111,7 @@ func New(cfg Config) (*App, error) {
 	if cfg.DB, err = cfg.database(); err != nil {
 		return nil, fmt.Errorf("gotail: opening database: %w", err)
 	}
+	useWAL(cfg.DB)
 	cleancommit.Use(cfg.DB)
 	if err := errors.Join(page.ReadTypes(cfg.DB), together.Use(cfg.DB, tables.Of)); err != nil {
 		return nil, fmt.Errorf("gotail: %w", err)
@@ -185,6 +188,22 @@ func New(cfg Config) (*App, error) {
 	app.warnSecretKey(cfg.SecretKey)
 	running.Store(app)
 	return app, nil
+}
+
+// useWAL sets a new SQLite file to a mode in which saving takes half the time, and nobody waits while somebody else saves. SQLite
+// remembers it. A file that has something in it already stays as it is, because it may have backups that know of no -wal file.
+func useWAL(db *gorm.DB) {
+	if db.Dialector.Name() != "sqlite" {
+		return
+	}
+	if at := reflect.Indirect(reflect.ValueOf(db.Dialector)).FieldByName("DSN"); at.IsValid() && strings.Contains(at.String(), "journal") {
+		return // the project has chosen a mode
+	}
+	quiet := db.Session(&gorm.Session{Logger: logger.Discard}) // not every disk can do it, and everything works without it
+	var tables int64
+	if err := quiet.Raw("SELECT COUNT(*) FROM sqlite_master").Scan(&tables).Error; err == nil && tables == 0 {
+		quiet.Exec("PRAGMA journal_mode = WAL")
+	}
 }
 
 // Close stops background jobs and closes the database, unless the project passed it in.

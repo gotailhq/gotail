@@ -120,6 +120,7 @@ func (a *App) StartJobs() {
 	a.cleanUp(ctx) // not in the goroutine: callers may rely on the first pass being done
 	var jobs sync.WaitGroup
 	jobs.Go(func() { repeat(ctx, 24*time.Hour, a.cleanUp) })
+	jobs.Go(func() { repeat(ctx, time.Minute, func(ctx context.Context) { a.intoOneFile(ctx, "PASSIVE") }) })
 	jobs.Go(func() {
 		a.finishDeleting(ctx) // the site does not wait for it: a storage somewhere else is asked for every deleted file
 		repeat(ctx, 24*time.Hour, a.finishDeleting)
@@ -152,7 +153,19 @@ func (a *App) StartJobs() {
 		case <-ended:
 		case <-time.After(30 * time.Second): // a signal hangs
 		}
+		a.intoOneFile(context.Background(), "TRUNCATE")
 	})
+}
+
+// intoOneFile moves what SQLite has in its -wal file, see useWAL, into the database itself. That file can hold the work of days
+// otherwise, and whoever copies the database alone would miss it. PASSIVE keeps nobody waiting, TRUNCATE leaves nothing.
+func (a *App) intoOneFile(ctx context.Context, how string) {
+	if a.db.Dialector.Name() != "sqlite" {
+		return
+	}
+	if err := a.db.WithContext(ctx).Exec("PRAGMA wal_checkpoint(" + how + ")").Error; err != nil && ctx.Err() == nil {
+		a.logger.Warn("gotail: moving the changes into the SQLite file", "error", err)
+	}
 }
 
 func (a *App) finishDeleting(ctx context.Context) {

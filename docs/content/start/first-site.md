@@ -48,7 +48,7 @@ Your site already has a home page. Look at it at [localhost:8080](http://localho
 | `models/page.go` | The kinds of pages you have. There is one so far. |
 | `templates/` | The HTML of your pages, plain files. |
 | `static/` | Your styles, scripts and pictures, served at `/static/`. |
-| `gotail.db` | The database. It appears with the first start. |
+| `gotail.db` | The database. It appears with the first start, with two files of SQLite beside it. |
 | `media/` | What people upload in the admin. It appears with the first picture. |
 
 Change a template or a style, and the next reload shows it. After a change in a `.go` file, stop the program with Ctrl+C and run `go run .` again.
