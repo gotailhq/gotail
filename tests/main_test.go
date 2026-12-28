@@ -30,7 +30,6 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer os.RemoveAll(dir)
 	e2eTemplatePath = filepath.Join(dir, "e2e.html")
 	const html = `<html><title>{{.Title}}</title><p>{{.Body}}</p></html>`
 	if err := os.WriteFile(e2eTemplatePath, []byte(html), 0o644); err != nil {
@@ -38,7 +37,9 @@ func TestMain(m *testing.M) {
 	}
 	page.ResetPageTypes()
 	page.RegisterPageType(&e2ePage{})
-	os.Exit(m.Run())
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
 }
 
 type e2ePage struct {

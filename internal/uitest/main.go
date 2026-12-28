@@ -236,7 +236,10 @@ func main() {
 	}
 	_, _ = io.Copy(io.Discard, os.Stdin)
 	_ = app.Close()
-	_ = os.RemoveAll(dir)
+	if open, err := db.DB(); err == nil {
+		_ = open.Close() // or Windows would keep the files
+	}
+	check(os.RemoveAll(dir))
 }
 
 func addPageWithRemovedBlock(db *gorm.DB) {

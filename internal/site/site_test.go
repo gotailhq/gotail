@@ -28,7 +28,6 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer os.RemoveAll(dir)
 	testTemplatePath = filepath.Join(dir, "test.html")
 	const html = `<html><title>{{.Title}}</title><p>{{.Body}}</p></html>`
 	if err := os.WriteFile(testTemplatePath, []byte(html), 0o644); err != nil {
@@ -36,7 +35,9 @@ func TestMain(m *testing.M) {
 	}
 	page.ResetPageTypes()
 	page.RegisterPageType(&testPage{})
-	os.Exit(m.Run())
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
 }
 
 // makeJPEG returns a solid red w×h JPEG.

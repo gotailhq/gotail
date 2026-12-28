@@ -3,7 +3,6 @@ package testutil
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -35,7 +34,7 @@ func NewTestDB(t *testing.T, models ...any) *gorm.DB {
 	}
 	dir := t.TempDir()
 	dsn := filepath.Join(dir, "test.db")
-	if err := copyFile(src, dsn); err != nil {
+	if err := os.WriteFile(dsn, src, 0o600); err != nil {
 		t.Fatalf("copying the test schema: %v", err)
 	}
 	return open(t, dsn+"?_pragma=synchronous(0)") // no waiting for the disk
@@ -68,52 +67,51 @@ func open(t *testing.T, dsn string) *gorm.DB {
 	return db
 }
 
-// templates maps a set of models to its migrated database file.
+// templates maps a set of models to its migrated database, as it is in a file.
 var (
 	templatesMu sync.Mutex
-	templates   = map[string]string{}
+	templates   = map[string][]byte{}
 )
 
-// templateDB returns the path of a migrated database, building it on first use.
-func templateDB(models []any) (string, error) {
+// templateDB returns a migrated database, building it on first use. Without models it is an empty file.
+func templateDB(models []any) ([]byte, error) {
 	if len(models) == 0 {
-		f, err := os.CreateTemp("", "gotail-empty-*.db")
-		if err != nil {
-			return "", err
-		}
-		name := f.Name()
-		_ = f.Close()
-		return name, nil
+		return nil, nil
 	}
 	key := modelsKey(models)
 
 	templatesMu.Lock()
 	defer templatesMu.Unlock()
-	if path, ok := templates[key]; ok {
-		return path, nil
+	if data, ok := templates[key]; ok {
+		return data, nil
 	}
 
 	dir, err := os.MkdirTemp("", "gotail-schema-")
 	if err != nil {
-		return "", err
+		return nil, err
 	}
+	defer os.RemoveAll(dir)
 	path := filepath.Join(dir, "template.db")
 	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if err := migrate.Tables(db, models...); err != nil {
 		_ = closeDB(db)
-		return "", err
+		return nil, err
 	}
-	// Closed before copying: an open connection may not have written everything back yet.
+	// Closed before reading: an open connection may not have written everything back yet.
 	if err := closeDB(db); err != nil {
-		return "", err
+		return nil, err
 	}
-	templates[key] = path
-	return path, nil
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	templates[key] = data
+	return data, nil
 }
 
 func closeDB(db *gorm.DB) error {
@@ -134,23 +132,6 @@ func modelsKey(models []any) string {
 		key.WriteByte(',')
 	}
 	return key.String()
-}
-
-func copyFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		_ = out.Close()
-		return err
-	}
-	return out.Close()
 }
 
 // SetTimeZone gives the server another time zone during a test, which must not run in parallel.
