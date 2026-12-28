@@ -85,13 +85,22 @@ func (s *Store) CreateRevision(ctx context.Context, contentType string, objectID
 	if err != nil {
 		return nil, fmt.Errorf("versioning: serializing snapshot: %w", err)
 	}
+	// Somebody may have set the clock back. A version is never older than the one before it, or it would not be the newest.
+	at := time.Now().UTC()
+	var before []time.Time
+	if err := s.of(ctx, contentType, objectID).Where("created_at > ?", at).Order("created_at DESC").Limit(1).Pluck("created_at", &before).Error; err != nil {
+		return nil, fmt.Errorf("versioning: looking for the newest revision: %w", err)
+	}
+	if len(before) > 0 {
+		at = before[0]
+	}
 	rev := &Revision{
 		ContentType: contentType,
 		ObjectID:    objectID,
 		Data:        Snapshot(raw),
 		Comment:     comment,
 		CreatedBy:   userID,
-		CreatedAt:   time.Now().UTC(),
+		CreatedAt:   at,
 		Status:      status,
 	}
 	if err := s.db.WithContext(ctx).Create(rev).Error; err != nil {

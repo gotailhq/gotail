@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -55,5 +56,37 @@ func TestRevisionsOfOneObject(t *testing.T) {
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Errorf("before the first one: %v, %v", rev, err)
+	}
+}
+
+// The last clock of a server may have been an hour ahead.
+func TestTheNewestRevisionIsTheLastOneAlsoWhenTheClockIsSetBack(t *testing.T) {
+	db := testutil.NewTestDB(t, &versioning.Revision{})
+	s, ctx := versioning.NewStore(db), context.Background()
+	was := versioning.Revision{ContentType: ct, ObjectID: 7, Data: versioning.Snapshot(`{"title":"Before"}`), Status: "published", CreatedAt: time.Now().UTC().Add(time.Hour)}
+	if err := db.Create(&was).Error; err != nil {
+		t.Fatal(err)
+	}
+	rev, err := s.CreateRevision(ctx, ct, 7, map[string]any{"title": "After"}, 1, "", "draft")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkPublished(ctx, rev.ID); err != nil {
+		t.Fatal(err)
+	}
+	if latest, err := s.LatestRevision(ctx, ct, 7); err != nil || latest.ID != rev.ID {
+		t.Errorf("the newest one is %+v, %v", latest, err)
+	}
+	if online, err := s.LatestPublished(ctx, ct, 7); err != nil || online != rev.ID {
+		t.Errorf("%d is online, want %d (error %v)", online, rev.ID, err)
+	}
+	if before, err := s.RevisionBefore(ctx, rev); err != nil || before.ID != was.ID {
+		t.Errorf("before it was %+v, %v", before, err)
+	}
+	if _, err := s.PruneObject(ctx, ct, 7, 1); err != nil {
+		t.Fatal(err)
+	}
+	if latest, err := s.LatestRevision(ctx, ct, 7); err != nil || latest.ID != rev.ID {
+		t.Errorf("after tidying up the newest one is %+v, %v", latest, err)
 	}
 }
