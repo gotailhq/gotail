@@ -103,6 +103,19 @@ func (s *LocalBackend) Delete(_ context.Context, path string) error {
 	return nil
 }
 
+// link gives a file a second path, and there is still only one file. Not every disk can do that.
+func (s *LocalBackend) link(from, to string) error {
+	old, errOld := s.safePath(from)
+	full, errNew := s.safePath(to)
+	if err := errors.Join(errOld, errNew); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		return err
+	}
+	return os.Link(old, full)
+}
+
 // URL maps a storage path to its public URL.
 func (s *LocalBackend) URL(path string) string {
 	return localURL(path)

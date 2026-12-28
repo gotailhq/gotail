@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -432,6 +433,35 @@ func TestAFileStaysInTheTrashWhenItsRowCannotComeBack(t *testing.T) {
 	if doc, err := store.GetDocument(ctx, e.ObjectID); err != nil || doc.File != "documents/old.txt" || readStored(t, store.Storage(), doc.File) != "old.txt" {
 		t.Errorf("the document is %+v, %v", doc, err)
 	}
+}
+
+// On a full disk there is no room for a second copy, and deleting is how people make some.
+func TestOnTheDiskAFileIsMovedToTheTrashAndNotCopied(t *testing.T) {
+	store, db, dir := newTrashStore(t, nil)
+	ctx := context.Background()
+	doc, err := store.UploadDocument(ctx, media.Document{Title: "a", DownloadFilename: "a.txt"}, strings.NewReader("a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Date(2020, 5, 1, 0, 0, 0, 0, time.UTC) // a copy would be new
+	if err := os.Chtimes(filepath.Join(dir, doc.File), old, old); err != nil {
+		t.Fatal(err)
+	}
+	isMoved := func(path string) {
+		t.Helper()
+		if info, err := os.Stat(filepath.Join(dir, path)); err != nil || !info.ModTime().Equal(old) {
+			t.Errorf("%s is a copy, or it is not there: %v", path, err)
+		}
+	}
+	if err := store.DeleteDocument(ctx, doc.ID); err != nil {
+		t.Fatal(err)
+	}
+	e := lastTrashed(t, db)
+	isMoved(e.File)
+	if err := store.Restore(ctx, e.ID); err != nil {
+		t.Fatal(err)
+	}
+	isMoved(doc.File)
 }
 
 func TestInTrash(t *testing.T) {

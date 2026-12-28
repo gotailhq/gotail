@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"path"
 	"strings"
 	"time"
@@ -89,7 +90,13 @@ func dirOf(kind string) string {
 	return originalDir
 }
 
+// copyFile needs no room on the disk: people delete pictures because it is full.
 func (s *Store) copyFile(ctx context.Context, from, to string) error {
+	if disk, isDisk := s.storage.(*LocalBackend); isDisk {
+		if err := disk.link(from, to); err == nil || errors.Is(err, fs.ErrExist) { // writing to a link would empty both
+			return err
+		}
+	}
 	src, err := s.storage.Get(ctx, from)
 	if err != nil {
 		return err
