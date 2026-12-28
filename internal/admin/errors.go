@@ -143,6 +143,6 @@ func notFound(err error) bool {
 
 func (s *Server) logFailure(r *http.Request, doing string, err error) {
 	if r.Context().Err() == nil { // else the browser has left
-		s.logf("%s %s: %s: %v", r.Method, r.URL.Path, doing, err)
+		s.Logger.ErrorContext(r.Context(), "gotail admin: "+doing, "method", r.Method, "path", r.URL.Path, "error", err)
 	}
 }

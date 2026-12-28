@@ -39,7 +39,7 @@ func (h *Handler) serverError(w http.ResponseWriter, r *http.Request, cause erro
 	if r.Context().Err() != nil {
 		return // the visitor has left
 	}
-	h.Logger.Error("gotail: site: server error", "method", r.Method, "path", r.URL.Path, "error", cause)
+	h.Logger.ErrorContext(r.Context(), "gotail: site: server error", "method", r.Method, "path", r.URL.Path, "error", cause)
 	h.renderError(w, r, http.StatusInternalServerError)
 }
 

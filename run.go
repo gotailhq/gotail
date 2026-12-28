@@ -5,8 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"os"
@@ -23,7 +21,9 @@ import (
 	"gotail.org/core/versioning"
 	"gotail.org/internal/serve"
 	"gotail.org/internal/site"
+	"gotail.org/internal/terminal"
 	"gotail.org/internal/trash"
+	"gotail.org/internal/update"
 )
 
 // Run serves the app on addr until SIGINT or SIGTERM. Call Setup first.
@@ -40,19 +40,21 @@ func (a *App) RunWith(addr string, handler http.Handler) error {
 	}
 	a.StartJobs()
 	defer a.stopJobs()
-	link := a.setupLink(addr)
-	a.printStartup(os.Stdout, addr)
-	if link != "" {
-		fmt.Println("No account exists yet: create the first admin at " + link)
-	}
+	out := terminal.To(os.Stdout)
+	out.Start(a.startMessage(addr))
 	handler = site.MarkPreviews(handler)
 	if a.cfg.Debug {
-		handler = serve.Print(handler, os.Stdout)
+		handler = out.Requests(handler)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	context.AfterFunc(ctx, stop) // a second signal ends the program at once
 	defer stop()
-	return serve.Until(ctx, l, handler, a.cfg.Logger)
+	err = serve.Until(ctx, l, handler, a.cfg.Logger, out.Say)
+	a.stopJobs()
+	if err == nil {
+		out.Say("Stopped.")
+	}
+	return err
 }
 
 // Handler returns the whole app as an http.Handler, for serving it from your own server.
@@ -77,14 +79,19 @@ func (a *App) withSecurityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-func (a *App) printStartup(w io.Writer, addr string) {
-	base, at := a.publicBase(addr), ""
+var programStarted = time.Now()
+
+func (a *App) startMessage(addr string) terminal.Start {
+	base := a.publicBase(addr)
+	s := terminal.Start{Name: a.cfg.SiteName, Took: time.Since(programStarted), Admin: base + "/admin/", FirstAccount: a.setupLink(addr)}
+	if v := update.Running(); v != "" {
+		s.Version = "v" + v
+	}
 	front, _ := http.NewRequest(http.MethodGet, "/", nil)
 	if _, answers := a.mux.Handler(front); answers != "" {
-		at = " at " + base + "/"
+		s.Site = base + "/"
 	}
-	fmt.Fprintf(w, "%s is running%s — the admin is at %s/admin/\n", a.cfg.SiteName, at, base)
-	fmt.Fprintln(w, "Press Ctrl+C to stop.")
+	return s
 }
 
 // publicBase is Config.BaseURL, or the address the server listens on.

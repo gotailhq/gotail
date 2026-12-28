@@ -6,13 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"time"
-
-	"gotail.org/internal/httpstatus"
 )
 
 const (
@@ -21,8 +18,9 @@ const (
 )
 
 // Until serves handler on l until ctx ends, and lets the requests finish that are running then.
-// What the server itself has to say, such as a panic of a handler, goes to failures unless it is nil.
-func Until(ctx context.Context, l net.Listener, handler http.Handler, failures *slog.Logger) error {
+// What the server itself has to say, such as a panic of a handler, goes to failures unless it is nil. say prints
+// why it does not end at once.
+func Until(ctx context.Context, l net.Listener, handler http.Handler, failures *slog.Logger, say func(string)) error {
 	srv := &http.Server{
 		Handler:           patient(handler),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -40,11 +38,11 @@ func Until(ctx context.Context, l net.Listener, handler http.Handler, failures *
 		return err
 	case <-ctx.Done():
 	}
-	fmt.Println("Stopping the server…")
 	wait, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
+	defer time.AfterFunc(time.Second, func() { say("Waiting for requests that are still running…") }).Stop()
 	if errors.Is(srv.Shutdown(wait), context.DeadlineExceeded) {
-		fmt.Printf("Some requests were still running after %s and were cut off.\n", shutdownTimeout)
+		say(fmt.Sprintf("They were cut off after %s.", shutdownTimeout))
 		return srv.Close()
 	}
 	return nil
@@ -57,15 +55,4 @@ func Address(addr string) string {
 		host = "" // every network card, and browsers on Windows do not open 0.0.0.0
 	}
 	return "http://" + net.JoinHostPort(cmp.Or(host, "localhost"), port)
-}
-
-// Print writes one line per request to w, without the query string.
-func Print(next http.Handler, w io.Writer) http.Handler {
-	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		start := time.Now()
-		rec := &httpstatus.Recorder{ResponseWriter: rw}
-		next.ServeHTTP(rec, r)
-		fmt.Fprintf(w, "[%s] %q %d %s\n", start.Format("15:04:05"), r.Method+" "+r.URL.Path, rec.Status(),
-			time.Since(start).Round(time.Millisecond))
-	})
 }

@@ -13,7 +13,28 @@ import (
 
 	"gotail.org"
 	"gotail.org/core/page"
+	"gotail.org/internal/terminal"
 )
+
+func TestWhatComesAfterInit(t *testing.T) {
+	var said strings.Builder
+	sayWhatIsNext(terminal.To(&said), "The Harbour Post", "my harbour")
+	want := `
+The Harbour Post is in the folder my harbour.
+
+Start it:
+
+  cd "my harbour"
+  go mod tidy
+  go run .
+
+Then open the link that it shows, and create your account.
+
+`
+	if said.String() != want {
+		t.Errorf("it says\n%s\nand not\n%s", &said, want)
+	}
+}
 
 func TestParseInitArgs(t *testing.T) {
 	for _, tc := range []struct {
@@ -67,7 +88,7 @@ func TestPromptSiteName(t *testing.T) {
 		{"", "mysite"},
 	} {
 		var out strings.Builder
-		if got := promptSiteName(strings.NewReader(tc.typed), &out, "mysite"); got != tc.want {
+		if got := promptSiteName(strings.NewReader(tc.typed), terminal.To(&out), "mysite"); got != tc.want {
 			t.Errorf("typed %q: got %q, want %q", tc.typed, got, tc.want)
 		}
 		if !strings.Contains(out.String(), "[mysite]") {

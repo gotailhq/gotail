@@ -52,7 +52,7 @@ func served(t *testing.T, handle http.HandlerFunc, test func(t *testing.T, serve
 		server := pipes{dialled: make(chan net.Conn), closed: make(chan struct{})}
 		ctx, stop := context.WithCancel(t.Context())
 		stopped := make(chan error, 1)
-		go func() { stopped <- Until(ctx, server, handle, nil) }()
+		go func() { stopped <- Until(ctx, server, handle, nil, func(string) {}) }()
 		test(t, server)
 		stop()
 		if err := <-stopped; err != nil {

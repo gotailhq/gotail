@@ -17,6 +17,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"gotail.org/internal/terminal"
 )
 
 // scaffold is the project that `gotail init` writes.
@@ -69,7 +71,7 @@ func runInit(args []string) error {
 	if siteName == "" {
 		siteName = nameOrFallback(name)
 		if stdinIsTerminal() {
-			siteName = promptSiteName(os.Stdin, os.Stdout, siteName)
+			siteName = promptSiteName(os.Stdin, terminal.To(os.Stdout), siteName)
 		}
 	}
 
@@ -100,11 +102,25 @@ func runInit(args []string) error {
 		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
 			return err
 		}
-		fmt.Fprintf(os.Stdout, "wrote %s\n", full)
 	}
-
-	fmt.Fprintf(os.Stdout, "\nNext steps:\n  cd %s\n  go mod tidy\n  go run .        # on first start it prints a one-time setup link —\n                    # open it in your browser to create the first admin\n", name)
+	sayWhatIsNext(terminal.To(os.Stdout), siteName, name)
 	return nil
+}
+
+func sayWhatIsNext(out terminal.Out, siteName, folder string) {
+	tick := ""
+	if out.IsTerminal {
+		tick = out.In(terminal.Green, terminal.Tick) + " "
+	}
+	in := folder
+	if strings.Contains(in, " ") {
+		in = `"` + in + `"`
+	}
+	out.Print("\n" + tick + out.In(terminal.Bold, siteName) + " is in the folder " + out.In(terminal.Bold, folder) + ".\n\nStart it:\n\n")
+	for _, command := range []string{"cd " + in, "go mod tidy", "go run ."} {
+		out.Print("  " + out.In(terminal.Cyan, command) + "\n")
+	}
+	out.Print("\nThen open the link that it shows, and create your account.\n\n")
 }
 
 // templateFiles lists the files to write, sorted.
@@ -233,8 +249,8 @@ func stdinIsTerminal() bool {
 }
 
 // promptSiteName asks what the site is called. An empty answer means fallback.
-func promptSiteName(in io.Reader, out io.Writer, fallback string) string {
-	fmt.Fprintf(out, "\nWhat should the site be called? [%s] ", fallback)
+func promptSiteName(in io.Reader, out terminal.Out, fallback string) string {
+	out.Print("\nWhat should the site be called? " + out.In(terminal.Grey, "["+fallback+"]") + " ")
 	answer, _ := bufio.NewReader(in).ReadString('\n') // a closed terminal is no answer
 	return cmp.Or(strings.TrimSpace(answer), fallback)
 }

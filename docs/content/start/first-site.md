@@ -28,7 +28,7 @@ The last command starts the site. The very first time that takes a little longer
 The first start prints a link that works once:
 
 ```
-No account exists yet: create the first admin at
+Create the first account:
 http://localhost:8080/admin/setup?token=K7QX2MZ5RVH4...
 ```
 

@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -36,6 +37,7 @@ import (
 	"gotail.org/internal/migrate"
 	"gotail.org/internal/spa"
 	"gotail.org/internal/tables"
+	"gotail.org/internal/terminal"
 	"gotail.org/internal/together"
 	"gotail.org/internal/trash"
 )
@@ -131,7 +133,7 @@ func New(cfg Config) (*App, error) {
 		appCache = cache.NewMemory()
 	}
 	// These defaults are process-wide.
-	logs.UseDefault(cfg.Logger)
+	logs.UseDefault(cmp.Or(cfg.Logger, logForPeople()))
 	trash.UseDefault(!cfg.DisableTrash)
 	pages := page.NewStore(db).UseCache(appCache)
 	pages.SetBaseURL(cfg.BaseURL)
@@ -179,9 +181,9 @@ func New(cfg Config) (*App, error) {
 		logger:     cfg.Logger,
 	}
 	if app.logger == nil && cfg.Debug {
-		app.logger = slog.Default()
+		app.logger = logs.Default()
 	} else if app.logger == nil {
-		app.logger = logs.WarningsOnly(slog.Default())
+		app.logger = logs.WarningsOnly(logs.Default())
 	}
 	app.open, app.close = context.WithCancel(context.Background())
 	app.stopJobs = func() {}
@@ -205,6 +207,15 @@ func useWAL(db *gorm.DB) {
 	if err := quiet.Raw("SELECT COUNT(*) FROM sqlite_master").Scan(&tables).Error; err == nil && tables == 0 {
 		quiet.Exec("PRAGMA journal_mode = WAL")
 	}
+}
+
+// logForPeople is easy to read, for a program that somebody looks at and that has chosen no other log. Else it is nil.
+func logForPeople() *slog.Logger {
+	out := terminal.To(os.Stderr)
+	if !out.IsTerminal || fmt.Sprintf("%T", slog.Default().Handler()) != "*slog.defaultHandler" {
+		return nil
+	}
+	return slog.New(out.Log())
 }
 
 // Close stops background jobs and closes the database, unless the project passed it in.

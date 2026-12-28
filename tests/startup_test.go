@@ -585,11 +585,14 @@ func TestThePrintedAddressIsTheBaseURL(t *testing.T) {
 	go app.Run(addr)
 	lines := bufio.NewScanner(read)
 	var printed []string
-	for len(printed) < 3 && lines.Scan() {
+	for lines.Scan() {
 		printed = append(printed, lines.Text())
+		if strings.HasPrefix(lines.Text(), "Create the first account") { // the last line
+			break
+		}
 	}
 	os.Stdout = screen
-	if got := strings.Join(printed, "\n"); !strings.Contains(got, "the admin is at https://example.com/admin/\n") || !strings.Contains(got, " at https://example.com/admin/setup?token=") {
+	if got := strings.Join(printed, "\n"); !strings.Contains(got, "Admin: https://example.com/admin/\n") || !strings.Contains(got, "Create the first account: https://example.com/admin/setup?token=") {
 		t.Errorf("the app prints\n%s", got)
 	}
 }
