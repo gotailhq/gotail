@@ -1,11 +1,13 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 
 	"gotail.org/core/page"
@@ -41,9 +43,15 @@ func (s *Server) apiPageNewForm(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "reading the pages above", err)
 		return
 	}
+	offered := page.ChildTypes(parent.ContentType)
+	suggested, err := s.suggestedType(ctx, parent, offered)
+	if err != nil {
+		s.fail(w, r, "reading which types the pages have", err)
+		return
+	}
 	types := []Option{}
-	for i, t := range page.ChildTypes(parent.ContentType) {
-		types = append(types, Option{Value: t, Label: page.TypeLabel(t), Selected: i == 0})
+	for _, t := range offered {
+		types = append(types, Option{Value: t, Label: page.TypeLabel(t), Selected: t == suggested})
 	}
 	writeJSON(w, http.StatusOK, H{
 		"crumbs":     crumbs,
@@ -55,6 +63,28 @@ func (s *Server) apiPageNewForm(w http.ResponseWriter, r *http.Request) {
 			{Name: "slug", Label: "Slug", Kind: "text", HelpText: "Lowercase letters, digits, hyphens and underscores.", Required: true},
 		},
 	})
+}
+
+// suggestedType is the one of offered that most pages below parent have, or else most pages of the site. When there are none
+// yet, it is not the type of the front page, if there is another one.
+func (s *Server) suggestedType(ctx context.Context, parent *page.BasePage, offered []string) (string, error) {
+	for _, path := range []page.Path{parent.Path, ""} {
+		usual, err := s.Pages.UsualTypes(ctx, path)
+		if err != nil {
+			return "", err
+		}
+		for _, t := range usual {
+			if slices.Contains(offered, t) {
+				return t, nil
+			}
+		}
+	}
+	for _, t := range offered {
+		if t != parent.ContentType {
+			return t, nil
+		}
+	}
+	return cmp.Or(offered...), nil
 }
 
 // apiPageNew creates a page. Parent 0 means the top level.

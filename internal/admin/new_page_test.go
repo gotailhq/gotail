@@ -23,6 +23,44 @@ func (leafPage) AllowedParentTypes() []string    { return []string{"test.Catalog
 func (leafPage) AllowedChildTypes() []string     { return page.NoTypes }
 func (leafPage) TemplatePath() string            { return "" }
 
+func TestTheUsualPageTypeIsSuggested(t *testing.T) {
+	env := newEnv(t)
+	home := homePageID(t, env)
+	suggested := func(parent any) string {
+		t.Helper()
+		_, out := doJSON(t, env, "GET", fmt.Sprint("/admin/api/pages/new?parent=", parent), env.admin, nil)
+		for _, o := range fieldByName(t, out, "content_type")["options"].([]any) {
+			if option := o.(map[string]any); option["selected"] == true {
+				return option["value"].(string)
+			}
+		}
+		return ""
+	}
+	add := func(parent any, contentType, slug string) string {
+		t.Helper()
+		w, out := doJSON(t, env, "POST", "/admin/api/pages", env.admin, map[string]string{"parent": fmt.Sprint(parent), "content_type": contentType, "title": slug, "slug": slug})
+		if w.Code != http.StatusCreated {
+			t.Fatalf("%s under %v: %d %v", contentType, parent, w.Code, out)
+		}
+		return fmt.Sprint(out["id"])
+	}
+	if got := suggested(home); got == "" || got == "test.TestPage" {
+		t.Errorf("below an empty front page it is %q", got)
+	}
+	news := add(home, "test.TestPage", "news")
+	for _, slug := range []string{"a", "b"} {
+		add(home, "test.CatalogPage", slug)
+	}
+	add(news, "test.TestPage", "c")
+	add(news, "test.TestPage", "d")
+	empty := add(home, "test.TestPage", "empty")
+	for parent, want := range map[string]string{fmt.Sprint(home): "test.CatalogPage", news: "test.TestPage", empty: "test.TestPage"} {
+		if got := suggested(parent); got != want {
+			t.Errorf("below %s it is %s, want %s", parent, got, want)
+		}
+	}
+}
+
 func TestOnlyFittingPageTypesAreOffered(t *testing.T) {
 	env := newEnv(t)
 	home := homePageID(t, env)
