@@ -390,6 +390,7 @@ test("a choice that is cleared and a block that is removed leave the keyboard in
 
   const parts = page.getByRole("group", { name: /^Parts/ });
   await parts.getByRole("option", { name: /^Short text/ }).press("Enter");
+  await expect(parts.getByRole("textbox")).toBeFocused(); // or it takes the keyboard from the X, which is no longer red then
   for (let i = 0; i < 2; i++) await parts.getByRole("button", { name: /^Remove block/ }).press("Enter");
   await expect(parts.getByRole("option").first()).toBeFocused();
 });
