@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { NavigationType, useLocation, useNavigationType, useSearchParams } from "react-router-dom";
+import type { Crumb } from "./types";
 
 let lastList = "";
 
@@ -21,6 +22,9 @@ export function backTo(list: string): string {
   const isSame = left.pathname === wanted.pathname && (left.searchParams.has("q") || left.searchParams.get("section") === wanted.searchParams.get("section"));
   return lastList && isSame ? lastList : list;
 }
+
+// withWayBack lets the path above a record lead to its list as that was left.
+export const withWayBack = (crumbs: Crumb[]) => crumbs.map((c, i) => (i === crumbs.length - 2 && c.url ? { ...c, url: backTo(c.url) } : c));
 
 // The search box and the page number of a list, which its address keeps. q follows the box
 // after a pause, and starts at page 1 again.

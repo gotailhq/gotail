@@ -54,8 +54,9 @@ test("a refused section leads back to the dashboard and to the own profile, whic
   await expect(page.getByLabel("Email")).toHaveValue(email);
   await expect(page.getByText("Group", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Manage groups" })).toHaveCount(0);
-  await page.getByRole("link", { name: "Back" }).click();
-  await expect(page.getByRole("heading", dashboard)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back", exact: true })).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByRole("link", { name: "Back to the dashboard" })).toBeVisible();
 });
 
 test("somebody who may publish but not edit gets only the publishing buttons", async ({ page, site, admin, playwright }) => {

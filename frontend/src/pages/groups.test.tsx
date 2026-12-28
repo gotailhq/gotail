@@ -109,16 +109,16 @@ describe("the group form", () => {
     expect(box("Approve pages.")).not.toBeChecked();
     expect(box("Hand out groups.")).toBeDisabled();
     expect(screen.getByText("1 of 4 permissions selected.")).toBeInTheDocument();
-    expect(screen.queryByText("Unsaved edits")).not.toBeInTheDocument();
+    expect(screen.getByText("Unsaved edits")).not.toBeVisible();
 
     await user.click(box("Approve pages."));
     expect(box("Approve pages.")).toBeChecked();
     expect(screen.getByText("2 of 4 permissions selected.")).toBeInTheDocument();
-    expect(screen.getByText("Unsaved edits")).toBeInTheDocument();
+    expect(screen.getByText("Unsaved edits")).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Group saved")).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByText("Unsaved edits")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Unsaved edits")).not.toBeVisible());
     expect(box("Approve pages.")).toBeChecked();
     expect(sent.map((r) => r.body)).toEqual([{ name: "writers", display_name: "Writers", permissions: ["page:view", "page:approve"] }]);
   });
@@ -138,9 +138,9 @@ describe("the group form", () => {
     const user = await openAdmin("/settings/groups/writers");
     await screen.findByText("1 of 4 permissions selected.");
     await user.click(box("Approve pages."));
-    expect(screen.getByText("Unsaved edits")).toBeInTheDocument();
+    expect(screen.getByText("Unsaved edits")).toBeVisible();
     await user.click(box("Approve pages."));
-    expect(screen.queryByText("Unsaved edits")).not.toBeInTheDocument();
+    expect(screen.getByText("Unsaved edits")).not.toBeVisible();
   });
 
   it("ticks a whole section, without what the account may not grant", async () => {

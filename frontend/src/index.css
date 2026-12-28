@@ -154,6 +154,9 @@ html:has(.toast) {
   .toast-region {
     z-index: calc(var(--z-index-overlay) - 1);
   }
+  :has(> .action-bar .bar-folds[data-open]) {
+    z-index: var(--z-index-overlay);
+  }
 }
 
 .toast__description {
@@ -279,21 +282,73 @@ body {
 }
 
 .action-bar {
-  container-type: inline-size;
+  position: relative;
   background-color: color-mix(in oklab, var(--background) 94%, transparent);
   backdrop-filter: blur(6px);
 }
 
-/* With a preview beside the form the bar is much smaller than the window. */
-@container (max-width: 44rem) {
-  .action-bar .bar-label {
+.action-bar:not(:has(button, a)),
+.bar-more,
+.bar-in-menu {
+  display: none;
+}
+/* What form-layout.tsx takes out of the bar, step by step, until it is one line. */
+.bar-row[data-fit~="icons"] .bar-label {
+  display: none;
+}
+.bar-row[data-fit~="menu"] {
+  .bar-more {
+    display: inline-flex;
+  }
+  .bar-in-line {
     display: none;
+  }
+  .bar-in-menu {
+    display: contents;
+  }
+  .bar-folds {
+    position: absolute;
+    right: 1rem;
+    bottom: calc(100% + 0.5rem);
+    display: none;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.125rem;
+    min-width: 11rem;
+    padding: 0.375rem;
+    border-radius: 1.5rem;
+    background: var(--overlay);
+    box-shadow: var(--shadow-overlay);
+  }
+  .bar-folds[data-open] {
+    display: flex;
+  }
+  .bar-folds .bar-label {
+    display: inline;
+  }
+  .bar-folds .button {
+    justify-content: start;
+    width: 100%;
+  }
+  .bar-folds .button:not([aria-pressed="true"]) {
+    border-color: transparent;
+    background: transparent;
+  }
+  .bar-in-menu .button {
+    padding-inline-start: 2.25rem; /* they have no icon */
+  }
+  .bar-folds svg {
+    width: 1rem;
+    height: 1rem;
   }
 }
-@container (max-width: 26rem) {
-  .action-bar .bar-spare {
-    display: none;
-  }
+.bar-row[data-fit~="short"] .bar-long {
+  display: none;
+}
+.bar-row[data-fit~="lines"],
+.bar-row[data-fit~="lines"] > span {
+  flex-wrap: wrap;
+  flex-shrink: 1;
 }
 
 .stream-card {

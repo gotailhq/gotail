@@ -44,6 +44,68 @@ test("with a large zoom nothing lies beside the screen", async ({ page, cms }) =
   expect(await name.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(false); // its buttons go below it
 });
 
+test("on a phone the bar below a page is one line, and what has no room there is behind one button", async ({ browser, site, cms, baseURL }) => {
+  const path = await cms.page({}, "2");
+  await cms.send("POST", `${path}/publish`, {});
+  const { fields } = await cms.send("GET", path);
+  await cms.send("PUT", path, { ...Object.fromEntries(fields.map((f: { name: string; value?: string }) => [f.name, f.value ?? ""])), headline: "New" });
+  await cms.send("POST", "/roles", { name: "publishers", display_name: "Publishers", permissions: ["admin:access", "page:view", "page:publish", "page:unpublish"] });
+  // An editor has "Submit for review" there. Who may publish but not edit has more buttons than there is room for.
+  for (const role of ["editor", "publishers"]) await cms.send("POST", "/users", { email: `${role}@bar.example`, password: "secret123", first_name: "Ines", role, is_active: "1" });
+  for (const email of ["editor@bar.example", "publishers@bar.example", "admin@example.com"]) {
+    const page = await (await browser.newContext({ storageState: await site.signIn(email), baseURL, viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true })).newPage();
+    await page.goto(`.${path}`);
+    const [more, history] = [page.getByRole("button", { name: "More", exact: true }), page.getByRole("link", { name: "History" })];
+    await expect(more).toBeVisible();
+    await expect(history).toBeHidden();
+    for (const width of [1024, 720, 640, 460, 430, 418, 390, 372, 360, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect.poll(() => page.locator(".action-bar").evaluate((e) => e.clientHeight), `${email} at ${width}`).toBeLessThan(65);
+    }
+    await more.tap();
+    await expect(email.startsWith("publishers") ? page.getByRole("button", { name: "Publish later" }) : page.getByRole("link", { name: "View page" })).toBeFocused();
+    await expect(history).toBeVisible();
+    await page.locator(".animate-in").first().waitFor({ state: "detached" });
+    expect(await barriers(page, "target-size")).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(history).toBeHidden();
+    await expect(more).toBeFocused();
+    await more.press("Enter");
+    await expect(history).toBeVisible();
+    for (let i = 0; i < 2; i++) await page.keyboard.press("Shift+Tab"); // to its button, and on
+    await expect(history).toBeHidden();
+    await more.tap();
+    await page.getByRole("heading", { level: 1 }).tap();
+    await expect(history).toBeHidden();
+  }
+  const page = await (await browser.newContext({ storageState: await site.signIn("admin@example.com"), baseURL, viewport: { width: 320, height: 800 }, hasTouch: true, isMobile: true })).newPage();
+  await page.goto(`.${path}`);
+  await page.getByRole("button", { name: "More", exact: true }).tap();
+  await page.getByRole("button", { name: "Delete" }).tap();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).tap();
+  await expect(page.getByRole("button", { name: "More", exact: true })).toBeFocused();
+});
+
+test("the first letter moves nothing, and on a phone the state of a page is one line above its title", async ({ browser, admin, cms, baseURL }) => {
+  const path = await cms.page({ headline: "Fog" }, "2");
+  await cms.send("POST", `${path}/publish`, {});
+  const { fields } = await cms.send("GET", path);
+  await cms.send("PUT", path, { ...Object.fromEntries(fields.map((f: { name: string; value?: string }) => [f.name, f.value ?? ""])), headline: "Rain" });
+  for (const width of [640, 390, 360, 320]) {
+    const page = await (await browser.newContext({ storageState: admin, baseURL, viewport: { width, height: 800 }, hasTouch: true, isMobile: true })).newPage();
+    await page.goto(`.${path}`);
+    const [title, state, form] = [page.getByRole("heading", { level: 1 }), page.getByRole("button", { name: "Unpublished changes" }), page.getByRole("tab", { name: "Content" })];
+    const top = async (at: typeof title) => (await at.boundingBox())!.y;
+    await expect(state).toBeVisible();
+    if (width < 640) expect(await top(state)).toBeLessThan(await top(title));
+    const before = await top(form);
+    await page.getByRole("textbox", { name: /^Title/ }).first().pressSequentially("!");
+    await expect(page.getByText(width > 376 ? "Unsaved edits" : "Unsaved", { exact: true })).toBeVisible();
+    await page.evaluate(() => scrollTo(0, 0));
+    expect(await top(form), `at ${width}`).toBe(before);
+  }
+});
+
 // 1280 x 1024 at 400 %. A browser on a small notebook leaves even less.
 test.describe("in a low window", () => {
   test.use({ viewport: { width: 320, height: 256 } });

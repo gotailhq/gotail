@@ -30,7 +30,7 @@ test("a dialog says more than its title when it opens", async ({ page, context, 
   await page.getByRole("button", { name: "Unpublished changes" }).click();
   await says("dialog", "Not published yet", /This is what publishing would change/);
   await headline(page).fill("Newer");
-  await page.getByRole("link", { name: "Back" }).click();
+  await page.getByRole("navigation", { name: "Breadcrumbs" }).getByRole("link", { name: "Pages" }).click();
   await says("alertdialog", "Unsaved changes", /Leaving now discards them/);
   await context.clearCookies();
   await headline(page).focus();

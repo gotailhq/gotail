@@ -26,6 +26,7 @@ for (const width of [1360, 390]) {
     for (let i = 0; i < 3; i++) await saveKey(page);
     await expect(nothingToSave).toHaveCount(1);
     await expect.poll(() => isInReach(inMessage(page, "Schedule again"))).toBe(true);
+    if (width < 640) await page.getByRole("button", { name: "More", exact: true }).click();
     await page.getByRole("button", { name: "Delete" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Delete page" }).click();
     await expect.poll(() => isInReach(inMessage(page, "Undo"))).toBe(true);
@@ -47,6 +48,8 @@ test("on a phone messages do not cover a menu or a question", async ({ page, cms
   await page.getByRole("button", { name: "Publishing actions" }).click();
   await expect.poll(() => isInReach(page.getByRole("menuitem", { name: /^Submit for review/ }))).toBe(true);
   await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  for (const button of [page.getByRole("link", { name: "History" }), page.getByRole("button", { name: "Delete" })]) await expect.poll(() => isInReach(button)).toBe(true);
   await page.getByRole("button", { name: "Delete" }).click();
   await expect.poll(() => isInReach(page.getByRole("heading", { name: "Delete this page?" }))).toBe(true);
   await expect(inMessage(page, "Schedule again")).toBeVisible();

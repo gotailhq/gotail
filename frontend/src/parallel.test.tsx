@@ -85,7 +85,7 @@ it("shows what somebody else has saved, as long as there are no unsaved edits", 
   await passes(20_000);
   expect(await screen.findByText("Ines Crane changed this page. This is the new version.")).toBeInTheDocument();
   expect(box("Headline")).toHaveValue("New");
-  expect(screen.queryByText("Unsaved edits")).not.toBeInTheDocument();
+  expect(screen.getByText("Unsaved edits")).not.toBeVisible();
 });
 
 it("shows the fields as the server describes them now, also when what is in them is the same", async () => {
@@ -142,7 +142,7 @@ it("asks when a save is refused, and names what both have changed", async () => 
   await user.click(dialog.getByRole("button", { name: "Discard my edits" }));
   expect(box("Title")).toHaveValue("Big news");
   expect(box("Headline")).toHaveValue("New");
-  expect(screen.queryByText("Unsaved edits")).not.toBeInTheDocument();
+  expect(screen.getByText("Unsaved edits")).not.toBeVisible();
 });
 
 it("knows a change from another window of the same account", async () => {

@@ -8,7 +8,7 @@ import { FormActions, ScopedForm } from "./action-buttons";
 import type { ActionResource, FormScope } from "./actions";
 import { Field, fieldSections, refuseEmpty } from "./fields";
 import { FOCAL_POINT } from "./focal-point";
-import { backTo } from "./list-address";
+import { backTo, withWayBack } from "./list-address";
 import { useDocumentTitle, useFailure, useIsOpen } from "./hooks";
 import { useSaveShortcut, useUnsavedChanges } from "./unsaved";
 import { Asked, OthersNotice, useShared } from "./parallel";
@@ -179,7 +179,7 @@ export function RecordScreen({
 
   return (
     <div>
-      <PageHeader title={title} description={description} crumbs={crumbs} unsaved={dirty}>
+      <PageHeader title={title} description={description} crumbs={withWayBack(crumbs)} unsaved={dirty}>
         {chips}
       </PageHeader>
 
@@ -235,9 +235,11 @@ export function RecordScreen({
                 {saveLabel}
               </Button>
             )}
-            <ButtonLink to={backTo(back)} variant="outline">
-              {id ? "Back" : "Cancel"}
-            </ButtonLink>
+            {!id && (
+              <ButtonLink to={backTo(back)} variant="outline">
+                Cancel
+              </ButtonLink>
+            )}
           </FormActionBar>
         </>
       )}

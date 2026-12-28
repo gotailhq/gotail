@@ -167,7 +167,7 @@ describe("the message after an edit", () => {
     expect(sent).toEqual([{ query: "?version=2", body: { at } }]);
     expect(puts).toHaveLength(1);
     expect(screen.getByLabelText("Headline")).toHaveValue("Older and half a sen");
-    expect(screen.getByText("Unsaved edits")).toBeInTheDocument();
+    expect(screen.getByText("Unsaved edits")).toBeVisible();
   });
 
   it("goes on with what was saved last", async () => {
@@ -177,7 +177,7 @@ describe("the message after an edit", () => {
     await edit(user);
     await screen.findByText(text(at));
     await edit(user);
-    await waitFor(() => expect(screen.queryByText("Unsaved edits")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Unsaved edits")).not.toBeVisible());
     await user.click(screen.getByRole("button", { name: "Schedule again" }));
     await waitFor(() => expect(sent).toEqual([{ query: "?version=3", body: { at } }]));
   });

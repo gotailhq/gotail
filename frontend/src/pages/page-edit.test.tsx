@@ -68,7 +68,7 @@ it("discarding a draft asks first, and brings the published version back", async
   expect(await screen.findByText("Draft discarded")).toBeInTheDocument();
   expect(sent.map((r) => r.query)).toEqual(["?version=2"]);
   expect(screen.getByLabelText("Headline")).toHaveValue("Online");
-  expect(screen.queryByText("Unsaved edits")).not.toBeInTheDocument();
+  expect(screen.getByText("Unsaved edits")).not.toBeVisible();
   await user.click(screen.getByRole("button", { name: "Publishing actions" }));
   await screen.findByRole("menuitem", { name: /^Unpublish/ });
   expect(screen.queryByRole("menuitem", { name: /^Discard draft/ })).not.toBeInTheDocument();
@@ -79,7 +79,7 @@ it("what publishing would change can be discarded where it is shown", async () =
   answer("get", "/pages/5/revisions/diff", { changes: [{ label: "Headline", status: "changed", old: "Online", new: "Draft" }] });
   const editor = { ...superuser, is_superuser: false, permissions: ["admin:access", "page:view", "page:edit"] };
   const user = await openAdmin("/pages/5", editor);
-  await user.click(await screen.findByRole("button", { name: "Unpublished changes" }));
+  await user.click(await screen.findByRole("button", { name: "See what changes" }));
   await user.click(within(await screen.findByRole("dialog", { name: "Not published yet" })).getByRole("button", { name: "Discard draft" }));
   const question = within(await screen.findByRole("alertdialog", { name: "Discard the draft?" }));
   expect(question.getByText(/^The page goes back/)).toHaveTextContent("The draft stays in the history. Nobody has to review it any more.");

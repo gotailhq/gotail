@@ -104,7 +104,7 @@ test("a text that somebody has written by hand is not touched by opening it", as
   await page.goto(`.${path}`);
   await editor(page).getByText("Three").click();
   await page.keyboard.press("ArrowLeft");
-  await expect(isDirty(page)).toHaveCount(0);
+  await expect(isDirty(page)).toBeHidden();
   await page.keyboard.type("x");
   await page.keyboard.press("Backspace");
   await saveDraft(page);

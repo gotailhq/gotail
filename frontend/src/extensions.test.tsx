@@ -191,7 +191,7 @@ describe("an action for pages", () => {
     await says("Draft saved");
     expect(sent.map((r) => r.body)).toEqual([{ title: "About edited" }]);
     expect(saved).toHaveBeenCalledExactlyOnceWith({ id: "7", type: "fx.Saved", data: { title: "About edited" } });
-    expect(screen.queryByText("Unsaved edits")).not.toBeInTheDocument();
+    expect(screen.getByText("Unsaved edits")).not.toBeVisible();
   });
 
   it("shows its error when it fails", async () => {

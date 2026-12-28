@@ -12,7 +12,7 @@ test("a list keeps its search and its page when you come back to it", async ({ p
   await page.getByRole("button", { name: "2", exact: true }).click();
   await expect(page).toHaveURL(/authors\?q=ferry&page=2$/);
 
-  for (const back of [() => page.goBack(), () => page.getByRole("link", { name: "Back", exact: true }).click()]) {
+  for (const back of [() => page.goBack(), () => page.getByRole("navigation", { name: "Breadcrumbs" }).getByRole("link").last().click()]) {
     await entry("Ferry 22").click();
     await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue("Ferry 22");
     await back();
@@ -33,11 +33,11 @@ test("a look at the history does not lose the search of the list", async ({ page
   await page.getByRole("link", { name: "History" }).click();
   await expect(page).toHaveURL(new RegExp(`${path}/revisions$`));
   await page.getByRole("link", { name: "Ferry Post" }).click();
-  await page.getByRole("link", { name: "Back", exact: true }).click();
+  await page.getByRole("navigation", { name: "Breadcrumbs" }).getByRole("link").last().click();
   await expect(page).toHaveURL(/authors\?q=ferry$/);
 });
 
-test("Back leads to the section of the page, and so does deleting it", async ({ page, cms }) => {
+test("the path above the title leads to the section of the page, and so does deleting it", async ({ page, cms }) => {
   const [section, other] = [await cms.page(), await cms.page()].map((path) => path.split("/").at(-1));
   const below = async (parent?: string) => (await cms.send("POST", "/pages", { parent, content_type: "models.Article", title: `Below ${parent}`, slug: "below" })).id;
   await below(other);
@@ -45,7 +45,7 @@ test("Back leads to the section of the page, and so does deleting it", async ({ 
   await page.goto(`./pages?section=${other}`);
   await page.getByRole("link", { name: "GoTail" }).click();
   await page.getByRole("link", { name: `Below ${section}` }).first().click();
-  await page.getByRole("link", { name: "Back", exact: true }).click();
+  await page.getByRole("navigation", { name: "Breadcrumbs" }).getByRole("link").last().click();
   await expect(page).toHaveURL(new RegExp(`section=${section}$`));
 
   await page.getByRole("link", { name: "Edit this page" }).click();

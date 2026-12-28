@@ -1,12 +1,13 @@
 // What a form is made of around its fields: sections, the bar at the bottom, and small parts of controls.
 
-import { createContext, type ReactNode, useContext, useId, useLayoutEffect, useRef, useState } from "react";
-import { Card, Checkbox, ListBox, Select } from "@heroui/react";
+import { createContext, type ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Button, Card, Checkbox, ListBox, Select } from "@heroui/react";
 import { createPortal } from "react-dom";
 import { IconAction } from "./buttons";
 import { count } from "./format";
 import { useSettled, type Failure } from "./hooks";
-import { ChevronRightIcon, CloseIcon, WarningIcon } from "./icons";
+import { ChevronRightIcon, CloseIcon, MoreIcon, WarningIcon } from "./icons";
+import { STOPS } from "./keyboard";
 import { Part, Title } from "./ui";
 
 // FormSection is one collapsible panel of a form. Collapsed fields stay mounted, hidden by
@@ -75,6 +76,17 @@ export const measureBar = (slot: HTMLElement) => document.documentElement.style.
 // SidePanelSlotContext is a place beside the content column, for what goes along with a form.
 export const SidePanelSlotContext = createContext<HTMLElement | null>(null);
 
+const STEPS = ["icons", "menu", "short", "lines"]; // see .action-bar in index.css
+
+// fit keeps the bar in one line, whatever buttons somebody has and however large the letters are. First the words beside icons go,
+// then the right side opens above a button, then words get shorter, and only then there is a second line.
+function fit(row: HTMLElement, folds: boolean) {
+  const width = row.clientWidth / parseFloat(getComputedStyle(document.documentElement).fontSize);
+  let steps = width > 44 ? 0 : width > 26 || !folds ? 1 : 2;
+  do row.dataset.fit = STEPS.slice(0, steps).join(" ");
+  while (row.scrollWidth > row.clientWidth && ++steps <= STEPS.length);
+}
+
 // FormActionBar is the bar at the bottom of every editing screen:
 //
 //	[primary …] [hint]          [secondary …] [destructive]
@@ -88,7 +100,9 @@ export function FormActionBar({
   hint,
   secondary,
   destructive,
+  folds = false,
 }: {
+  folds?: boolean; // on a phone what is on the right always opens above a button
   children: ReactNode;
   failure?: Failure;
   notice?: ReactNode;
@@ -97,6 +111,16 @@ export function FormActionBar({
   destructive?: ReactNode;
 }) {
   const slot = useContext(ActionBarSlotContext);
+  const row = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (row.current) fit(row.current, folds); // there may be other buttons
+  });
+  useLayoutEffect(() => {
+    if (!row.current) return;
+    const watch = new ResizeObserver(() => row.current && fit(row.current, folds));
+    watch.observe(row.current);
+    return () => watch.disconnect();
+  }, [slot, folds]);
   // A message makes it taller, and the keyboard goes into the refused field right after that.
   useLayoutEffect(() => {
     if (slot) measureBar(slot);
@@ -112,22 +136,61 @@ export function FormActionBar({
         )}
         {/* It is there from the beginning, or a screen reader would not say what comes into it. */}
         <div role="status">{notice}</div>
-        <div className="mx-auto flex w-full max-w-[var(--admin-content-width)] flex-wrap items-center gap-2 px-4 py-3 sm:px-6 low:gap-x-0 low:py-1.5 max-sm:low:px-2 lg:px-8">
-          <span className="flex flex-wrap items-center gap-2">{children}</span>
+        <div ref={row} className="bar-row mx-auto flex w-full max-w-[var(--admin-content-width)] items-center gap-2 px-4 py-3 sm:px-6 low:gap-x-0 low:py-1.5 max-sm:low:px-2 lg:px-8">
+          <span className="flex shrink-0 items-center gap-2">{children}</span>
           <span className={hint ? "hidden min-w-0 flex-1 truncate text-xs text-muted xl:block" : "flex-1"} title={hint}>
             {hint}
           </span>
           {(secondary || destructive) && (
-            // Below xl there is no hint to push this group to the right edge.
-            <span className="ms-auto flex flex-wrap items-center gap-2 xl:ms-0">
+            <RightSide>
               {secondary}
               {destructive}
-            </span>
+            </RightSide>
           )}
         </div>
       </Part>,
       slot
     )
+  );
+}
+
+function RightSide({ children }: { children: ReactNode }) {
+  const [isOpen, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const part = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!isOpen) return;
+    part.current!.querySelector<HTMLElement>(STOPS)?.focus({ preventScroll: true });
+    const close = () => {
+      const at = document.activeElement;
+      if (at === document.body || part.current?.contains(at)) button.current?.focus({ preventScroll: true }); // a dialog gives the keyboard back to it later
+      setOpen(false);
+    };
+    const click = ({ target }: MouseEvent) => (target as Element).closest("[aria-haspopup]") || setTimeout(close); // after what the click is for
+    const key = (e: KeyboardEvent) => e.key === "Escape" && close();
+    const leave = ({ target }: FocusEvent) => {
+      const at = target as HTMLElement;
+      if (!part.current!.contains(at) && at !== button.current && !at.closest("[role$=dialog]")) setOpen(false); // the Tab key has led out of it
+    };
+    document.addEventListener("click", click, true);
+    document.addEventListener("keydown", key);
+    document.addEventListener("focusin", leave);
+    return () => {
+      document.removeEventListener("click", click, true);
+      document.removeEventListener("keydown", key);
+      document.removeEventListener("focusin", leave);
+    };
+  }, [isOpen]);
+  return (
+    // Below xl there is no hint to push this group to the right edge.
+    <span className="ms-auto shrink-0 xl:ms-0">
+      <Button ref={button} size="sm" type="button" variant="tertiary" className="bar-more size-8 min-w-8 rounded-full p-0" aria-label="More" aria-expanded={isOpen} onPress={() => setOpen(!isOpen)}>
+        <MoreIcon className="size-4" />
+      </Button>
+      <span ref={part} className="bar-folds flex items-center gap-2" data-open={isOpen || undefined}>
+        {children}
+      </span>
+    </span>
   );
 }
 

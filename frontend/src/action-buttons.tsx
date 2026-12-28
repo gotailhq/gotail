@@ -125,7 +125,7 @@ function ActionButton({ item, of, layout, variant, groupDisabled, keepFocus, pre
         onPress={() => press(item)}
       >
         <ExtensionIcon className="size-3.5 sm:size-4" />
-        <span className="hidden sm:inline">{label}</span>
+        <span className="bar-label hidden sm:inline">{label}</span>
       </Button>
     </span>
   );

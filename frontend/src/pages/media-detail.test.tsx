@@ -19,7 +19,7 @@ it("sends what was edited, and what is required and still empty", async () => {
   await user.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(saved).toHaveLength(1));
   expect(saved[0].body).toEqual({ alt_text: "A crane", credit: "" });
-  await waitFor(() => expect(screen.queryByText("Unsaved edits")).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText("Unsaved edits")).not.toBeVisible());
 
   await user.click(screen.getByRole("button", { name: "Use the middle" }));
   await user.type(screen.getByRole("textbox", { name: /^Credit/ }), "Yann");

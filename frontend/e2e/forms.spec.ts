@@ -51,7 +51,7 @@ test("whoever leaves while a save is running gets there when it is done", async 
   await title(page).fill("Saved in time");
   await saveKey(page);
   await held;
-  await page.getByRole("link", { name: "Back", exact: true }).click();
+  await page.getByRole("navigation", { name: "Breadcrumbs" }).getByRole("link", { name: "Pages" }).click();
   await expect(page.getByRole("alertdialog", { name: "Unsaved changes" })).toBeVisible();
   release();
   await expect(page).toHaveURL(/\/pages$/);

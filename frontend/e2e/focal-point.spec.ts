@@ -175,7 +175,7 @@ test("an account that may only look sees the point, and cannot move it", async (
   await expect(page.getByText("It stays in view wherever the picture is cropped.", { exact: true })).toBeVisible();
   await page.getByRole("main").locator("img").first().click();
   await expect(marker(page)).toHaveCount(0);
-  await expect(unsaved(page)).toHaveCount(0);
+  await expect(unsaved(page)).toBeHidden();
   await page.goto(`.${without}`);
   await expect(page.getByRole("heading", { name: "Preview" })).toBeVisible();
   await expect(page.getByText("Focal point")).toHaveCount(0);

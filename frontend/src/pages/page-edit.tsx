@@ -19,7 +19,7 @@ import { FormActionBar, FormSection, FormSkeleton } from "../form-layout";
 import { Gliding, LoadFailure, MutedText, PageHeader, PageStatus } from "../ui";
 import { ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, EyeIcon, HistoryIcon } from "../icons";
 import { toast } from "../toast";
-import { backTo } from "../list-address";
+import { backTo, withWayBack } from "../list-address";
 import { useDocumentTitle, useFailure } from "../hooks";
 import { useSaveShortcut, useUnsavedChanges } from "../unsaved";
 import { publish as publishEvent } from "../extensions";
@@ -250,6 +250,22 @@ export function PageEditPage() {
     save: readOnly ? undefined : save,
   };
 
+  // What somebody can do besides publishing who may not edit the page.
+  const besidesPublishing = readOnly && (
+    <>
+      {can(PERM.pagePublish) && !upToDate && (
+        <Button size="sm" type="button" variant="outline" isDisabled={busy} onPress={publishLater}>
+          Publish later
+        </Button>
+      )}
+      {offersUnpublish && (
+        <Button size="sm" type="button" variant="outline" isDisabled={busy} onPress={unpublish}>
+          Unpublish
+        </Button>
+      )}
+    </>
+  );
+
   function openBlamedTab(names: string[]) {
     const tab = tabs.find((t) => t.fields.some((f) => names.includes(f.name)));
     if (tab) showTab(tab.name);
@@ -260,7 +276,7 @@ export function PageEditPage() {
       <PageHeader
         title={title}
         unsaved={form.dirty}
-        crumbs={data.crumbs}
+        crumbs={withWayBack(data.crumbs)}
         description={
           <span className="inline-flex flex-wrap items-center gap-x-1.5">
             {page.type_label} ·
@@ -276,11 +292,11 @@ export function PageEditPage() {
         }
       >
         <PageStatus live={page.live} review={review?.status} />
-        {page.has_unpublished_changes && (
+        {page.has_unpublished_changes && !review && ( // a review is about them, and its banner shows them
           <button type="button" title="See what publishing would change" onClick={compare} className="cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
             <Chip color="warning" variant="soft">
               Unpublished changes
-              <ChevronRightIcon className="size-3" />
+              <ChevronRightIcon className="size-3 max-[21rem]:hidden" />
             </Chip>
           </button>
         )}
@@ -344,23 +360,17 @@ export function PageEditPage() {
       </Tabs>
 
       <FormActionBar
+        folds
         failure={failure}
         notice={<OthersNotice others={others} />}
         hint={readOnly ? undefined : form.dirty ? "Unsaved edits — Ctrl/⌘+S saves the draft." : "Ctrl/⌘+S saves the draft."}
         secondary={
           <>
-            {data.preview && (
-              <ToggleAction isOn={preview.isOpen} icon={<EyeIcon className="size-4" />} onChange={preview.show}>
-                Preview
-              </ToggleAction>
-            )}
+            <span className="bar-in-menu">{besidesPublishing}</span>
             {isLive && link && (
-              // On a phone the address below the title has to do.
-              <span className="bar-spare flex">
-                <ExternalButton href={link} variant="ghost" icon={<ExternalLinkIcon className="size-4" />}>
-                  View page
-                </ExternalButton>
-              </span>
+              <ExternalButton href={link} variant="ghost" icon={<ExternalLinkIcon className="size-4" />}>
+                View page
+              </ExternalButton>
             )}
             <ButtonLink to={`/pages/${id}/revisions`} variant="tertiary" icon={<HistoryIcon className="size-4" />}>
               History
@@ -386,20 +396,11 @@ export function PageEditPage() {
         {readOnly ? (
           <>
             {can(PERM.pagePublish) && (
-              <Button type="button" isPending={busy} isDisabled={upToDate} onPress={publish}>
+              <Button size="sm" type="button" isPending={busy} isDisabled={upToDate} onPress={publish}>
                 {publishLabel}
               </Button>
             )}
-            {can(PERM.pagePublish) && !upToDate && (
-              <Button type="button" variant="outline" isDisabled={busy} onPress={publishLater}>
-                Publish later
-              </Button>
-            )}
-            {offersUnpublish && (
-              <Button type="button" variant="outline" isDisabled={busy} onPress={unpublish}>
-                Unpublish
-              </Button>
-            )}
+            <span className="bar-in-line contents">{besidesPublishing}</span>
           </>
         ) : (
           <ButtonGroup size="sm">
@@ -468,16 +469,17 @@ export function PageEditPage() {
           </ButtonGroup>
         )}
         {maySubmit && !can(PERM.pagePublish) && (
-          <Button size="sm" variant="secondary" isDisabled={busy} onPress={() => setAsking("submit")}>
-            Submit for review
+          <Button size="sm" variant="secondary" aria-label="Submit for review" isDisabled={busy} onPress={() => setAsking("submit")}>
+            <span>
+              Submit<span className="bar-long"> for review</span>
+            </span>
           </Button>
         )}
-        {/* Where one line has to do, the way back is above the title. */}
-        <span className="contents max-sm:low:hidden">
-          <ButtonLink to={list} variant="outline">
-            Back
-          </ButtonLink>
-        </span>
+        {data.preview && (
+          <ToggleAction isOn={preview.isOpen} icon={<EyeIcon className="size-4" />} onChange={preview.show}>
+            Preview
+          </ToggleAction>
+        )}
       </FormActionBar>
 
       {preview.isOpen && (

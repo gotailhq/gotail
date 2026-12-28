@@ -40,10 +40,19 @@ export function PageHeader({
   unsaved?: boolean; // for a form
   children?: ReactNode;
 }) {
+  const isForm = unsaved !== undefined;
+  // It has its place before it is seen, or the first letter would move the whole form down where there is little room. On a small
+  // phone it is beside "Published" and "Unpublished changes".
+  const edits = isForm && (
+    <Chip color="accent" variant="soft" style={{ visibility: unsaved ? undefined : "hidden" }} className={children ? "sm:order-first" : "max-sm:absolute max-sm:top-full max-sm:left-0 max-sm:mt-2"}>
+      <span className="max-[23.5rem]:hidden">Unsaved edits</span>
+      <span className="hidden max-[23.5rem]:inline">Unsaved</span>
+    </Chip>
+  );
   return (
     <>
       {crumbs && crumbs.length > 0 && <Crumbs crumbs={crumbs} />}
-      <div className={`relative flex flex-wrap items-start justify-between gap-3 ${unsaved === undefined ? "mb-5" : "mb-10 sm:mb-5"}`}>
+      <div className={`relative flex flex-wrap items-start justify-between gap-3 ${isForm && !children ? "mb-10 sm:mb-5" : "mb-5"} ${isForm ? "max-sm:gap-y-2" : ""}`}>
         <div className="min-w-0 grow basis-64">
           <Title level={1} tabIndex={-1} className="[overflow-wrap:anywhere] outline-none">
             {title}
@@ -54,12 +63,14 @@ export function PageHeader({
             </TypographyRoot>
           )}
         </div>
-        {children && <div className="flex flex-wrap items-center gap-2 sm:shrink-0">{children}</div>}
-        {/* On a phone it has a place of its own, or the first letter would move the whole form down. */}
-        {unsaved && (
-          <Chip color="accent" variant="soft" className="max-sm:absolute max-sm:top-full max-sm:left-0 max-sm:mt-2">
-            Unsaved edits
-          </Chip>
+        {children ? (
+          // On a phone the state of a page is above its title.
+          <div className={`flex flex-wrap items-center gap-2 sm:shrink-0 ${isForm ? "max-sm:order-first max-sm:basis-full max-sm:gap-1.5" : ""}`}>
+            {children}
+            {edits}
+          </div>
+        ) : (
+          edits
         )}
       </div>
     </>

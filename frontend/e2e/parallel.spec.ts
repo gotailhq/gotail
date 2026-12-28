@@ -63,7 +63,7 @@ test("an entry that was changed in another window", async ({ page, context, cms 
   await expect(question).toContainText("You have also changed Name.");
   await question.getByRole("button", { name: "Discard my edits" }).click();
   await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue("Dune: Part One");
-  await expect(page.getByText("Unsaved edits", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Unsaved edits", { exact: true })).toBeHidden();
 });
 
 test("when the answer to a save gets lost, the next one just saves again", async ({ page, cms }) => {

@@ -298,7 +298,7 @@ test.describe("with a template", () => {
     };
     expect(await seen()).toBe("Not for others");
     const discard = async () => {
-      await page.getByRole("link", { name: "Back" }).click();
+      await page.getByRole("navigation", { name: "Breadcrumbs" }).getByRole("link", { name: "Pages" }).click();
       await page.getByRole("button", { name: "Discard" }).click();
       await expect(page.getByRole("heading", { name: "Pages" })).toBeVisible();
     };
@@ -352,7 +352,7 @@ test.describe("with a template", () => {
       return stranger.getByRole("heading", { level: 2 }).textContent();
     };
     await headline(page).fill("Fog");
-    await expect(page.getByText("Unsaved edits", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Unsaved edits", { exact: true })).toBeHidden();
     await expect.poll(seen).toBe("Fog");
     await headline(page).fill("Rain");
     await expect.poll(seen).toBe("Rain");

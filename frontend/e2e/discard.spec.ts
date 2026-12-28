@@ -74,7 +74,7 @@ test("the buttons of an editor fit on a narrow phone", async ({ cms, browser, si
   const page = await (await browser.newContext({ storageState: await site.signIn("yann@discard.example"), baseURL, viewport: { width: 320, height: 800 }, hasTouch: true, isMobile: true })).newPage();
   await page.goto(`.${path}`);
   await expect(page.getByRole("button", { name: "Submit for review" })).toBeVisible();
-  const { x, width } = (await page.getByRole("link", { name: "Back", exact: true }).boundingBox())!;
+  const { x, width } = (await page.getByRole("button", { name: "More", exact: true }).boundingBox())!;
   expect(x + width).toBeLessThanOrEqual(320);
 });
 
