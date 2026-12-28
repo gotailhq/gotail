@@ -188,6 +188,7 @@ test("a dialog that a finger has opened gives the keyboard back, also where noth
 
 test("in high contrast mode one sees what is chosen, and where the keyboard is", async ({ page, cms }) => {
   await cms.image();
+  const story = await cms.page();
   await page.emulateMedia({ forcedColors: "active" });
   const colour = (of: Locator) => of.evaluate((e) => getComputedStyle(e).backgroundColor);
   await page.goto("./settings/groups/editor");
@@ -198,6 +199,11 @@ test("in high contrast mode one sees what is chosen, and where the keyboard is",
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await expect(page.locator(":focus")).toHaveCSS("outline-style", "solid");
+  await page.goto(`.${story}`);
+  await page.getByRole("tab", { name: "Content" }).press("Tab"); // the tabs around all fields know that the keyboard is in them
+  await expect(page.getByRole("textbox", { name: /^Title/ })).toBeFocused();
+  await expect(page.locator(":focus")).toHaveCSS("outline-style", "solid");
+  await expect(page.locator(".tabs").first()).toHaveCSS("outline-style", "none");
   await page.goto("./media");
   expect(await colour(page.getByRole("button", { name: "Grid" }))).not.toBe(await colour(page.getByRole("button", { name: "List" })));
 });

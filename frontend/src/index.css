@@ -480,8 +480,9 @@ body {
     outline-offset: 2px;
   }
 
-  /* The frame around it shows it already. */
-  [data-focus-visible="true"] :focus-visible {
+  /* The frame around it shows it already. The tabs of a form are no frame, but know it as well. */
+  [data-focus-visible="true"]:not(.tabs) :focus-visible,
+  .tabs[data-focus-visible="true"] {
     outline: none;
   }
 
