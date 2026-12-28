@@ -3,7 +3,9 @@ package admin
 import (
 	"errors"
 	"net/http"
+	"runtime"
 	"strings"
+	"syscall"
 
 	"gorm.io/gorm"
 
@@ -23,11 +25,28 @@ func apiFieldError(w http.ResponseWriter, status int, message string, fields ...
 	writeJSON(w, status, H{"error": message, "fields": fields})
 }
 
-const serverFailure = "Something went wrong on the server. Its log has the details."
+const (
+	serverFailure = "Something went wrong on the server. Its log has the details."
+	noDatabase    = "The database does not answer. Try again in a moment."
+	diskFull      = "The disk of the server is full. Somebody has to make room on it, for example by emptying the trash bin."
+)
+
+// failure is what to say about err: text, or that there is no room on the disk of the database or of the pictures.
+func failure(err error, text string) string {
+	full := syscall.ENOSPC
+	if runtime.GOOS == "windows" {
+		full = 112 // Go knows this one only by its number
+	}
+	var refused interface{ SQLState() string }
+	if errors.Is(err, full) || errors.As(err, &refused) && refused.SQLState() == "53100" || strings.Contains(err.Error(), "database or disk is full") {
+		return diskFull
+	}
+	return text
+}
 
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, doing string, err error) {
 	s.logFailure(r, doing, err)
-	apiError(w, http.StatusInternalServerError, serverFailure)
+	apiError(w, http.StatusInternalServerError, failure(err, serverFailure))
 }
 
 // noSession answers when a session has ended, or cannot be read.
@@ -41,7 +60,7 @@ func (s *Server) noSession(w http.ResponseWriter, r *http.Request, err error) {
 
 func (s *Server) unavailable(w http.ResponseWriter, r *http.Request, err error) {
 	s.logFailure(r, "checking the account", err)
-	apiError(w, http.StatusServiceUnavailable, "The database does not answer. Try again in a moment.")
+	apiError(w, http.StatusServiceUnavailable, failure(err, noDatabase))
 }
 
 func (s *Server) saveError(w http.ResponseWriter, r *http.Request, err error) {
@@ -71,7 +90,7 @@ func (s *Server) explain(r *http.Request, doing string, err error) (status int, 
 	if status, text = s.refusedByDatabase(r.Method, err); status > 0 {
 		return status, text, nil
 	}
-	return http.StatusInternalServerError, serverFailure, nil
+	return http.StatusInternalServerError, failure(err, serverFailure), nil
 }
 
 // reasonOf is what an error says to editors, or 0 when it was not written for them.

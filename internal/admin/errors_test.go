@@ -2,11 +2,18 @@ package admin_test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
+
+	"gorm.io/gorm"
 )
 
 func TestRefusalsAreWrittenForEditors(t *testing.T) {
@@ -65,4 +72,61 @@ func TestServerFailuresGoToTheLog(t *testing.T) {
 			t.Errorf("%s: the log says %q", tc.method, log.String())
 		}
 	}
+}
+
+// sqlState is an error of PostgreSQL.
+type sqlState string
+
+func (s sqlState) SQLState() string { return string(s) }
+func (s sqlState) Error() string    { return "could not extend file (SQLSTATE " + string(s) + ")" }
+
+// Whoever reads that the database does not answer, or that something went wrong, looks in the wrong place.
+func TestAFullDiskIsCalledThat(t *testing.T) {
+	env := newEnv(t)
+	signIn := func() (*httptest.ResponseRecorder, map[string]any) {
+		return doJSON(t, env, "POST", "/admin/api/login", "", map[string]string{"email": "admin@test.dev", "password": "pw-admin"})
+	}
+	says := func(what string, w *httptest.ResponseRecorder, out map[string]any, status int) {
+		t.Helper()
+		if w.Code != status || !strings.HasPrefix(fmt.Sprint(out["error"]), "The disk of the server is full.") {
+			t.Errorf("%s: %d %v", what, w.Code, out)
+		}
+	}
+	var refuse error
+	if err := env.db.Callback().Create().Before("gorm:create").Register("test:full", func(tx *gorm.DB) { _ = tx.AddError(refuse) }); err != nil {
+		t.Fatal(err)
+	}
+	full := syscall.ENOSPC
+	if runtime.GOOS == "windows" {
+		full = 112
+	}
+	for name, err := range map[string]error{
+		"the database": sqlState("53100"), "the pictures": &fs.PathError{Op: "write", Path: "a.jpg", Err: full},
+	} {
+		refuse = err
+		w, out := signIn()
+		says("signing in without room for "+name, w, out, http.StatusServiceUnavailable)
+		w, out = doJSON(t, env, "POST", "/admin/api/snippets/test_authors", env.admin, map[string]string{"name": "Ada"})
+		says("saving without room for "+name, w, out, http.StatusInternalServerError)
+	}
+	refuse = nil
+	if env.db.Dialector.Name() != "sqlite" {
+		return
+	}
+	pool, err := env.db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxOpenConns(1) // the limit is one of the connection
+	var pages int
+	if err := errors.Join(env.db.Raw("PRAGMA page_count").Scan(&pages).Error, env.db.Raw(fmt.Sprint("PRAGMA max_page_count = ", pages)).Scan(&pages).Error); err != nil {
+		t.Fatal(err)
+	}
+	for range 100 {
+		if w, out := signIn(); w.Code != http.StatusOK {
+			says("signing in with a full SQLite", w, out, http.StatusServiceUnavailable)
+			return
+		}
+	}
+	t.Error("the disk is never full")
 }
