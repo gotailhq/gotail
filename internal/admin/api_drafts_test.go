@@ -112,6 +112,39 @@ func TestADraftMayHaveAnUnfinishedBlock(t *testing.T) {
 	refused("POST", "/publish", nil, http.StatusBadRequest, why)
 }
 
+// The type of a page is missing when the program has gone back to an older version, and it may come again.
+func TestADraftStaysWhileTheTypeOfItsPageIsMissing(t *testing.T) {
+	env := newEnv(t)
+	path := newsPage(t, env)
+	ask(t, env, "PUT", path, map[string]string{"title": "News", "slug": "news", "headline": "Online"})
+	ask(t, env, "POST", path+"/publish", nil)
+	ask(t, env, "PUT", path, map[string]string{"title": "News", "slug": "news", "headline": "Draft"})
+	ask(t, env, "POST", path+"/unpublish", nil)
+	version := revisionsOf(t, env, path)[0]["id"]
+	setType := func(from, to string) {
+		t.Helper()
+		for _, table := range []string{"gotail_pages", "gotail_revisions"} {
+			if err := env.db.Exec("UPDATE "+table+" SET content_type = ? WHERE content_type = ?", to, from).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	setType("test.ReqPage", "test.Gone")
+	for name, why := range map[string]string{
+		"saving":    refusal(t, env, "PUT", path, map[string]string{"title": "Old news", "slug": "news"}),
+		"restoring": refusal(t, env, "POST", fmt.Sprintf("%s/revisions/%v/restore", path, version), nil),
+	} {
+		if why != "The project no longer has the type of this page. It can only be moved or deleted." {
+			t.Errorf("%s: the answer is %q", name, why)
+		}
+	}
+	setType("test.Gone", "test.ReqPage")
+	form := ask(t, env, "GET", path, nil)
+	if title, headline := fieldByName(t, form, "title")["value"], fieldByName(t, form, "headline")["value"]; title != "News" || headline != "Draft" {
+		t.Errorf("once the type is back, the editor has %v with the headline %v", title, headline)
+	}
+}
+
 func TestTakenSlugBlamesTheSlugField(t *testing.T) {
 	env := newEnv(t)
 	create := func(slug string) (int, map[string]any) {

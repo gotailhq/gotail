@@ -27,6 +27,10 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface, when ...Condition
 	oldURL := s.urlOf(ctx, base.ID)
 	renamed := false
 	err := s.changePage(ctx, base.ID, when, func(tx *gorm.DB, existing *BasePage) (err error) {
+		// Without its type p lacks the own fields of the page, and a draft may be all that has them.
+		if _, err := NewPageInstance(existing.ContentType); err != nil {
+			return err
+		}
 		base.takePlace(existing)
 		if err := base.unschedule(tx); err != nil {
 			return err
