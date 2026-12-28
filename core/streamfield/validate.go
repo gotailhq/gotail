@@ -1,6 +1,7 @@
 package streamfield
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -143,6 +144,9 @@ func ValidatePayload(declared Block, payload json.RawMessage) error {
 	var wrong *json.UnmarshalTypeError
 	switch {
 	case err == nil:
+		if err := refuseHalf(declared, payload); err != nil {
+			return err
+		}
 		return b.Validate()
 	case !errors.As(err, &wrong):
 		return unusable{err}
@@ -150,4 +154,28 @@ func ValidatePayload(declared Block, payload json.RawMessage) error {
 		return unusable{errors.New("the value is not a whole number")}
 	}
 	return unusable{errors.New("the value is of the wrong kind")}
+}
+
+// half is what the admin sends for a date without a year or a time without minutes. A draft must not take it: it is nothing that
+// could be finished later, and what was there before would be gone.
+var half = []byte(`"unfinished"`)
+
+var halfOf = map[string]string{"date": "the date is not complete", "time": "the time is not complete", "datetime": "the date or the time is not complete"}
+
+func refuseHalf(declared Block, payload json.RawMessage) error {
+	if !bytes.Contains(payload, half) {
+		return nil
+	}
+	v := DescribeBlock(declared)
+	if words := halfOf[v.Kind]; words != "" {
+		return unusable{errors.New(words)}
+	}
+	var fields map[string]json.RawMessage
+	_ = json.Unmarshal(payload, &fields)
+	for _, f := range v.Fields {
+		if words := halfOf[f.Kind]; words != "" && bytes.Equal(fields[f.Name], half) {
+			return unusable{fmt.Errorf("%s: %s", f.Label, words)}
+		}
+	}
+	return nil
 }

@@ -851,6 +851,47 @@ func TestAnUnusableBlockIsToldOfFirst(t *testing.T) {
 	}
 }
 
+// harbourFestival has a field for a date, and no block for it.
+type harbourFestival struct {
+	Name string `json:"name"`
+	Day  string `json:"day"`
+}
+
+func (harbourFestival) Type() string                                        { return "festival" }
+func (harbourFestival) Meta() streamfield.BlockMeta                         { return streamfield.BlockMeta{Label: "Festival"} }
+func (harbourFestival) Validate() error                                     { return nil }
+func (harbourFestival) RenderPublic(context.Context) (template.HTML, error) { return "", nil }
+func (harbourFestival) Describe() streamfield.BlockView {
+	return streamfield.BlockView{Kind: "struct", Fields: []streamfield.BlockField{{Name: "name", Label: "Name", Kind: "text"}, {Name: "day", Label: "On which day", Kind: "date"}}}
+}
+
+func TestADraftDoesNotTakeHalfADate(t *testing.T) {
+	streamfield.ResetBlocks()
+	t.Cleanup(streamfield.ResetBlocks)
+	stop := blocks.RegisterStructBlock("stop", blocks.StructField{Name: "leaves_at", Block: blocks.TimeBlock{}}, blocks.StructField{Name: "note", Block: blocks.CharBlock{}})
+	allowed := []streamfield.Block{blocks.CharBlock{}, blocks.DateBlock{}, blocks.TimeBlock{}, blocks.DateTimeBlock{}, stop, harbourFestival{}}
+	for item, want := range map[string]string{
+		`{"type":"date","value":"unfinished"}`:                        "block 1 (Date): the date is not complete",
+		`{"type":"time","value":"unfinished"}`:                        "block 1 (Time): the time is not complete",
+		`{"type":"datetime","value":"unfinished"}`:                    "block 1 (DateTime): the date or the time is not complete",
+		`{"type":"stop","value":{"leaves_at":"unfinished"}}`:          "block 1 (Stop): Leaves at: the time is not complete",
+		`{"type":"festival","value":{"name":"x","day":"unfinished"}}`: "block 1 (Festival): On which day: the date is not complete",
+		`{"type":"char","value":"unfinished"}`:                        "",
+		`{"type":"stop","value":{"note":"unfinished"}}`:               "",
+		`{"type":"festival","value":{"name":"unfinished"}}`:           "",
+		`{"type":"date","value":""}`:                                  "",
+	} {
+		var one streamfield.TypedBlock
+		if err := json.Unmarshal([]byte(item), &one); err != nil {
+			t.Fatal(err)
+		}
+		err := streamfield.ValidateItems(allowed, []streamfield.TypedBlock{one})
+		if want == "" && err != nil || want != "" && (err == nil || err.Error() != want || !streamfield.Unusable(err)) {
+			t.Errorf("%s: %v, unusable: %v, want %q", item, err, streamfield.Unusable(err), want)
+		}
+	}
+}
+
 var wordsBlocks []streamfield.Block
 
 type wordsSchema struct{}
