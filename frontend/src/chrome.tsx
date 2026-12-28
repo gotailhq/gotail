@@ -44,9 +44,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const { siteName } = useAuth();
   useScreenWatch();
   useLastList();
-  useKeyboardPlace();
   const loc = useLocation();
   const main = useRef<HTMLElement>(null);
+  useKeyboardPlace(main);
   useLandmark({ role: "main", focus: beginMain }, main);
   const [navOpen, setNavOpen] = useState(false);
   const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null);

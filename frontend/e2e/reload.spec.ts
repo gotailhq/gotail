@@ -28,6 +28,21 @@ test.describe("with a preview", () => {
   });
 });
 
+test("the keyboard finds its next place after a reload as well", async ({ page, cms }) => {
+  await cms.image();
+  await page.goto(`.${await cms.page()}`);
+  await expect(editor(page)).toBeVisible();
+  await page.reload();
+  await expect(page.locator("#root").getByRole("textbox", { name: "Body" })).toBeVisible();
+  await expect(page.locator("#picture")).toHaveCount(0);
+  const cover = page.getByRole("group", { name: /^Cover/ });
+  await cover.getByRole("button", { name: "Choose image" }).press("Enter");
+  await page.getByRole("option").first().press("Enter");
+  await page.getByRole("button", { name: "Select image" }).press("Enter");
+  await cover.getByRole("button", { name: "Clear selection" }).press("Enter");
+  await expect(cover.getByRole("button", { name: "Choose image" })).toBeFocused();
+});
+
 test("a typed password is not kept for a reload", async ({ page }) => {
   await page.goto("./users/new");
   await page.getByRole("textbox", { name: /^Email/ }).fill("new@example.com");

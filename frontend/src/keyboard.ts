@@ -2,7 +2,7 @@
 // button that can do no more. By itself it would begin at the top of the admin again, and a screen reader would say
 // nothing.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { useLocation, useNavigationType } from "react-router-dom";
 import { afterPaint } from "./hooks";
 
@@ -27,13 +27,13 @@ export function useScreenForItself(isOver: boolean, part: () => HTMLElement, fir
   }, [isOver]);
 }
 
-// useKeyboardPlace looks after the keyboard in all screens.
-export function useKeyboardPlace() {
+// useKeyboardPlace looks after the keyboard in all screens, which are in main.
+export function useKeyboardPlace(main: RefObject<HTMLElement | null>) {
   const { key, pathname } = useLocation();
   const isBack = useNavigationType() === "POP"; // also on the first screen
   const place = useRef<ReturnType<typeof watch>>(null);
   useEffect(() => {
-    place.current = watch(document.getElementById("admin-main")!);
+    place.current = watch(main.current!); // after a reload another one has the same id: the picture of reload.js
     return () => place.current!.stop();
   }, []);
   useEffect(() => place.current!.arrive(key, pathname, isBack), [key]);
