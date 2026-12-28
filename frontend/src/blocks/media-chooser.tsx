@@ -136,7 +136,7 @@ function MediaUploadPanel({
               <span className="font-medium">{file.name}</span> <span className="text-muted">({fileSize(file.size)})</span>
             </>
           ) : (
-            <span aria-hidden="true">{`Drag ${isDoc ? "a" : "an"} ${kind} here, or`}</span>
+            <span aria-hidden="true" className="pointer-coarse:hidden">{`Drag ${isDoc ? "a" : "an"} ${kind} here, or`}</span>
           )}
         </span>
         {!file && formats.length > 0 && <MutedText className="order-last ml-auto text-xs">{formats.join(", ")} only</MutedText>}

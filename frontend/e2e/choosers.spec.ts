@@ -1,4 +1,5 @@
-import { expect, parts, test, type CMS } from "./site";
+import { devices } from "@playwright/test";
+import { expect, parts, test, WIDE, type CMS } from "./site";
 
 const count = async (cms: CMS, table: string, q: string) => (await cms.send("GET", `/snippets/${table}?q=${q}`)).total;
 
@@ -85,4 +86,73 @@ test("on a phone a long name stays on one line, and what is chosen can be opened
   await expect(page.getByRole("button", { name: "Change snippet" })).toBeVisible();
   const [tab] = await Promise.all([page.waitForEvent("popup"), page.getByRole("link", { name: "View snippet in a new tab" }).click()]);
   await expect(tab.getByLabel("Name")).toHaveValue("Wilhelmina Vandenberg");
+});
+
+test("the images to choose from are a grid, and the keyboard alone finds and takes one", async ({ page, cms }) => {
+  for (const name of ["anchor", "beach", "crane", "dock", "eel", "ferry"]) await cms.image(`${name}.png`, WIDE);
+  await page.goto(`.${await cms.page()}`);
+  const dialog = page.getByRole("dialog", { name: "Choose image" });
+  await page.getByRole("button", { name: "Choose image" }).press("Enter");
+  const image = (name: string) => dialog.getByRole("option", { name });
+  await expect(image("anchor")).toBeVisible();
+  const [first, second, below] = await Promise.all([0, 1, 4].map(async (i) => (await dialog.getByRole("option").nth(i).boundingBox())!));
+  expect([second.y, below.x].map(Math.round)).toEqual([first.y, first.x].map(Math.round));
+
+  // The newest comes first: ferry, eel, dock, crane, and below them beach and anchor.
+  await expect(dialog.getByRole("searchbox")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(image("ferry")).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowDown");
+  await expect(image("anchor")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("anchor.png", { exact: true })).toBeVisible();
+
+  // One can type at once.
+  await page.getByRole("button", { name: "Change image" }).press("Enter");
+  await expect(dialog.getByRole("searchbox")).toBeFocused();
+  await page.keyboard.type("dock");
+  await expect(dialog.getByRole("option")).toHaveCount(1);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("dock.png", { exact: true })).toBeVisible();
+});
+
+test("a double click takes an image, and an entry of a list", async ({ page, cms }) => {
+  await cms.image("quay.png", WIDE);
+  await cms.image("lighthouse.png", WIDE);
+  await cms.snippet("authors", { Name: "Ada" });
+  await page.goto(`.${await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "authors", snippet_id: 0 } }) })}`);
+  const dialog = page.getByRole("dialog");
+  await page.getByRole("button", { name: "Choose image" }).click();
+  await dialog.getByRole("option", { name: "quay" }).dblclick({ position: { x: 30, y: 20 } }); // on the picture
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("quay.png", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Choose snippet" }).click();
+  await dialog.getByRole("option", { name: "Ada" }).dblclick({ position: { x: 4, y: 4 } });
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Ada", { exact: true })).toBeVisible();
+});
+
+test("on a phone the dialog does not speak of dragging, and does not call the keys", async ({ browser, admin, baseURL, cms }) => {
+  await cms.image("quay.png", WIDE);
+  const context = await browser.newContext({ ...devices["Pixel 7"], storageState: admin, baseURL });
+  const page = await context.newPage();
+  await page.goto(`.${await cms.page()}`);
+  await page.getByRole("button", { name: "Choose image" }).tap();
+  const dialog = page.getByRole("dialog", { name: "Choose image" });
+  await expect(dialog.getByRole("option", { name: "quay" })).toBeVisible();
+  await expect(dialog.getByText("Drag an image here, or")).toBeHidden();
+  await page.waitForTimeout(100);
+  await expect(dialog.getByRole("searchbox")).not.toBeFocused();
+  await dialog.getByRole("option", { name: "quay" }).tap();
+  await dialog.getByRole("button", { name: "Select image" }).tap();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("quay.png", { exact: true })).toBeVisible();
+  await page.goto("./media");
+  await expect(page.getByText("choose files")).toBeVisible();
+  await expect(page.getByText("Drag images here, or")).toBeHidden();
+  await context.close();
 });

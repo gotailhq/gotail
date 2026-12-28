@@ -32,36 +32,57 @@ const withoutPage = (path: unknown) => String(path).replace(/([?&])page=\d+/, "$
 
 const nameOf = (item: ChooserItem, noun: string) => item.title || `${noun} #${item.id}`;
 
-// ChooserRows is one stop for the Tab key. The arrow keys go from row to row.
-function ChooserRows({ noun, items, selected, onSelect }: { noun: string; items: ChooserItem[]; selected: number | null; onSelect: (id: number) => void }) {
+// ChooserRows is one stop for the Tab key. The arrow keys go from row to row, or from picture to picture. A double click and the
+// Enter key take what they are on.
+function ChooserRows({ noun, items, selected, onSelect, onTake }: { noun: string; items: ChooserItem[]; selected: number | null; onSelect: (id: number) => void; onTake: (id: number) => void }) {
+  const hasPictures = items.some((item) => item.thumbnail);
   return (
-    <ListBox
-      aria-label={`${noun} choices`}
-      items={items}
-      selectionMode="single"
-      disallowEmptySelection
-      selectedKeys={selected === null ? [] : [selected]}
-      onSelectionChange={(keys) => onSelect(Number([...keys][0]))}
-      className="max-h-[420px] low:max-h-none space-y-1.5 overflow-y-auto p-0 pr-1"
+    <div
+      onKeyDownCapture={(e) => {
+        const at = (e.target as HTMLElement).closest("[role=option]")?.getAttribute("data-key");
+        if (e.key !== "Enter" || !at) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onTake(Number(at));
+      }}
     >
-      {(item) => (
-        <ListBox.Item
-          textValue={nameOf(item, noun)}
-          className="rounded-lg border border-border bg-surface px-3 py-2 hover:bg-surface-hover aria-selected:border-focus aria-selected:bg-accent-soft"
-        >
-          {({ isSelected }) => (
-            <>
-              {item.thumbnail && <Thumbnail of={item.thumbnail} className="size-10 shrink-0 rounded-md" />}
-              <span className="min-w-0 flex-1">
-                <span className="line-clamp-2 text-sm font-medium wrap-anywhere text-foreground">{nameOf(item, noun)}</span>
-                {item.subtitle && <span className="line-clamp-2 text-xs text-muted wrap-anywhere">{item.subtitle}</span>}
-              </span>
-              {isSelected && <CheckIcon className="size-4 shrink-0 text-accent-soft-foreground" />}
-            </>
-          )}
-        </ListBox.Item>
-      )}
-    </ListBox>
+      <ListBox
+        aria-label={`${noun} choices`}
+        items={items}
+        layout={hasPictures ? "grid" : "stack"}
+        selectionMode="single"
+        disallowEmptySelection
+        selectedKeys={selected === null ? [] : [selected]}
+        onSelectionChange={(keys) => onSelect(Number([...keys][0]))}
+        className={`low:max-h-none overflow-y-auto pr-1 ${hasPictures ? "grid max-h-[460px] grid-cols-2 gap-3 p-0.5 *:mt-0! sm:grid-cols-4" : "max-h-[420px] space-y-1.5 p-0"}`}
+      >
+        {(item) => (
+          <ListBox.Item
+            textValue={nameOf(item, noun)}
+            className={`relative border border-border bg-surface hover:bg-surface-hover aria-selected:border-focus aria-selected:bg-accent-soft ${hasPictures ? "flex-col items-stretch gap-0 overflow-hidden rounded-xl p-0 aria-selected:ring-1 aria-selected:ring-focus" : "rounded-lg px-3 py-2"}`}
+          >
+            {({ isSelected }) => (
+              <>
+                {item.thumbnail && <Thumbnail of={item.thumbnail} className="aspect-[4/3] w-full bg-surface-secondary" />}
+                {/* This text stretches over the whole choice. */}
+                <span onDoubleClick={() => onTake(item.id)} className={`after:absolute after:inset-0 ${hasPictures ? "px-2.5 py-2" : "min-w-0 flex-1"}`}>
+                  <span className={`text-sm font-medium text-foreground ${hasPictures ? "block truncate" : "line-clamp-2 wrap-anywhere"}`}>{nameOf(item, noun)}</span>
+                  {item.subtitle && <span className={`text-xs text-muted ${hasPictures ? "block truncate" : "line-clamp-2 wrap-anywhere"}`}>{item.subtitle}</span>}
+                </span>
+                {isSelected &&
+                  (hasPictures ? (
+                    <span className="absolute top-2 right-2 grid size-6 place-items-center rounded-full bg-accent text-accent-foreground shadow-sm">
+                      <CheckIcon className="size-4" />
+                    </span>
+                  ) : (
+                    <CheckIcon className="size-4 shrink-0 text-accent-soft-foreground" />
+                  ))}
+              </>
+            )}
+          </ListBox.Item>
+        )}
+      </ListBox>
+    </div>
   );
 }
 
@@ -232,6 +253,13 @@ export function ChooseModal<T>({
   const [isAsking, setAsking] = useState(false);
   const typed = { onInput: () => setTyped(true) };
   const selectButton = useRef<HTMLButtonElement>(null);
+  const [searchBox, choices] = [useRef<HTMLDivElement>(null), useRef<HTMLDivElement>(null)];
+  // One can type at once. A phone would cover the half of the dialog with its keys. A frame later, because the dialog comes first.
+  useEffect(() => {
+    if (!open || form || !matchMedia("(pointer: fine)").matches) return;
+    const raf = requestAnimationFrame(() => searchBox.current?.querySelector("input")?.focus());
+    return () => cancelAnimationFrame(raf);
+  }, [open]);
   // The pages opened to get to the level on screen. Empty is the top of the tree.
   const [trail, setTrail] = useState<ChooserItem[]>([]);
   const browse = list.browse;
@@ -330,8 +358,8 @@ export function ChooseModal<T>({
     <Modal isOpen={open} onOpenChange={(open) => (isTyped && !open ? setAsking(true) : onOpenChange(open))}>
       <Modal.Backdrop isDismissable={!isTyped}>
         <Modal.Container placement="center" size="lg">
-          {/* A table does not fit the dialog's lg width. */}
-          <Modal.Dialog className={browse ? "max-w-3xl" : undefined}>
+          {/* A table and a grid of pictures do not fit the dialog's lg width. */}
+          <Modal.Dialog className={browse || noun === "image" ? "max-w-3xl" : undefined}>
             <Modal.Header>
               <Modal.Heading>{heading ?? `Choose ${noun}`}</Modal.Heading>
             </Modal.Header>
@@ -355,7 +383,17 @@ export function ChooseModal<T>({
                 </div>
               ) : form ? null : (
                 <>
-                <SearchInput value={query} onChange={setQuery} placeholder={`Search ${noun}s`} />
+                <div
+                  ref={searchBox}
+                  onKeyDown={(e) => {
+                    const first = e.key === "ArrowDown" && choices.current?.querySelector<HTMLElement>("[role=option][aria-selected=true], [role=option], tbody button");
+                    if (!first) return;
+                    e.preventDefault();
+                    first.focus();
+                  }}
+                >
+                  <SearchInput value={query} onChange={setQuery} placeholder={`Search ${noun}s`} />
+                </div>
 
                 {browsing && (
                   <Trail
@@ -393,7 +431,7 @@ export function ChooseModal<T>({
                 {loading || isEmpty ? null : failure.message ? (
                   <FailureBanner failure={failure} retry={browsing ? loadLevel : loadList} />
                 ) : browse ? (
-                  <div className="max-h-[420px] low:max-h-none overflow-y-auto pr-1">
+                  <div ref={choices} className="max-h-[420px] low:max-h-none overflow-y-auto pr-1">
                     <ChooserTable
                       noun={noun}
                       items={items}
@@ -404,7 +442,9 @@ export function ChooseModal<T>({
                     />
                   </div>
                 ) : (
-                  <ChooserRows noun={noun} items={items} selected={selected} onSelect={setSelected} />
+                  <div ref={choices}>
+                    <ChooserRows noun={noun} items={items} selected={selected} onSelect={setSelected} onTake={(id) => void pick(id)} />
+                  </div>
                 )}
 
                 {greyed.length > 0 && (

@@ -10,11 +10,11 @@ test("Tab reaches everything in the rows of a list, and Enter opens a page", asy
   await page.getByRole("searchbox").fill(title);
   await expect(page.getByRole("row")).toHaveCount(2);
   const seen: string[] = [];
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     await page.keyboard.press("Tab");
     seen.push(String(await page.evaluate(focused)).trim());
   }
-  expect(seen).toEqual(["Select all pages of this list", `Select ${title}`, title]);
+  expect(seen).toEqual(["Show", "Select all pages of this list", `Select ${title}`, title]);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(new RegExp(`${path}$`));
 });
@@ -303,7 +303,6 @@ test("in the chooser of a page the keyboard goes along, level by level and from 
   await page.goto("./pages/new");
   await page.getByRole("button", { name: /Choose page|Change page/ }).press("Enter");
   const dialog = page.getByRole("dialog");
-  await page.keyboard.press("Tab");
   await expect(dialog.getByRole("searchbox")).toBeFocused();
   await dialog.getByRole("button", { name: /^Open Home/ }).press("Enter");
   await expect(dialog.getByRole("navigation").getByRole("button", { name: "Home" })).toBeFocused();
@@ -386,7 +385,6 @@ test("a choice that is cleared and a block that is removed leave the keyboard in
   const choose = cover.getByRole("button", { name: "Choose image" });
   await choose.press("Enter");
   await page.getByRole("dialog").getByRole("option").first().press("Enter");
-  await page.getByRole("button", { name: "Select image" }).press("Enter");
   await cover.getByRole("button", { name: "Clear selection" }).press("Enter");
   await expect(choose).toBeFocused();
 

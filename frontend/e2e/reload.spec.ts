@@ -38,7 +38,6 @@ test("the keyboard finds its next place after a reload as well", async ({ page, 
   const cover = page.getByRole("group", { name: /^Cover/ });
   await cover.getByRole("button", { name: "Choose image" }).press("Enter");
   await page.getByRole("dialog").getByRole("option").first().press("Enter");
-  await page.getByRole("button", { name: "Select image" }).press("Enter");
   await cover.getByRole("button", { name: "Clear selection" }).press("Enter");
   await expect(cover.getByRole("button", { name: "Choose image" })).toBeFocused();
 });

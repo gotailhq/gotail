@@ -181,7 +181,7 @@ test("an image comes from the library, and gets its own alt text", async ({ page
   await page.keyboard.press("Control+End");
   await button(page.getByRole("toolbar"), "Image").click();
   const dialog = page.getByRole("dialog", { name: "Insert image" });
-  await dialog.getByText("jetty", { exact: true }).click();
+  await dialog.getByRole("option", { name: "jetty" }).click();
   await dialog.getByRole("button", { name: "Insert image" }).click();
   const image = editor(page).locator("img[title=jetty]");
   await expect(image).toHaveJSProperty("complete", true);
@@ -199,7 +199,7 @@ test("an image comes from the library, and gets its own alt text", async ({ page
   await image.click();
   await button(page, "Change image").click();
   const change = page.getByRole("dialog", { name: "Change image" });
-  await change.getByText("quay.png", { exact: true }).click();
+  await change.getByRole("option", { name: "quay.png" }).click();
   await change.getByRole("button", { name: "Change image" }).click();
   await expect(editor(page).locator("img[title='quay.png']")).toBeVisible();
   await saveDraft(page);

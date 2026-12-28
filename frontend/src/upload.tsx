@@ -9,6 +9,7 @@ import { toast } from "./toast";
 import { IconAction } from "./buttons";
 import { MutedText } from "./ui";
 
+// DropZone takes the files that somebody chooses or drags onto it. A finger cannot drag a file, so on a phone nothing speaks of it.
 export function DropZone({ accept, multiple = false, onFiles, choose, children, className = "" }: {
   accept?: string;
   multiple?: boolean;
@@ -37,7 +38,7 @@ export function DropZone({ accept, multiple = false, onFiles, choose, children, 
       <UploadIcon className="size-5 shrink-0 text-muted" />
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
         {children}
-        <label className="cursor-pointer font-medium text-accent-soft-foreground hover:underline">
+        <label className="cursor-pointer font-medium text-accent-soft-foreground hover:underline pointer-coarse:first-letter:uppercase">
           {choose}
           <input
             type="file"
@@ -102,8 +103,8 @@ export function UploadPanel({ kind }: { kind: keyof typeof KINDS }) {
   return (
     <div className="mb-6">
       <DropZone accept={accept} multiple onFiles={(files) => void add(files)} choose="choose files">
-        <span className="-mr-2">Drag {kind}s here, or</span>
-        <MutedText className="order-last ml-auto text-xs">{types}</MutedText>
+        <span className="-mr-2 pointer-coarse:hidden">Drag {kind}s here, or</span>
+        <MutedText className="order-last ml-auto min-w-0 truncate text-xs">{types}</MutedText>
       </DropZone>
       {uploads.length > 0 && (
         <ul aria-label="Uploads" aria-live="polite" className="mt-2 divide-y divide-separator rounded-xl border border-border bg-surface text-sm">
