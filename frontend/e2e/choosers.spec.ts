@@ -34,6 +34,33 @@ test("a snippet made in a chooser is chosen, and does not send the form behind i
   expect(await count(cms, "movies", "Half")).toBe(0);
 });
 
+test("a click beside a chooser leaves what was typed in it, and Escape asks first", async ({ page, cms }) => {
+  await page.goto(`.${await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "authors", snippet_id: 0 } }) })}`);
+  const [dialog, question] = [page.getByRole("dialog", { name: "Choose snippet" }), page.getByRole("alertdialog", { name: "Discard what you have typed?" })];
+  const beside = () => page.mouse.click(5, 5);
+  await page.getByRole("button", { name: "Choose snippet" }).click();
+  await dialog.getByRole("button", { name: "Add snippet" }).click();
+  const name = dialog.getByLabel("Name");
+  await name.pressSequentially("Ines Mor");
+  await beside();
+  await page.waitForTimeout(300);
+  await expect(name).toHaveValue("Ines Mor");
+  await name.press("Escape");
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(question).toHaveCount(0);
+  await expect(name).toHaveValue("Ines Mor");
+  await name.press("Escape");
+  await question.getByRole("button", { name: "Discard" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // With nothing typed both close it at once.
+  await page.getByRole("button", { name: "Choose snippet" }).click();
+  await dialog.getByRole("button", { name: "Add snippet" }).click();
+  await expect(name).toHaveValue("");
+  await beside();
+  await expect(dialog).toHaveCount(0);
+});
+
 test("cancelling a chooser keeps the choice", async ({ page, cms }) => {
   const id = Number((await cms.snippet("authors", { Name: "Kept" })).split("/").pop());
   await page.goto(`.${await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "authors", snippet_id: id } }) })}`);

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button, ListBox, Modal, Spinner } from "@heroui/react";
+import { ConfirmDialog } from "../confirm";
 import { count } from "../format";
 import { useFailure } from "../hooks";
 import { CheckIcon, ChevronRightIcon, PlusIcon } from "../icons";
@@ -226,6 +227,10 @@ export function ChooseModal<T>({
   const [selected, setSelected] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [uploaded, setUploaded] = useState(0); // the last one from here
+  // What somebody has typed into a form in here is nowhere else. A click beside the dialog does nothing then, and Escape asks.
+  const [isTyped, setTyped] = useState(false);
+  const [isAsking, setAsking] = useState(false);
+  const typed = { onInput: () => setTyped(true) };
   const selectButton = useRef<HTMLButtonElement>(null);
   // The pages opened to get to the level on screen. Empty is the top of the tree.
   const [trail, setTrail] = useState<ChooserItem[]>([]);
@@ -243,6 +248,7 @@ export function ChooseModal<T>({
       setCreating(false);
       setUploaded(0);
       setTrail([]);
+      setTyped(false);
     }
   }, [open, resource]);
 
@@ -290,6 +296,7 @@ export function ChooseModal<T>({
   const handleCreated = useCallback(
     (id: number) => {
       setCreating(false);
+      setTyped(false);
       setQuery("");
       setQ("");
       setPage(1);
@@ -320,8 +327,8 @@ export function ChooseModal<T>({
   }
 
   return (
-    <Modal isOpen={open} onOpenChange={onOpenChange}>
-      <Modal.Backdrop>
+    <Modal isOpen={open} onOpenChange={(open) => (isTyped && !open ? setAsking(true) : onOpenChange(open))}>
+      <Modal.Backdrop isDismissable={!isTyped}>
         <Modal.Container placement="center" size="lg">
           {/* A table does not fit the dialog's lg width. */}
           <Modal.Dialog className={browse ? "max-w-3xl" : undefined}>
@@ -331,7 +338,7 @@ export function ChooseModal<T>({
 
             <Modal.Body className="flex flex-col gap-3 p-4">
               {toolbar}
-              {form?.render(formId)}
+              {form && <div {...typed}>{form.render(formId)}</div>}
               {create && !creating && (
                 <div>
                   <Button size="sm" variant="secondary" onPress={() => setCreating(true)}>
@@ -340,10 +347,10 @@ export function ChooseModal<T>({
                   </Button>
                 </div>
               )}
-              {inlineCreate && inlineCreate.render(handleCreated)}
+              {inlineCreate && <div {...typed}>{inlineCreate.render(handleCreated)}</div>}
 
               {creating && create ? (
-                <div className="rounded-lg border border-border bg-surface-secondary p-3">
+                <div {...typed} className="rounded-lg border border-border bg-surface-secondary p-3">
                   {create.render(formId, handleNew)}
                 </div>
               ) : form ? null : (
@@ -414,7 +421,7 @@ export function ChooseModal<T>({
             <Modal.Footer className="flex items-center justify-end gap-2 p-4">
               {creating && create ? (
                 <>
-                  <Button variant="ghost" onPress={() => setCreating(false)}>
+                  <Button variant="ghost" onPress={() => (setCreating(false), setTyped(false))}>
                     Cancel
                   </Button>
                   <Button type="submit" form={formId} variant="primary">
@@ -446,6 +453,14 @@ export function ChooseModal<T>({
             </Modal.Footer>
             {/* The last one for the Tab key. The first gets the keyboard whenever a button goes away, and Enter would close it. */}
             <Modal.CloseTrigger aria-label={`Close ${noun} chooser`} />
+            <ConfirmDialog
+              title="Discard what you have typed?"
+              body="It has not been saved yet."
+              confirmLabel="Discard"
+              isOpen={isAsking}
+              onOpenChange={setAsking}
+              action={() => onOpenChange(false)}
+            />
           </Modal.Dialog>
         </Modal.Container>
       </Modal.Backdrop>
