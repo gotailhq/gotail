@@ -133,7 +133,7 @@ func TestUnpublishKeepsTheDraft(t *testing.T) {
 	if err := s.Publish(ctx, p); err != nil {
 		t.Fatal(err)
 	}
-	p.Intro = "draft intro"
+	p.Title, p.Intro = "Draft title", "draft intro"
 	if err := s.SavePage(ctx, p); err != nil {
 		t.Fatal(err)
 	}
@@ -141,8 +141,10 @@ func TestUnpublishKeepsTheDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 	draft := section(t, s.GetDraft, p.ID)
-	if draft.Live || draft.Intro != "draft intro" {
-		t.Errorf("live %v, intro %q", draft.Live, draft.Intro)
+	for name, got := range map[string]*SectionPage{"row": section(t, s.GetMaterialized, p.ID), "draft": draft} {
+		if got.Live || got.HasUnpublishedChanges || got.Title != "Draft title" || got.Intro != "draft intro" {
+			t.Errorf("%s: live %v, unpublished changes %v, title %q, intro %q", name, got.Live, got.HasUnpublishedChanges, got.Title, got.Intro)
+		}
 	}
 	draft.Intro = "edited while offline"
 	if err := s.SavePage(ctx, draft); err != nil {
@@ -152,6 +154,31 @@ func TestUnpublishKeepsTheDraft(t *testing.T) {
 		if got.Intro != "edited while offline" || got.HasUnpublishedChanges {
 			t.Errorf("%s: intro %q, unpublished changes %v", name, got.Intro, got.HasUnpublishedChanges)
 		}
+	}
+}
+
+func TestUnpublishLeavesThePagesBelowWhereTheyAre(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+	p := mustCreate(t, s, root, "news")
+	below := mustCreate(t, s, &p.BasePage, "today")
+	for _, one := range []*SectionPage{p, below} {
+		if err := s.Publish(ctx, one); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.Slug, p.Intro = "stories", "draft intro"
+	if err := s.SavePage(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Unpublish(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if draft := section(t, s.GetDraft, p.ID); draft.Slug != "stories" || draft.Intro != "draft intro" {
+		t.Errorf("the draft has the slug %q and the intro %q", draft.Slug, draft.Intro)
+	}
+	if got := section(t, s.GetMaterialized, below.ID); got.Path != "root.news.today" || !got.Live {
+		t.Errorf("the page below is at %s, live %v", got.Path, got.Live)
 	}
 }
 

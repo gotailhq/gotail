@@ -3,6 +3,7 @@ package page
 import (
 	"cmp"
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -111,7 +112,7 @@ func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, 
 	return nil
 }
 
-// Unpublish takes the page offline. A draft is kept for GetDraft.
+// Unpublish takes the page offline. A draft is what the page has then, in lists and in the search as well.
 func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
 	base := p.GetBasePage()
 	err := s.changePage(ctx, base.ID, nil, func(tx *gorm.DB, existing *BasePage) error {
@@ -119,7 +120,19 @@ func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
 		if err := base.unschedule(tx); err != nil {
 			return err
 		}
-		return tx.Model(existing).UpdateColumns(map[string]any{"live": false, "has_unpublished_changes": false}).Error
+		offline := map[string]any{"live": false, "has_unpublished_changes": false}
+		if existing.HasUnpublishedChanges {
+			draft, err := draftOf(ctx, tx, existing)
+			if err != nil && !errors.Is(err, ErrUnknownType) {
+				return err
+			}
+			// Another slug waits for the next save, or visitors would lose the pages below at this moment.
+			if err == nil && draft.GetBasePage().Slug == existing.Slug {
+				_, err = s.writePage(ctx, tx, existing, draft, offline)
+				return err
+			}
+		}
+		return tx.Model(existing).UpdateColumns(offline).Error
 	})
 	if err != nil {
 		return err
