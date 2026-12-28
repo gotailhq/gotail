@@ -35,6 +35,7 @@ func TestASectionLeavesTheIndexAndComesBackInOneStep(t *testing.T) {
 	page.ResetPageTypes()
 	page.RegisterPageType(&idxPage{})
 	trash.UseDefault(true)
+	defer trash.UseDefault(false)
 	ctx, db := t.Context(), testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &search.ContentIndex{}, &trash.Entry{})
 	if err := errors.Join(page.MigrateExtras(db), db.Exec("CREATE TABLE gotail_redirects (page_id bigint)").Error); err != nil {
 		t.Fatal(err)

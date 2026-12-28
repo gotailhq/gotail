@@ -56,7 +56,7 @@ func TestTheAppPublishesAPageAtItsTime(t *testing.T) {
 		sees("missed", false) // the jobs are not running yet
 
 		app.StartJobs()
-		synctest.Wait()
+		time.Sleep(time.Second) // on SQLite one job sleeps while another one reads
 		sees("missed", true)
 		time.Sleep(11*time.Hour - 5*time.Second)
 		sees("tonight", false)

@@ -110,15 +110,20 @@ func (a *App) setupLink(addr string) string {
 
 // StartJobs does until Close what nobody has to press a button for. It publishes pages at the
 // time that was set for them, and once a day it removes what is too old: entries of the audit
-// log, what is in the trash bin, revisions and sessions that have ended. At the start and once a
-// day it takes away what a crash has left online of deleted pictures and documents. It also looks
-// for a newer GoTail once a day, unless Config.DisableUpdateCheck is set. Run calls it; an app
-// that serves Handler itself must do so too, after Setup.
+// log, what is in the trash bin, revisions and sessions that have ended. At the start, and then from
+// time to time, it puts right what a crash has left behind: in the search, and files of deleted
+// pictures and documents that are still online. It also looks for a newer GoTail once a day, unless
+// Config.DisableUpdateCheck is set. Run calls it; an app that serves Handler itself must do so too,
+// after Setup.
 func (a *App) StartJobs() {
 	ctx, stop := context.WithCancel(a.open)
 	a.cleanUp(ctx) // not in the goroutine: callers may rely on the first pass being done
 	var jobs sync.WaitGroup
 	jobs.Go(func() { repeat(ctx, 24*time.Hour, a.cleanUp) })
+	jobs.Go(func() {
+		a.finishDeleting(ctx) // the site does not wait for it: a storage somewhere else is asked for every deleted file
+		repeat(ctx, 24*time.Hour, a.finishDeleting)
+	})
 	if a.adminSrv != nil {
 		a.adminSrv.JobsRunSince(time.Now())
 		jobs.Go(func() {
@@ -126,8 +131,8 @@ func (a *App) StartJobs() {
 			repeat(ctx, 10*time.Second, a.adminSrv.PublishDue)
 		})
 		jobs.Go(func() {
-			a.finishDeleting(ctx) // nobody waits for it: it asks the storage for each file in the trash bin, and that may be far away
-			repeat(ctx, 24*time.Hour, a.finishDeleting)
+			a.refreshSearch(ctx) // the program may have been killed right after a change
+			repeat(ctx, time.Hour, a.refreshSearch)
 		})
 		jobs.Go(func() {
 			a.adminSrv.Updates.Run(ctx, func(err error) { a.logger.Info("gotail: looking for a newer version", "error", err) })
@@ -153,10 +158,16 @@ func (a *App) StartJobs() {
 func (a *App) finishDeleting(ctx context.Context) {
 	n, err := a.mediaStore.FinishDeleting(ctx)
 	if err != nil && ctx.Err() == nil {
-		a.logger.Error("gotail: removing files of deleted pictures and documents that are still online", "error", err)
+		a.logger.Error("gotail: taking the files of deleted pictures and documents offline", "error", err)
 	}
 	if n > 0 {
-		a.logger.Info("gotail: removed files of deleted pictures and documents that were still online", "count", n)
+		a.logger.Info("gotail: took files of deleted pictures and documents offline", "count", n)
+	}
+}
+
+func (a *App) refreshSearch(ctx context.Context) {
+	if err := a.search.Refresh(ctx); err != nil && ctx.Err() == nil {
+		a.logger.Error("gotail: bringing the search index up to date", "error", err)
 	}
 }
 

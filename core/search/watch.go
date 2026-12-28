@@ -2,8 +2,6 @@ package search
 
 import (
 	"context"
-	"errors"
-	"slices"
 
 	"gotail.org/core/hooks"
 	"gotail.org/core/page"
@@ -24,7 +22,11 @@ func (x *Indexer) Watch(ctx context.Context) {
 		return nil
 	}
 	index := func(ctx context.Context, p *page.BasePage) error {
-		return do("indexing pages for search", func() error { return x.indexStored(ctx, inOneStep(ctx, p)) })
+		var ids []uint
+		for _, p := range inOneStep(ctx, p) {
+			ids = append(ids, p.ID)
+		}
+		return do("indexing pages for search", func() error { return x.indexStored(ctx, ids) })
 	}
 	hooks.AfterSave(index)
 	hooks.AfterPublish(index)
@@ -38,13 +40,7 @@ func (x *Indexer) Watch(ctx context.Context) {
 			for _, p := range inOneStep(ctx, p) {
 				gone[p.ContentType] = append(gone[p.ContentType], p.ID)
 			}
-			var failed []error
-			for contentType, ids := range gone {
-				for some := range slices.Chunk(ids, 1000) { // a statement holds a limited number of values
-					failed = append(failed, x.Remove(ctx, contentType, some...))
-				}
-			}
-			return errors.Join(failed...)
+			return x.removeAll(ctx, gone)
 		})
 	})
 }

@@ -31,6 +31,7 @@ func PageEntry(base *page.BasePage, obj page.PageInterface) Entry {
 		TypeLabel: "Page",
 		Page:      true,
 		Live:      base.Live,
+		state:     base.UpdatedAt.UnixMicro(),
 	}
 }
 

@@ -4,18 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
-	"reflect"
 	"slices"
-	"strings"
 
 	"gorm.io/gorm"
 
-	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/setting"
 	"gotail.org/core/snippet"
-	"gotail.org/internal/lookup"
 	"gotail.org/internal/txctx"
 )
 
@@ -63,13 +58,12 @@ func (x *Indexer) Search(ctx context.Context, query string, opts SearchOptions) 
 // Index writes objects into the index. It removes those without any text.
 func (x *Indexer) Index(ctx context.Context, entries ...Entry) error {
 	var failed []error
-	empty := func(e Entry) bool { return strings.TrimSpace(e.Title) == "" && strings.TrimSpace(e.Body) == "" }
 	for _, e := range entries {
-		if empty(e) {
+		if e.isEmpty() {
 			failed = append(failed, x.backend.Remove(ctx, e.Type, e.ID))
 		}
 	}
-	entries = slices.DeleteFunc(slices.Clone(entries), empty)
+	entries = slices.DeleteFunc(slices.Clone(entries), Entry.isEmpty)
 	err := x.backend.Index(ctx, entries...)
 	if err != nil && len(entries) > 1 && ctx.Err() == nil {
 		err = nil
@@ -108,9 +102,7 @@ func (x *Indexer) Rebuild(ctx context.Context) error {
 	if err := x.backend.Clear(ctx); err != nil {
 		return err
 	}
-	err := errors.Join(x.IndexPages(ctx), x.indexSnippets(ctx), x.indexSettings(ctx),
-		x.indexRows(ctx, media.NewImage(), func(row any) (Entry, bool) { return ImageEntry(row.(media.ImageModel)), true }),
-		x.indexRows(ctx, media.NewDocument(), func(row any) (Entry, bool) { return DocumentEntry(row.(media.DocumentModel)), true }))
+	err := x.catchUp(ctx, nil)
 	if ctx.Err() != nil {
 		return err
 	}
@@ -123,25 +115,29 @@ func (x *Indexer) IndexPage(ctx context.Context, p *page.BasePage) error {
 	if p == nil {
 		return nil
 	}
-	return x.indexStored(ctx, []*page.BasePage{p})
+	return x.indexStored(ctx, []uint{p.ID})
 }
 
-func (x *Indexer) indexStored(ctx context.Context, pages []*page.BasePage) error {
+func (x *Indexer) indexStored(ctx context.Context, ids []uint) error {
 	store, db := x.pageStore, txctx.From(ctx, x.db)
 	if txctx.Has(ctx) {
 		store = page.NewStore(db)
 	}
 	var failed []error
-	for some := range slices.Chunk(pages, 200) {
-		ids := make([]uint, len(some))
-		for i, p := range some {
-			ids[i] = p.ID
+	for some := range slices.Chunk(ids, 200) {
+		found, err := store.GetPages(ctx, some)
+		if err != nil {
+			return errors.Join(append(failed, err)...)
 		}
-		found, err := store.GetPages(ctx, ids)
-		if err == nil && len(found) > 0 { // or somebody has deleted them since
-			err = x.indexPages(ctx, db, slices.Collect(maps.Values(found)))
+		var pages []page.BasePage
+		for _, id := range some {
+			if p, ok := found[id]; ok { // or somebody has deleted it since
+				pages = append(pages, p)
+			}
 		}
-		failed = append(failed, err)
+		if len(pages) > 0 {
+			failed = append(failed, x.indexPages(ctx, db, pages))
+		}
 	}
 	return errors.Join(failed...)
 }
@@ -177,60 +173,21 @@ func (x *Indexer) IndexPagesBelow(ctx context.Context, p *page.BasePage) error {
 // AddressesChanged is for after a move or a change of the sites. The built-in backends need
 // nothing then, because Search asks for the addresses; another one may show its own.
 func (x *Indexer) AddressesChanged(ctx context.Context, below *page.BasePage) error {
-	switch x.backend.(type) {
-	case *SimpleBackend, *PostgresFTSBackend:
+	if x.builtIn() != nil {
 		return nil
 	}
 	return x.IndexPagesBelow(ctx, below)
 }
 
-func (x *Indexer) indexRows(ctx context.Context, model any, entry func(row any) (Entry, bool)) error {
-	rows := reflect.New(reflect.SliceOf(reflect.TypeOf(model).Elem()))
-	var failed []error
-	err := x.db.WithContext(ctx).Model(model).FindInBatches(rows.Interface(), 200, func(*gorm.DB, int) error {
-		var entries []Entry
-		for i := range rows.Elem().Len() {
-			if e, ok := entry(rows.Elem().Index(i).Addr().Interface()); ok {
-				entries = append(entries, e)
-			}
-		}
-		failed = append(failed, x.Index(ctx, entries...))
-		return nil
-	}).Error
-	if err != nil {
-		err = fmt.Errorf("search: reading %T: %w", model, err)
+// builtIn returns the backend if it is one of GoTail's, or nil.
+func (x *Indexer) builtIn() *SimpleBackend {
+	switch b := x.backend.(type) {
+	case *SimpleBackend:
+		return b
+	case *PostgresFTSBackend:
+		return &b.SimpleBackend
 	}
-	return errors.Join(append(failed, err)...)
-}
-
-func (x *Indexer) indexSnippets(ctx context.Context) error {
-	var failed []error
-	for _, reg := range snippet.AllSnippets() {
-		failed = append(failed, x.indexRows(ctx, reg.New(), func(row any) (Entry, bool) { return SnippetEntry(reg, row) }))
-	}
-	return errors.Join(failed...)
-}
-
-func (x *Indexer) indexSettings(ctx context.Context) error {
-	var failed []error
-	for _, reg := range setting.AllSettings() {
-		failed = append(failed, x.IndexSetting(ctx, reg.Proto.TableName()))
-	}
-	return errors.Join(failed...)
-}
-
-// indexOne indexes the row of model with this id, or removes it when it is gone or empty.
-func (x *Indexer) indexOne(ctx context.Context, model any, key string, id uint, entry func() (Entry, bool)) error {
-	err := lookup.First(x.db.WithContext(ctx), model, id)
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return fmt.Errorf("search: reading %s/%d: %w", key, id, err)
-	}
-	if err == nil {
-		if e, ok := entry(); ok {
-			return x.Index(ctx, e)
-		}
-	}
-	return x.Remove(ctx, key, id)
+	return nil
 }
 
 // IndexSnippet indexes one snippet row of a registered type.
@@ -239,8 +196,7 @@ func (x *Indexer) IndexSnippet(ctx context.Context, table string, id uint) error
 	if !ok || id == 0 {
 		return nil
 	}
-	row := reg.New()
-	return x.indexOne(ctx, row, SnippetKey(table), id, func() (Entry, bool) { return SnippetEntry(reg, row) })
+	return x.indexRows(ctx, snippets(reg), id)
 }
 
 // IndexSetting indexes the one row of a registered setting type.
@@ -249,22 +205,13 @@ func (x *Indexer) IndexSetting(ctx context.Context, table string) error {
 	if !ok {
 		return nil
 	}
-	row := reg.New()
-	if err := lookup.First(x.db.WithContext(ctx), row); err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return fmt.Errorf("search: reading setting %s: %w", table, err)
-	}
-	if e, ok := SettingEntry(reg, row); ok {
-		return x.Index(ctx, e)
-	}
-	return x.Remove(ctx, SettingKey(table), settingID)
+	return x.indexRows(ctx, settings(reg), settingID)
 }
 
 func (x *Indexer) IndexImage(ctx context.Context, id uint) error {
-	row := media.NewImage()
-	return x.indexOne(ctx, row, MediaImageKey, id, func() (Entry, bool) { return ImageEntry(row), true })
+	return x.indexRows(ctx, images(), id)
 }
 
 func (x *Indexer) IndexDocument(ctx context.Context, id uint) error {
-	row := media.NewDocument()
-	return x.indexOne(ctx, row, MediaDocumentKey, id, func() (Entry, bool) { return DocumentEntry(row), true })
+	return x.indexRows(ctx, documents(), id)
 }

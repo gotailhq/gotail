@@ -2,6 +2,7 @@ package search
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -57,9 +58,14 @@ func walkText(v reflect.Value, parts *[]string, depth int) {
 			walkText(v.Index(i), parts, depth+1)
 		}
 	case reflect.Map:
+		var values []string // in one order, or the text would look like another one each time
 		for _, k := range v.MapKeys() {
-			walkText(v.MapIndex(k), parts, depth+1)
+			var one []string
+			walkText(v.MapIndex(k), &one, depth+1)
+			values = append(values, strings.Join(one, " "))
 		}
+		slices.Sort(values)
+		*parts = append(*parts, slices.DeleteFunc(values, func(s string) bool { return s == "" })...)
 	case reflect.String:
 		if s := cleanText(v.String()); s != "" {
 			*parts = append(*parts, s)

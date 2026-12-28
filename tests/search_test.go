@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"gorm.io/gorm"
@@ -322,6 +323,58 @@ func TestAnUnfinishedIndexIsBuiltAgain(t *testing.T) {
 	if !fake.rebuilt || fake.indexedCount() != 1 {
 		t.Errorf("another backend starts with %v", fake.indexed)
 	}
+}
+
+// The program may be killed between a change and its entry in the index, and the database may go away there.
+func TestTheSearchFindsWhatItHasMissed(t *testing.T) {
+	defer hooks.Reset()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, db := t.Context(), testutil.NewTestDB(t)
+		app := start(t, db, &e2ePage{})
+		must := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		finds := func(when string, want ...string) {
+			t.Helper()
+			if got := found(t, app, "harbour"); !slices.Equal(got, want) {
+				t.Errorf("%s the search finds %q, want %q", when, got, want)
+			}
+		}
+		_, home, err := app.SiteRoot(ctx)
+		must(err)
+		store := page.NewStore(db)
+		boats, trains := mkPage(t, store, home, "Harbour boats", "boats"), mkPage(t, store, home, "Harbour trains", "trains")
+		rename := func(title string) {
+			t.Helper()
+			time.Sleep(time.Second)
+			p, err := store.GetMaterialized(ctx, boats.ID)
+			must(err)
+			p.GetBasePage().Title = title
+			must(store.Publish(ctx, p))
+		}
+		finds("At first", "Harbour boats", "Harbour trains")
+
+		must(app.Close())
+		hooks.Reset() // so nobody tells the search what follows
+		rename("Harbour ships")
+		must(store.DeletePage(ctx, trains, false))
+		mkPage(t, store, home, "Harbour planes", "planes")
+		app = start(t, db, &e2ePage{})
+		finds("Before the jobs run", "Harbour boats", "Harbour trains")
+		app.StartJobs()
+		time.Sleep(time.Second)
+		finds("After the next start", "Harbour planes", "Harbour ships")
+
+		hooks.Reset()
+		rename("Harbour ferries")
+		finds("Right after a change", "Harbour planes", "Harbour ships")
+		time.Sleep(time.Hour)
+		finds("An hour later", "Harbour ferries", "Harbour planes")
+		must(app.Close())
+	})
 }
 
 type pickySearch struct{ *fakeSearch }

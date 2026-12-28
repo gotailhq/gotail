@@ -21,18 +21,21 @@ import (
 // ContentIndex is the table of searchable text, with one row per object.
 type ContentIndex struct {
 	ID          uint   `gorm:"primarykey"`
-	ContentType string `gorm:"uniqueIndex:idx_gotail_content_index_object;not null"`
-	ObjectID    uint   `gorm:"uniqueIndex:idx_gotail_content_index_object;not null"`
+	ContentType string `gorm:"uniqueIndex:idx_gotail_content_index_object;index:idx_gotail_content_index_state;not null"`
+	ObjectID    uint   `gorm:"uniqueIndex:idx_gotail_content_index_object;index:idx_gotail_content_index_state;not null"`
 	Title       string
 	BodyText    string `gorm:"type:text"`
 	URL         string
 	// TypeLabel names the type for a reader ("Page", "Snippet: Authors").
 	TypeLabel string
 	// Page marks a page, the only type whose result says whether it is live.
-	Page bool
+	Page bool `gorm:"index:idx_gotail_content_index_state"`
 	// Live is a page's publish state.
-	Live      bool
+	Live      bool `gorm:"index:idx_gotail_content_index_state"`
 	UpdatedAt time.Time
+	// State is another number after every change of the object, by which Refresh knows an old entry. With the index SQLite
+	// does not read through all texts for that.
+	State int64 `gorm:"index:idx_gotail_content_index_state"`
 }
 
 // TableName pins the table name.
@@ -89,14 +92,14 @@ func (b *SimpleBackend) Index(ctx context.Context, entries ...Entry) error {
 	for i, e := range entries {
 		rows[i] = ContentIndex{
 			ContentType: e.Type, ObjectID: e.ID, Title: e.Title, BodyText: e.Body, URL: e.URL,
-			TypeLabel: e.TypeLabel, Page: e.Page, Live: e.Live, UpdatedAt: time.Now().UTC(),
+			TypeLabel: e.TypeLabel, Page: e.Page, Live: e.Live, UpdatedAt: time.Now().UTC(), State: e.state,
 		}
 	}
 	err := b.conn(ctx).
 		Clauses(clause.OnConflict{
 			Columns: []clause.Column{{Name: "content_type"}, {Name: "object_id"}},
 			DoUpdates: clause.AssignmentColumns([]string{
-				"title", "body_text", "url", "type_label", "page", "live", "updated_at",
+				"title", "body_text", "url", "type_label", "page", "live", "updated_at", "state",
 			}),
 		}).
 		CreateInBatches(&rows, 200).Error

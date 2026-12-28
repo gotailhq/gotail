@@ -4,6 +4,7 @@ package search
 
 import (
 	"context"
+	"strings"
 
 	"gotail.org/core/page"
 )
@@ -37,6 +38,12 @@ type Entry struct {
 	Page bool
 	// Live is a page's publish state.
 	Live bool
+	// state is that of the object, see ContentIndex.
+	state int64
+}
+
+func (e Entry) isEmpty() bool {
+	return strings.TrimSpace(e.Title) == "" && strings.TrimSpace(e.Body) == ""
 }
 
 // SearchOptions controls a search request.
