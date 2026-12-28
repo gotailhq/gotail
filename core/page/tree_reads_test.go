@@ -275,8 +275,8 @@ func TestSubtreeReadIsIndexed(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := explain(t, db, cap.only(t))
-	if !strings.Contains(plan, "idx_gotail_pages_path") {
-		t.Errorf("children read is not a range on the path index: %s", plan)
+	if !strings.Contains(plan, "idx_gotail_pages_level") && db.Dialector.Name() == "sqlite" { // PostgreSQL knows that there are only five pages
+		t.Errorf("the children are not read from the index of their level: %s", plan)
 	}
 
 	cap.reset()

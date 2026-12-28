@@ -133,7 +133,7 @@ func subtreeWhere(q *gorm.DB, path Path, self bool) *gorm.DB {
 
 // childrenWhere narrows q to the pages exactly one segment below path.
 func childrenWhere(q *gorm.DB, path Path) *gorm.DB {
-	return subtreeWhere(q, path, false).Where("path NOT LIKE ?", string(path)+".%.%")
+	return subtreeWhere(q.Where("depth = ?", path.Depth()+1), path, false)
 }
 
 // withoutSubtreesWhere leaves out the given paths and everything below them.

@@ -35,8 +35,8 @@ var NoTypes = []string{""}
 // the type's own fields go in a second table per type.
 type BasePage struct {
 	ID          uint   `gorm:"primarykey" json:"id"`
-	Path        Path   `gorm:"not null;uniqueIndex:idx_gotail_pages_path" json:"path"`
-	Depth       int    `gorm:"not null;default:0" json:"depth"`
+	Path        Path   `gorm:"not null;uniqueIndex:idx_gotail_pages_path;index:idx_gotail_pages_level,priority:2" json:"path"`
+	Depth       int    `gorm:"not null;default:0;index:idx_gotail_pages_level,priority:1" json:"depth"`
 	NumChild    int    `gorm:"column:numchild;not null;default:0" json:"numchild"`
 	Title       string `gorm:"not null" json:"title"`
 	Slug        string `gorm:"not null" json:"slug"`
