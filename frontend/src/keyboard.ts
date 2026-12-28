@@ -39,6 +39,8 @@ export function useKeyboardPlace(main: RefObject<HTMLElement | null>) {
   useEffect(() => place.current!.arrive(key, pathname, isBack), [key]);
 }
 
+const STAY = { preventScroll: true }; // it is close by, and may still be moving to its place
+
 function watch(main: HTMLElement) {
   let last: { el: HTMLElement; row: Element | null; list: Element | null; at: number; nth: number; groups: Element[] } | undefined;
   let [here, shown] = ["", ""];
@@ -66,10 +68,10 @@ function watch(main: HTMLElement) {
     const i = row?.isConnected ? rows.indexOf(row) : Math.min(at, rows.length - 1);
     for (const near of rows.length > 0 ? [rows[i], ...rows.slice(0, i).reverse(), ...rows.slice(i + 1)] : []) {
       const stops = near.querySelectorAll<HTMLElement>(STOPS);
-      if (stops.length > 0) return stops[near === row ? Math.min(nth, stops.length - 1) : 0].focus();
+      if (stops.length > 0) return stops[near === row ? Math.min(nth, stops.length - 1) : 0].focus(STAY);
     }
     const stop = groups.find((group) => group.isConnected)?.querySelector<HTMLElement>(STOPS);
-    if (stop) stop.focus();
+    if (stop) stop.focus(STAY);
     else toTitle();
   };
 

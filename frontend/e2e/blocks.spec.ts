@@ -89,6 +89,18 @@ test("the view stays where it is when a block is moved", async ({ page, cms }) =
   expect(new Set(await seen.jsonValue()).size).toBe(1);
 });
 
+test("the view stays where it is when a block low in the window is removed", async ({ page, cms }) => {
+  await openBlocks(page, await cms.page({ parts: parts(...[..."abcdefghijkl"].map(char)) }), 12);
+  const remove = cards(page).nth(6).getByRole("button", { name: "Remove block" });
+  await remove.evaluate((el) => scrollBy(0, el.getBoundingClientRect().bottom - innerHeight + 90)); // just above the bar
+  const before = await page.evaluate(() => scrollY);
+  await remove.click();
+  await expect(cards(page)).toHaveCount(11);
+  await expect(cards(page).nth(6).getByRole("button", { name: "Char", exact: true })).toBeFocused();
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => scrollY)).toBe(before);
+});
+
 test("the view stays where it is when somebody else adds a block above it", async ({ page, cms }) => {
   const items = [..."abcdefghijkl"].map(char);
   const { changeAs } = await openShared(page, cms, ...items);
