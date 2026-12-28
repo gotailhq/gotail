@@ -97,13 +97,16 @@ func TestChangesToADeletedPage(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx := context.Background()
 	gone, there := mustCreate(t, s, root, "gone"), mustCreate(t, s, root, "there")
-	if err := s.DeletePage(ctx, gone.GetBasePage(), false); err != nil {
+	site := page.Site{Hostname: "there.example", RootPageID: there.ID}
+	if err := errors.Join(s.CreateSite(ctx, &site), s.DeletePage(ctx, gone.GetBasePage(), false)); err != nil {
 		t.Fatal(err)
 	}
+	site.RootPageID = gone.ID
 	for name, err := range map[string]error{
 		"save": s.SavePage(ctx, gone), "publish": s.Publish(ctx, gone), "unpublish": s.Unpublish(ctx, gone),
 		"move": s.MovePage(ctx, gone.GetBasePage(), there.GetBasePage()), "move below": s.MovePage(ctx, there.GetBasePage(), gone.GetBasePage()),
 		"reorder": s.ReorderPage(ctx, gone.GetBasePage(), 0), "delete": s.DeletePage(ctx, gone.GetBasePage(), false),
+		"start a site there": s.CreateSite(ctx, &page.Site{Hostname: "gone.example", RootPageID: gone.ID}), "move a site there": s.UpdateSite(ctx, site),
 	} {
 		if !errors.Is(err, page.ErrNotFound) {
 			t.Errorf("%s: %v", name, err)
