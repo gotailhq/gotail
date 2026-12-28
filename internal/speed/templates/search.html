@@ -1,0 +1,14 @@
+{{define "body"}}
+<main class="front">
+<h1>{{.Title}}</h1>
+<form><input name="q" value="{{.Words}}" aria-label="Words"> <button>Search</button></form>
+{{range .Found}}
+<h2><a href="{{.URL}}">{{.Title}}</a></h2>
+<p>{{.Snippet}}</p>
+{{else}}
+{{with .Words}}<p>There is nothing about {{.}}.</p>{{end}}
+{{end}}
+</main>
+{{end}}
+
+{{template "base.html" .}}

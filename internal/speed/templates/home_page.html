@@ -1,0 +1,10 @@
+{{define "body"}}
+<main class="front">
+<h1>{{.Title}}</h1>
+<div class="cards">
+{{range .Latest}}{{template "card.html" .}}{{end}}
+</div>
+</main>
+{{end}}
+
+{{template "base.html" .}}

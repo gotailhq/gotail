@@ -1,0 +1,12 @@
+{{define "body"}}
+<main class="front">
+<h1>{{.Title}}</h1>
+<p>{{.Intro}}</p>
+<div class="cards">
+{{range .Stories}}{{template "card.html" .}}{{end}}
+</div>
+{{with .Older}}<p><a href="?page={{.}}">Older stories</a></p>{{end}}
+</main>
+{{end}}
+
+{{template "base.html" .}}

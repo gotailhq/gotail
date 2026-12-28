@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{block "title" .}}{{or .MetaTitle .Title}}{{end}}</title>
+<meta name="description" content="{{.MetaDescription}}">
+{{if .NoIndex}}<meta name="robots" content="noindex, follow">{{end}}
+<link rel="canonical" href="{{or .CanonicalURL .AbsoluteURL}}">
+<meta property="og:title" content="{{or .OGTitle .MetaTitle .Title}}">
+<meta property="og:url" content="{{or .CanonicalURL .AbsoluteURL}}">
+{{with .OGImageURL}}<meta property="og:image" content="{{.}}">{{end}}
+</head>
+<body>
+<header class="top"><a class="name" href="/">The Harbour Post</a>
+<nav>{{range .Home.Children}}<a href="{{.URL}}">{{.Title}}</a> {{end}}</nav></header>
+{{block "body" .}}{{end}}
+</body>
+</html>

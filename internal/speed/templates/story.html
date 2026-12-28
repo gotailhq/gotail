@@ -1,0 +1,18 @@
+{{define "body"}}
+<p class="where">{{range .Ancestors}}<a href="{{.URL}}">{{.Title}}</a> / {{end}}</p>
+<article class="story">
+{{.Cover.HTML "fill-1600x700|format-webp"}}
+<h1>{{.Title}}</h1>
+<p class="lead">{{.Summary}}</p>
+{{if .Author}}{{with .Author.Get}}
+<div class="author">
+{{.Portrait.HTML "fill-128x128"}}
+<p><strong>{{.Name}}</strong>{{with .Bio}}<br>{{.}}{{end}}</p>
+</div>
+{{end}}{{end}}
+<p class="by">{{.Date.Format "2 January 2006"}}</p>
+<div class="text">{{.Body.HTML}}</div>
+</article>
+{{end}}
+
+{{template "base.html" .}}
