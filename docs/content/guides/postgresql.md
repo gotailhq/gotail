@@ -8,7 +8,7 @@ weight: 13
 project: any
 also: postgres database scale backup redis load balancer docker compose systemd pgloader sqlite copy move migrate import managed hosted cloud google aws amazon rds aurora azure pooler pgbouncer
 thing: barrel
-things: [barrel, pencil, crate, plug, server]
+things: [barrel, pencil, crate, plug, magnifier, server]
 choices: [way]
 ---
 
@@ -112,6 +112,27 @@ Go opens as many connections as it likes, but a database allows only so many, an
 	pool.SetMaxIdleConns(10)
 
 ```
+
+## Search faster
+
+PostgreSQL has a search of its own. On a site with thousands of pages it is several times faster than the one that GoTail starts with, and it knows the forms of a word: `ships` also finds `ship`. Tell it the language of your texts:
+
+```go {file="main.go" at="above app, err := gotail.New"}
+	find, err := search.NewPostgresFTSBackend(db, "english")
+	if err != nil {
+		log.Fatal(err)
+	}
+```
+
+```go {file="main.go" at="below DB:"}
+		Search: find,
+```
+
+```go {file="main.go" at="below gotail.org"}
+	"gotail.org/core/search"
+```
+
+PostgreSQL knows about thirty languages, such as `french`, `german` and `spanish`. If yours is not among them, take `simple`: it suits all of them, but finds a word only as it is written.
 
 ## More than one server
 
