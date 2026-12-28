@@ -166,10 +166,10 @@ func storable(s string) string {
 // maxStoredName is the longest filename a stored path may carry.
 const maxStoredName = 255
 
-// saveNew stores data as dir/name, or under a random suffix when that name is taken. The
-// name stays taken until release, which the caller calls once a row names the file. trashed is
-// the entry of the trash bin that the file comes from, or 0.
-func (s *Store) saveNew(ctx context.Context, dir, name string, data []byte, trashed uint) (path string, release func(), err error) {
+// freeName returns dir/name, or that with a random suffix when the name is taken. It stays taken
+// until release, which the caller calls once a row names the file. trashed is the entry of the
+// trash bin that the file comes from, or 0.
+func (s *Store) freeName(ctx context.Context, db *gorm.DB, dir, name string, trashed uint) (path string, release func(), err error) {
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
 	for candidate := name; ; candidate = stem + "_" + strings.ToLower(rand.Text()[:7]) + ext {
@@ -181,9 +181,9 @@ func (s *Store) saveNew(ctx context.Context, dir, name string, data []byte, tras
 		if release == nil {
 			continue
 		}
-		taken, err := s.isNamed(ctx, dir, path)
+		taken, err := isNamed(db, dir, path)
 		if err == nil && !taken {
-			taken, err = s.isNamedInTrash(ctx, path, trashed)
+			taken, err = s.isNamedInTrash(db, path, trashed)
 		}
 		if err == nil && !taken {
 			taken, err = s.storage.Exists(ctx, path)
@@ -193,9 +193,17 @@ func (s *Store) saveNew(ctx context.Context, dir, name string, data []byte, tras
 			return "", nil, fmt.Errorf("media: checking for a name collision: %w", err)
 		}
 		if !taken {
-			break
+			return path, release, nil
 		}
 		release()
+	}
+}
+
+// saveNew stores data as a new file, whose path freeName finds.
+func (s *Store) saveNew(ctx context.Context, dir, name string, data []byte) (path string, release func(), err error) {
+	path, release, err = s.freeName(ctx, s.db.WithContext(ctx), dir, name, 0)
+	if err != nil {
+		return "", nil, err
 	}
 	if err := s.storage.Save(ctx, path, bytes.NewReader(data)); err != nil {
 		s.deleteFile(ctx, dir, path)
@@ -206,7 +214,7 @@ func (s *Store) saveNew(ctx context.Context, dir, name string, data []byte, tras
 }
 
 // isNamed reports whether a row names the file at path, which lies in dir.
-func (s *Store) isNamed(ctx context.Context, dir, path string) (bool, error) {
+func isNamed(db *gorm.DB, dir, path string) (bool, error) {
 	table := NewImage().TableName()
 	switch dir {
 	case documentsDir:
@@ -215,18 +223,18 @@ func (s *Store) isNamed(ctx context.Context, dir, path string) (bool, error) {
 		table = StoredRendition{}.TableName()
 	}
 	var n int64
-	err := s.db.WithContext(ctx).Table(table).Where("file = ?", path).Count(&n).Error
+	err := db.Table(table).Where("file = ?", path).Count(&n).Error
 	return n > 0, err
 }
 
 // isNamedInTrash reports whether the file at path is in the trash bin, in another entry than except.
 // It keeps its name there: browsers would show it at the address of a new one for a while.
-func (s *Store) isNamedInTrash(ctx context.Context, path string, except uint) (bool, error) {
+func (s *Store) isNamedInTrash(db *gorm.DB, path string, except uint) (bool, error) {
 	if !s.hasTrash {
 		return false, nil
 	}
 	var n int64
-	err := s.db.WithContext(ctx).Model(&trash.Entry{}).
+	err := db.Model(&trash.Entry{}).
 		Where("kind IN ? AND id <> ? AND data LIKE ?", []string{trash.Image, trash.Document}, except, `%"`+path+`"%`).
 		Count(&n).Error
 	return n > 0, err
@@ -239,7 +247,7 @@ func (s *Store) deleteFile(ctx context.Context, dir, path string) {
 	}
 	// The file goes even when the request that caused this is over.
 	ctx = context.WithoutCancel(ctx)
-	named, err := s.isNamed(ctx, dir, path)
+	named, err := isNamed(s.db.WithContext(ctx), dir, path)
 	if err == nil && !named {
 		err = s.storage.Delete(ctx, path)
 	}

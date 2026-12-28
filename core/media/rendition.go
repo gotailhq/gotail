@@ -198,7 +198,7 @@ func (o *original) copy(img *Image, spec string) (*newCopy, error) {
 
 func (s *Store) keepCopy(ctx context.Context, img *Image, spec string, c *newCopy) (*StoredRendition, error) {
 	kept := img.copyFor(spec)
-	path, release, err := s.saveNew(ctx, renditionsDir, renditionFilename(img, kept, c.format), c.data, 0)
+	path, release, err := s.saveNew(ctx, renditionsDir, renditionFilename(img, kept, c.format), c.data)
 	if err != nil {
 		return nil, err
 	}
@@ -221,6 +221,38 @@ func (s *Store) keepCopy(ctx context.Context, img *Image, spec string, c *newCop
 		return nil, fmt.Errorf("media: recording rendition: %w", err)
 	}
 	return &rd, nil
+}
+
+// deleteCopies deletes the copies of these images, or of all, if they are not in the library any more. It returns how many there
+// were. The files go first: after a crash only the rows tell where they are.
+func (s *Store) deleteCopies(ctx context.Context, images ...uint) (int64, error) {
+	db := s.db.WithContext(ctx)
+	inLibrary := db.Model(NewImage()).Select("1").Where("id = gotail_renditions.image_id")
+	which := db.Where("NOT EXISTS (?)", inLibrary)
+	if len(images) > 0 {
+		which = which.Where("image_id IN ?", images)
+	}
+	var copies, gone []StoredRendition
+	if err := which.Limit(1000).Find(&copies).Error; err != nil { // if there are more, the next FinishDeleting goes on
+		return 0, err
+	}
+	var failed []error
+	for _, c := range copies {
+		var others int64 // with the same file
+		err := db.Model(&StoredRendition{}).Where("file = ? AND EXISTS (?)", c.File, inLibrary).Count(&others).Error
+		if err == nil && others == 0 && strings.HasPrefix(c.File, renditionsDir+"/") { // anywhere else a file may be an original
+			err = s.storage.Delete(ctx, c.File)
+		}
+		if err != nil {
+			failed = append(failed, err)
+			continue
+		}
+		gone = append(gone, c)
+	}
+	if len(gone) > 0 {
+		failed = append(failed, db.Delete(&gone).Error)
+	}
+	return int64(len(gone)), errors.Join(failed...)
 }
 
 // Rendition is an image for a page, as the copy that filter describes unless that is empty.

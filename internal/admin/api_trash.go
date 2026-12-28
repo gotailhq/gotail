@@ -333,7 +333,7 @@ func (s *Server) restoreTrashedSnippet(ctx context.Context, reg *snippet.Registr
 // deleteSnippet puts the snippet into the trash. Of two deletions at once the second finds nothing.
 func (s *Server) deleteSnippet(ctx context.Context, reg *snippet.Registration, inst any) error {
 	e := trash.Entry{Kind: snippetContentType(reg.Proto.TableName()), ObjectID: reg.ID(inst), Title: snippetTitle(reg, inst)}
-	return trash.Discard(ctx, s.DB, inst, &e, s.hasTrash, func(*gorm.DB) error { return nil })
+	return trash.Discard(ctx, s.DB, inst, &e, s.hasTrash)
 }
 
 func (s *Server) apiTrashDelete(w http.ResponseWriter, r *http.Request) {
@@ -377,5 +377,5 @@ func (s *Server) apiTrashEmpty(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) emptyTrash(ctx context.Context, which func(q *gorm.DB) *gorm.DB) (int64, error) {
-	return trash.Empty(ctx, s.DB, s.Media.Storage().Delete, which)
+	return trash.Empty(ctx, s.DB, s.Media.DeleteTrashed, which)
 }

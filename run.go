@@ -110,9 +110,10 @@ func (a *App) setupLink(addr string) string {
 
 // StartJobs does until Close what nobody has to press a button for. It publishes pages at the
 // time that was set for them, and once a day it removes what is too old: entries of the audit
-// log, what is in the trash bin, revisions and sessions that have ended. It also looks for a
-// newer GoTail once a day, unless Config.DisableUpdateCheck is set. Run calls it; an app that
-// serves Handler itself must do so too, after Setup.
+// log, what is in the trash bin, revisions and sessions that have ended. At the start and once a
+// day it takes away what a crash has left online of deleted pictures and documents. It also looks
+// for a newer GoTail once a day, unless Config.DisableUpdateCheck is set. Run calls it; an app
+// that serves Handler itself must do so too, after Setup.
 func (a *App) StartJobs() {
 	ctx, stop := context.WithCancel(a.open)
 	a.cleanUp(ctx) // not in the goroutine: callers may rely on the first pass being done
@@ -123,6 +124,10 @@ func (a *App) StartJobs() {
 		jobs.Go(func() {
 			a.adminSrv.PublishDue(ctx) // what was due while the program was not running
 			repeat(ctx, 10*time.Second, a.adminSrv.PublishDue)
+		})
+		jobs.Go(func() {
+			a.finishDeleting(ctx) // nobody waits for it: it asks the storage for each file in the trash bin, and that may be far away
+			repeat(ctx, 24*time.Hour, a.finishDeleting)
 		})
 		jobs.Go(func() {
 			a.adminSrv.Updates.Run(ctx, func(err error) { a.logger.Info("gotail: looking for a newer version", "error", err) })
@@ -143,6 +148,16 @@ func (a *App) StartJobs() {
 		case <-time.After(30 * time.Second): // a signal hangs
 		}
 	})
+}
+
+func (a *App) finishDeleting(ctx context.Context) {
+	n, err := a.mediaStore.FinishDeleting(ctx)
+	if err != nil && ctx.Err() == nil {
+		a.logger.Error("gotail: removing files of deleted pictures and documents that are still online", "error", err)
+	}
+	if n > 0 {
+		a.logger.Info("gotail: removed files of deleted pictures and documents that were still online", "count", n)
+	}
 }
 
 // countRows lets SQLite know which index is worth it. PostgreSQL does that by itself.
@@ -191,7 +206,7 @@ func (a *App) cleanUp(ctx context.Context) {
 	}
 	if days := a.cfg.TrashRetentionDays; days >= 0 {
 		remove("what was in the trash bin for too long", func(ctx context.Context) (int64, error) {
-			return trash.Empty(ctx, a.db, a.mediaStore.Storage().Delete, func(q *gorm.DB) *gorm.DB {
+			return trash.Empty(ctx, a.db, a.mediaStore.DeleteTrashed, func(q *gorm.DB) *gorm.DB {
 				return q.Where("deleted_at < ?", time.Now().UTC().AddDate(0, 0, -days))
 			})
 		})

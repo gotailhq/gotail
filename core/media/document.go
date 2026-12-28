@@ -8,8 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"gorm.io/gorm"
-
 	"gotail.org/core/hooks"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/refusal"
@@ -73,7 +71,7 @@ func (s *Store) UploadDocument(ctx context.Context, info Document, r io.Reader) 
 	if !known {
 		mime = "application/octet-stream"
 	}
-	path, release, err := s.saveNew(ctx, documentsDir, firstSlug(withoutExt(filename), title)+ext, data, 0)
+	path, release, err := s.saveNew(ctx, documentsDir, firstSlug(withoutExt(filename), title)+ext, data)
 	if err != nil {
 		return nil, err
 	}
@@ -138,8 +136,8 @@ func (s *Store) DeleteDocument(ctx context.Context, id uint) error {
 	if err != nil {
 		return err
 	}
-	e := trash.Entry{Kind: trash.Document, ObjectID: id, Title: doc.Base().Title, File: doc.Base().File}
-	if err := s.discard(ctx, NewDocument(), documentsDir, e, func(*gorm.DB) error { return nil }); err != nil {
+	e := trash.Entry{Kind: trash.Document, ObjectID: id, Title: doc.Base().Title}
+	if err := s.discard(ctx, NewDocument(), e); err != nil {
 		return err
 	}
 	hooks.Fire(ctx, hooks.HookAfterDelete, doc)

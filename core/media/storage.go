@@ -16,7 +16,7 @@ import (
 type StorageBackend interface {
 	Save(ctx context.Context, path string, reader io.Reader) error
 	Get(ctx context.Context, path string) (io.ReadCloser, error)
-	Delete(ctx context.Context, path string) error
+	Delete(ctx context.Context, path string) error // a file that is not there is no error
 	URL(path string) string
 	Exists(ctx context.Context, path string) (bool, error)
 }

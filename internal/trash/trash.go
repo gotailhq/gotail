@@ -21,6 +21,9 @@ const (
 	Page     = "page"
 	Image    = "image"
 	Document = "document"
+
+	// Nobody sees this.
+	File = "file" // only the copy of a file, whose image or document is not deleted yet, or was restored
 )
 
 // Dir is where the files are in the storage. GoTail serves none of them.
@@ -69,12 +72,12 @@ func Put(ctx context.Context, tx *gorm.DB, e *Entry, hasTrash bool) error {
 		e.DeletedBy = session.UserID
 	}
 	e.DeletedAt = time.Now().UTC()
-	return tx.Create(e).Error
+	return tx.Save(e).Error // it may have been a File
 }
 
-// Discard deletes the row of model with the ID of e, which the trash keeps if there is one. also
-// deletes what belongs to it. Of two deletions at once the second finds nothing.
-func Discard(ctx context.Context, db *gorm.DB, model any, e *Entry, hasTrash bool, also func(tx *gorm.DB) error) error {
+// Discard deletes the row of model with the ID of e, which the trash keeps if there is one. Of two
+// deletions at once the second finds nothing.
+func Discard(ctx context.Context, db *gorm.DB, model any, e *Entry, hasTrash bool) error {
 	return rowlock.ByID(db.WithContext(ctx), model, e.ObjectID, func(tx *gorm.DB) error {
 		own := clause.Eq{Column: clause.PrimaryColumn, Value: e.ObjectID}
 		row, err := Read(tx.Model(model).Where(own))
@@ -92,10 +95,7 @@ func Discard(ctx context.Context, db *gorm.DB, model any, e *Entry, hasTrash boo
 		if hasTrash {
 			gone = gone.Unscoped() // a model may have a DeletedAt of its own
 		}
-		if err := gone.Delete(model).Error; err != nil {
-			return err
-		}
-		return also(tx)
+		return gone.Delete(model).Error
 	})
 }
 
@@ -119,10 +119,10 @@ func Find(db *gorm.DB, id uint) (*Entry, error) {
 
 // Empty deletes the entries that which selects for good, with their files and their history. It
 // returns how many there were.
-func Empty(ctx context.Context, db *gorm.DB, deleteFile func(ctx context.Context, path string) error, which func(q *gorm.DB) *gorm.DB) (n int64, err error) {
+func Empty(ctx context.Context, db *gorm.DB, deleteFile func(ctx context.Context, id uint) error, which func(q *gorm.DB) *gorm.DB) (n int64, err error) {
 	db = db.WithContext(ctx)
 	var ids []uint
-	if err := which(db.Model(&Entry{})).Order("id").Pluck("id", &ids).Error; err != nil {
+	if err := which(db.Model(&Entry{}).Where("kind <> ?", File)).Order("id").Pluck("id", &ids).Error; err != nil {
 		return 0, err
 	}
 	var failed []error
@@ -136,7 +136,7 @@ func Empty(ctx context.Context, db *gorm.DB, deleteFile func(ctx context.Context
 		}
 		// The file goes first: if that fails, the entry is still there for the next time.
 		if err == nil && e.File != "" {
-			err = deleteFile(ctx, e.File)
+			err = deleteFile(ctx, id)
 		}
 		if err == nil {
 			err = db.Transaction(func(tx *gorm.DB) error {

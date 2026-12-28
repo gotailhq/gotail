@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,6 +20,7 @@ import (
 
 	"gotail.org/core/hooks"
 	"gotail.org/core/media"
+	"gotail.org/internal/logs"
 	"gotail.org/internal/testutil"
 	"gotail.org/internal/trash"
 )
@@ -198,13 +202,17 @@ func TestSeveralPeopleAtTheSameImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	once := func(what string, do func() error) {
+	other := store // the claims of one program do on SQLite what rows do on PostgreSQL for several
+	if db.Dialector.Name() == "postgres" {
+		other = media.NewStore(db, store.Storage())
+	}
+	once := func(what string, do func(store *media.Store) error) {
 		t.Helper()
 		var done atomic.Int32
 		var wg sync.WaitGroup
-		for range 4 {
+		for _, by := range []*media.Store{store, other, store, other} {
 			wg.Go(func() {
-				if err := do(); err == nil {
+				if err := do(by); err == nil {
 					done.Add(1)
 				} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 					t.Errorf("%s: %v", what, err)
@@ -216,21 +224,131 @@ func TestSeveralPeopleAtTheSameImage(t *testing.T) {
 			t.Errorf("%s worked %d times", what, n)
 		}
 	}
+	over, isOver := context.WithCancel(ctx)
+	var starting sync.WaitGroup
+	defer starting.Wait()
+	defer isOver()
+	starting.Go(func() {
+		for over.Err() == nil {
+			if _, err := other.FinishDeleting(ctx); err != nil {
+				t.Errorf("another server starts: %v", err)
+			}
+		}
+	})
 	for range 5 {
-		once("deleting", func() error { return store.Delete(ctx, img.ID) })
+		once("deleting", func(store *media.Store) error { return store.Delete(ctx, img.ID) })
 		e := lastTrashed(t, db)
 		if there, err := store.Storage().Exists(ctx, e.File); !there || err != nil {
 			t.Fatalf("the trash has no file, %v", err)
 		}
-		once("restoring", func() error { return store.Restore(ctx, e.ID) })
+		once("restoring", func(store *media.Store) error { return store.Restore(ctx, e.ID) })
 		stored, err := store.GetImage(ctx, img.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if there, err := store.Storage().Exists(ctx, stored.File); !there || err != nil {
-			t.Fatalf("the image has no file, %v", err)
+		if there, err := store.Storage().Exists(ctx, stored.File); !there || err != nil || stored.File != img.File {
+			t.Fatalf("the image was at %s and is at %s, its file is there: %v, %v", img.File, stored.File, there, err)
 		}
 	}
+}
+
+// The code of a project may have made two rows for one file.
+func TestAFileOfTwoDocumentsStaysAndIsInTheTrashAsWell(t *testing.T) {
+	store, db, _ := newTrashStore(t, nil)
+	ctx := context.Background()
+	first, err := store.UploadDocument(ctx, media.Document{Title: "first", DownloadFilename: "a.txt"}, strings.NewReader("both"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := media.Document{Title: "second", File: first.File}
+	if err := store.SaveDocument(ctx, &second); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DeleteDocument(ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.FinishDeleting(ctx); err != nil || readStored(t, store.Storage(), second.File) != "both" {
+		t.Errorf("the other document has lost its file, %v", err)
+	}
+	if err := errors.Join(store.DeleteDocument(ctx, second.ID), store.Restore(ctx, lastTrashed(t, db).ID-1)); err != nil {
+		t.Fatal(err)
+	}
+	if restored, err := store.GetDocument(ctx, first.ID); err != nil || readStored(t, store.Storage(), restored.File) != "both" {
+		t.Errorf("the first document is %+v, %v", restored, err)
+	}
+}
+
+// failingStorage does not always answer, and sometimes only after it has done what it should.
+type failingStorage struct {
+	media.StorageBackend
+	fails func() error
+}
+
+func (s failingStorage) Save(ctx context.Context, path string, r io.Reader) error {
+	if err := s.fails(); err != nil {
+		return err
+	}
+	return errors.Join(s.StorageBackend.Save(ctx, path, r), s.fails())
+}
+
+func (s failingStorage) Delete(ctx context.Context, path string) error {
+	if err := s.fails(); err != nil {
+		return err
+	}
+	return errors.Join(s.StorageBackend.Delete(ctx, path), s.fails())
+}
+
+func (s failingStorage) Exists(ctx context.Context, path string) (bool, error) {
+	if err := s.fails(); err != nil {
+		return false, err
+	}
+	return s.StorageBackend.Exists(ctx, path)
+}
+
+func TestNoFileIsLostWhileTheStorageOrTheDatabaseFails(t *testing.T) {
+	logs.UseDefault(slog.New(slog.DiscardHandler))
+	defer logs.UseDefault(nil)
+	var isBad atomic.Bool
+	var db *gorm.DB
+	fails := func() error {
+		if !isBad.Load() || rand.IntN(12) > 0 {
+			return nil
+		}
+		if db.Dialector.Name() == "postgres" && rand.IntN(3) == 0 { // it ends all connections, and the storage works
+			db.Exec("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()")
+			return nil
+		}
+		return errors.New("the storage does not answer")
+	}
+	store, opened, dir := newTrashStore(t, func(b media.StorageBackend) media.StorageBackend { return failingStorage{b, fails} })
+	db = opened
+	ctx, picture := context.Background(), makeJPEG(t, 80, 40)
+	img, err := store.UploadImage(ctx, media.Image{Title: "Quay"}, bytes.NewReader(picture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	isBad.Store(true)
+	var people sync.WaitGroup
+	for range 5 {
+		people.Go(func() {
+			for range 50 {
+				_ = store.Delete(ctx, img.ID)
+				var e trash.Entry
+				if db.Where("kind = ?", trash.Image).Limit(1).Find(&e); e.ID != 0 {
+					_ = store.Restore(ctx, e.ID)
+				}
+				if rand.IntN(4) == 0 {
+					_, _ = store.FinishDeleting(ctx)
+				}
+			}
+		})
+	}
+	people.Wait()
+	isBad.Store(false)
+	for range 5 {
+		db.Exec("SELECT 1") // the first one on a connection that has ended fails
+	}
+	scene{t, "in the end", store, db, dir, img.ID}.isWhole(string(picture))
 }
 
 type fullStorage struct{ media.StorageBackend }
@@ -243,17 +361,76 @@ func (s fullStorage) Save(ctx context.Context, path string, r io.Reader) error {
 }
 
 func TestNothingIsDeletedThatTheTrashCannotTake(t *testing.T) {
-	store, _, _ := newTrashStore(t, func(b media.StorageBackend) media.StorageBackend { return fullStorage{b} })
+	whole := func(b media.StorageBackend) media.StorageBackend { return b }
+	full := func(b media.StorageBackend) media.StorageBackend { return fullStorage{b} }
+	for _, c := range []struct {
+		name, menus, want string // menus is what happens to the rows of the project
+		storage           func(media.StorageBackend) media.StorageBackend
+	}{
+		{"the storage is full", "SET NULL", "disk is full", full},
+		{"a menu needs it", "RESTRICT", "foreign key", whole},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			store, db, dir := newTrashStore(t, c.storage)
+			ctx := context.Background()
+			doc, err := store.UploadDocument(ctx, media.Document{Title: "a", DownloadFilename: "a.txt"}, strings.NewReader("a"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if db.Dialector.Name() == "sqlite" {
+				pool, _ := db.DB()
+				pool.SetMaxOpenConns(1) // the next line is for one connection
+				db.Exec("PRAGMA foreign_keys = ON")
+			}
+			for _, sql := range []string{"CREATE TABLE menus (document_id bigint REFERENCES gotail_documents (id) ON DELETE " + c.menus + ")", fmt.Sprintf("INSERT INTO menus VALUES (%d)", doc.ID)} {
+				if err := db.Exec(sql).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := store.DeleteDocument(ctx, doc.ID); err == nil || !strings.Contains(strings.ToLower(err.Error()), c.want) {
+				t.Errorf("the error is %v", err)
+			}
+			if stored, err := store.GetDocument(ctx, doc.ID); err != nil || readStored(t, store.Storage(), stored.File) != "a" {
+				t.Errorf("the document is %+v, %v", stored, err)
+			}
+			var menus, trashed int64
+			err = errors.Join(db.Table("menus").Where("document_id = ?", doc.ID).Count(&menus).Error, db.Model(&trash.Entry{}).Count(&trashed).Error)
+			if files := filesIn(t, dir); err != nil || menus != 1 || trashed != 0 || len(files) != 1 {
+				t.Errorf("%d menus have it, the trash has %d entries, and the files are %q, %v", menus, trashed, files, err)
+			}
+		})
+	}
+}
+
+func TestAFileStaysInTheTrashWhenItsRowCannotComeBack(t *testing.T) {
+	store, db, dir := newTrashStore(t, nil)
 	ctx := context.Background()
-	doc, err := store.UploadDocument(ctx, media.Document{Title: "a", DownloadFilename: "a.txt"}, strings.NewReader("a"))
-	if err != nil {
+	if err := db.Exec("CREATE UNIQUE INDEX one_title ON gotail_documents (title)").Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := store.DeleteDocument(ctx, doc.ID); err == nil || !strings.Contains(err.Error(), "disk is full") {
-		t.Errorf("the error is %v", err)
+	upload := func(name string) *media.Document {
+		t.Helper()
+		doc, err := store.UploadDocument(ctx, media.Document{Title: "Menu", DownloadFilename: name}, strings.NewReader(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return doc
 	}
-	if stored, err := store.GetDocument(ctx, doc.ID); err != nil || readStored(t, store.Storage(), stored.File) != "a" {
-		t.Errorf("the document is %+v, %v", stored, err)
+	if err := store.DeleteDocument(ctx, upload("old.txt").ID); err != nil {
+		t.Fatal(err)
+	}
+	e, now := lastTrashed(t, db), upload("new.txt")
+	if err := store.Restore(ctx, e.ID); err == nil {
+		t.Error("two documents have the same title")
+	}
+	if files := filesIn(t, dir); !slices.Equal(files, []string{"documents/new.txt", "trash/*.txt"}) {
+		t.Errorf("the files are %q", files)
+	}
+	if err := errors.Join(store.DeleteDocument(ctx, now.ID), store.Restore(ctx, e.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if doc, err := store.GetDocument(ctx, e.ObjectID); err != nil || doc.File != "documents/old.txt" || readStored(t, store.Storage(), doc.File) != "old.txt" {
+		t.Errorf("the document is %+v, %v", doc, err)
 	}
 }
 

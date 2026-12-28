@@ -8,8 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"gorm.io/gorm"
-
 	"gotail.org/core/hooks"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/trash"
@@ -56,7 +54,7 @@ func (s *Store) UploadImage(ctx context.Context, info Image, r io.Reader) (*Imag
 	if imageExts[strings.ToLower(filepath.Ext(name))] {
 		name = withoutExt(name)
 	}
-	path, release, err := s.saveNew(ctx, originalDir, firstSlug(name, withoutExt(filename))+formatExts[photo.format], data, 0)
+	path, release, err := s.saveNew(ctx, originalDir, firstSlug(name, withoutExt(filename))+formatExts[photo.format], data)
 	if err != nil {
 		return nil, err
 	}
@@ -156,19 +154,12 @@ func (s *Store) Delete(ctx context.Context, id uint) error {
 	if err != nil {
 		return err
 	}
-	var rds []StoredRendition
-	e := trash.Entry{Kind: trash.Image, ObjectID: id, Title: record.Base().Title, File: record.Base().File}
-	err = s.discard(ctx, NewImage(), originalDir, e, func(tx *gorm.DB) error {
-		if err := tx.Where("image_id = ?", id).Find(&rds).Error; err != nil {
-			return err
-		}
-		return tx.Delete(&StoredRendition{}, "image_id = ?", id).Error // they are made again when they are needed
-	})
-	if err != nil {
+	e := trash.Entry{Kind: trash.Image, ObjectID: id, Title: record.Base().Title}
+	if err := s.discard(ctx, NewImage(), e); err != nil {
 		return err
 	}
-	for _, rd := range rds {
-		s.deleteFile(ctx, renditionsDir, rd.File)
+	if _, err := s.deleteCopies(context.WithoutCancel(ctx), id); err != nil { // they are made again when they are needed
+		s.logf("removing the copies of image %d: %v", id, err)
 	}
 	hooks.Fire(ctx, hooks.HookAfterDelete, record)
 	return nil

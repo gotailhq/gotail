@@ -384,7 +384,7 @@ func TestTheTrashKnowsWhoDeleted(t *testing.T) {
 func TestEmptyingTakesFilesAndHistoryAlong(t *testing.T) {
 	db, ctx := newDB(t), context.Background()
 	revisions := versioning.NewStore(db)
-	for i, kind := range []string{trash.Image, "snippet:parcels", "snippet:authors", trash.Document} {
+	for i, kind := range []string{trash.Image, "snippet:parcels", "snippet:authors", trash.Document, trash.File} { // the last one is no thing
 		id := uint(i + 1)
 		if err := trash.Put(ctx, db, &trash.Entry{Kind: kind, ObjectID: id, Title: kind, File: "trash/" + kind, Data: []trash.Table{{Name: "parcels"}}}, true); err != nil {
 			t.Fatal(err)
@@ -394,11 +394,12 @@ func TestEmptyingTakesFilesAndHistoryAlong(t *testing.T) {
 		}
 	}
 	var deleted []string
-	remove := func(_ context.Context, path string) error {
-		if path == "trash/image" {
+	remove := func(_ context.Context, id uint) error {
+		e, err := trash.Find(db, id)
+		if err != nil || e.File == "trash/image" {
 			return errors.New("disk is stuck")
 		}
-		deleted = append(deleted, path)
+		deleted = append(deleted, e.File)
 		return nil
 	}
 	n, err := trash.Empty(ctx, db, remove, func(q *gorm.DB) *gorm.DB { return q.Where("kind <> ?", "snippet:authors") })
@@ -409,7 +410,7 @@ func TestEmptyingTakesFilesAndHistoryAlong(t *testing.T) {
 	if err := errors.Join(db.Model(&trash.Entry{}).Order("id").Pluck("kind", &left).Error, db.Model(&versioning.Revision{}).Order("id").Pluck("content_type", &histories).Error); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(left, []string{"image", "snippet:authors"}) || slices.Contains(histories, "snippet:parcels") || !slices.Contains(histories, "snippet:authors") {
+	if !slices.Equal(left, []string{"image", "snippet:authors", "file"}) || slices.Contains(histories, "snippet:parcels") || !slices.Contains(histories, "snippet:authors") {
 		t.Errorf("left are %q, and the histories of %q", left, histories)
 	}
 }

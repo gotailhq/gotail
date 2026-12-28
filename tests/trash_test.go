@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -25,6 +26,7 @@ import (
 	"gotail.org/core/search"
 	"gotail.org/core/snippet"
 	"gotail.org/internal/logs"
+	"gotail.org/internal/stored"
 	"gotail.org/internal/testutil"
 	"gotail.org/internal/trash"
 )
@@ -88,6 +90,70 @@ func TestNobodySeesAFileInTheTrash(t *testing.T) {
 	}
 }
 
+// farStorage lets the program wait until somebody unlocks it.
+type farStorage struct {
+	media.StorageBackend
+	sync.Mutex
+}
+
+func (s *farStorage) Exists(ctx context.Context, path string) (bool, error) {
+	s.Lock()
+	defer s.Unlock()
+	return s.StorageBackend.Exists(ctx, path)
+}
+
+// The program can end between two steps of deleting something. Then its files are still where visitors find them.
+func TestNobodySeesWhatACrashHasLeftOfTheThingsInTheTrash(t *testing.T) {
+	storage := &farStorage{StorageBackend: media.NewLocalBackend(t.TempDir())}
+	project := newProject(t, gotail.Config{Storage: storage}, map[string]string{"section.html": ``}, &section{})
+	library, ctx := project.Media(), t.Context()
+	doc, err := library.UploadDocument(ctx, media.Document{Title: "Menu", DownloadFilename: "menu.txt"}, strings.NewReader("Fish"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var picture bytes.Buffer
+	if err := png.Encode(&picture, image.NewGray(image.Rect(0, 0, 40, 40))); err != nil {
+		t.Fatal(err)
+	}
+	img, err := library.UploadImage(ctx, media.Image{Title: "Quay"}, &picture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	small, err := library.MakeRendition(ctx, img.ID, "width-20")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(library.DeleteDocument(ctx, doc.ID), library.Delete(ctx, img.ID)); err != nil {
+		t.Fatal(err)
+	}
+	err = errors.Join(library.Storage().Save(ctx, doc.File, strings.NewReader("Fish")),
+		library.Storage().Save(ctx, small.File, strings.NewReader("a picture")), project.DB().Create(small).Error)
+	if err != nil {
+		t.Fatal(err)
+	}
+	online := func(want bool) {
+		t.Helper()
+		for _, path := range []string{doc.URL(), library.FileURL(small.File)} {
+			if code, _ := project.visit(path); (code == http.StatusOK) != want {
+				t.Errorf("%s answers %d", path, code)
+			}
+		}
+	}
+	online(true)
+	storage.Lock()
+	unlock := time.AfterFunc(10*time.Second, storage.Unlock)
+	if project.StartJobs(); !unlock.Stop() {
+		t.Fatal("the program does not start before the storage has answered")
+	}
+	storage.Unlock()
+	for _, file := range []string{doc.File, small.File} { // Windows deletes no file that a visitor has open, so nobody comes yet
+		for there, end := true, time.Now().Add(10*time.Second); there && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			there, _ = storage.Exists(ctx, file)
+		}
+	}
+	online(false)
+}
+
 func TestTheTrashIsEmptiedWhenTheTimeIsOver(t *testing.T) {
 	for name, c := range map[string]struct {
 		cfg  gotail.Config
@@ -107,7 +173,8 @@ func TestTheTrashIsEmptiedWhenTheTimeIsOver(t *testing.T) {
 			defer app.Close()
 			storage := app.Media().Storage()
 			for title, days := range map[string]int{"a day": 1, "29 days": 29, "31 days": 31} {
-				e := trash.Entry{Kind: trash.Document, Title: title, File: "trash/" + title, DeletedAt: time.Now().UTC().AddDate(0, 0, -days)}
+				row := trash.Table{Columns: []string{"file"}, Rows: [][]stored.Value{{{Text: new("documents/" + title)}}}}
+				e := trash.Entry{Kind: trash.Document, Title: title, File: "trash/" + title, Data: []trash.Table{row}, DeletedAt: time.Now().UTC().AddDate(0, 0, -days)}
 				if err := errors.Join(app.DB().Create(&e).Error, storage.Save(t.Context(), e.File, strings.NewReader("x"))); err != nil {
 					t.Fatal(err)
 				}

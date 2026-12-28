@@ -46,7 +46,11 @@ func NewMemoryDB(t *testing.T) *gorm.DB {
 	if server := os.Getenv(postgresServer); server != "" {
 		return newPostgres(t, server, nil)
 	}
-	return open(t, ":memory:")
+	db := open(t, ":memory:")
+	if pool, err := db.DB(); err == nil {
+		pool.SetMaxOpenConns(1) // another connection would have a database of its own, an empty one
+	}
+	return db
 }
 
 func open(t *testing.T, dsn string) *gorm.DB {
