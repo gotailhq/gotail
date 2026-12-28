@@ -26,14 +26,51 @@ test("Ctrl+K opens the search from inside a list, and the arrows keep the chosen
   await page.keyboard.press("Control+k");
   const dialog = page.getByRole("dialog", { name: "Search" });
   await dialog.getByRole("searchbox").fill("Page");
-  await expect(dialog.getByRole("option").nth(9)).toBeVisible();
-  for (let i = 0; i < 9; i++) await page.keyboard.press("ArrowDown");
+  await expect(dialog.getByRole("option")).toHaveCount(5); // four pages, and the line that shows all of them
+  await expect(dialog.getByRole("status")).toHaveText("12 pages");
+  await page.keyboard.press("ArrowUp");
+  await expect(dialog.getByRole("option", { selected: true })).toHaveAccessibleName("Show all 12 pages");
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("option")).toHaveCount(13);
+  for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowDown");
   const chosen = dialog.getByRole("option", { selected: true });
   await expect(chosen).toBeInViewport({ ratio: 1 });
   // A screen reader hears of it, although the keyboard stays in the search box.
+  await expect(chosen).toHaveAccessibleName(/^Page \d+ \S.* Draft$/);
   await expect(dialog.getByRole("searchbox")).toBeFocused();
   await expect(dialog.getByRole("searchbox")).toHaveAttribute("aria-activedescendant", (await chosen.getAttribute("id"))!);
-  await expect(dialog.getByRole("status")).toHaveText("12 results");
+});
+
+test("Enter opens the best result, also when the list of the search appears below the mouse", async ({ page, cms }) => {
+  for (let i = 0; i < 4; i++) await cms.snippet("movies", { Name: `Night ferry ${i}` });
+  const best = await cms.snippet("movies", { Name: "Ferry" });
+  await page.goto("./");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.keyboard.press("Control+k");
+  const dialog = page.getByRole("dialog", { name: "Search" });
+  await dialog.getByRole("searchbox").fill("night");
+  const box = (await dialog.getByRole("option").nth(2).boundingBox())!;
+  await dialog.getByRole("searchbox").fill("");
+  await page.mouse.move(box.x + 50, box.y + 20); // nothing is there now
+  await dialog.getByRole("searchbox").fill("ferry");
+  await expect(dialog.getByRole("option", { name: /^Night ferry/ }).first()).toBeVisible();
+  await page.waitForTimeout(300); // a browser tells of the mouse a moment after the list has changed
+  await expect(dialog.getByRole("option", { selected: true })).toHaveAccessibleName(/^Ferry/);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`${best}$`));
+});
+
+test("the search begins with what was opened last", async ({ page, cms }) => {
+  const [path, image] = [await cms.page(), await cms.image("quay.png")];
+  for (const at of [image, path, "/pages"]) {
+    await page.goto(`.${at}`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  }
+  await page.keyboard.press("Control+k");
+  const opened = page.getByRole("listbox", { name: "Opened last" });
+  await expect(opened.getByRole("option")).toHaveText([new RegExp(await cms.field(path, "title")), /quay/]);
+  await page.keyboard.press("Enter"); // so that one is back there with two keys
+  await expect(page).toHaveURL(new RegExp(`${path}$`));
 });
 
 test("Ctrl+S saves the alt text that is being typed in the list of images", async ({ page, cms }) => {

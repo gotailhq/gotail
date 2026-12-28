@@ -32,9 +32,10 @@ func (s *Server) registerRoutes() {
 	s.apiOpen("POST", "/admin/api/logout", s.apiLogout)
 	s.api("GET", "/admin/api/dashboard", s.apiDashboard)
 
-	// No permission of its own: apiSearch leaves out what the account may not see.
+	// No permission of their own: they leave out what the account may not see.
 	if s.Search != nil {
 		s.api("GET", "/admin/api/search", s.apiSearch)
+		s.api("GET", "/admin/api/search/opened", s.apiOpened)
 	}
 
 	s.api("GET", "/admin/api/pages", s.apiPagesList, rbac.PermPageView)

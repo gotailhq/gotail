@@ -32,6 +32,16 @@ export function useLate(isOn: boolean, after: number) {
   return isLate;
 }
 
+// useMedia says whether the window fits a media query, also after somebody has turned a phone.
+export function useMedia(query: string): boolean {
+  const watch = (changed: () => void) => {
+    const media = matchMedia(query);
+    media.addEventListener("change", changed);
+    return () => media.removeEventListener("change", changed);
+  };
+  return useSyncExternalStore(watch, () => matchMedia(query).matches);
+}
+
 // afterPaint runs next once the browser has drawn what is changing now.
 export function afterPaint(next: () => void) {
   let isDone = false;

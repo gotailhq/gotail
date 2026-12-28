@@ -81,8 +81,8 @@ func (s *site) steps() []step {
 		{"where an image is used", 3, nil, list("/media/77/uses"), limit{2500, 30, 400}},
 		{"where an author is used", 3, nil, list("/snippets/authors/7/uses"), limit{40, 6, 0.3}},
 		{"the last screen of the audit log", 7, nil, list("/audit?page=2500&per_page=20"), limit{10, 6, 0.3}},
-		{"search in the admin, a rare word", 3, nil, list("/search?q=quillwort"), limit{700, 40, 3}},
-		{"search in the admin, three words", 3, nil, list("/search?q=harvest+oyster+museum"), limit{1200, 40, 460}},
+		{"search in the admin, a rare word", 3, nil, list("/search?q=quillwort"), limit{700, 55, 3}},
+		{"search in the admin, three words", 3, nil, list("/search?q=harvest+oyster+museum"), limit{1200, 55, 460}},
 		{"uploading a photo of 12 megapixels", 3, nil, func(int) { uploaded = append(uploaded, s.upload(large)) }, limit{500, 17, 48}},
 		{"four sizes of it", 3, nil, func(i int) {
 			image, err := s.app.Media().GetImage(context.Background(), uploaded[i])

@@ -214,34 +214,40 @@ export function MutedText({ children, className = "" }: { children: ReactNode; c
   );
 }
 
-// PageStatus says what visitors see and what comes next. More than two labels are too much for a list: whoever has set a
-// time has decided, so nobody has to review the page, and a review is about changes anyway.
-export function PageStatus({ live, changed, review, schedule }: { live: boolean; changed?: boolean; review?: string; schedule?: Schedule }) {
-  return (
-    <span className="inline-flex flex-wrap gap-1.5 whitespace-nowrap @min-[56rem]:flex-nowrap">
-      {live ? <Chip color="success" variant="soft">Published</Chip> : <Chip color="warning" variant="soft">Draft</Chip>}
-      {schedule ? (
-        <ScheduleChip isLive={live} {...schedule} />
-      ) : review === "waiting" ? (
-        <Chip color="accent" variant="soft">Waiting for review</Chip>
-      ) : review === "rejected" ? (
-        <Chip color="danger" variant="soft">Sent back</Chip>
-      ) : (
-        live && changed && <Chip color="warning" variant="soft">Unpublished changes</Chip>
-      )}
-    </span>
-  );
+type State = { live: boolean; changed?: boolean; review?: string; schedule?: Schedule };
+type Label = { text: string; color: "success" | "warning" | "accent" | "danger" };
+
+// nextOf says what comes next for a page. Whoever has set a time has decided, so nobody has to review the page, and a review
+// is about changes anyway.
+function nextOf({ live, changed, review, schedule }: State): Label | undefined {
+  if (schedule?.failure) return { text: notLive(schedule.at), color: "danger" };
+  if (schedule) return { text: `${live ? "Updates" : "Live"} ${relativeTime(schedule.at, true)}`, color: "accent" };
+  if (review === "waiting") return { text: "Waiting for review", color: "accent" };
+  if (review === "rejected") return { text: "Sent back", color: "danger" };
+  if (live && changed) return { text: "Unpublished changes", color: "warning" };
 }
 
-function ScheduleChip({ isLive, at, set_by, failure }: Schedule & { isLive: boolean }) {
-  const words = useClock(() => (failure ? notLive(at) : `${isLive ? "Updates" : "Live"} ${relativeTime(at, true)}`));
-  const details = failure || `${formatDateTime(at)}${set_by && `, set by ${set_by}`}`;
+const nowOf = ({ live }: State): Label => (live ? { text: "Published", color: "success" } : { text: "Draft", color: "warning" });
+
+// stateOf is what matters most about a page, where there is room for one label only.
+export const stateOf = (page: State) => nextOf(page) ?? nowOf(page);
+
+// PageStatus says what visitors see and what comes next. More than two labels are too much for a list.
+export function PageStatus(page: State) {
+  useClock(() => nextOf(page)?.text ?? ""); // "in 2 hours" does not stay true
+  const now = nowOf(page), next = nextOf(page), { at, set_by, failure } = page.schedule ?? {};
+  const details = failure || (at && `${formatDateTime(at)}${set_by && `, set by ${set_by}`}`);
   return (
-    <span className="inline-flex" title={details}>
-      <Chip color={failure ? "danger" : "accent"} variant="soft">
-        {words}
-        <span className="sr-only">, {details}</span>
-      </Chip>
+    <span className="inline-flex flex-wrap gap-1.5 whitespace-nowrap @min-[56rem]:flex-nowrap">
+      <Chip color={now.color} variant="soft">{now.text}</Chip>
+      {next && (
+        <span className="inline-flex" title={details}>
+          <Chip color={next.color} variant="soft">
+            {next.text}
+            {details && <span className="sr-only">, {details}</span>}
+          </Chip>
+        </span>
+      )}
     </span>
   );
 }

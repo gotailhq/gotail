@@ -28,6 +28,8 @@ type pageRow struct {
 	// Schedule is filled in by addSchedules.
 	Schedule *scheduleView `json:"schedule,omitempty"`
 	Changed  *lastChange   `json:"changed,omitempty"` // filled in by addChanges
+
+	site uint
 }
 
 // apiPagesList lists one level of the page tree: the children of parent_id, or the top
@@ -146,6 +148,7 @@ func (s *Server) rowOf(p *page.BasePage) pageRow {
 		HasUnpublishedChanges: p.HasUnpublishedChanges,
 		NumChild:              p.NumChild,
 		TakesPages:            len(page.ChildTypes(p.ContentType)) > 0,
+		site:                  p.Site().ID,
 	}
 }
 

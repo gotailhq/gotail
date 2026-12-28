@@ -149,11 +149,11 @@ func (e *testEnv) search(t *testing.T, q string) []string {
 	if w.Code != http.StatusOK {
 		t.Fatalf("search %q: %d %s", q, w.Code, w.Body.String())
 	}
-	rows, _ := out["results"].([]any)
-	titles := make([]string, 0, len(rows))
-	for _, r := range rows {
-		row, _ := r.(map[string]any)
-		titles = append(titles, strings.TrimSpace(toString(row["title"])))
+	titles := []string{}
+	for _, section := range out["sections"].([]any) {
+		for _, row := range section.(map[string]any)["results"].([]any) {
+			titles = append(titles, strings.TrimSpace(toString(row.(map[string]any)["title"])))
+		}
 	}
 	return titles
 }
