@@ -52,6 +52,7 @@ type Handler struct {
 	tags      sync.Map // name of an embedded static file -> its ETag
 	parts     sync.Map // path of a template that a block or snippet asked for
 	partsAt   atomic.Pointer[partsState]
+	fresh     chan address // see BeFirst
 }
 
 func New(o Options) *Handler {
@@ -59,7 +60,7 @@ func New(o Options) *Handler {
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
-	return &Handler{Options: o}
+	return &Handler{Options: o, fresh: make(chan address, 100)}
 }
 
 // Register mounts the public site on mux. Pages answer every path nothing else claims.

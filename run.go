@@ -125,6 +125,9 @@ func (a *App) StartJobs() {
 		a.finishDeleting(ctx) // the site does not wait for it: a storage somewhere else is asked for every deleted file
 		repeat(ctx, 24*time.Hour, a.finishDeleting)
 	})
+	if a.beFirst != nil {
+		jobs.Go(func() { a.beFirst(ctx) })
+	}
 	if a.adminSrv != nil {
 		a.adminSrv.JobsRunSince(time.Now())
 		jobs.Go(func() {

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"gotail.org"
 	"gotail.org/core/media"
@@ -58,4 +59,33 @@ func TestTheNextVisitorSeesTheNewCrop(t *testing.T) {
 		t.Errorf("after that the API has %s", cover)
 	}
 	sees(`crane.fill-20x20.at-70-10.png"`, ` style="--focal-point: 75% 25%"> at 75% 25% of 88% 25%`)
+}
+
+// The first visitor would wait for them otherwise.
+func TestThePicturesOfANewPageAreMadeBeforeAnybodyComes(t *testing.T) {
+	p := newProject(t, gotail.Config{}, map[string]string{
+		"gallery.html": `{{.Cover.HTML "fill-20x20"}}`,
+		"section.html": `{{range .Children}}{{.Cover.HTML "fill-10x10"}}{{end}}`,
+	}, &gallery{}, &section{})
+	var file bytes.Buffer
+	if err := png.Encode(&file, image.NewRGBA(image.Rect(0, 0, 80, 40))); err != nil {
+		t.Fatal(err)
+	}
+	picture, err := p.Media().UploadImage(t.Context(), media.Image{Title: "Crane", OriginalFilename: "crane.png"}, &file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.StartJobs()
+	defer p.Close()
+	news := p.publish(p.home, "news", &section{})
+	p.publish(news, "crane", &gallery{Cover: media.ImageRef(picture.ID)})
+	var made []string
+	for end := time.Now().Add(20 * time.Second); len(made) < 2 && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if err := p.DB().Model(&media.StoredRendition{}).Where("filter_spec LIKE 'fill-_0x_0'").Order("filter_spec").Pluck("filter_spec", &made).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if fmt.Sprint(made) != "[fill-10x10 fill-20x20]" {
+		t.Errorf("there are %v", made)
+	}
 }

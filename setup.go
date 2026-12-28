@@ -15,6 +15,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"gotail.org/core/hooks"
 	"gotail.org/core/page"
 	"gotail.org/core/rbac"
 	"gotail.org/core/setting"
@@ -295,6 +296,13 @@ func (a *App) mountPublicSite() {
 	if page.AnyPublicTemplate() {
 		h.Register(a.mux)
 		a.publicSite.Store(true)
+		a.beFirst = h.BeFirst
+		hooks.AfterPublish(func(_ context.Context, p *page.BasePage) error {
+			if a.open.Err() == nil {
+				h.Fresh(p)
+			}
+			return nil
+		})
 	} else {
 		h.RegisterAssets(a.mux)
 	}

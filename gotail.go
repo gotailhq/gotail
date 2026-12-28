@@ -62,6 +62,7 @@ type App struct {
 	stopJobs   func() // ends what StartJobs has started
 	setupDone  atomic.Bool
 	publicSite atomic.Bool
+	beFirst    func(ctx context.Context) // visits new pages, if there is a public site
 }
 
 var running atomic.Pointer[App]
