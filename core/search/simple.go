@@ -123,8 +123,8 @@ func (b *SimpleBackend) Clear(ctx context.Context) error {
 	return nil
 }
 
-// Search matches any term in the title or body, ignoring case; title hits score higher.
-// Fuzzy mode only matches the start of a word.
+// Search matches any term in the title or body, ignoring case. A title that is what somebody has typed, or begins with it,
+// comes first, and a hit in another title before one in a text. Fuzzy mode only matches the start of a word.
 func (b *SimpleBackend) Search(ctx context.Context, query string, opts SearchOptions) ([]SearchResult, error) {
 	queryTerms := lookup.Words(query)
 	if len(queryTerms) == 0 {
@@ -141,22 +141,31 @@ func (b *SimpleBackend) Search(ctx context.Context, query string, opts SearchOpt
 	}
 	var hits []hit
 	var ids []uint
+	typed, all := strings.Join(queryTerms, " "), float64(len(queryTerms))
 	err := b.allowed(ctx, opts).Order("id").Pluck("id", &ids).Error
 	rate := func(row ContentIndex) {
-		titleL := strings.ToLower(row.Title)
-		bodyL := strings.ToLower(row.BodyText)
+		title, titleL, bodyL := lookup.Words(row.Title), strings.ToLower(row.Title), strings.ToLower(row.BodyText)
 		score := 0.0
 		for _, term := range queryTerms {
 			if matchText(titleL, term, opts.Fuzzy) {
 				score += 3
 			}
+			if slices.Contains(title, term) {
+				score += 2
+			}
 			if matchText(bodyL, term, opts.Fuzzy) {
 				score++
 			}
 		}
-		if score > 0 {
-			hits = append(hits, hit{row.ID, score})
+		if score == 0 {
+			return
 		}
+		if name := strings.Join(title, " "); name == typed {
+			score += 4 * all
+		} else if strings.HasPrefix(name, typed) {
+			score += 2 * all
+		}
+		hits = append(hits, hit{row.ID, score})
 	}
 	// In portions, because nobody can save on SQLite while one of them is being read.
 	for some := range slices.Chunk(ids, 500) {

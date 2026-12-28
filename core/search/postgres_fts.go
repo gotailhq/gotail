@@ -61,11 +61,12 @@ func (b *PostgresFTSBackend) prepare(tx *gorm.DB) error {
 	return tx.Exec("CREATE INDEX ON gotail_content_index USING gin (" + b.column + ")").Error
 }
 
-// Search finds the objects with every word of query, best first. A word in a title counts
-// for more.
+// Search finds the objects with every word of query, best first. A title that is what somebody has typed, or begins with it,
+// comes first, and a word in another title counts for more than one in a text.
 func (b *PostgresFTSBackend) Search(ctx context.Context, query string, opts SearchOptions) ([]SearchResult, error) {
 	var words []string
-	for _, term := range lookup.Words(query) {
+	terms := lookup.Words(query)
+	for _, term := range terms {
 		word := "'" + strings.NewReplacer(`'`, `''`, `\`, `\\`, "<", " ", ">", " ").Replace(term) + "'" // no syntax in quotes
 		if opts.Fuzzy {
 			word += ":*"
@@ -76,8 +77,10 @@ func (b *PostgresFTSBackend) Search(ctx context.Context, query string, opts Sear
 		return nil, nil
 	}
 	tsquery := gorm.Expr("to_tsquery(?, ?)", b.language, strings.Join(words, " & "))
-	q := b.allowed(ctx, opts).Select("*, ts_rank("+b.column+", ?) AS score", tsquery).
-		Where(b.column+" @@ ?", tsquery)
+	begins, goesOn, all := lookup.Phrase(terms)
+	// The rank is below 1.
+	q := b.allowed(ctx, opts).Select("*, ts_rank("+b.column+", ?) + CASE WHEN title !~ ? THEN 0 WHEN title ~ ? THEN 3 WHEN title ~ ? THEN 2 ELSE 1 END AS score",
+		tsquery, begins, all, goesOn).Where(b.column+" @@ ?", tsquery)
 	if opts.Limit > 0 {
 		q = q.Limit(opts.Limit)
 	}

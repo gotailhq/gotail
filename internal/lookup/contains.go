@@ -12,17 +12,32 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// around is what may be beside a word without being a part of it.
+const around = `.,;:!?()[]{}"'“”„‚‘’«»‹›`
+
 // Words returns the first 20 different words of a search, in lower case and without the quotes and
 // commas around them. Each costs a query.
 func Words(text string) []string {
 	var words []string
 	for word := range strings.FieldsSeq(strings.ToLower(text)) {
-		word = cmp.Or(strings.Trim(word, `.,;:!?()[]{}"'“”„‚‘’«»‹›`), word)
+		word = cmp.Or(strings.Trim(word, around), word)
 		if len(words) < 20 && !slices.Contains(words, word) {
 			words = append(words, word)
 		}
 	}
 	return words
+}
+
+// Phrase returns patterns for PostgreSQL that find a text which begins with these words, one which goes on with another
+// word then, and one which has no more.
+func Phrase(words []string) (begins, goesOn, all string) {
+	gap := `[\s` + regexp.QuoteMeta(around) + `]`
+	var forms []string
+	for _, word := range words {
+		forms = append(forms, anyCase(word, regexp.QuoteMeta))
+	}
+	begins = "^" + gap + "*" + strings.Join(forms, gap+"+")
+	return begins, begins + "(" + gap + "|$)", begins + gap + "*$"
 }
 
 // Contains is true where one of the columns has text in it, in capitals or not.

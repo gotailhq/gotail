@@ -123,6 +123,52 @@ func TestTheBestPageOfALargeSiteComesFirst(t *testing.T) {
 	}
 }
 
+// People type the name of what they look for. The admin shows the kind of content with the best result first.
+func TestWhatIsCalledLikeTheTypedWordsComesFirst(t *testing.T) {
+	db := testutil.NewTestDB(t, &search.ContentIndex{})
+	for _, b := range backendsOf(t, db) {
+		var entries []search.Entry
+		for i, e := range []search.Entry{
+			{Title: "News from the harbour", Body: "Harbour, harbour, harbour. Nobody sails in winter."},
+			{Title: "Adapting to winter", Body: "Ada adapts, and Adam too."},
+			{Title: "Harbours of the north", Body: "Every harbour has a lighthouse."},
+			{Title: "«Harbour life», in pictures", Body: "The harbour in winter."},
+			{Title: "Harbour", Body: "Boats."},
+			{Title: "Portrait of Ada", Body: "Ada at her desk."},
+			{Title: "Ada Marsh"},
+			{Title: "ПРИВІТ, світе"},
+			{Title: "Знову привіт", Body: "Привіт, привіт."},
+		} {
+			e.Type, e.ID = "blog.BlogPage", uint(i+1)
+			entries = append(entries, e)
+		}
+		if err := b.Index(t.Context(), entries...); err != nil {
+			t.Fatal(err)
+		}
+		for query, want := range map[string][]string{
+			"harbour":      {"Harbour", "«Harbour life», in pictures"},
+			"harb":         {"Harbours of the north", "«Harbour life», in pictures", "Harbour"},
+			"harbour life": {"«Harbour life», in pictures"},
+			"“harbour” li": {"«Harbour life», in pictures"},
+			"ada":          {"Ada Marsh"},
+			"привіт":       {"ПРИВІТ, світе", "Знову привіт"},
+		} {
+			found, err := b.Search(t.Context(), query, search.SearchOptions{Limit: len(want), Fuzzy: true})
+			var got []string
+			for _, r := range found {
+				got = append(got, r.Title)
+			}
+			if query == "harb" { // which of them comes first does not matter
+				slices.Sort(got)
+				slices.Sort(want)
+			}
+			if err != nil || !slices.Equal(got, want) {
+				t.Errorf("%T: %s finds %q, %v, want %q", b, query, got, err, want)
+			}
+		}
+	}
+}
+
 func TestDraftsDoNotPushLivePagesOut(t *testing.T) {
 	b := setup(t)
 	err := b.Index(context.Background(),
