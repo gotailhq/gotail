@@ -28,6 +28,7 @@ import (
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield/blocks"
 	"gotail.org/internal/admin"
+	"gotail.org/internal/cleancommit"
 	"gotail.org/internal/formfield"
 	"gotail.org/internal/logs"
 	"gotail.org/internal/migrate"
@@ -108,6 +109,7 @@ func New(cfg Config) (*App, error) {
 	if cfg.DB, err = cfg.database(); err != nil {
 		return nil, fmt.Errorf("gotail: opening database: %w", err)
 	}
+	cleancommit.Use(cfg.DB)
 	if err := errors.Join(page.ReadTypes(cfg.DB), together.Use(cfg.DB, tables.Of)); err != nil {
 		return nil, fmt.Errorf("gotail: %w", err)
 	}
