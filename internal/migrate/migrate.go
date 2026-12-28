@@ -129,7 +129,13 @@ func tables(db *gorm.DB, models []any) (changed map[string][]Day, err error) {
 		}
 		schemas = append(schemas, stmt.Schema)
 	}
-	if err := db.AutoMigrate(models...); err != nil {
+	// In a transaction of its own, or PostgreSQL would answer nothing more after a refusal.
+	if err := db.Transaction(func(tx *gorm.DB) error { return tx.AutoMigrate(models...) }); err != nil {
+		for _, s := range schemas {
+			if broken := brokenRule(db, s); broken != "" {
+				return nil, fmt.Errorf("%w: %s", err, broken)
+			}
+		}
 		return nil, whatToDo(err, schemas[0].Table)
 	}
 	for _, makeText := range wereJSON {
@@ -167,6 +173,53 @@ func whatToDo(err error, table string) error {
 		return fmt.Errorf("%w: a column of %q has another type now, and nothing in it can fit: %s", err, table, newColumn)
 	}
 	return err
+}
+
+// brokenRule finds the rows that a table with new rules does not allow: some with a value twice, or without one.
+func brokenRule(db *gorm.DB, s *schema.Schema) string {
+	db = db.Session(&gorm.Session{Logger: logger.Discard})
+	from := " FROM " + db.Statement.Quote(s.Table)
+	var unique [][]string
+	for _, f := range s.Fields {
+		if f.Unique {
+			unique = append(unique, []string{f.DBName})
+		}
+		if f.DBName == "" || !f.NotNull || f.HasDefaultValue || f.PrimaryKey || db.Migrator().HasColumn(s.Table, f.DBName) {
+			continue
+		}
+		var rows []int
+		if db.Raw("SELECT 1" + from + " LIMIT 1").Scan(&rows); len(rows) > 0 {
+			return fmt.Sprintf(`the column %q of %q is new and may not be empty, but there are rows without it: give it a default, such as gorm:"not null;default:''"`, f.DBName, s.Table)
+		}
+	}
+	for _, index := range s.ParseIndexes() {
+		if index.Class == "UNIQUE" && index.Where == "" {
+			var columns []string
+			for _, f := range index.Fields {
+				columns = append(columns, f.DBName)
+			}
+			unique = append(unique, columns)
+		}
+	}
+	for _, columns := range unique {
+		quoted := make([]string, len(columns))
+		for i, column := range columns {
+			quoted[i] = db.Statement.Quote(column)
+		}
+		var twice []map[string]any
+		db.Raw("SELECT " + strings.Join(quoted, ", ") + from + " WHERE " + strings.Join(quoted, " IS NOT NULL AND ") + " IS NOT NULL" +
+			" GROUP BY " + strings.Join(quoted, ", ") + " HAVING COUNT(*) > 1 LIMIT 1").Find(&twice)
+		if len(twice) == 0 {
+			continue
+		}
+		values := make([]string, len(columns))
+		for i, column := range columns {
+			values[i] = fmt.Sprintf("%.60q", fmt.Sprint(twice[0][column]))
+		}
+		return fmt.Sprintf("%q has %s more than once in %s, and that has to be unique now: change those rows first, with SQL or with the program from before",
+			s.Table, strings.Join(values, ", "), strings.Join(columns, ", "))
+	}
+	return ""
 }
 
 // checkValues refuses a new type for a column of an SQLite database when a value in it does not

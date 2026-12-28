@@ -389,6 +389,64 @@ func TestATypeThatNeverFitsSaysWhatToDo(t *testing.T) {
 	}
 }
 
+type (
+	berth struct {
+		ID         uint
+		Name, Quay string
+	}
+	berthWithOwnName struct {
+		Name string `gorm:"uniqueIndex"`
+	}
+	berthWithAUniqueName struct {
+		Name string `gorm:"unique"`
+	}
+	berthWithAPlace struct {
+		Name string `gorm:"uniqueIndex:place"`
+		Quay string `gorm:"uniqueIndex:place"`
+	}
+	berthWithADepth struct {
+		Depth int `gorm:"not null"`
+	}
+	berthWithADefaultDepth struct {
+		Depth int `gorm:"not null;default:4"`
+	}
+)
+
+func TestRowsThatANewRuleDoesNotAllowAreNamed(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	start := func(model any) error { return migrate.Tables(db.Table("berths"), model) }
+	if err := start(&berth{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := start(&berthWithAPlace{}); err != nil {
+		t.Errorf("a table without rows: %v", err)
+	}
+	if err := db.Exec("DROP INDEX place").Error; err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := db.Exec("INSERT INTO berths (name, quay) VALUES ('A1', 'North')").Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		model any
+		says  string
+	}{
+		{&berthWithOwnName{}, `"berths" has "A1" more than once in name, and that has to be unique now: `},
+		{&berthWithAUniqueName{}, `"berths" has "A1" more than once in name, and that has to be unique now: `},
+		{&berthWithAPlace{}, `"berths" has "A1", "North" more than once in name, quay, and that has to be unique now: `},
+		{&berthWithADepth{}, `the column "depth" of "berths" is new and may not be empty, but there are rows without it: give it a default`},
+	} {
+		if err := start(tc.model); err == nil || !strings.Contains(err.Error(), tc.says) {
+			t.Errorf("%T: %v", tc.model, err)
+		}
+	}
+	if err := start(&berthWithADefaultDepth{}); err != nil {
+		t.Errorf("with a default: %v", err)
+	}
+}
+
 // What stands behind a type is no new type, or each start would read the column.
 func TestAColumnWithARuleOfItsOwn(t *testing.T) {
 	db := testutil.NewTestDB(t)
