@@ -162,10 +162,23 @@ func (s *Server) revisionOf(ctx context.Context, h history, id uint) (*versionin
 	return rev, err
 }
 
-// contentOf decodes a revision, with its blocks as the form would show them: a text from before its field
-// was a list of blocks is the first block, and a type that embeds Schema may bring older blocks up to date.
-func (h history) contentOf(rev *versioning.Revision) (map[string]any, error) {
+// contentOf decodes a revision, by the names that its fields have now, and with its blocks as the form would show them: a text
+// from before its field was a list of blocks is the first block, and a type that embeds Schema may bring older blocks up to date.
+func (s *Server) contentOf(h history, rev *versioning.Revision) (map[string]any, error) {
 	content, err := rev.Content()
+	columns := columnsOf(s.DB, h.model)
+	for was := range maps.Clone(content) {
+		if _, isName := columns[was]; isName {
+			continue
+		}
+		for name, column := range columns {
+			if _, has := content[name]; !has && rev.ColumnOf(was, s.DB.NamingStrategy) == column {
+				content[name] = content[was]
+				delete(content, was)
+				break
+			}
+		}
+	}
 	for _, f := range formfield.Of(reflect.TypeOf(h.model).Elem()) {
 		name := formfield.Name(f)
 		stored, ok := content[name]
@@ -239,7 +252,7 @@ func (s *Server) apiRevisionDiff(of historyOf) http.HandlerFunc {
 			if err != nil {
 				return nil, err
 			}
-			if content, err = h.contentOf(rev); restores {
+			if content, err = s.contentOf(h, rev); restores {
 				h.dropUnfit(content)
 			}
 			return content, err
@@ -276,7 +289,7 @@ func (s *Server) apiRevisionRestore(of historyOf) http.HandlerFunc {
 			s.loadError(w, r, err, "version")
 			return
 		}
-		content, err := h.contentOf(rev)
+		content, err := s.contentOf(h, rev)
 		if err != nil {
 			s.fail(w, r, "reading a version", err)
 			return

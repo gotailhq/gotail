@@ -3,6 +3,7 @@
 package versioning
 
 import (
+	"cmp"
 	"context"
 	"database/sql/driver"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/schema"
 
 	"gotail.org/internal/lookup"
 )
@@ -52,6 +54,18 @@ type Revision struct {
 	CreatedBy   uint      `gorm:"not null"`
 	CreatedAt   time.Time `gorm:"index;not null;index:idx_gotail_revisions_object,priority:3,sort:desc"`
 	Status      string    // draft | published | published + draft | unpublished
+	// Columns has the column of each field that Data calls something else, such as {"content": "body"}. A field that gets
+	// another name later finds its old content by it.
+	Columns Snapshot `gorm:"type:jsonb"`
+}
+
+// ColumnOf returns the column of the field that Data has under this name. naming is how the database calls the others.
+func (r Revision) ColumnOf(name string, naming schema.Namer) string {
+	var columns map[string]string
+	if len(r.Columns) > 0 {
+		_ = json.Unmarshal(r.Columns, &columns)
+	}
+	return cmp.Or(columns[name], naming.ColumnName("", name))
 }
 
 // TableName pins the table name.

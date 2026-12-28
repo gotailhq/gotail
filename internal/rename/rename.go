@@ -100,9 +100,14 @@ func inVersions(db *gorm.DB, contentType string, fields []migrate.Rename) error 
 	if err := db.Model(&versioning.Revision{}).Where("content_type = ?", contentType).Order("id").Pluck("id", &all).Error; err != nil {
 		return err
 	}
+	// A version that was made before GoTail noted the columns has the names of those after it.
+	var later versioning.Revision
+	if err := db.Select("columns").Where("content_type = ? AND columns IS NOT NULL", contentType).Order("id").Limit(1).Find(&later).Error; err != nil {
+		return err
+	}
 	for some := range slices.Chunk(all, 300) {
 		var versions []versioning.Revision
-		if err := db.Select("id", "data").Find(&versions, some).Error; err != nil {
+		if err := db.Select("id", "data", "columns").Find(&versions, some).Error; err != nil {
 			return err
 		}
 		var ids []uint
@@ -113,11 +118,14 @@ func inVersions(db *gorm.DB, contentType string, fields []migrate.Rename) error 
 			if json.Unmarshal(v.Data, &values) != nil {
 				continue
 			}
+			if len(v.Columns) == 0 {
+				v.Columns = later.Columns
+			}
 			isChanged := false
 			for _, f := range fields {
 				was := "" // it may have been the name in Go, such as SubTitle for sub_title
 				for key := range values {
-					if key != f.Form && f.Before == db.NamingStrategy.ColumnName("", key) {
+					if column := v.ColumnOf(key, db.NamingStrategy); key != f.Form && (column == f.Before || column == f.Was) {
 						was = key
 					}
 				}

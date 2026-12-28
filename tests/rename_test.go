@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"log/slog"
@@ -69,6 +70,25 @@ type (
 	criticNow struct {
 		Critic
 		About string `json:"about" gotail:"was=bio"`
+	}
+)
+
+// In these the names for JSON are others than those of the columns.
+type (
+	letterBefore struct {
+		Report
+		Body string `json:"content"`
+		Lead string `json:"lead"`
+	}
+	letterNow struct {
+		Report
+		Text string `json:"text" gotail:"was=body"`
+		Lead string `json:"intro"` // which is still the same column
+	}
+	letterLater struct {
+		Report
+		Words string `json:"message" gotail:"was=text"`
+		Lead  string `json:"beginning"`
 	}
 )
 
@@ -202,6 +222,64 @@ func TestARenamedFieldKeepsItsContent(t *testing.T) {
 	var again reportAgain
 	if err := db.First(&again, fog.ID).Error; err != nil || again.Summary != "Fog" {
 		t.Errorf("the old name has %q, %v", again.Summary, err)
+	}
+}
+
+func TestOldVersionsKnowTheirFieldsByTheirColumns(t *testing.T) {
+	t.Chdir(t.TempDir())
+	db := testutil.NewTestDB(t)
+	cookie := ""
+	project := func(p page.PageInterface) *testEnv {
+		app := start(t, db, p)
+		if cookie == "" {
+			if _, err := app.CreateSuperuser("admin@test.dev", "pw-admin", "Admin", "User"); err != nil {
+				t.Fatal(err)
+			}
+			cookie = signIn(t, app, "admin@test.dev", "pw-admin")
+		}
+		return &testEnv{app: app, cookie: cookie}
+	}
+	valuesOf := func(answer map[string]any) map[string]string {
+		values := map[string]string{}
+		for _, f := range answer["fields"].([]any) {
+			field := f.(map[string]any)
+			values[field["name"].(string)], _ = field["value"].(string)
+		}
+		return values
+	}
+	e := project(&letterBefore{})
+	id := fmt.Sprint(e.must(t, "POST", "pages", `{"parent":"2","content_type":"news.Report","title":"Fog","slug":"fog"}`)["id"])
+	for _, n := range []string{"first", "second", "third"} {
+		form := valuesOf(e.must(t, "GET", "pages/"+id, ""))
+		form["content"], form["lead"] = n+" body", n+" lead"
+		body, _ := json.Marshal(form)
+		e.must(t, "PUT", "pages/"+id, string(body))
+	}
+	var versions []versioning.Revision
+	if err := db.Order("id").Find(&versions, "content_type = ?", "news.Report").Error; err != nil || len(versions) < 4 {
+		t.Fatal(len(versions), err)
+	}
+	first, second := versions[len(versions)-3], versions[len(versions)-2]
+	if string(first.Columns) == "" { // PostgreSQL adds a space
+		t.Error("a version does not have the column of content")
+	}
+	// One from before there were such columns.
+	if err := db.Model(&first).UpdateColumn("columns", nil).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	for _, step := range []struct {
+		project    page.PageInterface
+		body, lead string
+	}{{&letterNow{}, "text", "intro"}, {&letterLater{}, "message", "beginning"}} {
+		e = project(step.project)
+		for want, version := range map[string]versioning.Revision{"first": first, "second": second} {
+			e.must(t, "POST", fmt.Sprintf("pages/%s/revisions/%d/restore", id, version.ID), "")
+			form := valuesOf(e.must(t, "GET", "pages/"+id, ""))
+			if form[step.body] != want+" body" || form[step.lead] != want+" lead" {
+				t.Errorf("%T: the %s version has %q and %q", step.project, want, form[step.body], form[step.lead])
+			}
+		}
 	}
 }
 

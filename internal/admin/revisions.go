@@ -15,6 +15,7 @@ import (
 	"gotail.org/core/page"
 	"gotail.org/core/snippet"
 	"gotail.org/core/versioning"
+	"gotail.org/internal/formfield"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/samejson"
 	"gotail.org/internal/sectionctx"
@@ -64,13 +65,44 @@ func snippetContentType(table string) string { return "snippet:" + table }
 
 // recordRevision adds a revision by the signed-in account and applies the revision limit. It is a part of
 // the transaction that changes the object, or a program that ends in between would leave a gap in the history.
-func (s *Server) recordRevision(ctx context.Context, tx *gorm.DB, contentType string, id uint, data map[string]any, comment, status string) (*versioning.Revision, error) {
+func (s *Server) recordRevision(ctx context.Context, tx *gorm.DB, contentType string, id uint, model any, data map[string]any, comment, status string) (*versioning.Revision, error) {
 	revisions := versioning.NewStore(tx)
 	rev, err := revisions.CreateRevision(ctx, contentType, id, data, accountID(ctx), comment, status)
+	if err == nil {
+		err = nameColumns(tx, rev, model, data)
+	}
 	if err == nil {
 		_, err = revisions.PruneObject(ctx, contentType, id, s.RevisionMax)
 	}
 	return rev, err
+}
+
+// nameColumns notes the columns of the fields in data whose name leads to another one.
+func nameColumns(tx *gorm.DB, rev *versioning.Revision, model any, data map[string]any) error {
+	others := map[string]string{}
+	for name, column := range columnsOf(tx, model) {
+		if _, has := data[name]; has && rev.ColumnOf(name, tx.NamingStrategy) != column {
+			others[name] = column
+		}
+	}
+	if len(others) == 0 {
+		return nil
+	}
+	raw, _ := json.Marshal(others)
+	return tx.Model(rev).UpdateColumn("columns", versioning.Snapshot(raw)).Error
+}
+
+// columnsOf returns the columns of a model by the names that its fields have in a form.
+func columnsOf(db *gorm.DB, model any) map[string]string {
+	stmt, columns := &gorm.Statement{DB: db}, map[string]string{}
+	if stmt.Parse(model) == nil {
+		for _, f := range stmt.Schema.Fields {
+			if f.DBName != "" {
+				columns[formfield.Name(f.StructField)] = f.DBName
+			}
+		}
+	}
+	return columns
 }
 
 // recording returns the page store for a change that goes into the history of the page, as comment.
@@ -83,7 +115,7 @@ func (s *Server) recordPageRevision(ctx context.Context, tx *gorm.DB, p page.Pag
 	if comment == "Unpublished" {
 		status = "unpublished"
 	}
-	rev, err := s.recordRevision(ctx, tx, base.ContentType, base.ID, contentSnapshot(pageFormFields(p)), comment, status)
+	rev, err := s.recordRevision(ctx, tx, base.ContentType, base.ID, p, contentSnapshot(pageFormFields(p)), comment, status)
 	if err != nil {
 		return err
 	}
@@ -152,7 +184,7 @@ func (s *Server) recordSnippetRevision(ctx context.Context, tx *gorm.DB, reg *sn
 	contentType, data := snippetContentType(reg.Proto.TableName()), contentSnapshot(snippetFormFields(reg, stored))
 	latest, err := latestWith(ctx, tx, contentType, id, data)
 	if err == nil && latest == nil {
-		_, err = s.recordRevision(ctx, tx, contentType, id, data, comment, "published")
+		_, err = s.recordRevision(ctx, tx, contentType, id, stored, data, comment, "published")
 	}
 	return err
 }

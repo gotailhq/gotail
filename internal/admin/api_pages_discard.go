@@ -19,7 +19,7 @@ func (s *Server) apiPageDiscard(w http.ResponseWriter, r *http.Request) {
 		base := p.GetBasePage()
 		known, err := latestWith(ctx, tx, base.ContentType, base.ID, draft)
 		if err == nil && known == nil { // it is by code, which writes no history
-			_, err = s.recordRevision(ctx, tx, base.ContentType, base.ID, draft, "Draft saved", "published + draft")
+			_, err = s.recordRevision(ctx, tx, base.ContentType, base.ID, p, draft, "Draft saved", "published + draft")
 		}
 		if err != nil {
 			return err
