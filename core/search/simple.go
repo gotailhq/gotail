@@ -132,17 +132,14 @@ func (b *SimpleBackend) Search(ctx context.Context, query string, opts SearchOpt
 	for _, term := range queryTerms {
 		found = found.Or(lookup.Contains(term, "title", "body_text"))
 	}
-	var rows []ContentIndex
-	if err := b.allowed(ctx, opts).Where(found).Find(&rows).Error; err != nil {
-		return nil, fmt.Errorf("search: querying index: %w", err)
-	}
-
-	type scored struct {
-		row   ContentIndex
+	type hit struct {
+		id    uint
 		score float64
 	}
-	var hits []scored
-	for _, row := range rows {
+	var hits []hit
+	var ids []uint
+	err := b.allowed(ctx, opts).Order("id").Pluck("id", &ids).Error
+	rate := func(row ContentIndex) {
 		titleL := strings.ToLower(row.Title)
 		bodyL := strings.ToLower(row.BodyText)
 		score := 0.0
@@ -155,22 +152,62 @@ func (b *SimpleBackend) Search(ctx context.Context, query string, opts SearchOpt
 			}
 		}
 		if score > 0 {
-			hits = append(hits, scored{row, score})
+			hits = append(hits, hit{row.ID, score})
 		}
 	}
-	slices.SortFunc(hits, func(a, b scored) int {
-		return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(a.row.ID, b.row.ID))
+	// In portions, because nobody can save on SQLite while one of them is being read.
+	for some := range slices.Chunk(ids, 500) {
+		if err == nil {
+			err = each(b.allowed(ctx, opts).Where(found).Where("id BETWEEN ? AND ?", some[0], some[len(some)-1]).Select("id", "title", "body_text"), rate)
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("search: querying index: %w", err)
+	}
+	slices.SortFunc(hits, func(a, b hit) int {
+		return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(a.id, b.id))
 	})
 	hits = hits[min(max(opts.Offset, 0), len(hits)):]
 	if opts.Limit > 0 {
 		hits = hits[:min(opts.Limit, len(hits))]
 	}
 
+	shown := make(map[uint]SearchResult, len(hits))
+	for some := range slices.Chunk(hits, 1000) { // a statement holds a limited number of values
+		ids := make([]uint, len(some))
+		for i, h := range some {
+			ids[i] = h.id
+		}
+		err := each(b.conn(ctx).Model(&ContentIndex{}).Where("id IN ?", ids), func(row ContentIndex) { shown[row.ID] = row.result(query, 0) })
+		if err != nil {
+			return nil, fmt.Errorf("search: reading the results: %w", err)
+		}
+	}
 	out := make([]SearchResult, 0, len(hits))
 	for _, h := range hits {
-		out = append(out, h.row.result(query, h.score))
+		if result, ok := shown[h.id]; ok { // or somebody has removed it since
+			result.Score = h.score
+			out = append(out, result)
+		}
 	}
 	return out, nil
+}
+
+// each passes on one row after the other: the texts of all that match may be more than a small server has memory for.
+func each[T any](q *gorm.DB, do func(row T)) error {
+	rows, err := q.Rows()
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var row T
+		if err := q.ScanRows(rows, &row); err != nil {
+			return err
+		}
+		do(row)
+	}
+	return rows.Err()
 }
 
 // matchText reports whether text contains term; in fuzzy mode, at the start of a word, also of one in quotes or

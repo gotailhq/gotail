@@ -1,8 +1,12 @@
 package search_test
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"runtime"
+	"runtime/debug"
+	"runtime/metrics"
 	"slices"
 	"strings"
 	"testing"
@@ -19,6 +23,20 @@ func setup(t *testing.T) *search.SimpleBackend {
 	t.Helper()
 	db := testutil.NewTestDB(t, &search.ContentIndex{})
 	return search.NewSimpleBackend(db)
+}
+
+// backendsOf returns those of GoTail that work with db.
+func backendsOf(t *testing.T, db *gorm.DB) []search.SearchBackend {
+	t.Helper()
+	backends := []search.SearchBackend{search.NewSimpleBackend(db)}
+	if db.Name() == "postgres" {
+		b, err := search.NewPostgresFTSBackend(db, "simple")
+		if err != nil {
+			t.Fatal(err)
+		}
+		backends = append(backends, b)
+	}
+	return backends
 }
 
 func TestSimpleSearch(t *testing.T) {
@@ -204,14 +222,85 @@ func TestSearchReadsOnlyTheRowsThatMatch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var read int64
-	if err := db.Callback().Query().After("gorm:query").Register("count", func(tx *gorm.DB) { read = tx.RowsAffected }); err != nil {
+	var read int
+	count := func(tx *gorm.DB) {
+		if read > 0 {
+			return // the results are read again by their IDs
+		}
+		sql := "SELECT COUNT(*) FROM (" + tx.Statement.SQL.String() + ") AS found"
+		if err := tx.Statement.ConnPool.QueryRowContext(ctx, sql, tx.Statement.Vars...).Scan(&read); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := db.Callback().Row().After("gorm:row").Register("count", count); err != nil {
 		t.Fatal(err)
 	}
 	for _, query := range []string{"über", "привіт", "αθηνα", "contact"} {
+		read = 0
 		res, err := b.Search(ctx, query, search.SearchOptions{Limit: 10})
 		if err != nil || len(res) != 1 || read != 1 {
 			t.Errorf("%s: %d results out of %d rows, %v", query, len(res), read, err)
+		}
+	}
+}
+
+// On SQLite a save waits until nobody reads. When many people searched a large site, it waited for too long.
+func TestSomebodyCanSaveWhileOthersSearch(t *testing.T) {
+	db := testutil.NewTestDB(t, &search.ContentIndex{})
+	b := search.NewSimpleBackend(db)
+	entries := make([]search.Entry, 1200)
+	for i := range entries {
+		entries[i] = search.Entry{Type: "blog.BlogPage", ID: uint(i + 1), Title: "Harbour"}
+	}
+	if err := b.Index(t.Context(), entries...); err != nil {
+		t.Fatal(err)
+	}
+	saves := 0
+	err := db.Callback().Row().Before("gorm:row").Register("save", func(*gorm.DB) {
+		saves++
+		if err := b.Index(t.Context(), search.Entry{Type: "blog.BlogPage", ID: uint(5000 + saves), Title: "Ferry"}); err != nil {
+			t.Error(err)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found, err := b.Search(t.Context(), "harbour", search.SearchOptions{}); err != nil || len(found) != 1200 {
+		t.Errorf("%d results, %v", len(found), err)
+	}
+	if saves < 3 {
+		t.Errorf("there were %d moments to save something", saves)
+	}
+}
+
+// Otherwise a few people who search at the same time end the program on a small server.
+func TestASearchHoldsOneTextAtATime(t *testing.T) {
+	const texts, size = 200, 100 << 10
+	db := testutil.NewTestDB(t, &search.ContentIndex{})
+	entries := make([]search.Entry, texts)
+	for i := range entries {
+		entries[i] = search.Entry{Type: "blog.BlogPage", ID: uint(i + 1), Title: "Harbour", Body: strings.Repeat("The ferry leaves at noon. ", size/26)}
+	}
+	if err := search.NewSimpleBackend(db).Index(t.Context(), entries...); err != nil {
+		t.Fatal(err)
+	}
+	defer debug.SetGCPercent(debug.SetGCPercent(10))
+	inUse := func() uint64 { // at the last garbage collection, and there are many of them during a search
+		live := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
+		metrics.Read(live)
+		return live[0].Value.Uint64()
+	}
+	for _, b := range backendsOf(t, db) {
+		for _, opts := range []search.SearchOptions{{Limit: 3}, {}} {
+			runtime.GC()
+			before := inUse()
+			found, err := b.Search(t.Context(), "ferry", opts)
+			if err != nil || len(found) != cmp.Or(opts.Limit, texts) {
+				t.Fatalf("%T finds %d, %v", b, len(found), err)
+			}
+			if after := inUse(); after > before+texts*size/4 {
+				t.Errorf("%T, %d results: %d MB of the texts are in memory together, of %d MB", b, len(found), (after-before)>>20, texts*size>>20)
+			}
 		}
 	}
 }
@@ -246,14 +335,7 @@ func TestSnippetOfLettersThatChangeSize(t *testing.T) {
 
 func TestTheSearchOfOneSiteLeavesOutThePagesOfOthers(t *testing.T) {
 	db := testutil.NewTestDB(t, &search.ContentIndex{}, &page.BasePage{})
-	backends := []search.SearchBackend{search.NewSimpleBackend(db)}
-	if db.Name() == "postgres" {
-		b, err := search.NewPostgresFTSBackend(db, "simple")
-		if err != nil {
-			t.Fatal(err)
-		}
-		backends = append(backends, b)
-	}
+	backends := backendsOf(t, db)
 	ctx := context.Background()
 	author := search.Entry{Type: "snippet:authors", ID: 3, Title: "Tickets by Ada"}
 	if err := backends[0].Index(ctx, author); err != nil {

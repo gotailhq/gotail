@@ -81,16 +81,14 @@ func (b *PostgresFTSBackend) Search(ctx context.Context, query string, opts Sear
 	if opts.Limit > 0 {
 		q = q.Limit(opts.Limit)
 	}
-	var rows []struct {
+	type hit struct {
 		ContentIndex
 		Score float64
 	}
-	if err := q.Order("score DESC, id").Offset(opts.Offset).Find(&rows).Error; err != nil {
+	out := []SearchResult{}
+	err := each(q.Order("score DESC, id").Offset(opts.Offset), func(h hit) { out = append(out, h.result(query, h.Score)) })
+	if err != nil {
 		return nil, fmt.Errorf("search: full-text query: %w", err)
-	}
-	out := make([]SearchResult, len(rows))
-	for i, row := range rows {
-		out[i] = row.result(query, row.Score)
 	}
 	return out, nil
 }
