@@ -181,7 +181,7 @@ func TestALargeUploadLeavesNoFileBehind(t *testing.T) {
 		defer file.Close()
 		w.WriteHeader(http.StatusCreated)
 	}))
-	const size = 33<<20 + 54321 // tells ours from the files of other programs
+	size := int64(33<<20 + os.Getpid()) // tells ours from the files of other programs, and of this test on another database
 	for _, path := range []string{"/admin/api/documents/upload", "/admin/api/ext/import"} {
 		if w := uploadStatus(t, env, path, "film.zip", make([]byte, size)); w.Code != http.StatusCreated {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
