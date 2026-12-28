@@ -190,6 +190,37 @@ func TestAChangeIsSeenAtOnce(t *testing.T) {
 	}
 }
 
+func TestTheLastFailure(t *testing.T) {
+	db, _ := library(t, 1)
+	gone := func() *gorm.DB { return db.Table("nowhere") }
+	left, leave := context.WithCancel(t.Context())
+	leave()
+	var n int64
+	for name, tc := range map[string]struct {
+		ask    func()
+		failed bool
+	}{
+		"Find":                {func() { gone().Find(&[]writer{}) }, true},
+		"Row":                 {func() { _ = gone().Row().Scan(&n) }, true},
+		"Rows":                {func() { _, _ = gone().Rows() }, true},
+		"Raw":                 {func() { db.Raw("SELECT id FROM nowhere").Scan(&n) }, true},
+		"Exec":                {func() { db.Exec("DELETE FROM nowhere") }, true},
+		"Create":              {func() { gone().Create(&writer{}) }, true},
+		"Update":              {func() { gone().Where("id = 1").Update("name", "Ada") }, true},
+		"Delete":              {func() { gone().Where("id = 1").Delete(nil) }, true},
+		"an answer":           {func() { db.Find(&[]writer{}) }, false},
+		"an answer to Row":    {func() { _ = db.Table("writers").Select("id").Row().Scan(&n) }, false},
+		"no such writer":      {func() { db.First(&writer{}, 99) }, false},
+		"nobody waits by now": {func() { db.WithContext(left).Find(&[]writer{}) }, false},
+	} {
+		before := together.LastFailure(db)
+		tc.ask()
+		if last := together.LastFailure(db); (last != before) != tc.failed || tc.failed && *last == nil {
+			t.Errorf("%s: it has failed: %v, want %v", name, last != before, tc.failed)
+		}
+	}
+}
+
 func TestAnotherProgramIsNoticedSoon(t *testing.T) {
 	db, asked := library(t, 3)
 	together.SetFresh(db, 200*time.Millisecond)

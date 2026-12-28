@@ -1,13 +1,16 @@
 package tests
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -353,6 +356,99 @@ func TestAnEditedTemplateShowsInAPageThatIsKept(t *testing.T) {
 		project.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/one", nil))
 		if got := w.Body.String(); got != want || w.Header().Get("Content-Length") != fmt.Sprint(len(want)) {
 			t.Errorf("visit %d shows %q in %s bytes, want %q", i+1, got, w.Header().Get("Content-Length"), want)
+		}
+	}
+}
+
+// notice has a method that does not look whether the database has answered.
+type notice struct {
+	page.BasePage
+	Cover  media.ImageRef      `json:"cover"`
+	Plan   media.DocumentRef   `json:"plan"`
+	Author snippet.Ref[author] `json:"author"`
+	Text   richtext.RichText   `json:"text"`
+}
+
+func (notice) ContentType() string          { return "news.Notice" }
+func (notice) TemplatePath() string         { return "templates/notice.html" }
+func (notice) AllowedParentTypes() []string { return nil }
+func (notice) AllowedChildTypes() []string  { return nil }
+
+type noticeContext struct {
+	notice
+	Harbours []string
+}
+
+func (n notice) GetContext(request *gotail.Request) (any, error) {
+	context := noticeContext{notice: n}
+	request.DB().Table("harbours").Order("name").Pluck("name", &context.Harbours)
+	_ = request.DB().Where("name = ?", "Nobody").First(&author{}) // which there is not
+	return context, nil
+}
+
+func newNotices(t *testing.T) *project {
+	t.Helper()
+	snippet.ResetSnippets()
+	t.Cleanup(snippet.ResetSnippets)
+	snippet.RegisterSnippet(&author{})
+	made := 0
+	p := newProject(t, gotail.Config{TemplateFuncs: template.FuncMap{"made": func() int { made++; return made }}}, map[string]string{
+		"notice.html":           `{{.Cover.HTML}} {{.Plan.HTML}} {{.Author.HTML}} {{.Text.HTML}} {{.Harbours}}, made {{made}} times`,
+		"snippets/authors.html": `by {{.Name}}`,
+	}, &notice{})
+	for _, row := range []any{&media.Image{Title: "Crane", File: "crane.png"}, &media.Document{Title: "Plan", File: "plan.pdf"}, &author{Name: "Ada"}} {
+		if err := p.DB().Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(p.DB().Exec("CREATE TABLE harbours (name text)").Error, p.DB().Exec("INSERT INTO harbours VALUES ('Hull')").Error); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// The database goes away for a moment while a page is being made.
+func TestAPageThatLacksSomethingIsNotKept(t *testing.T) {
+	var logged bytes.Buffer
+	defer captureDefaultLog(&logged)()
+	p := newNotices(t)
+	p.publish(p.home, "ferry", &notice{Cover: 1, Plan: 1, Author: 1, Text: `<p>A <a href="document:1">plan</a></p>`})
+	const whole = `<img src="/media/crane.png" alt=""> <a class="document-link" href="/media/plan.pdf">Plan</a> by Ada <p>A <a href="/media/plan.pdf">plan</a></p> [Hull], made %d times`
+	rename := func(from, to string) {
+		t.Helper()
+		if err := p.DB().Exec("ALTER TABLE " + from + " RENAME TO " + to).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	made := 0
+	for _, table := range []string{"gotail_images", "gotail_documents", "authors", "harbours"} {
+		p.ReloadSite()
+		rename(table, "away")
+		code, half := p.visit("/ferry")
+		rename("away", table)
+		made++
+		if code != http.StatusOK || half == fmt.Sprintf(whole, made) {
+			t.Errorf("without %s the page is %d %s", table, code, half)
+		}
+		if said := logged.String(); !strings.Contains(said, "not kept") || !strings.Contains(said, "path=/ferry") || !strings.Contains(said, table) {
+			t.Errorf("without %s the log says %q", table, said)
+		}
+		logged.Reset()
+		made++
+		for range 2 { // the second one gets what is kept
+			if _, again := p.visit("/ferry"); again != fmt.Sprintf(whole, made) {
+				t.Errorf("once %s is back, the page is\n%s, want\n%s", table, again, fmt.Sprintf(whole, made))
+			}
+		}
+	}
+}
+
+func TestAPageWithoutAPictureThatIsGoneIsKept(t *testing.T) {
+	p := newNotices(t)
+	p.publish(p.home, "ferry", &notice{Cover: 99, Plan: 99, Author: 99, Text: `<p><img src="image:99">A <a href="page:99">plan</a></p>`})
+	for range 2 {
+		if _, got := p.visit("/ferry"); got != "   <p>A plan</p> [Hull], made 1 times" {
+			t.Errorf("the page is %q", got)
 		}
 	}
 }

@@ -3,12 +3,15 @@
 package together
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"maps"
 	"math"
 	"reflect"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gorm.io/gorm"
@@ -45,6 +48,8 @@ type Lists struct {
 	changes map[string]int      // by table, "" for SQL that may have changed any
 	fresh   time.Duration
 	ticking bool
+
+	failure atomic.Pointer[error] // see LastFailure
 }
 
 type record struct {
@@ -85,6 +90,7 @@ func (l *Lists) Name() string { return pluginName }
 func (l *Lists) Initialize(db *gorm.DB) error {
 	changed := func(db *gorm.DB) { Changed(db, db.Statement.Table) }
 	anyChange := func(db *gorm.DB) { Changed(db, "") }
+	const failures = pluginName + ":failures"
 	on := db.Callback()
 	return errors.Join(
 		on.Query().After("gorm:query").Before("gorm:preload").Register(pluginName, l.note),
@@ -103,6 +109,12 @@ func (l *Lists) Initialize(db *gorm.DB) error {
 				anyChange(db)
 			}
 		}),
+		on.Query().After("*").Register(failures, l.noteFailure),
+		on.Row().After("*").Register(failures, l.noteFailure),
+		on.Raw().After("*").Register(failures, l.noteFailure),
+		on.Create().After("*").Register(failures, l.noteFailure),
+		on.Update().After("*").Register(failures, l.noteFailure),
+		on.Delete().After("*").Register(failures, l.noteFailure),
 	)
 }
 
@@ -110,6 +122,26 @@ func (l *Lists) Initialize(db *gorm.DB) error {
 func built(db *gorm.DB) bool {
 	_, ok := db.Statement.Clauses["SELECT"]
 	return ok
+}
+
+// noteFailure keeps why a query has failed. That there is no such row is an answer, and nobody misses one that was cancelled.
+func (l *Lists) noteFailure(db *gorm.DB) {
+	err := db.Error
+	if row, ok := db.Statement.Dest.(*sql.Row); ok && err == nil { // Row gives its error only to whoever scans it
+		err = row.Err()
+	}
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) && !errors.Is(db.Statement.Context.Err(), context.Canceled) {
+		l.failure.Store(&err)
+	}
+}
+
+// LastFailure is the error of the last query that has failed, or nil, and another pointer after each one. What is made while
+// it changes may lack something: a template leaves out what it cannot read, and the project's own code may not look for an error.
+func LastFailure(db *gorm.DB) *error {
+	if l, _ := db.Plugins[pluginName].(*Lists); l != nil {
+		return l.failure.Load()
+	}
+	return nil
 }
 
 // First is lookup.First for one ID of a list, and reads the other rows of the list with it. A hook

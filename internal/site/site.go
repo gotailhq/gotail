@@ -27,6 +27,7 @@ import (
 	"gotail.org/core/redirect"
 	"gotail.org/core/streamfield"
 	"gotail.org/internal/sameorigin"
+	"gotail.org/internal/together"
 )
 
 // Options is what the public site works with. Only the first three have to be set.
@@ -154,6 +155,7 @@ func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) {
 // writeAnswer sends what a page answers: its template, or what an http.Handler does instead. It is kept under key,
 // unless that is empty.
 func (h *Handler) writeAnswer(w http.ResponseWriter, r *http.Request, key string, p page.PageInterface, visit Visit, answer func() (any, error)) {
+	before := together.LastFailure(h.DB)
 	path := strings.TrimSpace(p.TemplatePath())
 	var tmpl *pageSet
 	if path != "" {
@@ -186,7 +188,11 @@ func (h *Handler) writeAnswer(w http.ResponseWriter, r *http.Request, key string
 		who = OneVisitor
 	}
 	if key != "" && who <= SignedOut { // also when this visitor is gone by now
-		_ = h.Cache.Set(context.WithoutCancel(r.Context()), who.key(key), slices.Concat([]byte(path+"\n"+tmpl.stamp+"\n"), body), pageCacheTTL)
+		if failure := together.LastFailure(h.DB); failure != before { // it may lack something
+			h.Logger.Warn("gotail: site: a page is not kept for the next visitors, because a query has failed", "path", r.URL.Path, "error", *failure)
+		} else {
+			_ = h.Cache.Set(context.WithoutCancel(r.Context()), who.key(key), slices.Concat([]byte(path+"\n"+tmpl.stamp+"\n"), body), pageCacheTTL)
+		}
 	}
 	writePage(w, http.StatusOK, body, who)
 }
