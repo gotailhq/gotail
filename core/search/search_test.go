@@ -351,6 +351,28 @@ func TestASearchHoldsOneTextAtATime(t *testing.T) {
 	}
 }
 
+func TestAnExcerptHasWholeWords(t *testing.T) {
+	b := setup(t)
+	body := strings.Repeat("Every morning the ferry crosses the bay. ", 6) + "Then a needle falls. " + strings.Repeat("Nobody has seen it since. ", 6)
+	if err := b.Index(t.Context(), search.Entry{Type: "blog.BlogPage", ID: 1, Title: "Ferry", Body: body}); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"needle", "every", "since"} {
+		found, err := b.Search(t.Context(), query, search.SearchOptions{})
+		if err != nil || len(found) != 1 {
+			t.Fatalf("%s: %+v, %v", query, found, err)
+		}
+		text := found[0].Snippet
+		words := strings.Fields(strings.Trim(text, "…"))
+		if !strings.Contains(strings.ToLower(text), query) || !strings.Contains(" "+body, " "+strings.Join(words, " ")+" ") {
+			t.Errorf("%s: a word is cut in %q", query, text)
+		}
+		if n := utf8.RuneCountInString(text); n < 120 || n > 162 {
+			t.Errorf("%s: the excerpt has %d letters", query, n)
+		}
+	}
+}
+
 func TestSnippetOfLettersThatChangeSize(t *testing.T) {
 	b := setup(t)
 	ctx := context.Background()

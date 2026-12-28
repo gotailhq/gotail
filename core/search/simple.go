@@ -238,19 +238,30 @@ func matchText(textL, term string, fuzzy bool) bool {
 	}
 }
 
-// excerpt returns about size letters, not bytes, of body around the first match of query.
+// excerpt returns about size letters, not bytes, of body around the first match of query. It cuts between two words.
 func excerpt(body, query string, size int) string {
 	lower := strings.ToLower(body)
-	at := 0
+	at, length := 0, 0
 	for _, t := range append([]string{strings.ToLower(strings.TrimSpace(query))}, lookup.Words(query)...) {
 		if i := strings.Index(lower, t); i >= 0 {
-			at = utf8.RuneCountInString(lower[:i])
+			at, length = utf8.RuneCountInString(lower[:i]), utf8.RuneCountInString(t)
 			break
 		}
 	}
 	letters := []rune(body)
 	start := max(at-size/4, 0)
 	end := min(start+size, len(letters))
+	if start > 0 && !unicode.IsSpace(letters[start-1]) {
+		start += 1 + slices.IndexFunc(letters[start:min(at, end)], unicode.IsSpace) // or 0, in a language without spaces
+	}
+	if end < len(letters) {
+		for i := end; i > at+length; i-- {
+			if unicode.IsSpace(letters[i]) {
+				end = i
+				break
+			}
+		}
+	}
 	s := string(letters[start:end])
 	if start > 0 {
 		s = "…" + s
