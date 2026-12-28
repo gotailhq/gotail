@@ -18,6 +18,7 @@ import (
 
 	"gotail.org/core/hooks"
 	"gotail.org/internal/lookup"
+	"gotail.org/internal/refusal"
 	"gotail.org/internal/rowlock"
 	"gotail.org/internal/trash"
 )
@@ -297,6 +298,11 @@ func (s *Store) putBack(ctx context.Context, e *trash.Entry, model interface{ Ta
 	left := trash.Entry{Kind: trash.File, ObjectID: e.ObjectID, File: e.File, DeletedAt: time.Now().UTC()} // the copy in the trash
 	err = s.locked(ctx, e.ID, func(db *gorm.DB, e *trash.Entry) error {
 		if e.File != "" {
+			if there, err := s.storage.Exists(ctx, e.File); err != nil {
+				return err
+			} else if !there {
+				return refusal.New("This cannot be restored: its file is gone.")
+			}
 			if err := s.copyFile(ctx, e.File, e.Data[0].Text(0, "file")); err != nil {
 				return err
 			}

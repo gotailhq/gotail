@@ -22,6 +22,7 @@ import (
 	"gotail.org/core/hooks"
 	"gotail.org/core/media"
 	"gotail.org/internal/logs"
+	"gotail.org/internal/refusal"
 	"gotail.org/internal/testutil"
 	"gotail.org/internal/trash"
 )
@@ -193,6 +194,33 @@ func TestAnImageWhoseFileIsLostCanBeDeleted(t *testing.T) {
 	}
 	if err := store.Restore(ctx, lastTrashed(t, db).ID); err != nil {
 		t.Error(err)
+	}
+}
+
+// A crash can leave such an entry while the trash bin is emptied: the file goes first.
+func TestAnEntryWhoseFileIsGoneSaysSo(t *testing.T) {
+	store, db, dir := newTrashStore(t, nil)
+	ctx := context.Background()
+	doc, err := store.UploadDocument(ctx, media.Document{Title: "a", DownloadFilename: "a.txt"}, strings.NewReader("a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DeleteDocument(ctx, doc.ID); err != nil {
+		t.Fatal(err)
+	}
+	e := lastTrashed(t, db)
+	if err := os.Remove(filepath.Join(dir, e.File)); err != nil {
+		t.Fatal(err)
+	}
+	var refused *refusal.Error
+	if err := store.Restore(ctx, e.ID); !errors.As(err, &refused) || err.Error() != "This cannot be restored: its file is gone." {
+		t.Errorf("restoring it: %v", err)
+	}
+	if lastTrashed(t, db).ID != e.ID {
+		t.Error("the entry is gone, too")
+	}
+	if n, err := trash.Empty(ctx, db, store.DeleteTrashed, func(q *gorm.DB) *gorm.DB { return q.Where("1 = 1") }); n != 1 || err != nil {
+		t.Errorf("deleting it for good: %d, %v", n, err)
 	}
 }
 
