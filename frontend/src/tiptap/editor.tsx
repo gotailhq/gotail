@@ -238,6 +238,10 @@ function Frame({ text }: { text: Text }) {
   const source = useText(text, () => text.source);
   const holder = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => holder.current!.append(element), []);
+  useLayoutEffect(() => {
+    if (text.wantsKeyboard) (text.area ?? text.editor.view).focus();
+    text.wantsKeyboard = false;
+  }, [source === null]);
   const open = useCallback((area: HTMLTextAreaElement | null) => {
     text.area = area;
     area?.setSelectionRange(area.value.length, area.value.length);
@@ -328,12 +332,12 @@ function Footer({ text }: { text: Text }) {
         {said}
       </span>
       {!notice && <span>{count(words, "word")}</span>}
-      {text.ctx.allows("html") && <SmallButton label="HTML" title="Edit the HTML" isOn={isSource} isDisabled={uploading !== ""} onClick={() => text.toggleSource()} />}
+      {text.ctx.allows("html") && <SmallButton label="HTML" title="Edit the HTML" isOn={isSource} isDisabled={uploading !== ""} onClick={(e) => text.toggleSource(e.detail > 0)} />}
     </div>
   );
 }
 
-function SmallButton({ label, title, isOn, isDisabled, onClick }: { label: string; title: string; isOn?: boolean; isDisabled?: boolean; onClick: () => void }) {
+function SmallButton({ label, title, isOn, isDisabled, onClick }: { label: string; title: string; isOn?: boolean; isDisabled?: boolean; onClick: (e: MouseEvent) => void }) {
   return (
     <button
       type="button"

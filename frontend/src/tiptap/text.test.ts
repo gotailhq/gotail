@@ -54,7 +54,7 @@ it("a script replaces what is selected, in the text and in its source", () => {
   text.insert("<i>you</i>");
   expect(stored.value).toBe("<p>Hello <em>you</em>ain</p>");
 
-  text.toggleSource();
+  text.toggleSource(true);
   text.area = Object.assign(document.createElement("textarea"), { value: text.source });
   text.area.setSelectionRange(3, 8);
   expect(text.selection()).toBe("Hello");

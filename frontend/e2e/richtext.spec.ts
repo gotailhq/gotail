@@ -332,6 +332,26 @@ test("the HTML can be edited, and is stored the way it is shown afterwards", asy
   expect(await cms.field(path, "body")).toBe("<h2>From the source</h2>");
 });
 
+test("whoever opens the HTML with a click writes there, and in the text again after the next one", async ({ page, cms }) => {
+  const path = await cms.page();
+  await page.goto(`.${path}`);
+  await editor(page).getByText("Text").click();
+  await page.keyboard.press("End");
+  const html = button(page, "Edit the HTML");
+  await html.click();
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.type("<p>A paragraph</p>");
+  await html.click();
+  await page.keyboard.type(" and more"); // the space once pressed Undo
+  await expect(editor(page).getByText("A paragraph")).toBeVisible();
+  await expect(editor(page)).toContainText("Text and more");
+  await html.press("Enter"); // with the keyboard one stays on the button
+  await expect(html).toBeFocused();
+  await html.press("Enter");
+  await saveDraft(page);
+  expect(await cms.field(path, "body")).toBe("<p>Text and more</p><p>A paragraph</p>");
+});
+
 test("the bubble at a selected text formats it, and goes when the text loses the focus", async ({ page, cms }) => {
   await page.goto(`.${await cms.page({ body: "<p>One two</p>" })}`);
   await editor(page).getByText("One two").dblclick();

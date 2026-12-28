@@ -13,6 +13,7 @@ export class Text {
   // The text of the source view, or null while it is closed.
   source: string | null = null;
   area: HTMLTextAreaElement | null = null;
+  wantsKeyboard = false; // the view that comes now
   said = ""; // for a screen reader, about what it does not find in the text itself
   // A list or a table has taken the Tab key for itself. After Escape the next one leads out of the text.
   hasTakenTab = false;
@@ -159,8 +160,10 @@ export class Text {
     this.tell();
   }
 
-  toggleSource() {
+  // toggleSource opens the HTML or closes it. Who has clicked wants to write there. With the keyboard one stays on the button.
+  toggleSource(isClick: boolean) {
     const { source } = this;
+    this.wantsKeyboard = isClick;
     this.source = source === null ? this.value : null;
     if (source !== null && source !== this.written) {
       this.show(source);
