@@ -12,7 +12,7 @@ func (s *Server) apiPageDiscard(w http.ResponseWriter, r *http.Request) {
 	if base.HasUnpublishedChanges && !s.revisionMatchesLatest(ctx, base.ContentType, base.ID, contentSnapshot(pageFormFields(obj))) {
 		s.recordPageRevision(ctx, base.ID, "Draft saved") // by code, which writes no history
 	}
-	if err := s.Pages.DiscardDraft(ctx, obj, accountID(ctx), asSeen(r)); err != nil {
+	if err := s.Pages.DiscardDraft(ctx, obj, accountID(ctx), asSeen(r, obj)); err != nil {
 		s.saveError(w, r, err)
 		return
 	}

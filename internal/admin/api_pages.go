@@ -152,7 +152,7 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 	if !s.readJSON(w, r, &vals) {
 		return
 	}
-	b := obj.GetBasePage()
+	b, seen := obj.GetBasePage(), asSeen(r, obj)
 	slug := b.Slug
 	applyBaseFields(b, vals)
 	switch {
@@ -172,7 +172,7 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 		err = s.mayRename(r, b, slug)
 	}
 	if err == nil {
-		err = s.savePage(r.Context(), obj, asSeen(r))
+		err = s.savePage(r.Context(), obj, seen)
 	}
 	if err != nil {
 		s.saveError(w, r, err)
@@ -187,7 +187,7 @@ func (s *Server) apiPagePublish(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.publish(r.Context(), obj, asSeen(r)); err != nil {
+	if err := s.publish(r, obj); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -203,11 +203,12 @@ func checkPublishable(obj page.PageInterface) error {
 	return bindForm(reflect.New(reflect.TypeOf(obj).Elem()).Interface(), vals, nil, true)
 }
 
-func (s *Server) publish(ctx context.Context, obj page.PageInterface, when ...page.Condition) error {
+func (s *Server) publish(r *http.Request, obj page.PageInterface) error {
 	if err := checkPublishable(obj); err != nil {
 		return err
 	}
-	if err := s.Pages.PublishBy(ctx, obj, accountID(ctx), when...); err != nil {
+	ctx := r.Context()
+	if err := s.Pages.PublishBy(ctx, obj, accountID(ctx), asSeen(r, obj)); err != nil {
 		return err
 	}
 	s.markLatestRevisionPublished(ctx, obj)

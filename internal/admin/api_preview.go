@@ -41,14 +41,14 @@ func (s *Server) apiPagePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, base := r.Context(), obj.GetBasePage()
-	if err := asSeen(r)(obj); err != nil {
+	if version := r.URL.Query().Get("version"); version != "" && version != versionOf(pageFormFields(obj)) {
 		// The edits were thrown away, and what is saved is from somebody else by now. That is
 		// not for the people who have this link.
 		if err := s.Pages.EndPreviews(ctx, accountID(ctx), base.ID); err != nil {
 			s.fail(w, r, "ending a preview", err)
 			return
 		}
-		s.saveError(w, r, err)
+		s.saveError(w, r, errOutdated)
 		return
 	}
 	if s.previewLink(obj, "") == "" {

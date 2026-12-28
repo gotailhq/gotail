@@ -130,7 +130,7 @@ func (s *Server) markLatestRevisionPublished(ctx context.Context, obj page.PageI
 
 // restorePage returns the slug that the page keeps when another page has the one of that revision.
 func (s *Server) restorePage(r *http.Request, obj page.PageInterface, data map[string]any) (keptSlug string, err error) {
-	b := obj.GetBasePage()
+	b, seen := obj.GetBasePage(), asSeen(r, obj)
 	slug := b.Slug
 	vals := snapshotStrings(data)
 	// A revision without a title or slug keeps the page's current one.
@@ -150,19 +150,20 @@ func (s *Server) restorePage(r *http.Request, obj page.PageInterface, data map[s
 	if err := s.mayRename(r, b, slug); err != nil {
 		return "", err
 	}
-	err = s.savePage(r.Context(), obj)
+	err = s.savePage(r.Context(), obj, seen)
 	if errors.Is(err, page.ErrSlugTaken) && b.Slug != slug {
 		b.Slug = slug
-		return slug, s.savePage(r.Context(), obj)
+		return slug, s.savePage(r.Context(), obj, seen)
 	}
 	return "", err
 }
 
 func (s *Server) restoreSnippet(r *http.Request, reg *snippet.Registration, inst any, data map[string]any) error {
+	read := versionOf(snippetFormFields(reg, inst))
 	if err := setFields(inst, snapshotStrings(data), nil, toPublish); err != nil {
 		return err
 	}
-	return s.saveSnippet(r, reg, inst)
+	return s.saveSnippet(r, reg, inst, read)
 }
 
 func (s *Server) revisionAuthors(ctx context.Context, revs []versioning.Revision) (map[uint]string, error) {

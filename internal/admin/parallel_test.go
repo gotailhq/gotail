@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"gotail.org/core/hooks"
 	"gotail.org/core/media"
 	"gotail.org/core/page"
@@ -191,6 +193,121 @@ func TestNobodyIsBlamedForWhatCodeHasChanged(t *testing.T) {
 	for _, path := range []string{path, entry} {
 		if got := ask(t, env, "GET", path, nil)["changed"]; got != nil {
 			t.Errorf("%s was changed by %v", path, got)
+		}
+	}
+}
+
+// meanwhile runs do when the request has read a row of table and has not changed anything yet.
+func meanwhile(t *testing.T, env *testEnv, table string, do, request func()) {
+	t.Helper()
+	const name = "test:meanwhile"
+	waits, reading := true, env.db.Callback().Query()
+	err := reading.After("gorm:query").Register(name, func(db *gorm.DB) {
+		if waits && db.Statement.Table == table {
+			waits = false
+			do()
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request()
+	if err := reading.Remove(name); err != nil || waits {
+		t.Fatalf("the request has not read %s (%v)", table, err)
+	}
+}
+
+// refusal is what a request is refused with, or "".
+func refusal(t *testing.T, env *testEnv, method, path string, body any) string {
+	t.Helper()
+	w, out := doJSON(t, env, method, path, env.admin, body)
+	if w.Code < 300 {
+		return ""
+	}
+	return fmt.Sprint(out["error"])
+}
+
+func TestWhatIsSavedMeanwhileStays(t *testing.T) {
+	env := newEnv(t)
+	path := newsPage(t, env)
+	id := mustID(t, strings.TrimPrefix(path, "/admin/api/pages/"))
+	save := func(headline string) {
+		t.Helper()
+		ask(t, env, "PUT", path, map[string]string{"title": "News", "slug": "news", "headline": headline})
+	}
+	inList := func(action string) string {
+		_, results, _ := bulk(t, env, env.admin, action, []uint{id}, nil)
+		return results[0].Error
+	}
+	save("Online")
+	ask(t, env, "POST", path+"/publish", nil)
+	save("Draft")
+	older := fmt.Sprintf("%s/revisions/%v", path, revisionsOf(t, env, path)[1]["id"])
+	for i, tc := range []struct {
+		name          string
+		writesContent bool
+		do            func() string
+	}{
+		{"publishing it in the list", true, func() string { return inList("publish") }},
+		{"publishing it from a script", true, func() string { return refusal(t, env, "POST", path+"/publish", nil) }},
+		{"restoring an old version", true, func() string { return refusal(t, env, "POST", older+"/restore", nil) }},
+		{"discarding the draft", true, func() string { return refusal(t, env, "POST", path+"/discard", nil) }},
+		{"saving another field from a script", true, func() string { return refusal(t, env, "PUT", path, map[string]string{"rating": "3"}) }},
+		{"moving it in the list", false, func() string { return inList("move") }},
+		{"taking it offline in the list", false, func() string { return inList("unpublish") }},
+		{"deleting it in the list", false, func() string { return inList("delete") }},
+	} {
+		newer, answer := fmt.Sprint("Newer ", i), ""
+		meanwhile(t, env, page.ExtrasTableName("test.ReqPage"), func() { save(newer) }, func() { answer = tc.do() })
+		if isRefused := strings.HasPrefix(answer, "This has changed since you opened it."); isRefused != tc.writesContent || answer != "" && !isRefused {
+			t.Errorf("%s: the answer is %q", tc.name, answer)
+		}
+		if tc.name == "deleting it in the list" {
+			trashed := ask(t, env, "GET", "/admin/api/trash", nil)["newest"]
+			ask(t, env, "POST", fmt.Sprintf("/admin/api/trash/%v/restore", trashed), map[string]any{})
+		}
+		if got := fieldByName(t, ask(t, env, "GET", path, nil), "headline")["value"]; got != newer {
+			t.Errorf("%s: the editor has %v, and %s was saved", tc.name, got, newer)
+		}
+		if got := changesOf(t, env, path, "published", "current"); tc.writesContent && got != "Headline changed: Online > "+newer {
+			t.Errorf("%s: publishing would change %q", tc.name, got)
+		}
+	}
+}
+
+func TestADraftThatIsDiscardedMeanwhileDoesNotGoOnline(t *testing.T) {
+	env := newEnv(t)
+	path := newsPage(t, env)
+	id := mustID(t, strings.TrimPrefix(path, "/admin/api/pages/"))
+	for _, headline := range []string{"Online", "Draft"} {
+		ask(t, env, "PUT", path, map[string]string{"title": "News", "slug": "news", "headline": headline})
+		if headline == "Online" {
+			ask(t, env, "POST", path+"/publish", nil)
+		}
+	}
+	meanwhile(t, env, page.ExtrasTableName("test.ReqPage"), func() { ask(t, env, "POST", path+"/discard", nil) }, func() {
+		if _, results, _ := bulk(t, env, env.admin, "publish", []uint{id}, nil); results[0].OK {
+			t.Error("the list says that the page was published")
+		}
+	})
+	if got := changesOf(t, env, path, "published", revisionsOf(t, env, path)[0]["id"]); got != "" {
+		t.Errorf("visitors see something else than after discarding the draft: %s", got)
+	}
+}
+
+func TestWhatIsSavedMeanwhileStaysInASnippet(t *testing.T) {
+	env := newEnv(t)
+	path := fmt.Sprint("/admin/api/snippets/test_authors/", ask(t, env, "POST", "/admin/api/snippets/test_authors", map[string]string{"name": "Ines"})["id"])
+	ask(t, env, "PUT", path, map[string]string{"name": "Ines Crane"})
+	older := fmt.Sprintf("%s/revisions/%v", path, revisionsOf(t, env, path)[1]["id"])
+	for name, do := range map[string]func() string{
+		"restoring an old version":           func() string { return refusal(t, env, "POST", older+"/restore", nil) },
+		"saving another field from a script": func() string { return refusal(t, env, "PUT", path, map[string]string{"bio": "Sailor"}) },
+	} {
+		newer, answer := "Newer, before "+name, ""
+		meanwhile(t, env, "test_authors", func() { ask(t, env, "PUT", path, map[string]string{"name": newer}) }, func() { answer = do() })
+		if got := fieldByName(t, ask(t, env, "GET", path, nil), "name")["value"]; !strings.HasPrefix(answer, "This has changed since you opened it.") || got != newer {
+			t.Errorf("%s: the answer is %q, and the name %v", name, answer, got)
 		}
 	}
 }

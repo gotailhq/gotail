@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 
@@ -38,19 +37,19 @@ type bulkPageResult struct {
 var bulkPageActions = map[string]struct {
 	perm rbac.Perm
 	done string
-	do   func(s *Server, ctx context.Context, p page.PageInterface, dest *page.BasePage) error
+	do   func(s *Server, r *http.Request, p page.PageInterface, dest *page.BasePage) error
 }{
-	"publish": {rbac.PermPagePublish, "published", func(s *Server, ctx context.Context, p page.PageInterface, _ *page.BasePage) error {
-		return s.publish(ctx, p)
+	"publish": {rbac.PermPagePublish, "published", func(s *Server, r *http.Request, p page.PageInterface, _ *page.BasePage) error {
+		return s.publish(r, p)
 	}},
-	"unpublish": {rbac.PermPageUnpublish, "unpublished", func(s *Server, ctx context.Context, p page.PageInterface, _ *page.BasePage) error {
-		return s.unpublish(ctx, p)
+	"unpublish": {rbac.PermPageUnpublish, "unpublished", func(s *Server, r *http.Request, p page.PageInterface, _ *page.BasePage) error {
+		return s.unpublish(r.Context(), p)
 	}},
-	"delete": {rbac.PermPageDelete, "deleted", func(s *Server, ctx context.Context, p page.PageInterface, _ *page.BasePage) error {
-		return s.Pages.DeletePage(ctx, p.GetBasePage(), true)
+	"delete": {rbac.PermPageDelete, "deleted", func(s *Server, r *http.Request, p page.PageInterface, _ *page.BasePage) error {
+		return s.Pages.DeletePage(r.Context(), p.GetBasePage(), true)
 	}},
-	"move": {rbac.PermPageMove, "moved", func(s *Server, ctx context.Context, p page.PageInterface, dest *page.BasePage) error {
-		return s.Pages.MovePage(ctx, p.GetBasePage(), dest)
+	"move": {rbac.PermPageMove, "moved", func(s *Server, r *http.Request, p page.PageInterface, dest *page.BasePage) error {
+		return s.Pages.MovePage(r.Context(), p.GetBasePage(), dest)
 	}},
 }
 
@@ -114,7 +113,7 @@ func (s *Server) apiPagesBulk(w http.ResponseWriter, r *http.Request) {
 		} else if err == nil {
 			result.Title = base.Title
 			if err = s.mayTouchLive(r, in.Action, base); err == nil {
-				err = action.do(s, r.Context(), obj, dest)
+				err = action.do(s, r, obj, dest)
 			}
 			if err == nil {
 				result.Unscheduled = unscheduledAt(obj)

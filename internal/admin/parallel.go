@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -15,7 +16,8 @@ import (
 )
 
 // Several people may have the same page or snippet open. The answers with its content name
-// a version, and a request about another one, as in ?version=, is refused.
+// a version, and a request about another one, as in ?version=, is refused. Also without that, a
+// request changes only what it has read itself, or it would take back what somebody saves meanwhile.
 
 var errOutdated = errors.New("admin: the content has changed since it was read")
 
@@ -25,15 +27,17 @@ func versionOf(fields []FieldView) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-func unchanged(r *http.Request, stored []FieldView) error {
-	if version := r.URL.Query().Get("version"); version != "" && version != versionOf(stored) {
+func unchanged(r *http.Request, read string, stored []FieldView) error {
+	if now := versionOf(stored); now != read || now != cmp.Or(r.URL.Query().Get("version"), read) {
 		return errOutdated
 	}
 	return nil
 }
 
-func asSeen(r *http.Request) page.Condition {
-	return func(stored page.PageInterface) error { return unchanged(r, pageFormFields(stored)) }
+// asSeen is for a change of p, and comes before p gets other values.
+func asSeen(r *http.Request, p page.PageInterface) page.Condition {
+	read := versionOf(pageFormFields(p))
+	return func(stored page.PageInterface) error { return unchanged(r, read, pageFormFields(stored)) }
 }
 
 type lastChange struct {

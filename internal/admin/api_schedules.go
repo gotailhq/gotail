@@ -146,7 +146,7 @@ func (s *Server) apiPageSchedule(w http.ResponseWriter, r *http.Request) {
 		s.saveError(w, r, err)
 		return
 	}
-	if err := s.Pages.SchedulePublish(r.Context(), obj, at, accountID(r.Context()), asSeen(r)); err != nil {
+	if err := s.Pages.SchedulePublish(r.Context(), obj, at, accountID(r.Context()), asSeen(r, obj)); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
