@@ -358,6 +358,167 @@ body {
     opacity 150ms var(--ease-out-quad);
 }
 
+/* A plus of add-block.tsx. Between two blocks are 12px, and the padding of both is as high, so nothing else is below it. */
+.add-here {
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0.75rem;
+  bottom: -19px;
+  height: 24px;
+}
+.add-here--first {
+  top: -6px;
+  bottom: auto;
+}
+.add-here > button {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.add-here > button:focus-visible {
+  outline: 2px solid transparent; /* high contrast shows it */
+}
+/* While nobody sees them they are not there: many of them, only see-through, make every letter slower that somebody types. */
+.add-here > button::before,
+.add-here svg {
+  display: none;
+  opacity: 0;
+  transition: opacity 120ms, scale 160ms var(--ease-out-quart), background-color 120ms, color 120ms, display 160ms allow-discrete;
+}
+.add-here > button::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  border-top: 2px solid var(--accent);
+  border-radius: 1px;
+  scale: 0.96 1;
+}
+.add-here svg {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--muted);
+  scale: 0.7;
+}
+.add-here > button:focus-visible::before,
+.add-here > button:focus-visible > svg {
+  display: block;
+  opacity: 1;
+  scale: 1;
+}
+.add-here > button:focus-visible > svg {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-foreground);
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus);
+}
+@media (hover: hover) and (pointer: fine) {
+  /* A small one above and below the block with the mouse. */
+  .add-here[data-near] > [aria-expanded="false"] > svg {
+    display: block;
+    opacity: 1;
+    scale: 0.86;
+  }
+  .add-here > button:hover::before,
+  .add-here > button:hover > svg {
+    display: block;
+    opacity: 1;
+    scale: 1;
+  }
+  .add-here > button:hover > svg {
+    border-color: transparent;
+    background: var(--accent);
+    color: var(--accent-foreground);
+  }
+  @starting-style {
+    .add-here[data-near] > [aria-expanded="false"] > svg,
+    .add-here > button:hover > svg {
+      opacity: 0;
+      scale: 0.7;
+    }
+    .add-here > button:hover::before {
+      opacity: 0;
+      scale: 0.96 1;
+    }
+  }
+}
+/* A finger has nothing to point with, so it is always there, on the edge of the block. */
+@media (pointer: coarse) {
+  .add-here {
+    inset-inline: calc(50% - 24px);
+    bottom: -21px;
+    height: 32px;
+  }
+  .add-here--first {
+    top: 0;
+    bottom: auto;
+  }
+  .add-here > button {
+    align-items: start;
+    padding-top: 1px;
+  }
+  .add-here > button::before {
+    content: none;
+  }
+  .add-here svg {
+    display: block;
+    opacity: 1;
+    scale: 1;
+  }
+}
+/* On a phone the menu of a block has it. */
+@media (pointer: coarse) and (max-width: 32rem) {
+  .add-here {
+    display: none;
+  }
+}
+/* The kinds are open there. */
+.add-here > button[aria-expanded="true"]:not(:focus-visible)::before,
+.add-here > button[aria-expanded="true"]:not(:focus-visible) > svg {
+  opacity: 0;
+}
+
+/* The blocks move apart, and together again. */
+.add-place {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr;
+  animation: add-place-opens 200ms var(--ease-out-quart);
+}
+.add-place[data-closing] {
+  animation: add-place-closes 200ms var(--ease-out-quart) forwards;
+}
+.add-place--end {
+  min-height: 2.75rem; /* of the button */
+}
+.add-place > * {
+  min-height: 0;
+  overflow: clip;
+}
+@keyframes add-place-opens {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+@keyframes add-place-closes {
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+/* It stands beside the name of the field. */
+.label:has(+ .stream-editor > .fold-all) {
+  padding-inline-end: 5rem;
+}
+
 /* The keyframes come with HeroUI and read the --tw-* variables. */
 .block-enter {
   animation: enter 200ms var(--ease-out-quart) both;
@@ -370,8 +531,16 @@ body {
   .stream-card {
     transition: none;
   }
-  .block-enter {
+  .block-enter,
+  .add-place {
     animation: none;
+  }
+  .add-place[data-closing] {
+    display: none;
+  }
+  .add-here > button::before,
+  .add-here svg {
+    transition: none;
   }
   .form-section__body,
   .form-section[data-collapsed="true"] .form-section__body {

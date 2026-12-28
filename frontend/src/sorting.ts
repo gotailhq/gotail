@@ -50,9 +50,7 @@ export function useSorting({ ids, inList = false, inView, onStart, onMove, onEnd
   // After remember, the items slide to where the next render has them.
   const remember = () => {
     places.current = new Map([...items.current].map(([id, el]) => [id, topOf(el)]));
-    const { style } = list.current!;
-    style.overflowAnchor = "none"; // or the browser scrolls with the item that it wants to keep in view
-    afterPaint(() => (style.overflowAnchor = ""));
+    holdView();
   };
 
   const place = () => {
@@ -194,6 +192,28 @@ export function useSorting({ ids, inList = false, inView, onStart, onMove, onEnd
       grab.current = { id, pointerId: e.pointerId, x, y, dx: x - r.left, dy: y - r.top, cy: r.top + r.height / 2 - y, isLifted: false };
     },
   };
+}
+
+// holdView leaves the page where it is while something in it grows, shrinks or moves. The browser would scroll along with
+// whatever it wants to keep in view, such as a field below the list.
+export function holdView(ms = 0) {
+  const { style } = document.documentElement;
+  style.overflowAnchor = "none";
+  clearTimeout(holding);
+  holding = window.setTimeout(() => afterPaint(() => (style.overflowAnchor = "")), ms);
+}
+let holding: number | undefined;
+
+// keepInPlace scrolls along while something above el grows or shrinks because of change, so that el stays under the mouse.
+export function keepInPlace(el: Element, change: () => void, ms = 0) {
+  const [top, end] = [el.getBoundingClientRect().top, Date.now() + ms];
+  const look = () => {
+    if (!el.isConnected) return;
+    window.scrollBy(0, el.getBoundingClientRect().top - top);
+    if (Date.now() < end) requestAnimationFrame(look);
+  };
+  change();
+  look();
 }
 
 export function moved<T>(list: T[], from: number, to: number): T[] {

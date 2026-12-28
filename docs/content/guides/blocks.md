@@ -37,7 +37,7 @@ type Countdown struct {
 func (Countdown) Type() string { return "countdown" }
 
 func (Countdown) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "Countdown", Description: "The days until something happens"}
+	return streamfield.BlockMeta{Label: "Countdown", Icon: "clock", Description: "The days until something happens"}
 }
 
 func (c Countdown) Validate() error {
@@ -60,7 +60,7 @@ func (c Countdown) DaysLeft() int {
 }
 ```
 
-`Type` is the name that is stored with your content. `Validate` refuses what makes no sense, and whoever submits or publishes the page reads the error. A draft may be unfinished. `RenderPublic` returns HTML, so everything that somebody typed has to be escaped.
+`Type` is the name that is stored with your content. `Meta` is what an editor sees when choosing a block. `Icon` is one of GoTail's own, such as `clock`, `calendar`, `image`, `link`, `list`, `quote` or `video`, or a file in your `static` folder, such as `icons/clock.svg`. `Validate` refuses what makes no sense, and whoever submits or publishes the page reads the error. A draft may be unfinished. `RenderPublic` returns HTML, so everything that somebody typed has to be escaped.
 
 ## Give it a form
 

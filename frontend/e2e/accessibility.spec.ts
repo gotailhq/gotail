@@ -41,7 +41,7 @@ test("with a large zoom nothing lies beside the screen", async ({ page, cms }) =
   }
   await page.goto(`.${story}`);
   const name = page.getByRole("button", { name: "Short text", exact: true });
-  expect(await name.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(false); // its buttons go below it
+  expect(await name.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(false); // its buttons are in a menu
 });
 
 test("on a phone the bar below a page is one line, and what has no room there is behind one button", async ({ browser, site, cms, baseURL }) => {

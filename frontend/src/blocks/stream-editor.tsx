@@ -1,14 +1,18 @@
 // The list of blocks of a stream field: adding, moving, dragging and removing them.
 
-import { createContext, Fragment, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import { Button, Header, ListBox, Select } from "@heroui/react";
+import { createContext, Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type PointerEvent, type ReactNode, type SetStateAction } from "react";
+import { Button, Dropdown, Label } from "@heroui/react";
+import { AddButton, NoBlocks, Place, Plus, showNearby } from "./add-block";
 import { BlockEditor } from "./block-editor";
+import { BlockIcon } from "./block-icons";
+import { Gist } from "./gist";
+import { ReadOnly } from "./richtext";
 import { initialBlockValue, type StreamItem, textOf } from "./streamfield";
 import { IconAction } from "../buttons";
 import { BlockActions } from "../action-buttons";
 import { count } from "../format";
 import { useLatest } from "../hooks";
-import { ChevronDownIcon, ChevronUpIcon, CloseIcon, GripIcon, PlusIcon } from "../icons";
+import { ChevronDownIcon, ChevronUpIcon, CloseIcon, CopyIcon, EllipsisIcon, GripIcon, PlusIcon } from "../icons";
 import { originsOf } from "../mergeblocks";
 import { EASE, moved, reduceMotion, useSorting } from "../sorting";
 import { toast } from "../toast";
@@ -54,6 +58,10 @@ export function StreamEditor({
   const isAllowed = (item: StreamItem) => allowed.some((b) => b.type === item.type);
   const items = given.every(isAllowed) ? given : given.filter(isAllowed);
   const [collapsed, setCollapsed] = useState<Set<number>>(() => new Set());
+  // Below which block the kinds are open, 0 for the top. A place that closes is still there for a moment.
+  const [places, setPlaces] = useState<{ below: number; isOpen: boolean }[]>([]);
+  const isReadOnly = useContext(ReadOnly);
+  const root = useRef<HTMLDivElement>(null);
 
   const shown = useRef<Set<number>>(null);
   // The order before the drag, which Esc restores.
@@ -79,7 +87,12 @@ export function StreamEditor({
 
   const sorting = useSorting({
     ids: uids,
-    onStart: () => (dragSnapshot.current = { uids: uidsRef.current, items: itemsRef.current }),
+    onStart: (uid) => {
+      // Every plus goes meanwhile. The keyboard would be lost with it, and the page would jump to where it is found again.
+      if (document.activeElement?.closest(".add-here")) headOf(uid)?.focus({ preventScroll: true });
+      setPlaces([]);
+      dragSnapshot.current = { uids: uidsRef.current, items: itemsRef.current };
+    },
     onMove: (from, to) => send(moved(itemsRef.current, from, to), moved(uidsRef.current, from, to)),
     onEnd: (uid, isDropped) => {
       const snap = dragSnapshot.current;
@@ -94,6 +107,10 @@ export function StreamEditor({
   const refusal = useContext(Refusal);
   const refused = useMemo(() => refusedIn(refusal), [refusal]);
   const [said, say] = useState(""); // what has become of a block, for a screen reader
+  const headOf = (uid: number) => sorting.items.get(uid)?.querySelector<HTMLElement>("[data-block-header] button");
+  // Since the last click something else may be below the mouse. The second click of a double click is not for that.
+  const hasChanged = useRef(false);
+  const last = uids.at(-1) ?? 0;
   const labelOf = (item: StreamItem) => allowed.find((b) => b.type === item.type)!.label;
 
   const toggleCollapsed = (uid: number) =>
@@ -128,22 +145,53 @@ export function StreamEditor({
     if (card) card.querySelector<HTMLElement>("button[aria-label^='Move']:enabled")?.focus();
   }, [uids]);
 
-  const add = (type: string) => {
-    const view = allowed.find((b) => b.type === type);
-    if (!view) return;
+  // insert puts a block below the one with this uid, or above all of them for 0, and the keyboard into it.
+  const insert = (item: StreamItem, below: number, how: string) => {
+    const at = uids.indexOf(below) + 1;
     const uid = ++uidCounter.current;
+    hasChanged.current = true;
     sorting.remember();
-    send([...known.items, { type: view.type, value: initialBlockValue(view) }], [...uids, uid]);
-    const before = document.activeElement;
+    setPlaces([]);
+    send(withOne(known.items, at, item), withOne(uids, at, uid));
+    say(`${labelOf(item)} ${how}, ${at + 1} of ${uids.length + 1}`);
+    let head: HTMLElement | undefined; // has the keyboard while the editor of the block is loading
     const focus = () => {
       const card = sorting.items.get(uid);
-      const isDrawn = card && !card.querySelector(".animate-pulse");
-      const field = card?.querySelector<HTMLElement>("input, textarea, [contenteditable='true'], select") ?? (isDrawn && card.querySelector<HTMLElement>(".ring-room button")); // to choose something with
+      if (!card || (head && document.activeElement !== head)) return;
+      const field = card.querySelector<HTMLElement>("input, textarea, [contenteditable='true'], select");
       if (field) field.focus();
-      else if (!isDrawn && document.activeElement === before) requestAnimationFrame(focus);
+      else if (!card.querySelector(".animate-pulse")) card.querySelector<HTMLElement>(".ring-room :is(button, [role=listbox])")?.focus(); // to choose something with
+      else {
+        if (!head) (head = headOf(uid)!).focus({ preventScroll: true });
+        requestAnimationFrame(focus);
+      }
     };
     requestAnimationFrame(focus);
   };
+  const add = (type: string, below: number) => insert({ type, value: initialBlockValue(allowed.find((b) => b.type === type)!) }, below, "added");
+
+  // open shows the kinds below a block, or takes them away again. With only one there is nothing to choose.
+  const open = (below: number) => {
+    if (allowed.length === 1) return add(allowed[0].type, below);
+    hasChanged.current = true;
+    setPlaces((all) => [...all.filter((p) => p.below !== below).map((p) => ({ ...p, isOpen: false })), { below, isOpen: !all.some((p) => p.below === below && p.isOpen) }]);
+  };
+  const close = (below: number, isLost: boolean) => {
+    setPlaces((all) => all.map((p) => (p.below === below ? { below, isOpen: false } : p)));
+    if (!isLost) return;
+    const card = sorting.items.get(below || uids[0])!;
+    const plus = below === last ? root.current!.querySelector(":scope > button[data-opens-kinds]") : (below ? card : root.current!).querySelector(":scope > .add-here > button");
+    const from = plus?.getClientRects().length ? plus : card.querySelector("[data-block-header] .gotail-menu-trigger"); // on a phone
+    (from as HTMLElement | null)?.focus({ preventScroll: true });
+  };
+  const placeBelow = (below: number, label: string) => {
+    const here = lifted ? undefined : places.find((p) => p.below === below);
+    if (!here) return;
+    const choice = { label, allowed, onPick: (type: string) => add(type, below) };
+    const place = <Place {...choice} isEnd={below === last} isOpen={here.isOpen} onClose={(isLost) => close(below, isLost)} onClosed={() => setPlaces((all) => all.filter((p) => p.below !== below))} />;
+    return below === last ? place : <li key="place" className="mb-0!">{place}</li>;
+  };
+  const isOpenBelow = (below: number) => places.some((p) => p.below === below && p.isOpen);
 
   const offer = useRef<() => void>(undefined); // takes away the last message with an Undo
   useEffect(() => () => offer.current?.(), []);
@@ -152,16 +200,17 @@ export function StreamEditor({
     if (!reduceMotion) fadeOutCopyOf(sorting.items.get(uid)!);
     const at = uidsRef.current.indexOf(uid);
     const item = itemsRef.current[at];
+    hasChanged.current = true;
     sorting.remember();
+    setPlaces([]);
     send(itemsRef.current.filter((_, i) => i !== at), uidsRef.current.filter((x) => x !== uid));
     const view = allowed.find((b) => b.type === item.type);
     if (view && textOf(item.value) === textOf(initialBlockValue(view))) return say(`${labelOf(item)} removed, ${count(uidsRef.current.length, "block")} left`);
-    const putInto = <T,>(list: T[], one: T) => [...list.slice(0, at), one, ...list.slice(at)];
     const undo = () => {
       sorting.remember();
-      send(putInto(itemsRef.current, item), putInto(uidsRef.current, uid));
+      send(withOne(itemsRef.current, at, item), withOne(uidsRef.current, at, uid));
       say(`${labelOf(item)} is back, ${at + 1} of ${uidsRef.current.length}`);
-      requestAnimationFrame(() => sorting.items.get(uid)?.querySelector<HTMLElement>("[data-block-header] button")?.focus());
+      requestAnimationFrame(() => headOf(uid)?.focus());
     };
     offer.current?.();
     offer.current = toast("ok", "Block removed", { action: { label: "Undo", run: undo } });
@@ -180,16 +229,38 @@ export function StreamEditor({
   const changeOne = (uid: number, value: unknown) =>
     send(itemsRef.current.map((item, i) => (uidsRef.current[i] === uid ? { type: item.type, value } : item)), uidsRef.current);
 
-  const act = useLatest<Card["act"]["current"]>({ itemOf: (uid) => known.items[uids.indexOf(uid)], add, move, remove: removeAt, toggle: toggleCollapsed, change: changeOne, grab: sorting.grab });
+  const itemOf = (uid: number) => known.items[uids.indexOf(uid)];
+  const copy = (uid: number) => insert(structuredClone(itemOf(uid)), uid, "copied");
+  const openAt = (uid: number, isAbove: boolean) => open(isAbove ? (uids[uids.indexOf(uid) - 1] ?? 0) : uid);
+  const act = useLatest<Card["act"]["current"]>({ say, itemOf, openAt, copy, move, remove: removeAt, toggle: toggleCollapsed, change: changeOne, grab: sorting.grab });
+
+  const isAllFolded = uids.every((uid) => collapsed.has(uid));
+  const canAdd = !isReadOnly && !lifted;
 
   return (
-    <div className={nested ? "relative" : "relative mt-1"}>
-      {items.length === 0 && (
-        <div className="block-enter rounded-xl border border-dashed border-border bg-surface-secondary p-4 text-sm text-muted">
-          No blocks yet — pick a block type below to add one.
-        </div>
+    // Above the first block is as much room as between two of them.
+    <div
+      ref={root}
+      className={`stream-editor relative pt-3 ${nested ? "" : "mt-1"}`}
+      onPointerOver={showNearby}
+      onPointerLeave={showNearby}
+      onMouseDownCapture={(e) => e.detail > 1 && hasChanged.current && e.preventDefault()} // the keyboard stays where the first click has put it
+      onClickCapture={(e) => (e.detail > 1 && hasChanged.current ? e.stopPropagation() : (hasChanged.current = false))}
+    >
+      {!nested && uids.length > 2 && (
+        <button
+          type="button"
+          onClick={() => setCollapsed(new Set(isAllFolded ? [] : uids))}
+          className="fold-all absolute -top-6.5 right-0 z-2 h-6 cursor-pointer rounded-full px-2.5 text-xs font-medium text-muted hover:bg-default hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus disabled:hidden"
+        >
+          {isAllFolded ? "Unfold all" : "Fold all"}
+        </button>
       )}
+      {uids.length === 0 && isReadOnly && <p className="text-sm text-muted">No blocks yet.</p>}
+      {uids.length === 0 && !isReadOnly && allowed.length > 1 && <NoBlocks label={`Add block: ${label}`} allowed={allowed} onPick={(type) => add(type, 0)} />}
+      {canAdd && uids.length > 0 && <Plus isOpen={isOpenBelow(0)} onPress={() => open(0)} />}
       <ol ref={sorting.listRef} aria-label={label} className="space-y-3">
+        {uids.length > 0 && placeBelow(0, "Add block at the top")}
         {known.items.map((item, i) => {
           const uid = uids[i];
           const view = allowed.find((b) => b.type === item.type)!;
@@ -215,7 +286,7 @@ export function StreamEditor({
                 data-field={isRefused ? refusal.field : undefined}
                 ref={sorting.itemRef(uid)}
                 style={isDragging ? { position: "fixed", left: 0, top: 0, width: lifted.width, margin: 0, zIndex: 50, pointerEvents: "none" } : undefined}
-                className={`stream-card rounded-xl border p-3 ${
+                className={`stream-card relative rounded-xl border p-3 ${
                   isDragging
                     ? "border-accent bg-surface shadow-xl"
                     : "border-border bg-surface shadow-sm"
@@ -225,6 +296,8 @@ export function StreamEditor({
                   uid={uid}
                   type={item.type}
                   label={labelOf(item)}
+                  view={view}
+                  folded={isCollapsed ? item.value : undefined}
                   place={`Block ${i + 1} of ${items.length}`}
                   isFirst={i === 0}
                   isLast={i === items.length - 1}
@@ -247,12 +320,19 @@ export function StreamEditor({
                     </Refusal>
                   </div>
                 </div>
+                {canAdd && uid !== last && <Plus below={labelOf(item)} isOpen={isOpenBelow(uid)} onPress={() => open(uid)} />}
               </li>
+              {uid !== last && placeBelow(uid, `Add block below: ${labelOf(item)}`)}
             </Fragment>
           );
         })}
       </ol>
-      <AddBlock allowed={allowed} isNested={nested} act={act} />
+      {!isReadOnly && (uids.length > 0 || allowed.length === 1) && (
+        <>
+          <AddButton place={places.find((p) => p.below === last)} onPress={() => open(last)} />
+          {uids.length > 0 && placeBelow(last, "Add block")}
+        </>
+      )}
       <p role="status" className="sr-only">
         {said}
       </p>
@@ -265,8 +345,10 @@ type Card = {
   item: StreamItem;
   act: {
     current: {
+      say: Dispatch<SetStateAction<string>>;
       itemOf: (uid: number) => StreamItem | undefined;
-      add: (type: string) => void;
+      openAt: (uid: number, isAbove: boolean) => void;
+      copy: (uid: number) => void;
       move: (uid: number, by: number) => void;
       remove: (uid: number) => void;
       toggle: (uid: number) => void;
@@ -277,7 +359,9 @@ type Card = {
 };
 
 // Memoized, as is CardBody: a key in one block must not draw all the others again.
-const CardHeader = memo(function CardHeader({ uid, type, label, place, isFirst, isLast, isCollapsed, isDragging, act }: Head & {
+const CardHeader = memo(function CardHeader({ uid, type, label, view, folded, place, isFirst, isLast, isCollapsed, isDragging, act }: Head & {
+  view: BlockView;
+  folded: unknown; // the value of a folded block
   place: string;
   isCollapsed: boolean;
   isDragging: boolean;
@@ -285,13 +369,13 @@ const CardHeader = memo(function CardHeader({ uid, type, label, place, isFirst, 
   return (
     <div
       data-block-header
-      className={`flex flex-wrap items-center justify-between gap-x-2 transition-[margin] duration-200 ease-[var(--ease-out-quart)] motion-reduce:transition-none ${
+      className={`@container flex flex-wrap items-center justify-between gap-x-2 transition-[margin] duration-200 ease-[var(--ease-out-quart)] motion-reduce:transition-none ${
         isCollapsed ? "" : "mb-2"
       }`}
     >
-      {/* Without room for its name the buttons go below it. */}
-      <span className="flex min-w-28 flex-1 items-center gap-2 text-sm font-semibold">
+      <span className="flex min-w-16 flex-1 items-center gap-2 text-sm font-semibold">
         <span
+          data-grip
           onPointerDown={(e) => act.current.grab(uid, e)}
           // Dragging must not select text.
           onMouseDown={(e) => e.preventDefault()}
@@ -306,12 +390,20 @@ const CardHeader = memo(function CardHeader({ uid, type, label, place, isFirst, 
           aria-expanded={!isCollapsed}
           aria-description={place}
           title={isCollapsed ? "Expand block" : "Collapse block"}
-          className="-my-1.5 min-w-0 cursor-pointer truncate py-1.5 text-left hover:text-accent-soft-foreground"
+          className="-my-1.5 flex min-w-0 cursor-pointer items-center gap-2 py-1.5 text-left hover:text-accent-soft-foreground"
         >
-          {label}
+          <BlockIcon name={view.icon} className="size-4 shrink-0 text-muted @max-[15rem]:hidden" />
+          <span className="truncate">{label}</span>
+          {isCollapsed && <Gist view={view} value={folded} className="shrink-[999] truncate @max-[26rem]:hidden" />}
         </button>
       </span>
       <CardButtons uid={uid} type={type} label={label} isFirst={isFirst} isLast={isLast} act={act} />
+      {/* On a phone there is no room for it beside the name. */}
+      {isCollapsed && (
+        <p onClick={() => act.current.toggle(uid)} className="hidden min-w-0 basis-full pl-8 text-sm empty:hidden @max-[26rem]:block">
+          <Gist view={view} value={folded} className="block truncate" />
+        </p>
+      )}
     </div>
   );
 });
@@ -320,68 +412,74 @@ type Head = Omit<Card, "item"> & { type: string; label: string; isFirst: boolean
 
 // Apart from the header, which is drawn again for all blocks when one of them comes or goes.
 const CardButtons = memo(function CardButtons({ uid, type, label, isFirst, isLast, act }: Head) {
+  const item = useRef<StreamItem>(undefined); // a script is asked once more about a block that has just gone
+  const copy = { label: "Duplicate", icon: <CopyIcon className="size-4" />, onPress: () => act.current.copy(uid) };
+  const remove = { label: "Remove block", icon: <CloseIcon className="size-4" />, onPress: () => act.current.remove(uid) };
+  const inMenu = [
+    { label: "Add above", icon: <PlusIcon className="size-4" />, onPress: () => act.current.openAt(uid, true) },
+    { label: "Add below", icon: <PlusIcon className="size-4" />, onPress: () => act.current.openAt(uid, false) },
+    copy,
+    remove,
+  ];
   return (
-    <span className="ml-auto flex shrink-0 items-center gap-1">
-      <BlockActions read={() => ({ id: uid, label, type, value: act.current.itemOf(uid) })} />
+    <span className="ml-auto flex shrink-0 items-center gap-1 @max-[17rem]:gap-0">
+      <BlockActions read={() => ({ id: uid, label, type, value: (item.current = act.current.itemOf(uid) ?? item.current) })} />
+      <span className="contents @max-[26rem]:hidden">
+        <IconAction of={label} {...copy} />
+      </span>
       <IconAction label="Move up" of={label} icon={<ChevronUpIcon className="size-4" />} isDisabled={isFirst} onPress={() => act.current.move(uid, -1)} />
       <IconAction label="Move down" of={label} icon={<ChevronDownIcon className="size-4" />} isDisabled={isLast} onPress={() => act.current.move(uid, 1)} />
-      <IconAction label="Remove block" of={label} icon={<CloseIcon className="size-4" />} onPress={() => act.current.remove(uid)} />
+      <span className="contents @max-[26rem]:hidden">
+        <RemoveButton of={label} {...remove} say={act.current.say} />
+      </span>
+      {/* On a phone there is no room for all of them beside the name, and no plus between the blocks. */}
+      <span className="hidden @max-[26rem]:inline-flex">
+        <Dropdown>
+          <Button size="sm" type="button" variant="ghost" className="gotail-menu-trigger size-8 min-w-8 rounded-full p-0" aria-label={`Actions: ${label}`}>
+            <EllipsisIcon className="size-4" />
+          </Button>
+          <Dropdown.Popover placement="bottom end">
+            <Dropdown.Menu aria-label={`Actions: ${label}`}>
+              {inMenu.map(({ label, icon, onPress }) => (
+                <Dropdown.Item key={label} id={label} textValue={label} variant={label === remove.label ? "danger" : "default"} onAction={onPress}>
+                  {icon}
+                  <Label>{label}</Label>
+                </Dropdown.Item>
+              ))}
+            </Dropdown.Menu>
+          </Dropdown.Popover>
+        </Dropdown>
+      </span>
     </span>
   );
 });
+
+// RemoveButton turns red first, and removes the block with the second press. So a double click removes one block and not two:
+// by then the next one is below the mouse.
+function RemoveButton({ say, onPress, ...button }: { label: string; of: string; icon: ReactNode; say: Card["act"]["current"]["say"]; onPress: () => void }) {
+  const [isRed, setRed] = useState(false);
+  useEffect(() => {
+    if (!isRed) return;
+    const words = `Press again to remove ${button.of}`;
+    say(words);
+    const timer = setTimeout(() => setRed(false), 3000);
+    return () => {
+      clearTimeout(timer);
+      say((said) => (said === words ? "" : said)); // or it would not be said the next time
+    };
+  }, [isRed]);
+  return (
+    <span onPointerLeave={(e) => e.pointerType === "mouse" && setRed(false)} onBlur={() => setRed(false)}>
+      <IconAction {...button} hint={isRed ? "click again" : undefined} variant={isRed ? "danger" : "ghost"} onPress={isRed ? onPress : () => setRed(true)} />
+    </span>
+  );
+}
 
 const CardBody = memo(function CardBody({ uid, item, view, excludePageId, act }: Card & { view: BlockView; excludePageId: number }) {
   return <BlockEditor view={view} value={item.value ?? initialBlockValue(view)} excludePageId={excludePageId} onChange={(value) => act.current.change(uid, value)} />;
 });
 
-const AddBlock = memo(function AddBlock({ allowed, isNested, act }: { allowed: BlockView[]; isNested: boolean; act: Card["act"] }) {
-  const [type, setType] = useState(allowed[0]?.type ?? "");
-  const picked = allowed.find((b) => b.type === type);
-  const hint = useId();
-  const byCategory = useMemo(() => {
-    const m = new Map<string, BlockView[]>();
-    for (const b of allowed) {
-      const cat = b.category || "Other";
-      const arr = m.get(cat) ?? [];
-      arr.push(b);
-      m.set(cat, arr);
-    }
-    return [...m.entries()];
-  }, [allowed]);
-
-  return (
-    <div className={`flex flex-wrap items-center gap-2 ${isNested ? "mt-3" : "mt-4"}`}>
-      <Select className="w-auto min-w-48" name="block-type" aria-label="Block type" value={type} onChange={(v) => setType(String(v ?? ""))}>
-        <Select.Trigger>
-          <Select.Value />
-          <Select.Indicator />
-        </Select.Trigger>
-        <Select.Popover>
-          <ListBox>
-            {byCategory.map(([cat, list]) => (
-              <ListBox.Section key={cat}>
-                <Header>{cat}</Header>
-                {list.map((b) => (
-                  <ListBox.Item key={b.type} id={b.type} textValue={b.label}>
-                    {b.label}
-                    <ListBox.ItemIndicator />
-                  </ListBox.Item>
-                ))}
-              </ListBox.Section>
-            ))}
-          </ListBox>
-        </Select.Popover>
-      </Select>
-      <Button type="button" size="sm" variant="secondary" aria-describedby={hint} onPress={() => act.current.add(type)}>
-        <PlusIcon className="size-4" />
-        Add block
-      </Button>
-      <span id={hint} className="text-xs text-muted">
-        {picked?.description}
-      </span>
-    </div>
-  );
-});
+const withOne = <T,>(list: T[], at: number, one: T) => [...list.slice(0, at), one, ...list.slice(at)];
 
 function fadeOutCopyOf(card: HTMLElement) {
   const { offsetLeft, offsetTop, offsetWidth, offsetParent } = card;

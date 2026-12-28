@@ -202,16 +202,17 @@ test("a block says its place, and one hears what has become of it", async ({ pag
   await page.goto(`.${await cms.page({ parts: parts({ type: "char", value: "Quay" }, { type: "char", value: "" }, { type: "struct.card", value: { title: "Ferry", tone: "calm" } }) })}`);
   const said = (text: string) => page.getByRole("status").filter({ hasText: text });
   await expect(page.getByRole("button", { name: "Card", exact: true })).toHaveAccessibleDescription("Block 3 of 3");
-  await page.getByRole("button", { name: "Remove block: Short text" }).last().click();
+  await page.getByRole("button", { name: "Remove block: Short text" }).last().dblclick();
   await expect(said("Short text removed, 2 blocks left")).toBeAttached();
-  await page.getByRole("list", { name: "Parts" }).getByRole("button", { name: "Remove block: Short text" }).click(); // and not in the copy that fades out
+  await page.getByRole("list", { name: "Parts" }).getByRole("button", { name: "Remove block: Short text" }).dblclick(); // and not in the copy that fades out
   await expect(page.getByText("Block removed")).toBeVisible();
   await page.getByRole("button", { name: "Undo", exact: true }).last().click();
   await expect(said("Short text is back, 1 of 2")).toBeAttached();
 
-  await page.getByRole("button", { name: /Block type$/ }).click();
+  await page.getByRole("button", { name: "Add block", exact: true }).click();
+  await expect(page.getByRole("listbox", { name: "Add block" }).getByRole("option").first()).toBeFocused();
   await page.getByRole("option", { name: "Any snippet" }).click();
-  await page.getByRole("button", { name: "Add block" }).click();
+  await expect(said("Any snippet added, 3 of 3")).toBeAttached();
   await expect(page.getByRole("group", { name: "Any snippet" }).getByRole("button", { name: "Choose snippet" })).toBeFocused();
 });
 

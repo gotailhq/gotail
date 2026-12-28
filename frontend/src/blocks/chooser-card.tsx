@@ -43,7 +43,8 @@ export function ChooserCard({
           <span className={`grid size-10 shrink-0 place-items-center rounded-md bg-surface ${isGone ? "text-danger-soft-foreground" : "text-muted"}`}>{isGone ? <WarningIcon className="size-5" /> : icon}</span>
         )}
         <div className="min-w-0 flex-1">
-          <p id={chosen} className="truncate text-sm font-medium" title={isGone ? undefined : title}>
+          {/* "No image chosen" is in one piece or, where it does not fit, in a second line that nobody sees: the button beside it says enough. */}
+          <p id={chosen} className={`text-sm font-medium ${isChosen || isGone ? "truncate" : "flex h-5 flex-wrap overflow-hidden whitespace-nowrap before:h-5 before:content-['']"}`} title={isGone ? undefined : title}>
             {isGone ? `This ${noun} was deleted` : title}
           </p>
           {subtitle && <p className="truncate text-xs text-muted">{subtitle}</p>}

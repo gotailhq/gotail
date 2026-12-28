@@ -21,9 +21,9 @@ type Block interface {
 // BlockMeta holds display metadata for the admin UI.
 type BlockMeta struct {
 	Label       string
-	Icon        string
-	Description string // Shown in the block picker
-	Category    string // Grouping in the block picker, such as "Text"
+	Icon        string // "clock" or another name in frontend/src/blocks/block-icons.tsx, or a file in the static folder
+	Description string // Shown where one chooses a block
+	Category    string // The heading that it stands below there, such as "Text", or else "Made for this site"
 	MaxCount    int    // 0 = unlimited
 	MinCount    int    // 0 = no minimum
 }

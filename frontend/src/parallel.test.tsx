@@ -96,7 +96,7 @@ it("shows the fields as the server describes them now, also when what is in them
   await passes(20_000);
   expect(await screen.findByRole("textbox", { name: "Kicker" })).toHaveValue("Old");
   expect(box("Title")).toHaveValue("News!");
-  await user.click(screen.getByRole("button", { name: /Block type/ }));
+  await user.click(screen.getByRole("button", { name: "Add block" }));
   expect(screen.getByRole("option", { name: "Code" })).toBeInTheDocument();
 });
 

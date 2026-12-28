@@ -92,9 +92,11 @@ That works for the blocks of GoTail, too. This is the quote, `block_quote`:
 
 ## Write a longer story
 
-Below the body, choose **Block Quote** in the list and press **Add block**. Add a **Fact box** as well, and drag both to where you want them:
+Press **Add block** below the body and choose **Quote**. The **Fact box** goes between the two: move the mouse there, and press the plus.
 
-![The quote and the box of facts in the form of the story, one block below the other.](blocks.webp)
+![The kinds of blocks, open between the text and the quote.](blocks.webp)
+
+On a phone the menu of a block has **Add above** and **Add below**. To move a block, drag it by the dots in front of its name.
 
 Then publish, and look at the story:
 

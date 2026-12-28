@@ -124,7 +124,7 @@ test("the keyboard goes on beside what it has moved or taken away", async ({ pag
   await page.getByRole("button", { name: "Move down: Short text" }).press("Enter");
   await expect(page.getByRole("button", { name: "Move up: Short text" })).toBeFocused(); // it is the last one now
   await expect(page.getByRole("status").filter({ hasText: "Short text, 2 of 2" })).toBeAttached();
-  await page.getByRole("button", { name: "Remove block: Short text" }).press("Enter");
+  for (let i = 0; i < 2; i++) await page.getByRole("button", { name: "Remove block: Short text" }).press("Enter");
   await expect(page.getByRole("list", { name: "Parts" }).getByRole("button", { name: "Text", exact: true })).toBeFocused();
 });
 
@@ -138,15 +138,46 @@ test("a block that is moved to the end keeps the keyboard on its arrows", async 
 
 test("a new block has the keyboard, also when there is something to choose in it", async ({ page, cms }) => {
   await page.goto(`.${await cms.page()}`);
-  const add = async (name: string) => {
-    await page.getByRole("button", { name: "Block type" }).press("Enter");
-    await page.getByRole("option", { name, exact: true }).press("Enter");
-    await page.getByRole("button", { name: "Add block" }).press("Enter");
-  };
-  await add("Any snippet");
+  await page.getByRole("option", { name: "Any snippet" }).press("Enter");
   await expect(page.getByRole("button", { name: "Choose snippet" })).toBeFocused();
-  await add("Short text");
-  await expect(page.getByRole("textbox", { name: "Short text" })).toBeFocused();
+  await page.getByRole("button", { name: "Add block", exact: true }).press("Enter");
+  await expect(page.getByRole("option").first()).toBeFocused();
+  await page.keyboard.type("quote");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "Content" })).toBeFocused();
+});
+
+test("the kinds between two blocks take the keyboard, and give it back", async ({ page, cms }) => {
+  await page.goto(`.${await cms.page({ parts: parts({ type: "char", value: "One" }, { type: "char", value: "Two" }) })}`);
+  const plus = page.getByRole("button", { name: "Add block below: Short text" });
+  await page.getByRole("textbox", { name: "Short text" }).first().press("Tab");
+  await expect(plus).toBeFocused();
+  await expect(plus.locator("svg")).toHaveCSS("opacity", "1");
+  await page.keyboard.press("Enter");
+  await expect(plus).toHaveAttribute("aria-expanded", "true");
+  const kinds = page.getByRole("listbox", { name: "Add block below: Short text" });
+  await expect(kinds.getByRole("option").first()).toBeFocused();
+  for (const [key, at] of [["ArrowRight", 1], ["ArrowDown", 2], ["ArrowUp", 1], ["ArrowLeft", 0]] as const) {
+    await page.keyboard.press(key);
+    await expect(kinds.getByRole("option").nth(at)).toBeFocused();
+  }
+  await page.keyboard.press("Escape");
+  await expect(plus).toBeFocused();
+  await expect(kinds).toHaveCount(0);
+
+  await page.keyboard.press("Enter");
+  await expect(kinds.getByRole("option").first()).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Close", exact: true })).toBeFocused();
+  await page.keyboard.press("Tab"); // out of them
+  await expect(kinds).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Short text", exact: true }).last()).toBeFocused();
+
+  const last = page.getByRole("button", { name: "Add block", exact: true });
+  await last.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport();
 });
 
 test("on a tablet the open navigation has the keyboard, and gives it back", async ({ page, cms }) => {
@@ -189,13 +220,13 @@ test("a long comparison can be scrolled with the keys", async ({ page, cms }) =>
 test("Ctrl+Z takes back what was removed, and the keyboard is on it again", async ({ page, cms }) => {
   await page.goto(`.${await cms.page({ parts: parts({ type: "char", value: "One" }, { type: "rich_text", value: "<p>Two</p>" }) })}`);
   const list = page.getByRole("list", { name: "Parts" });
-  await page.getByRole("button", { name: "Remove block: Short text" }).press("Enter");
+  for (let i = 0; i < 2; i++) await page.getByRole("button", { name: "Remove block: Short text" }).press("Enter");
   await expect(list.getByRole("button", { name: "Text", exact: true })).toBeFocused();
   await page.keyboard.press("Control+z");
   await expect(list.getByRole("button", { name: "Short text", exact: true })).toBeFocused();
   await expect(page.getByText("Block removed")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Remove block: Short text" }).press("Enter");
+  for (let i = 0; i < 2; i++) await page.getByRole("button", { name: "Remove block: Short text" }).press("Enter");
   await expect(page.getByText("Block removed")).toBeVisible();
   const title = page.getByRole("textbox", { name: /^Title/ });
   await title.focus();
@@ -354,13 +385,13 @@ test("a choice that is cleared and a block that is removed leave the keyboard in
   const cover = page.getByRole("group", { name: /^Cover/ });
   const choose = cover.getByRole("button", { name: "Choose image" });
   await choose.press("Enter");
-  await page.getByRole("option").first().press("Enter");
+  await page.getByRole("dialog").getByRole("option").first().press("Enter");
   await page.getByRole("button", { name: "Select image" }).press("Enter");
   await cover.getByRole("button", { name: "Clear selection" }).press("Enter");
   await expect(choose).toBeFocused();
 
   const parts = page.getByRole("group", { name: /^Parts/ });
-  await parts.getByRole("button", { name: "Add block" }).press("Enter");
-  await parts.getByRole("button", { name: /^Remove block/ }).press("Enter");
-  await expect(parts.getByRole("button", { name: /Block type/ })).toBeFocused();
+  await parts.getByRole("option", { name: /^Short text/ }).press("Enter");
+  for (let i = 0; i < 2; i++) await parts.getByRole("button", { name: /^Remove block/ }).press("Enter");
+  await expect(parts.getByRole("option").first()).toBeFocused();
 });
