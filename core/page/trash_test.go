@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -127,6 +128,201 @@ func TestARestoredSectionIsWhatItWas(t *testing.T) {
 	}
 	if _, err := s.RestorePage(ctx, e.ID, nil, true); !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Errorf("restoring it again: %v", err)
+	}
+}
+
+// manyPosts writes posts with a draft and a redirect below a page.
+func manyPosts(t *testing.T, db *gorm.DB, below *page.BasePage, n int) {
+	t.Helper()
+	posts := " FROM gotail_pages WHERE content_type = 'blog.BlogPostPage'"
+	for _, sql := range []string{
+		fmt.Sprintf(`INSERT INTO gotail_pages (path, depth, title, slug, content_type)
+			WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < %d)
+			SELECT '%s.p' || i, 2, 'Post ' || i, 'p' || i, 'blog.BlogPostPage' FROM n`, n, below.Path),
+		"INSERT INTO blog_blog_post_page (base_id, date, excerpt, author_id) SELECT id, '2026-05-01', 'Text of ' || slug, id" + posts,
+		`INSERT INTO gotail_page_drafts (page_id, slug, data, updated_at) SELECT id, slug, '{"Title":"Draft of ' || slug || '"}', '2026-05-01'` + posts,
+		"INSERT INTO gotail_redirects (site_id, old_path, page_id) SELECT 1, '/old/' || slug, id" + posts,
+	} {
+		if err := db.Exec(sql).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// refusesAsBefore does what the versions 0.1.0 and 0.1.1 do with an entry. They know nothing of the rest, and must not forget it.
+func refusesAsBefore(t *testing.T, db *gorm.DB, e trash.Entry) {
+	t.Helper()
+	err := db.Transaction(func(tx *gorm.DB) error {
+		for _, table := range e.Data {
+			if err := table.Write(tx, nil, "page"); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err == nil || err.Error() != "The table gotail_trash is not there any more, so this cannot be restored." {
+		t.Fatalf("an older version restores a part of the section: %v", err)
+	}
+}
+
+func TestALargeSectionIsNeverInMemoryAsAWhole(t *testing.T) {
+	defer hooks.Reset()
+	s, root := newTestStore(t)
+	ctx, db := context.Background(), s.DB()
+	news := mustCreate(t, s, root, "news")
+	manyPosts(t, db, news.GetBasePage(), 450)
+	before := everything(t, db)
+	if err := s.DeletePage(ctx, news.GetBasePage(), true); err != nil {
+		t.Fatal(err)
+	}
+	if left := everything(t, db); strings.Contains(left, "Post") || strings.Contains(left, "/old/") {
+		t.Errorf("this is left of a deleted section:\n%.400s", left)
+	}
+	var entries []trash.Entry
+	if err := db.Order("id").Find(&entries).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		for _, table := range e.Data {
+			if len(table.Rows) > 200 && table.Name != "gotail_pages" { // whose rows are short
+				t.Errorf("one row of the trash has %d rows of %s", len(table.Rows), table.Name)
+			}
+		}
+	}
+	if len(entries) < 7 || entries[0].Kind != trash.Page || entries[0].Below != 450 {
+		t.Errorf("the trash has %d rows", len(entries))
+	}
+	refusesAsBefore(t, db, entries[0])
+
+	heard := map[string]int{}
+	hooks.AfterSave(func(_ context.Context, p *BlogPostPage) error { heard[p.Excerpt]++; return nil })
+	if _, err := s.RestorePage(ctx, entries[0].ID, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if after := everything(t, db); after != before {
+		t.Errorf("the tables were\n%.600s\nand are\n%.600s", before, after)
+	}
+	if len(heard) != 450 || heard["Text of p450"] != 1 {
+		t.Errorf("AfterSave has heard of %d posts", len(heard))
+	}
+	trashed := func() (n int64) {
+		if err := db.Model(&trash.Entry{}).Count(&n).Error; err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := trashed(); n != 0 {
+		t.Errorf("%d rows are left in the trash", n)
+	}
+
+	if err := s.DeletePage(ctx, news.GetBasePage(), true); err != nil {
+		t.Fatal(err)
+	}
+	other := mustCreate(t, s, root, "other")
+	if err := s.DeletePage(ctx, other.GetBasePage(), true); err != nil {
+		t.Fatal(err)
+	}
+	all := trashed()
+	deleteFor := func(title string) {
+		t.Helper()
+		n, err := trash.Empty(ctx, db, nil, func(q *gorm.DB) *gorm.DB { return q.Where("title = ?", title) })
+		if err != nil || n != 1 {
+			t.Errorf("deleting %s for good: %d, %v", title, n, err)
+		}
+	}
+	if deleteFor("other"); trashed() != all-1 {
+		t.Errorf("another page took something of the section along: %d of %d rows are left", trashed(), all)
+	}
+	if deleteFor("news"); trashed() != 0 {
+		t.Errorf("%d rows are left of what was deleted for good", trashed())
+	}
+}
+
+func TestALargeSectionTakesTheRowsOfTheProjectAlong(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx, db := context.Background(), s.DB()
+	if db.Dialector.Name() == "sqlite" {
+		pool, err := db.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		pool.SetMaxOpenConns(1) // the next line is for one connection
+		db.Exec("PRAGMA foreign_keys = ON")
+	}
+	news := mustCreate(t, s, root, "news")
+	manyPosts(t, db, news.GetBasePage(), 450)
+	posts := "FROM gotail_pages WHERE content_type = 'blog.BlogPostPage'"
+	for _, sql := range []string{
+		"DELETE FROM blog_blog_post_page", "DELETE FROM gotail_page_drafts", "DELETE FROM gotail_redirects", // so there is nothing else that is too much
+		"CREATE TABLE comments (id integer PRIMARY KEY, page_id bigint REFERENCES gotail_pages (id) ON DELETE CASCADE, " +
+			"also_on bigint REFERENCES gotail_pages (id) ON DELETE CASCADE, answers integer REFERENCES comments (id))",
+		"INSERT INTO comments (id, page_id, also_on) SELECT id, id, (SELECT max(id) " + posts + ") " + posts,
+		"INSERT INTO comments (id, page_id) SELECT 10000 + id, id " + posts,
+		"UPDATE comments SET answers = (SELECT max(id) FROM comments) WHERE id % 50 = 0", // which comes back after them
+	} {
+		if err := db.Exec(sql).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	comments := func() (rows []map[string]any) {
+		t.Helper()
+		if err := db.Table("comments").Order("id").Find(&rows).Error; err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	before := comments()
+	if err := s.DeletePage(ctx, news.GetBasePage(), true); err != nil || len(before) != 900 || len(comments()) != 0 {
+		t.Fatalf("%d comments were there, and %d are, %v", len(before), len(comments()), err)
+	}
+	var entries []trash.Entry
+	if err := db.Order("id").Find(&entries).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		for _, table := range e.Belongings {
+			if len(table.Rows) > 400 {
+				t.Errorf("one row of the trash has %d comments", len(table.Rows))
+			}
+		}
+	}
+	refusesAsBefore(t, db, entries[0])
+	if _, err := s.RestorePage(ctx, entries[0].ID, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if after := comments(); !reflect.DeepEqual(after, before) {
+		t.Errorf("%d comments were there, and %d are, or they have changed", len(before), len(after))
+	}
+}
+
+// The versions 0.1.0 and 0.1.1 have written everything into one row.
+func TestASectionFromAnOlderVersionComesBack(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx, db := context.Background(), s.DB()
+	news := mustCreate(t, s, root, "news")
+	manyPosts(t, db, news.GetBasePage(), 450)
+	before := everything(t, db)
+	if err := s.DeletePage(ctx, news.GetBasePage(), true); err != nil {
+		t.Fatal(err)
+	}
+	var entries []trash.Entry
+	if err := db.Order("id").Find(&entries).Error; err != nil {
+		t.Fatal(err)
+	}
+	old := &entries[0]
+	old.Data = slices.DeleteFunc(old.Data, func(table trash.Table) bool { return len(table.Rows) == 0 })
+	for _, e := range entries[1:] {
+		at := slices.IndexFunc(old.Data, func(table trash.Table) bool { return table.Name == e.Data[0].Name })
+		old.Data[at].Rows = append(old.Data[at].Rows, e.Data[0].Rows...)
+	}
+	if err := errors.Join(db.Save(old).Error, db.Where("id <> ?", old.ID).Delete(&trash.Entry{}).Error); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RestorePage(ctx, old.ID, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if after := everything(t, db); after != before {
+		t.Errorf("the tables were\n%.600s\nand are\n%.600s", before, after)
 	}
 }
 

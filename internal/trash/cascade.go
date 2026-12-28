@@ -1,6 +1,7 @@
 package trash
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"slices"
 
@@ -29,7 +30,7 @@ const (
 
 // cascade reads the rows that the database deletes along with those of t, and with those in turn.
 // seen are the rows that were read already.
-func cascade(db *gorm.DB, t Table, seen map[string]bool) (all []Table, err error) {
+func cascade(db *gorm.DB, t Table, seen map[identity]bool) (all []Table, err error) {
 	db = db.Session(&gorm.Session{NewDB: true})
 	query, name := cascadesSQLite, t.Name
 	if isPostgres(db) {
@@ -40,7 +41,7 @@ func cascade(db *gorm.DB, t Table, seen map[string]bool) (all []Table, err error
 		return nil, fmt.Errorf("trash: looking for what belongs to %s: %w", t.Name, err)
 	}
 	for _, row := range t.Rows {
-		seen[identity(t.Name, row)] = true
+		seen[identityOf(t.Name, row)] = true
 	}
 	for _, key := range keys {
 		ids := make([]any, len(t.Rows))
@@ -52,7 +53,7 @@ func cascade(db *gorm.DB, t Table, seen map[string]bool) (all []Table, err error
 			if err != nil {
 				return nil, err
 			}
-			rows.Rows = slices.DeleteFunc(rows.Rows, func(row []stored.Value) bool { return seen[identity(rows.Name, row)] })
+			rows.Rows = slices.DeleteFunc(rows.Rows, func(row []stored.Value) bool { return seen[identityOf(rows.Name, row)] })
 			if len(rows.Rows) == 0 {
 				continue
 			}
@@ -66,12 +67,15 @@ func cascade(db *gorm.DB, t Table, seen map[string]bool) (all []Table, err error
 	return all, nil
 }
 
-func identity(table string, row []stored.Value) string {
+// identity is short: there may be a hundred thousand rows.
+type identity [sha256.Size]byte
+
+func identityOf(table string, row []stored.Value) identity {
 	values := make([]any, len(row))
 	for i, v := range row {
 		values[i] = v.Any()
 	}
-	return fmt.Sprintf("%s %#v", table, values)
+	return sha256.Sum256(fmt.Appendf(nil, "%s %#v", table, values))
 }
 
 // WriteBelongings puts back the rows that the database had deleted along with e. One stays away

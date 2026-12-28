@@ -49,8 +49,12 @@ type Refusal struct{ Err error }
 func (r *Refusal) Error() string { return r.Err.Error() }
 func (r *Refusal) Unwrap() error { return r.Err }
 
-// handler passes an event on, if it is meant for it.
-type handler func(ctx context.Context, model any, more []any) error
+type handler struct {
+	// call passes an event on, if the handler is meant for it.
+	call func(ctx context.Context, model any, more []any) error
+	// takes reports whether the handler gets the model as it is, and not only its base page.
+	takes func(model any) bool
+}
 
 var (
 	mu       sync.RWMutex
@@ -76,6 +80,14 @@ func Fire(ctx context.Context, hookType HookType, model any, more ...any) error 
 	return nil
 }
 
+// Wants reports whether a handler of hookType gets a model like this one with all of its fields, and not only its base page.
+// GoTail asks before it reads thousands of pages for nobody, applications never do.
+func Wants(hookType HookType, model any) bool {
+	mu.RLock()
+	defer mu.RUnlock()
+	return slices.ContainsFunc(registry[hookType], func(h handler) bool { return h.takes(model) })
+}
+
 // run makes an error of a panic: the write has happened, and the other handlers have to hear of it.
 // A broken BeforeSave refuses the save, but has no text for the editor.
 func (handle handler) run(ctx context.Context, hookType HookType, model any, more []any) (err error) {
@@ -84,7 +96,7 @@ func (handle handler) run(ctx context.Context, hookType HookType, model any, mor
 			err = fmt.Errorf("panic: %v\n%s", v, debug.Stack())
 		}
 	}()
-	err = handle(ctx, model, more)
+	err = handle.call(ctx, model, more)
 	if err != nil && hookType == HookBeforeSave {
 		err = &Refusal{Err: err}
 	}

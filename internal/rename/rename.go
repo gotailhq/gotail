@@ -154,7 +154,8 @@ func inVersions(db *gorm.DB, contentType string, fields []migrate.Rename) error 
 
 func inTrash(db *gorm.DB, c migrate.Changes, inside func(e *trash.Entry) error) error {
 	var ids []uint
-	old := db.Model(&trash.Entry{}).Where(MayHave(db, "data", c)).Or(MayHave(db, "belongings", c))
+	old := db.Model(&trash.Entry{}).Where(MayHave(db, "data", c)).Or(MayHave(db, "belongings", c)).
+		Or("kind = ?", trash.Rest) // which may have nothing but drafts, and those have the names in a text inside the JSON
 	if err := old.Order("id").Pluck("id", &ids).Error; err != nil {
 		return err
 	}

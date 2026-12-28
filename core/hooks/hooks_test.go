@@ -116,6 +116,30 @@ func TestAHandlerThatPanicsStopsNoOther(t *testing.T) {
 	}
 }
 
+func TestWhoWantsTheWholeModel(t *testing.T) {
+	article := &articlePage{}
+	for _, tc := range []struct {
+		name     string
+		register func()
+		want     bool
+	}{
+		{"nobody", func() {}, false},
+		{"any page", func() { hooks.AfterDelete(func(context.Context, *page.BasePage) error { return nil }) }, false},
+		{"another type", func() { hooks.AfterDelete(func(context.Context, *otherPage) error { return nil }) }, false},
+		{"another event", func() { hooks.AfterSave(func(context.Context, *articlePage) error { return nil }) }, false},
+		{"this type", func() { hooks.AfterDelete(func(context.Context, *articlePage) error { return nil }) }, true},
+		{"anything", func() { hooks.AfterDelete(func(context.Context, any) error { return nil }) }, true},
+		{"anything of another type", func() { hooks.AfterDelete(func(context.Context, any) error { return nil }, &otherPage{}) }, false},
+	} {
+		hooks.Reset()
+		tc.register()
+		if got := hooks.Wants(hooks.HookAfterDelete, article); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	hooks.Reset()
+}
+
 func TestSnippetHooksAreNarrowedByTable(t *testing.T) {
 	defer hooks.Reset()
 	ctx := context.Background()

@@ -4,6 +4,7 @@ package trash
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -22,12 +23,16 @@ const (
 	Image    = "image"
 	Document = "document"
 
-	// Nobody sees this.
+	// Nobody sees these.
+	Rest = "rest" // more rows of a page and those below it: ObjectID is the ID of its entry, see Add
 	File = "file" // only the copy of a file, whose image or document is not deleted yet, or was restored
 )
 
 // Dir is where the files are in the storage. GoTail serves none of them.
 const Dir = "trash/"
+
+// Portion is how many pages of a section are in memory at once with everything that they have. A section may have thousands.
+const Portion = 200
 
 // Entry is one deleted thing, with its rows as the database had them.
 type Entry struct {
@@ -64,15 +69,75 @@ func Put(ctx context.Context, tx *gorm.DB, e *Entry, hasTrash bool) error {
 	if !hasTrash {
 		return forgetHistory(ctx, tx, e)
 	}
-	var err error
-	if e.Belongings, err = cascade(tx, e.Data[0], map[string]bool{}); err != nil {
-		return err
+	top, seen := e.Data[0], map[identity]bool{}
+	for some := range slices.Chunk(top.Rows, Portion) {
+		rows, err := cascade(tx, Table{top.Name, top.Columns, some}, seen)
+		switch {
+		case err != nil:
+		case len(top.Rows) <= Portion:
+			e.Belongings = rows
+		case len(rows) > 0:
+			err = e.addRest(ctx, tx, &Entry{Belongings: rows})
+		}
+		if err != nil {
+			return err
+		}
 	}
+	return e.save(ctx, tx)
+}
+
+func (e *Entry) save(ctx context.Context, tx *gorm.DB) error {
 	if session := auth.SessionFrom(ctx); session != nil {
 		e.DeletedBy = session.UserID
 	}
-	e.DeletedAt = time.Now().UTC()
-	return tx.Save(e).Error // it may have been a File
+	if e.DeletedAt.IsZero() {
+		e.DeletedAt = time.Now().UTC()
+	}
+	return tx.Save(e).Error // it may be there already
+}
+
+// Add takes some rows of a table into e, before Put. A section can have thousands of pages, so their rows come in portions, and all
+// but the first of a table go into entries of their own at once: never is everything in memory.
+func (e *Entry) Add(ctx context.Context, tx *gorm.DB, rows Table) error {
+	if !slices.ContainsFunc(e.Data, func(t Table) bool { return t.Name == rows.Name }) {
+		e.Data = append(e.Data, rows)
+		return nil
+	}
+	return e.addRest(ctx, tx, &Entry{Data: []Table{rows}})
+}
+
+func (e *Entry) addRest(ctx context.Context, tx *gorm.DB, rest *Entry) error {
+	if e.ID == 0 {
+		// A version that does not know Rest cannot write this table. So it restores nothing, instead of a part of the section.
+		e.Data = append(e.Data, Table{Name: e.TableName()})
+		if err := e.save(ctx, tx); err != nil {
+			return err
+		}
+	}
+	rest.Kind, rest.ObjectID, rest.DeletedAt = Rest, e.ID, e.DeletedAt
+	return tx.Create(rest).Error
+}
+
+// TakeRest hands over the rows that are in entries of their own, one after the other, for the caller of Take. It writes what belongs
+// to them, and leaves what the database refuses to WriteBelongings.
+func (e *Entry) TakeRest(tx *gorm.DB, write func(rows []Table) error) error {
+	var ids []uint
+	if err := tx.Model(&Entry{}).Where("kind = ? AND object_id = ?", Rest, e.ID).Order("id").Pluck("id", &ids).Error; err != nil {
+		return err
+	}
+	for _, id := range ids {
+		rest, err := Take(tx, id)
+		if err == nil {
+			err = write(rest.Data)
+		}
+		if err != nil {
+			return err
+		}
+		for _, t := range rest.Belongings {
+			e.Belongings = append(e.Belongings, t.writeSome(tx)...)
+		}
+	}
+	return nil
 }
 
 // Discard deletes the row of model with the ID of e, which the trash keeps if there is one. Of two
@@ -108,7 +173,9 @@ func Take(tx *gorm.DB, id uint) (*Entry, error) {
 	if len(taken) == 0 {
 		return nil, gorm.ErrRecordNotFound
 	}
-	return &taken[0], nil
+	e := &taken[0]
+	e.Data = slices.DeleteFunc(e.Data, func(t Table) bool { return t.Name == e.TableName() }) // see addRest
+	return e, nil
 }
 
 // Find returns an entry with its rows.
@@ -122,7 +189,7 @@ func Find(db *gorm.DB, id uint) (*Entry, error) {
 func Empty(ctx context.Context, db *gorm.DB, deleteFile func(ctx context.Context, id uint) error, which func(q *gorm.DB) *gorm.DB) (n int64, err error) {
 	db = db.WithContext(ctx)
 	var ids []uint
-	if err := which(db.Model(&Entry{}).Where("kind <> ?", File)).Order("id").Pluck("id", &ids).Error; err != nil {
+	if err := which(db.Model(&Entry{}).Where("kind NOT IN ?", []string{Rest, File})).Order("id").Pluck("id", &ids).Error; err != nil {
 		return 0, err
 	}
 	var failed []error
@@ -151,7 +218,8 @@ func Empty(ctx context.Context, db *gorm.DB, deleteFile func(ctx context.Context
 			failed = append(failed, err)
 		}
 	}
-	return n, errors.Join(failed...)
+	gone := db.Where("kind = ? AND object_id NOT IN (?)", Rest, db.Model(&Entry{}).Select("id")).Delete(&Entry{})
+	return n, errors.Join(append(failed, gone.Error)...)
 }
 
 func forgetHistory(ctx context.Context, tx *gorm.DB, e *Entry) error {

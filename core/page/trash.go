@@ -30,42 +30,48 @@ var pageTables = []struct {
 	{"gotail_redirects", "page_id", true}, // those that lead there
 }
 
-// takeSection returns the rows of the page at path and of everything below it, and deletes all
-// but the pages themselves. The pages come first, and among them the one at path.
-func takeSection(tx *gorm.DB, path Path) ([]trash.Table, error) {
+// takeSection takes the rows of the page at path, and of everything below it, into e, and deletes all but the pages themselves.
+// Those come first, and among them the one at path.
+func takeSection(ctx context.Context, tx *gorm.DB, path Path, e *trash.Entry, hasTrash bool) error {
 	pages, err := trash.Read(subtreeWhere(tx.Table(BasePage{}.TableName()), path, true).Order("path"))
 	if err != nil {
-		return nil, err
+		return err
 	}
-	taken := []trash.Table{pages}
+	e.Data = []trash.Table{pages}
 	section := subtreeWhere(tx.Model(&BasePage{}).Select("id"), path, true)
 	take := func(table, column string, isKept bool) error {
-		rows := func() *gorm.DB { return tx.Table(table).Where(column+" IN (?)", section) }
-		if isKept {
-			read, err := trash.Read(rows())
+		about := tx.Table(table).Where(column+" IN (?)", section).Session(&gorm.Session{})
+		var ids []uint
+		if isKept && hasTrash {
+			if err := about.Distinct(column).Order(column).Pluck(column, &ids).Error; err != nil {
+				return err
+			}
+		}
+		for some := range slices.Chunk(ids, trash.Portion) {
+			rows, err := trash.Read(tx.Table(table).Where(column+" IN ?", some))
+			if err == nil {
+				err = e.Add(ctx, tx, rows)
+			}
 			if err != nil {
 				return err
 			}
-			if len(read.Rows) > 0 {
-				taken = append(taken, read)
-			}
 		}
-		if err := rows().Delete(nil).Error; err != nil {
+		if err := about.Delete(nil).Error; err != nil {
 			return fmt.Errorf("page: deleting from %s: %w", table, err)
 		}
 		return nil
 	}
 	for contentType := range AllExtrasModels() {
 		if err := take(ExtrasTableName(contentType), "base_id", true); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	for _, t := range pageTables {
 		if err := take(t.table, t.page, t.isKept); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return taken, nil
+	return nil
 }
 
 // Restored is what has become of a page that came back from the trash bin.
@@ -161,9 +167,22 @@ func (s *Store) RestorePage(ctx context.Context, trashed uint, under *BasePage, 
 	}
 
 	s.siteChanged(ctx)
+	if back.Page, err = s.GetPage(ctx, ids[0]); err != nil {
+		return nil, err
+	}
+	for some := range slices.Chunk(ids, trash.Portion) {
+		if err := s.reportRestored(ctx, some); err != nil {
+			return nil, err
+		}
+	}
+	return back, nil
+}
+
+// reportRestored lets the signals know of some pages that came back.
+func (s *Store) reportRestored(ctx context.Context, ids []uint) error {
 	bases, err := s.GetPages(ctx, ids)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	ordered := make([]BasePage, 0, len(ids))
 	for _, id := range ids {
@@ -173,7 +192,7 @@ func (s *Store) RestorePage(ctx context.Context, trashed uint, under *BasePage, 
 	}
 	full, err := MaterializePages(ctx, s.db.WithContext(ctx), ordered)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	ctx = sectionctx.With(s.hookContext(ctx), full)
 	for _, p := range full {
@@ -183,9 +202,7 @@ func (s *Store) RestorePage(ctx context.Context, trashed uint, under *BasePage, 
 		}
 		hooks.Fire(ctx, event, p)
 	}
-	top := bases[ids[0]]
-	back.Page = &top
-	return back, nil
+	return nil
 }
 
 // restoreBelow returns the page that e goes below: the one from before, or under.
@@ -230,16 +247,25 @@ func writeSection(tx *gorm.DB, e *trash.Entry) error {
 	for contentType, model := range AllExtrasModels() {
 		own[ExtrasTableName(contentType)] = model
 	}
-	for _, t := range e.Data {
-		var err error
-		if t.Name == "gotail_redirects" { // another one may have the address by now
-			err = t.WriteFree(tx)
-		} else {
-			err = t.Write(tx, own[t.Name], "page")
+	write := func(rows []trash.Table) error {
+		for _, t := range rows {
+			var err error
+			if t.Name == "gotail_redirects" { // another one may have the address by now
+				err = t.WriteFree(tx)
+			} else {
+				err = t.Write(tx, own[t.Name], "page")
+			}
+			if err != nil {
+				return err
+			}
 		}
-		if err != nil {
-			return err
-		}
+		return nil
+	}
+	if err := write(e.Data); err != nil {
+		return err
+	}
+	if err := e.TakeRest(tx, write); err != nil {
+		return err
 	}
 	e.WriteBelongings(tx)
 	return nil

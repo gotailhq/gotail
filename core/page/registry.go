@@ -181,6 +181,11 @@ func MaterializePage(ctx context.Context, db *gorm.DB, base *BasePage) (PageInte
 // MaterializePages is MaterializePage for many pages, with one query per type. It leaves
 // out pages of an unknown type.
 func MaterializePages(ctx context.Context, db *gorm.DB, bases []BasePage) ([]PageInterface, error) {
+	return materialize(ctx, db, bases, func(PageInterface) bool { return true })
+}
+
+// materialize is MaterializePages, but only the types that isWhole names get their own fields.
+func materialize(ctx context.Context, db *gorm.DB, bases []BasePage, isWhole func(p PageInterface) bool) ([]PageInterface, error) {
 	out := make([]PageInterface, 0, len(bases))
 	byType := map[string][]PageInterface{}
 	for i := range bases {
@@ -198,6 +203,9 @@ func MaterializePages(ctx context.Context, db *gorm.DB, bases []BasePage) ([]Pag
 	}
 	together.Note(db, BasePage{}.TableName(), paths)
 	for contentType, pages := range byType {
+		if !isWhole(pages[0]) {
+			continue
+		}
 		if err := loadExtras(ctx, db, contentType, pages); err != nil {
 			return nil, err
 		}

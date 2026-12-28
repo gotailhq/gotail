@@ -283,6 +283,52 @@ func TestOldVersionsKnowTheirFieldsByTheirColumns(t *testing.T) {
 	}
 }
 
+// The rows of a large section are in several entries of the trash.
+func TestARenamedFieldKeepsItsContentInALargeSection(t *testing.T) {
+	t.Chdir(t.TempDir())
+	ctx, db := context.Background(), testutil.NewTestDB(t)
+	before, _ := versionOf(t, db, &reportBefore{}, nil)
+	first := &reportBefore{Summary: "Hail"}
+	before.publish(before.home, "first", first)
+	first.Summary = "Storm"
+	if err := before.Pages().SavePage(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	copies := " FROM gotail_pages p WHERE p.slug LIKE 'copy%'"
+	for _, sql := range []string{
+		`INSERT INTO gotail_pages (path, depth, title, slug, content_type) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 250)
+			SELECT '` + string(first.Path) + `.copy' || i, 2, 'Copy', 'copy' || i, 'news.Report' FROM n`,
+		"INSERT INTO news_report (base_id, summary, words) SELECT p.id, 'Hail', 3" + copies,
+		"INSERT INTO gotail_page_drafts (page_id, slug, data, updated_at) SELECT p.id, p.slug, (SELECT data FROM gotail_page_drafts), '2026-05-01'" + copies,
+	} {
+		if err := db.Exec(sql).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := before.Pages().DeletePage(ctx, &first.BasePage, true); err != nil {
+		t.Fatal(err)
+	}
+	var e, rest trash.Entry
+	if err := errors.Join(db.Take(&e, "kind = ?", trash.Page).Error, db.Order("id DESC").Take(&rest, "kind = ?", trash.Rest).Error); err != nil {
+		t.Fatal(err)
+	}
+	// An older version deletes the entry for good, and leaves the rest.
+	if err := db.Create(&trash.Entry{Kind: trash.Rest, ObjectID: 999, DeletedAt: e.DeletedAt, Data: rest.Data}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	now, _ := versionOf(t, db, &reportNow{}, nil)
+	if _, err := now.Pages().RestorePage(ctx, e.ID, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	var pages, drafts int64
+	err := errors.Join(db.Table("news_report").Where("teaser = 'Hail'").Count(&pages).Error,
+		db.Table("gotail_page_drafts").Where(`data LIKE '%"teaser":%Storm%' AND data NOT LIKE '%"summary":%'`).Count(&drafts).Error)
+	if err != nil || pages != 251 || drafts != 251 {
+		t.Errorf("%d pages and %d drafts have their text under the new name, %v, want 251", pages, drafts, err)
+	}
+}
+
 func TestAnOldNameThatIsUsedAgain(t *testing.T) {
 	t.Chdir(t.TempDir())
 	ctx, db := context.Background(), testutil.NewTestDB(t)

@@ -273,7 +273,9 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 		if len(pages) > 1 && !cascade {
 			return refusal.New("“%s” has pages below it.", stored.Title)
 		}
-		if deleted, err = MaterializePages(ctx, tx, pages); err != nil {
+		// Thousands of whole pages take a lot of memory, and on most sites nobody listens to more than their titles.
+		isWhole := func(p PageInterface) bool { return hooks.Wants(hooks.HookAfterDelete, p) }
+		if deleted, err = materialize(ctx, tx, pages, isWhole); err != nil {
 			return err
 		}
 		section := subtreeWhere(tx.Model(&BasePage{}).Select("id"), stored.Path, true)
@@ -288,18 +290,17 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 		if err := lookup.First(tx.Where("path = ?", string(parentPathOf(stored.Path))), &above); err != nil {
 			return err
 		}
-		rows, err := takeSection(tx, stored.Path)
-		if err != nil {
+		entry := &trash.Entry{
+			Kind: trash.Page, ObjectID: stored.ID, Title: stored.Title, Type: stored.ContentType, Below: len(pages) - 1, ParentID: above.ID,
+			Live: slices.ContainsFunc(pages, func(p BasePage) bool { return p.Live }),
+		}
+		if err := takeSection(ctx, tx, stored.Path, entry, s.hasTrash); err != nil {
 			return err
 		}
 		if err := countChild(tx, above.Path, -1); err != nil {
 			return err
 		}
-		err = trash.Put(ctx, tx, &trash.Entry{
-			Kind: trash.Page, ObjectID: stored.ID, Title: stored.Title, Type: stored.ContentType, Below: len(pages) - 1, ParentID: above.ID,
-			Live: slices.ContainsFunc(pages, func(p BasePage) bool { return p.Live }), Data: rows,
-		}, s.hasTrash)
-		if err != nil {
+		if err := trash.Put(ctx, tx, entry, s.hasTrash); err != nil {
 			return err
 		}
 		return subtreeWhere(tx, stored.Path, true).Delete(&BasePage{}).Error

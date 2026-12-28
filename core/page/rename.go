@@ -2,7 +2,9 @@ package page
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 
 	"gorm.io/gorm"
 
@@ -31,22 +33,36 @@ func changeStored(db *gorm.DB, contentType string, c migrate.Changes) error {
 		}
 	}
 	return rename.Stored(db, contentType, c, func(e *trash.Entry) error {
-		types := map[uint]string{} // the pages come first, see takeSection
-		for i := range e.Data[0].Rows {
-			types[e.Data[0].ID(i, "id")] = e.Data[0].Text(i, "content_type")
+		at := slices.IndexFunc(e.Data, func(t trash.Table) bool { return t.Name == (pageDraft{}).TableName() })
+		if at < 0 {
+			return nil
 		}
-		for _, t := range e.Data {
-			for i := range t.Rows {
-				if t.Name != (pageDraft{}).TableName() || types[t.ID(i, "page_id")] != contentType {
-					continue
-				}
-				data, err := changeInContent(t.Text(i, "data"), c)
-				if err != nil {
-					return err
-				}
-				if err := t.Set(i, "data", data); err != nil {
-					return err
-				}
+		pages := e.Data[0] // they come first, see takeSection
+		if e.Kind == trash.Rest {
+			section, err := trash.Find(db, e.ObjectID)
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil // an older version has deleted it for good, and does not know the rest
+			}
+			if err != nil {
+				return err
+			}
+			pages = section.Data[0]
+		}
+		types := map[uint]string{}
+		for i := range pages.Rows {
+			types[pages.ID(i, "id")] = pages.Text(i, "content_type")
+		}
+		drafts := e.Data[at]
+		for i := range drafts.Rows {
+			if types[drafts.ID(i, "page_id")] != contentType {
+				continue
+			}
+			data, err := changeInContent(drafts.Text(i, "data"), c)
+			if err != nil {
+				return err
+			}
+			if err := drafts.Set(i, "data", data); err != nil {
+				return err
 			}
 		}
 		return nil
