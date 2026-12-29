@@ -67,6 +67,9 @@ export class Text {
       },
     });
     this.written = write(this.editor.state.doc);
+    // Behind a list or a table comes an empty line, with the first change of any kind. When that was the keyboard, which a button puts
+    // into the text on a phone and in Safari, the button had no effect.
+    this.editor.view.dispatch(this.editor.state.tr.setMeta("addToHistory", false));
   }
 
   subscribe = (listener: () => void) => {
