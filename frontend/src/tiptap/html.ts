@@ -1,6 +1,6 @@
 // What a rich text can hold, and the HTML that is stored for it.
 
-import { markInputRule, type AnyExtension, type Extensions } from "@tiptap/core";
+import { Extension, markInputRule, type AnyExtension, type Extensions } from "@tiptap/core";
 import { CodeBlock } from "@tiptap/extension-code-block";
 import { Heading } from "@tiptap/extension-heading";
 import { Image } from "@tiptap/extension-image";
@@ -10,6 +10,7 @@ import { Superscript } from "@tiptap/extension-superscript";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import { StarterKit } from "@tiptap/starter-kit";
 import { DOMSerializer, DOMParser as Parser, Fragment, Slice, type Node as Doc, type Schema } from "@tiptap/pm/model";
+import { TextSelection } from "@tiptap/pm/state";
 import { find } from "linkifyjs";
 import type { RichTextContext } from "../extensions";
 import { encoded, REFERENCE, wrongWith } from "./address";
@@ -50,8 +51,23 @@ export function extensionsFor(lookUp: RichTextContext["lookUp"], allows: Allows 
       horizontalRule: allows("hr") && {},
     }),
     ...optional.flatMap(([isOn, make]) => (isOn ? make() : [])),
+    stay,
   ];
 }
+
+// Tab stays in a list also when an item cannot go any deeper, and in a line of code, or the next words would go to a button. Escape leads out.
+// From an image it leads to its alt text.
+const stay = Extension.create({
+  name: "stay",
+  priority: 1,
+  addKeyboardShortcuts: () => ({
+    Tab: ({ editor }) => {
+      const { selection } = editor.state;
+      if (!(selection instanceof TextSelection)) return false;
+      return editor.isActive("listItem") || (editor.isActive("codeBlock") && selection.empty && editor.commands.insertContent("    "));
+    },
+  }),
+});
 
 // Signs that make what is between them bold, italic or struck through while somebody types. As in Markdown, they stand right
 // beside a word, or "4 * 5 m and 3 * 4 m" would lose both of them.

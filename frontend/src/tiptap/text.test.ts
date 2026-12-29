@@ -144,6 +144,33 @@ it("a selected picture gets the link that is pasted over it", () => {
   expect(stored.value).toBe(`<p>See <a href="https://example.com"><img src="image:5"></a></p>`);
 });
 
+it("Tab does not leave a list or a block of code, or the next words would be lost, until Escape was pressed", () => {
+  const { text, stored } = open("<ul><li>One</li><li>Two</li></ul><p>End</p><pre><code>if so</code></pre>");
+  const { view } = text.editor;
+  const isTaken = (key: string) => !view.dom.dispatchEvent(new KeyboardEvent("keydown", { key, keyCode: key === "Tab" ? 9 : 27, bubbles: true, cancelable: true }));
+  const at = (words: string) => {
+    let found = 0;
+    text.editor.state.doc.descendants((node, pos) => void (node.text === words && (found = pos)));
+    text.editor.commands.setTextSelection(found + words.length);
+  };
+  at("One");
+  expect(isTaken("Tab")).toBe(true); // although nothing is above it
+  at("Two");
+  for (let i = 0; i < 2; i++) expect(isTaken("Tab")).toBe(true);
+  expect(stored.value).toContain("<ul><li>One<ul><li>Two</li></ul></li></ul>");
+  isTaken("Escape");
+  expect(isTaken("Tab")).toBe(false);
+  view.dom.dispatchEvent(new Event("blur"));
+  at("if so");
+  expect(isTaken("Tab")).toBe(true);
+  expect(stored.value).toContain("<pre><code>if so    </code></pre>");
+  at("End");
+  expect(isTaken("Tab")).toBe(false);
+  text.editor.commands.insertContentAt(3, { type: "image", attrs: { src: "image:5" } });
+  text.editor.commands.setNodeSelection(3);
+  expect(isTaken("Tab")).toBe(false); // it leads to the alt text
+});
+
 it("words that are copied from VS Code stay words", () => {
   const { text, stored } = open("<p>We take .</p>");
   text.editor.commands.setTextSelection(9);
