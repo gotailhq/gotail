@@ -231,6 +231,8 @@ func TestSVGsOfOtherProgramsAreTaken(t *testing.T) {
 		"CorelDRAW in UTF-16":         inUTF16(`<?xml version="1.0" encoding="UTF-16"?>` + drawing(`viewBox="0 0 9 9"`, "<title>Tür</title>")),
 		"frames of an animation":      drawing(`viewBox="0 0 9 9"`, `<image><animate attributeName="href" values="data:image/png;base64,iVBORw0K;data:image/png;base64,iVBORw0L" dur="1s"/></image>`),
 		"an old one in ISO 8859-1":    `<?xml version="1.0" encoding="ISO-8859-1" standalone="no"?>` + drawing(`viewBox="0 0 9 9"`, ""),
+		"StringWriter of .NET":        `<?xml version="1.0" encoding="utf-16"?>` + drawing(`viewBox="0 0 9 9"`, "<title>Tür</title>"),
+		"XML 1.1":                     `<?xml version="1.1"?>` + drawing(`viewBox="0 0 9 9"`, ""),
 		"Python":                      `<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><ns0:path/></ns0:svg>`,
 	} {
 		if _, err := store.UploadImage(context.Background(), media.Image{Title: program}, strings.NewReader(file)); err != nil {

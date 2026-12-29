@@ -55,12 +55,12 @@ func (i *Image) drawn(spec string) (*StoredRendition, error) {
 // one that is more than a picture. Nothing runs in an <img>, but it would for somebody who opens the file by itself, if another
 // server than GoTail sends it.
 func svgSize(data []byte) (w, h int, err error) {
-	text, isUTF16 := fromUTF16(data)
+	text := fromUTF16(data)
 	text = bytes.TrimPrefix(text, []byte("\ufeff"))
-	d := xml.NewDecoder(bytes.NewReader(text))
+	d := xml.NewDecoder(bytes.NewReader(version11.ReplaceAll(text, []byte("${1}1.0"))))
 	d.Entity = map[string]string{}
 	d.CharsetReader = func(encoding string, file io.Reader) (io.Reader, error) {
-		if encoding = strings.ToLower(encoding); !sameTags.MatchString(encoding) && !(isUTF16 && encoding == "utf-16") {
+		if encoding = strings.ToLower(encoding); !sameTags.MatchString(encoding) && encoding != "utf-16" { // some say so of a text that is in UTF-8
 			return nil, errEncoding // a browser would read other tags than we do
 		}
 		return file, nil
@@ -166,18 +166,18 @@ func isSpaced(tag []byte) bool {
 }
 
 // fromUTF16 is a file in UTF-8 if it was in UTF-16, which some drawing programs offer. That has a mark at the beginning.
-func fromUTF16(data []byte) (text []byte, isUTF16 bool) {
+func fromUTF16(data []byte) []byte {
 	var order binary.ByteOrder = binary.LittleEndian
 	if bytes.HasPrefix(data, []byte{0xFE, 0xFF}) {
 		order = binary.BigEndian
 	} else if !bytes.HasPrefix(data, []byte{0xFF, 0xFE}) {
-		return data, false
+		return data
 	}
 	letters := make([]uint16, len(data)/2)
 	for i := range letters {
 		letters[i] = order.Uint16(data[2*i:])
 	}
-	return []byte(string(utf16.Decode(letters))), true
+	return []byte(string(utf16.Decode(letters)))
 }
 
 func lacks(what string) error {
@@ -189,6 +189,7 @@ var (
 	// also be tags and attributes in it that nobody sees in the rest of the file.
 	svgDoctype = regexp.MustCompile(`^DOCTYPE\s+[\w:.-]+(\s+(PUBLIC|SYSTEM)(\s+("[^"<>]*"|'[^'<>]*')){1,2})?\s*(\[(\s*<!ENTITY\s+[\w.-]+\s+("[^"<&%]*"|'[^'<&%]*')\s*>)*\s*\])?\s*$`)
 	svgEntity  = regexp.MustCompile(`<!ENTITY\s+(\S+)\s+("[^"]*"|'[^']*')`)
+	version11  = regexp.MustCompile(`^(\s*<\?xml\s+version\s*=\s*["'])1\.1`) // Go does not take it, browsers read it as 1.0
 	// sameTags are encodings in which every byte of a tag is the same as in UTF-8.
 	sameTags    = regexp.MustCompile(`^(utf-?8|(us-)?ascii|iso-8859-\d+|latin\d|(windows-|cp)125\d|koi8-[ru]|macintosh|gbk?(2312|18030)?|big5|euc-(jp|kr)|shift_jis)$`)
 	errEncoding = errors.New("not in UTF-8")
