@@ -1,6 +1,6 @@
 // What a rich text can hold, and the HTML that is stored for it.
 
-import type { Extensions } from "@tiptap/core";
+import { markInputRule, type AnyExtension, type Extensions } from "@tiptap/core";
 import { CodeBlock } from "@tiptap/extension-code-block";
 import { Heading } from "@tiptap/extension-heading";
 import { Image } from "@tiptap/extension-image";
@@ -9,7 +9,8 @@ import { Subscript } from "@tiptap/extension-subscript";
 import { Superscript } from "@tiptap/extension-superscript";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import { StarterKit } from "@tiptap/starter-kit";
-import { DOMSerializer, DOMParser as Parser, type Fragment, type Node as Doc, type Schema } from "@tiptap/pm/model";
+import { DOMSerializer, DOMParser as Parser, Fragment, Slice, type Node as Doc, type Schema } from "@tiptap/pm/model";
+import { find } from "linkifyjs";
 import type { RichTextContext } from "../extensions";
 
 const REFERENCE = /^(page|document|image):\d/;
@@ -31,7 +32,7 @@ export function extensionsFor(lookUp: RichTextContext["lookUp"], allows: Allows 
     [allows("image"), () => [imageOf(lookUp)]],
   ];
   return [
-    StarterKit.configure({
+    kit.configure({
       heading: false,
       codeBlock: false,
       link: false,
@@ -51,6 +52,21 @@ export function extensionsFor(lookUp: RichTextContext["lookUp"], allows: Allows 
     ...optional.flatMap(([isOn, make]) => (isOn ? make() : [])),
   ];
 }
+
+// Signs that make what is between them bold, italic or struck through while somebody types. As in Markdown, they stand right
+// beside a word, or "4 * 5 m and 3 * 4 m" would lose both of them.
+const SIGNS: Record<string, string[]> = { bold: ["\\*\\*", "__"], italic: ["\\*", "_"], strike: ["~~"] };
+const between = (sign: string) => {
+  const other = `[^\\s${sign.at(-1)}]`;
+  return new RegExp(`(?:^|\\s)(${sign}(${other}(?:[^${sign.at(-1)}]*${other})?)${sign})$`);
+};
+const kit = StarterKit.extend({
+  addExtensions() {
+    const withSigns = (made: AnyExtension) =>
+      made.name in SIGNS ? made.extend({ addInputRules(this: any) { return SIGNS[made.name].map((sign) => markInputRule({ find: between(sign), type: this.type })); } }) : made;
+    return this.parent!().map(withSigns);
+  },
+});
 
 // The site shows neither the width nor the alignment of a cell.
 const spans = { addAttributes: () => ({ colspan: { default: 1 }, rowspan: { default: 1 } }) };
@@ -147,6 +163,29 @@ export function read(html: string, allows: Allows): string {
     if (!text.parentElement!.closest("pre")) text.data = text.data.replace(/[ \t\r\n\f]+/g, " ");
   }
   return body.innerHTML;
+}
+
+// withLinks makes links of the addresses in what comes from another program.
+export function withLinks(slice: Slice, schema: Schema): Slice {
+  const { link } = schema.marks;
+  if (!link) return slice;
+  const change = (all: Fragment): Fragment => {
+    const nodes: Doc[] = [];
+    all.forEach((node) => {
+      if (!node.isText) return void nodes.push(node.type.spec.code ? node : node.copy(change(node.content)));
+      let at = 0;
+      const isFree = !node.marks.some(({ type }) => type === link || type.spec.code);
+      for (const { start, end, href } of isFree ? find(node.text!, { defaultProtocol: "https" }) : []) {
+        if (!/^(https?|mailto):/.test(href)) continue;
+        if (start > at) nodes.push(node.cut(at, start));
+        nodes.push(node.cut(start, end).mark(link.create({ href }).addToSet(node.marks)));
+        at = end;
+      }
+      if (at < node.text!.length) nodes.push(at ? node.cut(at) : node);
+    });
+    return Fragment.from(nodes);
+  };
+  return new Slice(change(slice.content), slice.openStart, slice.openEnd);
 }
 
 // piece makes content of HTML that goes into a text. The spaces of " and " count, those around blocks do not.

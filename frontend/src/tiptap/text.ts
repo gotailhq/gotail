@@ -3,7 +3,7 @@
 import { Editor } from "@tiptap/core";
 import type { RichTextContext } from "../extensions";
 import { afterPaint } from "../hooks";
-import { ARRIVING, clean, extensionsFor, piece, read, write } from "./html";
+import { ARRIVING, clean, extensionsFor, piece, read, withLinks, write } from "./html";
 
 let uploads = 0;
 
@@ -21,6 +21,7 @@ export class Text {
   // The images on their way to the server, by the address that they have in the text until then.
   readonly arriving = new Map<string, { title: string; url: string }>();
   private files: File[] = []; // of the paste or the drop that is going on
+  private isOwn = false; // it comes from a text of this admin
   private value: string;
   // What the editor makes of value. It differs from HTML that somebody has written.
   private written: string;
@@ -34,6 +35,8 @@ export class Text {
       extensions: extensionsFor(this.lookUp, ctx.allows),
       content: read(ctx.value, ctx.allows),
       editable: !ctx.readOnly,
+      // They would take the signs out of "4 * 5 m and 3 * 4 m", and a picture out of another text because of what is dropped into this one.
+      enablePasteRules: false,
       editorProps: {
         attributes: { class: "rich-text", role: "textbox", "aria-multiline": "true", "aria-label": ctx.label, "aria-readonly": String(ctx.readOnly) },
         handleDOMEvents: {
@@ -44,9 +47,10 @@ export class Text {
             if (isTab) setTimeout(() => this.setTab(event.defaultPrevented));
           },
           blur: () => this.setTab(false),
-          paste: (_, event) => void (this.files = filesOf(event.clipboardData)),
-          drop: (_, event) => void (this.files = filesOf(event.dataTransfer)),
+          paste: (_, event) => this.look(event.clipboardData),
+          drop: (_, event) => this.look(event.dataTransfer),
         },
+        transformPasted: (slice, view) => (this.isOwn || view.dragging ? slice : withLinks(slice, view.state.schema)),
         transformPastedHTML: (html) => {
           if (/<img\b[^>]*\bsrc=["']?file:/i.test(html) && this.files.length === 0) ctx.extras.toast("err", "The images of that text were left out. Copy each of them by itself, or drop their files here.");
           return clean(html, ctx.allows, this.files.length === 0 ? (file) => this.upload(file) : undefined);
@@ -98,6 +102,11 @@ export class Text {
       this.isWaiting = false;
       this.tell();
     });
+  }
+
+  private look(data: DataTransfer | null) {
+    this.files = filesOf(data);
+    this.isOwn = !!data?.getData("text/html").includes("data-pm-slice");
   }
 
   lookUp: RichTextContext["lookUp"] = async (address) => this.arriving.get(address) ?? this.ctx.lookUp(address);
