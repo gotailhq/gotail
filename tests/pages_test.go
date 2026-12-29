@@ -562,6 +562,37 @@ func TestAProjectBringsItsOwnRichText(t *testing.T) {
 	}
 }
 
+// asIs is an editor that knows no references such as "image:1".
+type asIs struct{}
+
+func (asIs) HTML(_ context.Context, stored string) (template.HTML, error) {
+	return template.HTML(stored), nil
+}
+
+func (asIs) Editor() (script, style []byte) { return nil, nil }
+
+func TestACopiedPictureIsShownInEveryEditor(t *testing.T) {
+	env := newStories(t, `{{.Text.HTML}}`)
+	t.Cleanup(func() { richtext.UseDefaultBackend(nil) })
+	if err := env.app.DB().Create(&media.Image{Title: "Crane", File: "images/original/crane.png", AltText: "A crane"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	env.must(t, "POST", "pages", `{"parent":"2","content_type":"e2e.StoryPage","title":"Story","slug":"story"}`)
+	const copied, shown = `<img src="http://example.com/media/images/original/crane.png">`, `<img src="/media/images/original/crane.png" alt="A crane">`
+	// In this order, because a text that is saved as it is stored stays like that.
+	for _, c := range []struct {
+		editor richtext.Backend
+		want   string
+	}{{nil, shown}, {asIs{}, copied}} {
+		richtext.UseDefaultBackend(c.editor)
+		env.must(t, "PUT", "pages/3", fmt.Sprintf(`{"title":"Story","slug":"story","text":%q}`, copied))
+		env.must(t, "POST", "pages/3/publish", "")
+		if got := visit(env.app, "/story").Body.String(); got != c.want {
+			t.Errorf("with %T the page shows %s, want %s", c.editor, got, c.want)
+		}
+	}
+}
+
 type story struct {
 	page.BasePage `gorm:"embedded"`
 	Summary       string `json:"summary"`

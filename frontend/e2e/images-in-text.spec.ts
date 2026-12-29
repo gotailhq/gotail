@@ -121,6 +121,25 @@ test("the images of a pasted text come along if they are in it, and a message sa
   await expect(images(page)).toHaveCount(1);
 });
 
+test("an image that comes along with a passage of the site is the one of the library", async ({ page, cms, site }) => {
+  await cms.image("quay.png", WIDE);
+  const { id, file_url } = await newest(cms);
+  const path = await cms.page({ body: "<br>" });
+  await page.goto(`.${path}`);
+  await editor(page).click();
+  await give(page, "paste", [], { html: `<p>See <img src="${site.url}${file_url}" alt="The quay" width="400" height="200"> there</p>` });
+  await expect(images(page)).toHaveAttribute("src", `${site.url}${file_url}`);
+  await saveDraft(page);
+  expect(await cms.field(path, "body")).toBe(`<p>See <img src="image:${id}" alt="The quay"> there</p>`);
+  await expect(images(page)).toHaveAttribute("src", /^\/media\//); // the text on the screen has it as well
+  await editor(page).getByText("there").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("!");
+  await saveDraft(page);
+  expect(await cms.field(path, "body")).toBe(`<p>See <img src="image:${id}" alt="The quay"> there!</p>`);
+  expect((await cms.send("GET", "/media")).total).toBe(1);
+});
+
 test("an image that is moved within the text is not uploaded again", async ({ page, cms }) => {
   const image = await cms.image("quay.png", WIDE);
   const path = await cms.page({ body: `<p>One</p><p><img src="image:${image.split("/").at(-1)}"></p><p>Last words</p>` });

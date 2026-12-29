@@ -117,6 +117,7 @@ func (s *Server) apiDocumentUpdate(w http.ResponseWriter, r *http.Request) {
 	if !s.readJSON(w, r, &in) {
 		return
 	}
+	s.referToImages(r, m, in)
 	err := s.saveRow(r.Context(), m, "document", false, func() error {
 		if title, carried := in["title"]; carried {
 			if m.Base().Title = strings.TrimSpace(title); m.Base().Title == "" {

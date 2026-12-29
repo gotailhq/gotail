@@ -183,6 +183,7 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	b, seen := obj.GetBasePage(), asSeen(r, obj)
 	slug := b.Slug
+	s.referToImages(r, obj, vals)
 	applyBaseFields(b, vals)
 	switch {
 	case b.Title == "" && b.Slug == "":

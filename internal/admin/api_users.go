@@ -329,6 +329,7 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 		}
 		b.PasswordHash = hash
 	}
+	s.referToImages(r, u, in)
 	if err := bindForm(u, in, accountFieldNames, false); err != nil {
 		s.saveError(w, r, err)
 		return false

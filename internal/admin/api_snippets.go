@@ -112,6 +112,7 @@ func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
 	if !s.readJSON(w, r, &vals) {
 		return
 	}
+	s.referToImages(r, inst, vals)
 	formfield.SetDefaults(inst, reg.Defaults())
 	if err := bindForm(inst, vals, nil, false); err != nil {
 		s.saveError(w, r, err)
@@ -198,6 +199,7 @@ func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	read := versionOf(snippetFormFields(reg, inst))
+	s.referToImages(r, inst, vals)
 	err := bindForm(inst, vals, nil, false)
 	if err == nil {
 		err = s.saveSnippet(r, reg, inst, read, "")

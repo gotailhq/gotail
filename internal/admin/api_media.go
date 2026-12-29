@@ -218,6 +218,7 @@ func (s *Server) apiMediaUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	img := m.Base()
+	s.referToImages(r, m, in)
 	err := s.saveRow(r.Context(), m, "image", false, func() error {
 		if title, carried := in["title"]; carried {
 			if img.Title = strings.TrimSpace(title); img.Title == "" {

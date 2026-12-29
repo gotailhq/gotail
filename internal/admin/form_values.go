@@ -118,7 +118,7 @@ func parseValue(f reflect.StructField, kind string, v reflect.Value, text, old s
 		if s, ok := stream.Interface().(interface {
 			Rewrite(streamfield.CanonicaliseFunc)
 		}); ok {
-			s.Rewrite(limitTexts(old))
+			s.Rewrite(changeTexts(old, richtext.Limit))
 		}
 		if err := checkStream(stream.Interface(), to); err != nil {
 			return fmt.Errorf("is not valid: %w", err)
@@ -162,8 +162,8 @@ func checkStream(stream any, to purpose) error {
 	return nil
 }
 
-// limitTexts takes out of rich text blocks what they do not allow, but leaves a text alone that is in old.
-func limitTexts(old string) streamfield.CanonicaliseFunc {
+// changeTexts lets change work on the texts of rich text blocks, but leaves a text alone that is in old.
+func changeTexts(old string, change func(text string, allowed streamfield.Features) string) streamfield.CanonicaliseFunc {
 	known := map[string]bool{}
 	var collect func(v any)
 	collect = func(v any) {
@@ -184,23 +184,23 @@ func limitTexts(old string) streamfield.CanonicaliseFunc {
 	_ = json.Unmarshal([]byte(old), &stored)
 	collect(stored)
 
-	var limit streamfield.CanonicaliseFunc
-	limit = func(b streamfield.Block, raw json.RawMessage) json.RawMessage {
+	var rewrite streamfield.CanonicaliseFunc
+	rewrite = func(b streamfield.Block, raw json.RawMessage) json.RawMessage {
 		if nested, ok := b.(streamfield.NestedCanonicaliser); ok {
-			return nested.CanonicaliseNested(raw, limit)
+			return nested.CanonicaliseNested(raw, rewrite)
 		}
 		if b == nil {
 			return raw
 		}
 		var text string
-		allowed := streamfield.DescribeBlock(b).Features
-		if allowed.IsAll() || json.Unmarshal(streamfield.FlatPayload(b, raw), &text) != nil || known[text] {
+		view := streamfield.DescribeBlock(b)
+		if view.Kind != "rich_text" || json.Unmarshal(streamfield.FlatPayload(b, raw), &text) != nil || known[text] {
 			return raw
 		}
-		out, _ := json.Marshal(richtext.Limit(text, allowed))
+		out, _ := json.Marshal(change(text, view.Features))
 		return out
 	}
-	return limit
+	return rewrite
 }
 
 // column is what the column of a field can hold, with 0 for no limit.

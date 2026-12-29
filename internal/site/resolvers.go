@@ -45,7 +45,7 @@ func (h *Handler) picture(ctx context.Context, id uint, filter string) (streamfi
 	return h.Media.Rendition(ctx, id, fmt.Sprintf("max-%dx%d|format-webp", widest, highest))
 }
 
-const widest = 1600 // in pixels, twice as wide as most texts are
+const widest = 1600 // in pixels, twice as wide as most texts are; also in internal/admin
 
 func (h *Handler) livePage(ctx context.Context, id uint) (url, title string, err error) {
 	var base page.BasePage

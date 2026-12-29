@@ -78,7 +78,7 @@ const imageOf = (lookUp: RichTextContext["lookUp"]) =>
       const dom = document.createElement("img");
       dom.onerror = () => dom.removeAttribute("src"); // or one of another website cannot be seen here at all
       let shown = "";
-      const show = ({ src, alt }: Doc["attrs"]) => {
+      const show = ({ src, alt, width }: Doc["attrs"]) => {
         dom.alt = alt ?? "";
         if (src === shown) return;
         shown = src;
@@ -86,6 +86,8 @@ const imageOf = (lookUp: RichTextContext["lookUp"]) =>
           if (shown !== src) return;
           dom.classList.toggle("is-gone", !found);
           dom.title = found ? found.title : "This image was deleted";
+          if (width) dom.width = width; // as on the site
+          else dom.removeAttribute("width");
           if (found?.url) dom.src = found.url;
           else dom.removeAttribute("src");
         });
