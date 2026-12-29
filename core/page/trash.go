@@ -158,6 +158,15 @@ func (s *Store) RestorePage(ctx context.Context, trashed uint, under *BasePage, 
 			if err := restored().Where("live = ?", true).Pluck("id", &back.Drafts).Error; err != nil {
 				return err
 			}
+			var changed []BasePage
+			if err := restored().Where("live = ? AND has_unpublished_changes = ?", true, true).Find(&changed).Error; err != nil {
+				return err
+			}
+			for i := range changed {
+				if err := s.takeOffline(ctx, tx, &changed[i]); err != nil {
+					return err
+				}
+			}
 			if err := restored().UpdateColumns(map[string]any{"live": false, "has_unpublished_changes": false}).Error; err != nil {
 				return err
 			}

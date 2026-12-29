@@ -500,6 +500,18 @@ func TestARestoredPageIsADraftForSomebodyWhoMayNotPublish(t *testing.T) {
 	if !slices.Equal(heard, want) {
 		t.Errorf("the signals were %q, want %q", heard, want)
 	}
+
+	// As after Unpublish, lists and the search have what its editors see.
+	ferry.GetBasePage().Title = "The new ferry"
+	if err := s.SavePage(ctx, ferry); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RestorePage(ctx, deletePage(t, s, news).ID, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := s.GetPage(ctx, ferry.ID); err != nil || p.Live || p.HasUnpublishedChanges || p.Title != "The new ferry" {
+		t.Errorf("a page with a draft came back as %+v, %v", p, err)
+	}
 }
 
 func TestOnlyOneOfTwoPeopleRestoresAPage(t *testing.T) {
