@@ -82,7 +82,7 @@ function WholeDate({ value, onChange, ...props }: ComponentProps<typeof DateCont
   const whole = useRef(value);
   if (value !== UNFINISHED) whole.current = value;
   const look = (e: SyntheticEvent<HTMLElement>) => {
-    const parts = [...e.currentTarget.querySelectorAll<HTMLElement>("[role=spinbutton]")];
+    const parts = [...e.currentTarget.querySelectorAll<HTMLElement>("[data-type]:not([data-type=literal])")]; // on an iPhone they have another role
     const isOpen = (part: HTMLElement) => part.hasAttribute("data-placeholder");
     const isTyped = parts.some((part) => !isOpen(part) && part.dataset.type !== "dayPeriod"); // AM may stay by itself
     const next = !isTyped ? "" : parts.some(isOpen) ? UNFINISHED : whole.current;

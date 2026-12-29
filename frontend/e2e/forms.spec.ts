@@ -583,6 +583,19 @@ test("half a date is not lost without a word", async ({ page, cms }) => {
   expect(await cms.field(path, "starts")).toBe("");
 });
 
+test("a date stays when somebody with an iPhone touches it", async ({ page, cms }) => {
+  const path = await cms.page({ starts: "2026-05-20" });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "platform", { get: () => "iPhone" });
+    Object.defineProperty(navigator, "userAgentData", { get: () => undefined });
+  });
+  await page.goto(`.${path}`);
+  await page.getByRole("textbox", { name: /^day/ }).click(); // no spinbutton there
+  await title(page).fill("New");
+  await saveDraft(page);
+  expect(await cms.field(path, "starts")).toBe("2026-05-20");
+});
+
 test("an old block shows what is stored, not today's default", async ({ page, cms }) => {
   await page.goto(`.${await cms.page({ parts: parts({ type: "struct.card", value: { title: "Old" } }) })}`);
   const card = page.getByRole("listitem").filter({ hasText: "Tone" });
