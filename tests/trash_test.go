@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"slices"
@@ -190,14 +191,13 @@ func TestAStorageThatPanicsDoesNotEndTheProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 	project.StartJobs()
-	for _, want := range []string{"removing what was in the trash bin for too long: panic: no bucket", "taking the files of deleted pictures and documents offline: panic: no bucket"} {
+	missing := map[string]bool{"removing what was in the trash bin for too long: panic: no bucket": true, "taking the files of deleted pictures and documents offline: panic: no bucket": true}
+	for end := time.After(10 * time.Second); len(missing) > 0; {
 		select {
-		case got := <-log:
-			if !strings.Contains(got, want) {
-				t.Errorf("the log says %q, want %q", got, want)
-			}
-		case <-time.After(10 * time.Second):
-			t.Fatalf("the log does not say %q", want)
+		case got := <-log: // what other tests have left running is in there, too
+			maps.DeleteFunc(missing, func(want string, _ bool) bool { return strings.Contains(got, want) })
+		case <-end:
+			t.Fatalf("the log does not say %q", slices.Collect(maps.Keys(missing)))
 		}
 	}
 	var left int64
