@@ -1,10 +1,11 @@
 package admin_test
 
 import (
+	"crypto/rand"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
-	"time"
 
 	"gotail.org/core/auth"
 	"gotail.org/core/rbac"
@@ -108,7 +109,7 @@ func TestChangingAGroupTakesEffectAtOnce(t *testing.T) {
 // setGroup moves an account to a new group that holds perms.
 func setGroup(t *testing.T, env *testEnv, email string, perms ...rbac.Perm) {
 	t.Helper()
-	name := fmt.Sprintf("group-%d", time.Now().UnixNano())
+	name := "group-" + strings.ToLower(rand.Text())
 	if err := rbac.NewStore(env.db, env.enforcer).CreateRole(rbac.Role{Name: name}, perms); err != nil {
 		t.Fatal(err)
 	}
