@@ -190,6 +190,19 @@ viewer("the Viewer group is offered nothing that it may not do", async ({ page }
   }
 });
 
+viewer("a link in a text that may only be read leads to its page, in a tab of its own", async ({ page, playwright, site, admin }) => {
+  const request = await playwright.request.newContext({ baseURL: `${site.url}/admin/`, storageState: admin });
+  const path = await new CMS(request).page({ body: `<p>To <a href="page:2">the harbour</a> and <a href="page:99999">the ferry</a></p>` });
+  await request.dispose();
+  await page.goto(`.${path}`);
+  const opened = page.waitForEvent("popup");
+  await page.getByText("the harbour").click();
+  expect((await opened).url()).toBe(`${site.url}/`);
+  await page.getByText("the ferry").click();
+  await expect(page.getByText("This page was deleted.")).toBeVisible();
+  expect(page.url()).toContain(path);
+});
+
 viewer("a form that may only be seen cannot be changed", async ({ page }) => {
   await page.goto("./snippets/authors/1");
   await expect(page.getByLabel("Name")).toBeDisabled();

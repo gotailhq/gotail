@@ -255,7 +255,7 @@ function Frame({ text }: { text: Text }) {
   return (
     <div className="rich-text-frame relative rounded-2xl border bg-field" onKeyDown={toEnd}>
       {!ctx.readOnly && <Toolbar text={text} isDisabled={source !== null} />}
-      <div ref={holder} hidden={source !== null} />
+      <div ref={holder} hidden={source !== null} onClick={ctx.readOnly ? (e) => void follow(e, ctx) : undefined} />
       {source !== null && (
         <textarea
           ref={open}
@@ -270,6 +270,18 @@ function Frame({ text }: { text: Text }) {
       {!ctx.readOnly && <Footer text={text} />}
     </div>
   );
+}
+
+const kindOf = (address: string) => /^(page|document|image):\d/.exec(address)?.[1];
+
+// follow opens a link in a text that somebody may only read. The address of a page is one like page:7.
+async function follow(e: MouseEvent, { lookUp, extras }: RichTextContext) {
+  const address = (e.target as Element).closest("a")?.getAttribute("href");
+  if (!address) return;
+  e.preventDefault();
+  const found = await lookUp(address);
+  if (found?.url) window.open(found.url, "_blank", "noopener");
+  else extras.toast("err", found ? `This ${kindOf(address)} cannot be opened.` : `This ${kindOf(address)} was deleted.`);
 }
 
 // tableAt words the table that the caret is in.
@@ -441,8 +453,6 @@ function useFound(text: Text, address: string) {
   }, [address]);
   return found;
 }
-
-const kindOf = (address: string) => /^(page|document|image):\d/.exec(address)?.[1];
 
 function LinkInfo({ text }: { text: Text }) {
   const { editor, ctx } = text;
