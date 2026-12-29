@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -56,6 +57,9 @@ func runInit(args []string) error {
 	if err != nil {
 		return err
 	}
+	if _, err := moduleName(name); err != nil {
+		return err
+	}
 	template, done, err := openTemplate(where)
 	if err != nil {
 		return err
@@ -67,10 +71,11 @@ func runInit(args []string) error {
 		return fmt.Errorf("%q already exists and is not empty", name)
 	}
 
-	// Ask in a terminal; a script gets the project's name instead.
+	// Ask in a terminal; a script gets the project's name instead. So does somebody who has pasted more lines, or the next one
+	// would be the answer.
 	if siteName == "" {
 		siteName = nameOrFallback(name)
-		if stdinIsTerminal() {
+		if stdinIsTerminal() && !terminal.IsMoreWaiting(os.Stdin) {
 			siteName = promptSiteName(os.Stdin, terminal.To(os.Stdout), siteName)
 		}
 	}
@@ -177,18 +182,23 @@ func scaffoldReplacements(name, siteName, secretKey, modulePath, version, root s
 // moduleName names the Go module after the last element of dir. For "." and ".." it uses
 // the real directory's name.
 func moduleName(dir string) (string, error) {
-	if name, ok := nameFromPath(dir); ok {
-		return name, nil
+	name, ok := nameFromPath(dir)
+	if abs, err := filepath.Abs(dir); !ok && err == nil {
+		name, ok = nameFromPath(abs)
 	}
-	abs, err := filepath.Abs(dir)
-	if err == nil {
-		if name, ok := nameFromPath(abs); ok {
-			return name, nil
-		}
+	if !ok {
+		return "", fmt.Errorf("%q cannot be the name of a project. Take letters, digits, dots, - and _, and begin with a letter, such as my-site.", name)
 	}
-	return "", fmt.Errorf("cannot tell what to name the module for %q: "+
-		"run `gotail init <name>` with a name of its own", dir)
+	if slices.Contains(strings.Fields(goNames), strings.ToLower(name)) { // Windows and a Mac do not tell capitals apart
+		return "", fmt.Errorf("%q cannot be the name of a project, because Go itself uses it. Take another one, such as my-%[1]s.", name)
+	}
+	return name, nil
 }
+
+// goNames are the packages of Go, and the words that mean something to its commands.
+const goNames = "all arena archive bufio builtin bytes cmd cmp compress container context crypto database debug embed encoding errors " +
+	"expvar flag fmt go hash html image index io iter log maps math mime net os path plugin reflect regexp runtime simd slices sort std " +
+	"strconv strings structs sync syscall testing text time tool unicode unique unsafe uuid vendor weak work"
 
 // nameOrFallback returns a site title for dir, which need not be a valid module name.
 func nameOrFallback(dir string) string {
@@ -201,7 +211,7 @@ func nameOrFallback(dir string) string {
 	return "GoTail"
 }
 
-var moduleNames = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
+var moduleNames = regexp.MustCompile(`^[A-Za-z_]([A-Za-z0-9_.-]*[A-Za-z0-9_-])?$`)
 
 // nameFromPath returns the last element of p, and whether it can name a module.
 func nameFromPath(p string) (string, bool) {

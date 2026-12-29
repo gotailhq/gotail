@@ -251,18 +251,22 @@ func TestModuleNameRefusesSomethingUnusable(t *testing.T) {
 	}
 }
 
-func TestInitRejectsAProjectNameThatIsNotAModule(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "123sites")
-
-	err := runInit([]string{dir})
-	if err == nil {
-		t.Fatal("init accepted a directory name that cannot be a module")
-	}
-	if !strings.Contains(err.Error(), "name") {
-		t.Errorf("the error does not say what to do: %v", err)
-	}
-	if entries, readErr := os.ReadDir(dir); readErr == nil && len(entries) > 0 {
-		t.Errorf("a refused init left %d files behind", len(entries))
+func TestInitSaysWhichNameAProjectCannotHave(t *testing.T) {
+	for name, want := range map[string]string{
+		"123sites": `"123sites" cannot be the name of a project. Take letters, digits, dots, - and _, and begin with a letter, such as my-site.`,
+		"My Site":  `"My Site" cannot be the name of a project.`,
+		"Müller":   `"Müller" cannot be the name of a project.`,
+		"image":    `"image" cannot be the name of a project, because Go itself uses it. Take another one, such as my-image.`,
+		"cmd":      "such as my-cmd",
+		"Image":    `"Image" cannot be the name of a project, because Go itself uses it.`,
+	} {
+		dir := filepath.Join(t.TempDir(), name)
+		if err := runInit([]string{dir}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: it says %v, want %s", name, err, want)
+		}
+		if _, err := os.Stat(dir); err == nil {
+			t.Errorf("%s: a refused init has made the folder", name)
+		}
 	}
 }
 
@@ -514,5 +518,12 @@ func TestReplaceLineCanHoldASpace(t *testing.T) {
 		if err != nil || !strings.HasSuffix(values[replaceLineHolder], want) {
 			t.Errorf("replace line for %q = %q, %v, want it to end with %s", root, values[replaceLineHolder], err, want)
 		}
+	}
+}
+
+// Windows leaves the dot out of the name of the folder, where Go refuses it.
+func TestAModuleDoesNotEndWithADot(t *testing.T) {
+	if name, err := moduleName(filepath.Join(t.TempDir(), "site.")); err == nil && name != "site" {
+		t.Errorf("the module is called %q", name)
 	}
 }
