@@ -86,22 +86,36 @@ func Changed(db *gorm.DB, c migrate.Changes) error {
 
 // Migrate brings the tables of GoTail itself up to date.
 func Migrate(db *gorm.DB) error {
-	for _, m := range []any{
-		&media.StoredRendition{},
-		&versioning.Revision{},
-		&search.ContentIndex{},
-		&trash.Entry{},
-		media.ImagePrototype(), // the built-in tables, or the project's models
-		media.DocumentPrototype(),
-		auth.UserPrototype(),
-	} {
-		if err := migrate.Model(db, m, Changed); err != nil {
-			return fmt.Errorf("migrating %T: %w", m, err)
+	models := []any{&media.StoredRendition{}, &versioning.Revision{}, &search.ContentIndex{}, &trash.Entry{}}
+	for _, m := range replaceable() {
+		if !db.Migrator().HasTable(m) {
+			models = append(models, m)
 		}
+	}
+	if err := migrateAll(db, models); err != nil {
+		return err
 	}
 	for _, tables := range []func(*gorm.DB) error{page.Migrate, audit.Migrate, redirect.Migrate, auth.Migrate} {
 		if err := tables(db); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// replaceable are the models for which a project can have its own.
+func replaceable() []any {
+	return []any{media.ImagePrototype(), media.DocumentPrototype(), auth.UserPrototype()}
+}
+
+// MigrateReplaceable brings their tables up to date. They belong to the other types of the project: when one of all these cannot
+// change, none does, and the version of the project from before finds everything as it was.
+func MigrateReplaceable(db *gorm.DB) error { return migrateAll(db, replaceable()) }
+
+func migrateAll(db *gorm.DB, models []any) error {
+	for _, m := range models {
+		if err := migrate.Model(db, m, Changed); err != nil {
+			return fmt.Errorf("migrating %T: %w", m, err)
 		}
 	}
 	return nil

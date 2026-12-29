@@ -117,6 +117,9 @@ func (a *App) setup() error {
 
 // migrateRegistered brings the tables of the project's types up to date.
 func migrateRegistered(db *gorm.DB) error {
+	if err := tables.MigrateReplaceable(db); err != nil {
+		return err
+	}
 	var models []any
 	for _, reg := range snippet.AllSnippets() {
 		models = append(models, reg.Proto)

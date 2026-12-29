@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -616,5 +617,54 @@ func TestARenamedFieldOfAnImage(t *testing.T) {
 	var photos []photoNow
 	if err := db.Find(&photos, ids).Error; err != nil || len(photos) != 2 || photos[0].Photographer != "Yann" || photos[1].Photographer != "Yann" {
 		t.Errorf("the pictures are %+v, %v", photos, err)
+	}
+}
+
+// The guide promises that the version from before still runs when a new one does not start.
+func TestARefusedStartLeavesTheImagesAsTheyWere(t *testing.T) {
+	type reportWithATime struct {
+		Report
+		Summary *time.Time `json:"summary"`
+	}
+	t.Chdir(t.TempDir())
+	db := testutil.NewTestDB(t)
+	var log bytes.Buffer
+	start := func(model media.ImageModel, report page.PageInterface) *project {
+		cfg := gotail.Config{DB: db, SecretKey: testutil.SecretKey, ImageModel: model, Logger: slog.New(slog.NewTextHandler(&log, nil))}
+		p := startProject(t, cfg, nil, report)
+		p.Close()
+		return p
+	}
+	defer logs.UseDefault(nil)
+	before := start(&photoBefore{}, &reportBefore{})
+	before.publish(before.home, "market", &reportBefore{Summary: "Saturday at eight"})
+	if err := db.Create(&photoBefore{Image: media.Image{Title: "Quay", File: "quay.png"}, Credit: "Yann"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	func() {
+		defer func() {
+			if why := fmt.Sprint(recover()); !strings.Contains(why, "does not fit") {
+				t.Errorf("the start says %s", why)
+			}
+		}()
+		start(&photoNow{}, &reportWithATime{})
+	}()
+	start(&photoBefore{}, &reportBefore{})
+	var photo photoBefore
+	if err := db.Take(&photo).Error; err != nil || photo.Credit != "Yann" {
+		t.Errorf("the version from before has %+v, %v", photo, err)
+	}
+
+	// The log of the project hears of the images as well.
+	if err := db.Exec("ALTER TABLE photos ADD COLUMN photographer text").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("UPDATE photos SET photographer = 'Ada'").Error; err != nil {
+		t.Fatal(err)
+	}
+	log.Reset()
+	start(&photoNow{}, &reportBefore{})
+	if !strings.Contains(log.String(), "photographer") {
+		t.Errorf("the log does not say why the photographers are not who they were: %s", &log)
 	}
 }

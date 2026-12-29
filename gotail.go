@@ -111,6 +111,7 @@ func New(cfg Config) (*App, error) {
 		formfield.CheckFields(reflect.Indirect(reflect.ValueOf(own)).Type())
 	}
 
+	logs.UseDefault(cmp.Or(cfg.Logger, logForPeople()))
 	ownsDB := cfg.DB == nil
 	if cfg.DB, err = cfg.database(); err != nil {
 		return nil, fmt.Errorf("gotail: opening database: %w", err)
@@ -133,8 +134,7 @@ func New(cfg Config) (*App, error) {
 	if appCache == nil {
 		appCache = cache.NewMemory()
 	}
-	// These defaults are process-wide.
-	logs.UseDefault(cmp.Or(cfg.Logger, logForPeople()))
+	// These defaults are process-wide, as is that of logs.
 	trash.UseDefault(!cfg.DisableTrash)
 	pages := page.NewStore(db).UseCache(appCache)
 	pages.SetBaseURL(cfg.BaseURL)
