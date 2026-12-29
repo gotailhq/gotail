@@ -17,24 +17,28 @@ import (
 	"gotail.org/core/auth"
 	"gotail.org/core/media"
 	"gotail.org/core/page"
+	"gotail.org/core/richtext"
 	"gotail.org/core/snippet"
 )
 
 type book struct {
 	gorm.Model
-	ISBN   string  `json:"isbn" label:"ISBN" gorm:"uniqueIndex"`
-	Code   *string `json:"code" gorm:"unique"`
-	Shelf  string  `json:"shelf" gorm:"uniqueIndex:idx_test_books_place"`
-	Place  int     `json:"place" gorm:"uniqueIndex:idx_test_books_place"`
-	Alias  *string `json:"alias" gorm:"uniqueIndex:,where:deleted_at IS NULL"`
-	Motto  *string `json:"motto" gorm:"uniqueIndex:,expression:lower(motto)"`
-	Price  float64 `json:"price" gorm:"type:decimal(8,2)"`
-	Weight float32 `json:"weight" gorm:"precision:4;scale:1"`
-	Year   int     `json:"year" gorm:"type:smallint"`
-	Seats  uint    `json:"seats" gorm:"size:16"`
-	Sold   int     `json:"sold" gorm:"type:integer"`
-	Extra  *string `json:"extra" gorm:"type:jsonb"`
-	Grade  *int    `json:"grade" gorm:"not null;default:1;check:grade > 0"`
+	ISBN   string             `json:"isbn" label:"ISBN" gorm:"uniqueIndex"`
+	Code   *string            `json:"code" gorm:"unique"`
+	Shelf  string             `json:"shelf" gorm:"uniqueIndex:idx_test_books_place"`
+	Place  int                `json:"place" gorm:"uniqueIndex:idx_test_books_place"`
+	Alias  *string            `json:"alias" gorm:"uniqueIndex:,where:deleted_at IS NULL"`
+	Motto  *string            `json:"motto" gorm:"uniqueIndex:,expression:lower(motto)"`
+	Price  float64            `json:"price" gorm:"type:decimal(8,2)"`
+	Weight float32            `json:"weight" gorm:"precision:4;scale:1"`
+	Year   int                `json:"year" gorm:"type:smallint"`
+	Seats  uint               `json:"seats" gorm:"size:16"`
+	Sold   int                `json:"sold" gorm:"type:integer not null"`
+	Extra  *string            `json:"extra" gorm:"type:jsonb"`
+	Grade  *int               `json:"grade" gorm:"not null;default:1;check:grade > 0"`
+	Blurb  *string            `json:"blurb" gorm:"type:text;size:20"`
+	Notice *string            `json:"notice" gorm:"type:text default '';size:20"`
+	Review *richtext.RichText `json:"review" gorm:"type:text;size:20"`
 }
 
 func (book) TableName() string                { return "test_books" }
@@ -121,6 +125,10 @@ func TestRefusedValuesNameTheirField(t *testing.T) {
 		{"extra", "", 201, ""},
 		{"extra", "a: 1", 400, "Extra must be JSON."},
 		{"grade", "", 400, "Grade is required."},
+		{"blurb", "Twenty letters, öäü.", 201, ""},
+		{"blurb", "Twenty-one letters...", 400, "Blurb must be at most 20 characters."},
+		{"notice", "Twenty-one letters...", 400, "Notice must be at most 20 characters."},
+		{"review", "<p><strong>Good</strong></p>", 201, ""},
 	} {
 		code, text, fields := send("POST", "", c.field, c.value)
 		if code != c.status || c.says != "" && (text != c.says || !slices.Equal(fields, []any{c.field})) {

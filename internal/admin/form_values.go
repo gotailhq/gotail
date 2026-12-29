@@ -229,9 +229,13 @@ func columnOf(f reflect.StructField) column {
 	sized := sizedColumn.FindStringSubmatch(name)
 	switch {
 	case sized == nil:
+		name, _, _ = strings.Cut(name, " ") // "text not null" is a text
 		col := column{size: wholeColumn[name], json: strings.HasPrefix(name, "json")}
 		if k := baseType(f.Type).Kind(); col.size > 0 && k >= reflect.Uint && k <= reflect.Uint64 {
 			col.size-- // the bit of the sign
+		}
+		if name == "text" && controlOf(f) != kindRichText { // which has no limit of its own, and nobody counts tags
+			col.size = number(tag["SIZE"])
 		}
 		return col
 	case strings.Contains(sized[1], "char"):
