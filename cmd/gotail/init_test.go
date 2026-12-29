@@ -253,12 +253,16 @@ func TestModuleNameRefusesSomethingUnusable(t *testing.T) {
 
 func TestInitSaysWhichNameAProjectCannotHave(t *testing.T) {
 	for name, want := range map[string]string{
-		"123sites": `"123sites" cannot be the name of a project. Take letters, digits, dots, - and _, and begin with a letter, such as my-site.`,
-		"My Site":  `"My Site" cannot be the name of a project.`,
-		"Müller":   `"Müller" cannot be the name of a project.`,
-		"image":    `"image" cannot be the name of a project, because Go itself uses it. Take another one, such as my-image.`,
-		"cmd":      "such as my-cmd",
-		"Image":    `"Image" cannot be the name of a project, because Go itself uses it.`,
+		"123sites":   `"123sites" cannot be the name of a project. Take letters, digits, dots, - and _, and begin with a letter, such as my-site.`,
+		"My Site":    `"My Site" cannot be the name of a project.`,
+		"Müller":     `"Müller" cannot be the name of a project.`,
+		"image":      `"image" cannot be the name of a project, because Go itself uses it. Take another one, such as my-image.`,
+		"cmd":        "such as my-cmd",
+		"Image":      `"Image" cannot be the name of a project, because Go itself uses it.`,
+		"mod":        `because Go itself uses it. Take another one, such as my-mod.`,
+		"toolchain":  `because Go itself uses it.`,
+		"con.site":   `"con.site" cannot be the name of a project, because Windows itself uses it. Take another one, such as my-con.site.`,
+		"gotail.org": `because GoTail itself uses it.`,
 	} {
 		dir := filepath.Join(t.TempDir(), name)
 		if err := runInit([]string{dir}); err == nil || !strings.Contains(err.Error(), want) {

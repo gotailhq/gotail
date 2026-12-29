@@ -189,16 +189,30 @@ func moduleName(dir string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("%q cannot be the name of a project. Take letters, digits, dots, - and _, and begin with a letter, such as my-site.", name)
 	}
-	if slices.Contains(strings.Fields(goNames), strings.ToLower(name)) { // Windows and a Mac do not tell capitals apart
-		return "", fmt.Errorf("%q cannot be the name of a project, because Go itself uses it. Take another one, such as my-%[1]s.", name)
+	lower := strings.ToLower(name) // Windows and a Mac do not tell capitals apart
+	first, _, _ := strings.Cut(lower, ".")
+	owner := ""
+	switch {
+	case slices.Contains(strings.Fields(goNames), lower):
+		owner = "Go"
+	case slices.Contains(strings.Fields(windowsNames), first):
+		owner = "Windows"
+	case lower == "gotail.org":
+		owner = "GoTail"
+	}
+	if owner != "" {
+		return "", fmt.Errorf("%q cannot be the name of a project, because %s itself uses it. Take another one, such as my-%[1]s.", name, owner)
 	}
 	return name, nil
 }
 
 // goNames are the packages of Go, and the words that mean something to its commands.
 const goNames = "all arena archive bufio builtin bytes cmd cmp compress container context crypto database debug embed encoding errors " +
-	"expvar flag fmt go hash html image index io iter log maps math mime net os path plugin reflect regexp runtime simd slices sort std " +
-	"strconv strings structs sync syscall testing text time tool unicode unique unsafe uuid vendor weak work"
+	"expvar flag fmt go hash html image index io iter log maps math mime mod net os path plugin reflect regexp runtime simd slices sort std " +
+	"strconv strings structs sync syscall testing text time tool toolchain unicode unique unsafe uuid vendor weak work"
+
+// windowsNames are devices there, also with something behind a dot.
+const windowsNames = "con prn aux nul com1 com2 com3 com4 com5 com6 com7 com8 com9 lpt1 lpt2 lpt3 lpt4 lpt5 lpt6 lpt7 lpt8 lpt9"
 
 // nameOrFallback returns a site title for dir, which need not be a valid module name.
 func nameOrFallback(dir string) string {
