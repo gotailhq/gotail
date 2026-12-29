@@ -25,7 +25,7 @@ export function extensionsFor(lookUp: RichTextContext["lookUp"], allows: Allows 
   const optional: [boolean, () => Extensions][] = [
     [allows("link"), () => [linkOf()]],
     [levels.length > 0, () => [headingOf(levels, nearest)]],
-    [allows("code-block"), () => [CodeBlock.extend({ addAttributes: () => ({}) })]],
+    [allows("code-block"), () => [CodeBlock.extend({ addAttributes: () => ({}), addProseMirrorPlugins: () => [] })]], // it makes code of all that comes from VS Code
     [allows("subscript"), () => [Subscript]],
     [allows("superscript"), () => [Superscript]],
     [allows("table"), () => [Table.extend({ renderHTML: () => ["table", ["tbody", 0]] }), TableRow, TableHeader.extend(spans), TableCell.extend(spans)]],

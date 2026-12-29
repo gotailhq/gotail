@@ -113,6 +113,13 @@ it.each([
   expect(again.stored.value).toBe(`<p>${want}</p>`);
 });
 
+it("words that are copied from VS Code stay words", () => {
+  const { text, stored } = open("<p>We take .</p>");
+  text.editor.commands.setTextSelection(9);
+  give("paste", { "text/plain": "the ferry", "text/html": `<div style="font-family: Consolas; white-space: pre;"><div><span>the ferry</span></div></div>`, "vscode-editor-data": `{"mode":"markdown"}` });
+  expect(stored.value).toBe("<p>We take the ferry.</p>");
+});
+
 it("an address that somebody moves from one text of the admin to another does not become a link by that", () => {
   const { stored } = open("");
   give("paste", { "text/html": `<p data-pm-slice="1 1 []">See https://example.com</p>` });
