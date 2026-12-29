@@ -9,9 +9,11 @@ type More = { description?: string; action?: { label: string; run: () => void } 
 export function toast(kind: "ok" | "err", text: string, { description, action }: More = {}) {
   const before = hero.getQueue().visibleToasts.find(({ content }) => content.title === text && !content.description && !content.actionProps);
   if (before) hero.close(before.key);
+  let run = action?.run;
   const press = () => {
     hero.close(id);
-    action?.run();
+    run?.();
+    run = undefined; // while the message fades out, its button can still be pressed
   };
   const id = hero[kind === "ok" ? "success" : "danger"](text, {
     description: description || undefined,

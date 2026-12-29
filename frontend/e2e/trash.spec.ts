@@ -99,6 +99,19 @@ test("a page whose parent is gone gets a new place", async ({ page, cms }) => {
   expect(crumbs.map((c: { label: string }) => c.label)).toEqual(["Pages", "Home", "New section", "Orphan"]);
 });
 
+test("a double click on Undo brings something back once", async ({ page, cms }) => {
+  await cms.snippet("authors", { Name: "Ada" });
+  await page.goto("./snippets/authors");
+  await page.getByRole("button", { name: "Delete: Ada" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+  const answers: number[] = [];
+  page.on("response", (r) => void (r.url().endsWith("/restore") && answers.push(r.status())));
+  await page.getByRole("button", { name: "Undo" }).dblclick();
+  await expect(page.getByRole("link", { name: "Ada", exact: true })).toBeVisible();
+  await expect(page.getByText("It is back")).toBeVisible();
+  expect(answers).toEqual([200]);
+});
+
 test("Undo leads to the trash bin when the place of a page is gone", async ({ page, cms }) => {
   const section = await cms.page({ title: "Old section" }, "2");
   const child = await cms.page({ title: "Orphan" }, String(idOf(section)));
