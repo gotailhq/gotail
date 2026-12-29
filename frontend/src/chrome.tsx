@@ -151,7 +151,7 @@ export function Shell({ children }: { children: ReactNode }) {
               </SidePanelSlotContext.Provider>
             </div>
             {/* FormActionBar fills this; it is hidden while empty. */}
-            <div ref={setBarSlot} className="sticky bottom-0 z-20 empty:hidden" />
+            <div ref={setBarSlot} className="bar-slot sticky bottom-0 z-20 empty:hidden" />
           </ActionBarSlotContext.Provider>
         </main>
       </div>

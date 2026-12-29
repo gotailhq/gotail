@@ -90,17 +90,19 @@
   @apply status-invalid-field;
 }
 
-/* Keeps the layout from shifting sideways when a scrollbar appears. A sign-in screen would show an empty strip there. */
-html:has(#admin-main) {
-  scrollbar-gutter: stable;
-}
-
 html {
   scroll-padding-block: 4.5rem calc(var(--action-bar, 0px) + 1rem);
+  scrollbar-gutter: stable; /* nothing moves sideways when a scrollbar appears */
+}
+
+/* A screen outside of the admin, such as the one to sign in, would show an empty strip there. Every ":has()" of html needs a path of
+   ">", or the browser looks through the whole page again and again, and that may have a thousand blocks. */
+html:has(> body > #root > main) {
+  scrollbar-gutter: auto;
 }
 
 /* What the keyboard reaches is not below a message either. */
-html:has(.toast) {
+html:has(> body > .toast-region) {
   scroll-padding-bottom: calc(var(--action-bar, 0px) + 5.5rem);
 }
 
@@ -171,7 +173,7 @@ html:has(.toast) {
   .toast-region {
     z-index: calc(var(--z-index-overlay) - 1);
   }
-  :has(> .action-bar .bar-folds[data-open]) {
+  .bar-slot:has(.bar-folds[data-open]) {
     z-index: var(--z-index-overlay);
   }
 }

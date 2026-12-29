@@ -29,7 +29,7 @@ export function NoAdminAccessPage() {
   useDocumentTitle("No admin access");
 
   return (
-    <div className="grid min-h-screen place-items-center p-6">
+    <main className="grid min-h-screen place-items-center p-6">
       <div className="w-full max-w-lg">
         <EmptyState
           icon={<LockIcon className="size-5" />}
@@ -47,7 +47,7 @@ export function NoAdminAccessPage() {
           }
         />
       </div>
-    </div>
+    </main>
   );
 }
 

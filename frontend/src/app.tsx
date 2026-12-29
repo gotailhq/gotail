@@ -19,7 +19,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
   render() {
     if (this.state.error) {
       return (
-        <div
+        <main
           className="flex min-h-screen items-center justify-center p-6"
           style={{ backgroundColor: "var(--background-secondary)" }}
         >
@@ -30,7 +30,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
               <Alert.Description>{this.state.error.message} — reload the page to continue.</Alert.Description>
             </Alert.Content>
           </Alert>
-        </div>
+        </main>
       );
     }
     return this.props.children;
