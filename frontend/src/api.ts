@@ -89,13 +89,21 @@ export function sendOnLeaving(method: string, path: string, body: unknown) {
 let maxUpload = 0; // in bytes, 0 for no limit
 export const setMaxUpload = (bytes: number) => void (maxUpload = bytes);
 
+let uploads = 0; // on their way
+window.addEventListener("beforeunload", (e) => uploads > 0 && e.preventDefault()); // a reload would stop them
+
 async function upload<T>(path: string, file: File, texts: Record<string, string>): Promise<T> {
   // The server would stop reading it, and the browser would not get to see why.
   if (maxUpload > 0 && file.size > maxUpload) throw new ApiError(413, `File is too large. The limit is ${fileSize(maxUpload)}.`);
   const body = new FormData();
   body.append("file", file);
   for (const [name, text] of Object.entries(texts)) if (text) body.append(name, text);
-  return parse(await (await send(path, { method: "POST", body })).text()) as T;
+  uploads++;
+  try {
+    return parse(await (await send(path, { method: "POST", body })).text()) as T;
+  } finally {
+    uploads--;
+  }
 }
 
 export const uploadMedia = (file: File, title: string, altText = "") =>

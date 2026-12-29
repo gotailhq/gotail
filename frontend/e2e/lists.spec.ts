@@ -30,6 +30,24 @@ test("several files are uploaded at once, and a refused one says why", async ({ 
   await expect(refused).toHaveCount(0);
 });
 
+test("a reload asks first while files are uploading, also from another screen, where the uploads go on", async ({ page }) => {
+  await page.goto("./media");
+  const release = await holdAnswers(page, "**/admin/api/media/upload");
+  await page.getByLabel("choose files").setInputFiles(["harbour.png", "quay.png"].map((name) => ({ name, mimeType: "image/png", buffer: PNG })));
+  await expect(page.getByRole("list", { name: "Uploads" }).getByRole("listitem")).toHaveCount(2);
+  for (const screen of ["Images", "Documents"]) {
+    await page.getByRole("link", { name: screen, exact: true }).click();
+    await expect(page.getByRole("heading", { name: screen, exact: true })).toBeVisible();
+    const asked = page.waitForEvent("dialog");
+    await page.evaluate(() => void setTimeout(() => location.reload()));
+    await (await asked).dismiss();
+  }
+  release();
+  await expect(page.getByText("2 images uploaded")).toBeVisible();
+  await page.reload(); // without a question
+  await expect(page.getByRole("heading", { name: "Documents", exact: true })).toBeVisible();
+});
+
 test("images are shown as a grid or a list, and the choice stays", async ({ page, request }) => {
   await expect(await request.post("api/media/upload", { multipart: { file: { name: "quay.png", mimeType: "image/png", buffer: PNG } } })).toBeOK();
   await page.goto("./media");
