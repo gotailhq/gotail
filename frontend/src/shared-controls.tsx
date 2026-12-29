@@ -1,13 +1,13 @@
 // The controls for numbers, dates and time zones. DateControl's values have no zone:
 // "YYYY-MM-DDTHH:mm:ss", "YYYY-MM-DD" or "HH:mm".
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Autocomplete, Button, Calendar, DateField, DatePicker, Description, Input, Label, ListBox, ListLayout, NumberField, Popover, RangeCalendar, SearchField, TextField, TimeField, Virtualizer } from "@heroui/react";
-import { CalendarDate, type CalendarIdentifier, CalendarDateTime, createCalendar, DateFormatter, Time, toCalendar } from "@internationalized/date";
+import { CalendarDate, type CalendarIdentifier, CalendarDateTime, createCalendar, DateFormatter, getLocalTimeZone, GregorianCalendar, Time, toCalendar, today } from "@internationalized/date";
 import { useLocale } from "react-aria";
 import { boundsOf, DAY_RANGE_DAYS, dayRange, dayRangeLabel, endDay, matchesPreset, presetLabel, startDay, type DayRange } from "./dayrange";
 import { exactNumber, formatTime, slugify } from "./format";
-import { useClock } from "./hooks";
+import { useClock, useLatest } from "./hooks";
 import { CalendarIcon } from "./icons";
 import { MutedText } from "./ui";
 import { known, zone } from "./zone";
@@ -206,6 +206,67 @@ const inCalendarOf = (locale: string, day: CalendarDate | CalendarDateTime) => t
 
 const isOfDay = (type: string) => type === "year" || type === "month" || type === "day";
 
+const yearNow = (day: CalendarDate | CalendarDateTime) => toCalendar(today(getLocalTimeZone()), day.calendar).year;
+
+// ofThisCentury makes 2026 of a year that was typed as 26, and 1985 of 85: it is at most 20 years ahead.
+function ofThisCentury(day: CalendarDate | CalendarDateTime, typed: string) {
+  const now = yearNow(day);
+  const year = now - (now % 100) + (/^0+$/.test(typed) ? 0 : day.year); // of 00 the picker makes the year 1
+  return day.set({ year: year > now + 20 ? year - 100 : year });
+}
+
+const isDigit = (sign: string) => /^\p{Nd}$/u.test(sign);
+// latin makes 3 of an Arabic or Hindi 3: in every script the ten digits stand one after the other.
+const latin = (digit: string) => String([..."0123456789"].findIndex((_, i) => !isDigit(String.fromCodePoint(digit.codePointAt(0)! - i - 1))));
+
+// useSigns lets a date be typed as people write it, such as "3/1/2026", "1. 3. 2026" or "1:30": the sign behind a number leads to the
+// next part. The field by itself takes no notice of it, and makes the 31st of "3/1". onYear gets the digits that are typed into the year.
+function useSigns(onYear?: (digits: string) => void) {
+  const box = useRef<HTMLDivElement>(null);
+  const tell = useLatest(onYear);
+  useEffect(() => {
+    const group = box.current;
+    if (!group) return;
+    const stop = new AbortController();
+    let typed = ""; // the digits, since the keyboard came to this part
+    const kindOf = (e: Event) => (e.target as HTMLElement).dataset.type;
+    const begin = () => void (typed = "");
+    const erase = (e: Event) => void (kindOf(e) === "year" && tell.current?.(""));
+    const goOn = (e: Event) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const parts = [...group.querySelectorAll<HTMLElement>("[data-type]:not([data-type=literal])")];
+      if (typed) parts[parts.indexOf(e.target as HTMLElement) + 1]?.focus();
+    };
+    const press = (e: KeyboardEvent) => {
+      if (e.key === "Backspace" || e.key === "Delete") erase(e);
+      else if (e.key === " " && kindOf(e)) goOn(e); // the field takes it for a press
+    };
+    const type = (e: InputEvent) => {
+      const sign = e.data ?? "";
+      if (e.inputType.startsWith("delete")) return erase(e);
+      if (isDigit(sign)) {
+        typed = (typed.length < 4 ? typed : "") + latin(sign);
+        if (kindOf(e) === "year") tell.current?.(typed);
+      } else if (e.inputType === "insertText" && /^[^\p{Nd}\p{L}]+$/u.test(sign)) goOn(e);
+    };
+    const { signal } = stop;
+    group.addEventListener("focusin", begin, { signal });
+    group.addEventListener("keydown", press, { signal, capture: true });
+    group.addEventListener("beforeinput", type, { signal, capture: true });
+    return () => stop.abort();
+  }, []);
+  return box;
+}
+
+function TimeParts(props: ComponentProps<typeof TimeField.Group>) {
+  return (
+    <TimeField.Group ref={useSigns()} {...props}>
+      <TimeField.Input>{(segment) => <TimeField.Segment segment={segment} />}</TimeField.Input>
+    </TimeField.Group>
+  );
+}
+
 export function DateControl({
   mode,
   value,
@@ -223,27 +284,50 @@ export function DateControl({
   help?: ReactNode;
   isInvalid?: boolean;
 }) {
-  // The same object for the same text, or a part that was just deleted would come back.
-  const time = useMemo(() => parseLocalTime(value), [value]);
-  const date = useMemo(() => (mode === "date" ? parseLocalDate(value) : parseLocalDateTime(value)), [mode, value]);
   const { locale } = useLocale();
-  const held = date && inCalendarOf(locale, date);
+  const time = useMemo(() => parseLocalTime(value.slice(value.indexOf("T") + 1)), [value]);
+  // What the picker shows when it is not the value: 26, which counts as 2026 already. It is in the calendar of the browser: on the way to
+  // 2569 in Thailand there is a year before Christ, and whoever changes the calendar there loses a day.
+  const [given, setGiven] = useState<{ text: string; date: CalendarDate | CalendarDateTime; isOpen: boolean }>();
+  // The same object for the same text, or a part that was just deleted would come back.
+  const date = useMemo(() => {
+    if (given?.text === value) return given.date;
+    const day = mode === "date" ? parseLocalDate(value) : parseLocalDateTime(value);
+    return day && inCalendarOf(locale, day);
+  }, [given, mode, value, locale]);
+  // With minutes the picker gives a CalendarDateTime, else a CalendarDate.
+  const textOf = (date: CalendarDate | CalendarDateTime) => {
+    const d = toCalendar(date, new GregorianCalendar());
+    return dayText(d) + ("hour" in d ? `T${pad2(d.hour)}:${pad2(d.minute)}:${pad2(d.second)}` : "");
+  };
+  const year = useRef<string>(undefined); // as somebody has typed it
+  const box = useSigns((digits) => (year.current = digits));
+  const pass = (picked: CalendarDate | CalendarDateTime | null) => {
+    if (!picked) return onChange("");
+    const [day, typed] = [inCalendarOf(locale, picked), year.current];
+    const isShort = typed !== undefined && typed.length < 4 && day.year < 1000;
+    const isFull = isShort && typed.length === 2 && !String(yearNow(day)).startsWith(typed); // 20 can still become 2026
+    const text = textOf(isFull ? ofThisCentury(day, typed) : day);
+    setGiven({ text, date: day, isOpen: isShort && !isFull });
+    onChange(text);
+  };
+  // finish shows 2026 for 26 when somebody leaves the year, unless another part is still missing.
+  const finish = useLatest(() => {
+    if (!given || given.text !== value || given.date.year > 99 || year.current === undefined || year.current.length > 3) return;
+    if (box.current?.querySelector("[data-placeholder], [data-not-held=true]")) return;
+    setGiven(undefined);
+    onChange(textOf(ofThisCentury(given.date, year.current)));
+  });
   if (mode === "time") {
     return (
       <TimeField.Root className="w-full" aria-label={name} isInvalid={isInvalid} validationBehavior="aria" shouldForceLeadingZeros value={time} onChange={(t) => onChange(t ? `${pad2(t.hour)}:${pad2(t.minute)}` : "")}>
         {label}
-        <TimeField.Group>
-          <TimeField.Input>
-            {(segment) => <TimeField.Segment segment={segment} />}
-          </TimeField.Input>
-        </TimeField.Group>
+        <TimeParts />
         {help}
       </TimeField.Root>
     );
   }
   const hasTime = mode === "datetime";
-  // With minutes the picker gives a CalendarDateTime, else a CalendarDate.
-  const textOf = (d: CalendarDate | CalendarDateTime) => dayText(d) + ("hour" in d ? `T${pad2(d.hour)}:${pad2(d.minute)}:${pad2(d.second)}` : "");
   return (
     <DatePicker.Root
       className="w-full"
@@ -253,15 +337,20 @@ export function DateControl({
       validationBehavior="aria"
       shouldForceLeadingZeros
       value={date}
-      onChange={(d) => onChange(d ? textOf(d) : "")}
+      onChange={pass}
     >
       {({ state }) => (
         <>
           {label}
-          <DateField.Group fullWidth>
+          <DateField.Group
+            ref={box}
+            fullWidth
+            onBlur={() => setTimeout(() => finish.current())} // the picker first makes the last day of the month out of 31 April
+            onKeyDownCapture={(e) => (e.key === "Control" || e.key === "Meta") && finish.current()} // for Ctrl+S
+          >
             <DateField.Input>
               {/* The picker shows 31 April until somebody leaves the field, but does not pass it on. */}
-              {(segment) => <DateField.Segment segment={segment} data-not-held={(isOfDay(segment.type) && segment.value !== held?.[segment.type]) || undefined} />}
+              {(segment) => <DateField.Segment segment={segment} data-not-held={(isOfDay(segment.type) && segment.value !== date?.[segment.type]) || (segment.type === "year" && given?.text === value && given.isOpen && "short") || undefined} />}
             </DateField.Input>
             <DateField.Suffix>
               <DatePicker.Trigger>
@@ -294,10 +383,9 @@ export function DateControl({
             {hasTime && (
               <div className="flex items-center justify-between">
                 <Label>Time</Label>
-                <TimeField aria-label="Time" granularity="minute" shouldForceLeadingZeros value={state.timeValue ?? undefined} onChange={(v) => v && state.setTimeValue(v)}>
-                  <TimeField.Group variant="secondary">
-                    <TimeField.Input>{(segment) => <TimeField.Segment segment={segment} />}</TimeField.Input>
-                  </TimeField.Group>
+                {/* As a plain time: of one in another calendar, the field would make a new one with every drawing. */}
+                <TimeField aria-label="Time" granularity="minute" shouldForceLeadingZeros value={time ?? undefined} onChange={(v) => v && state.setTimeValue(v)}>
+                  <TimeParts variant="secondary" />
                 </TimeField>
               </div>
             )}

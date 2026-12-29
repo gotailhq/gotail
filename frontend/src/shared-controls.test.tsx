@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Label } from "@heroui/react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nProvider } from "react-aria";
 import { expect, onTestFinished, test, vi } from "vitest";
@@ -226,6 +226,92 @@ test("a decimal in a field for whole numbers can be replaced", async () => {
   expect(input.value).toBe("2");
   await user.type(input, "7");
   expect(passed.at(-1)).toBe(27);
+});
+
+// typeDate types into an empty field, or into the one that begins with start, and returns what is passed on until somebody goes on with Tab.
+async function typeDate(mode: "date" | "time" | "datetime", text: string, { locale = "en-US", start = "", part = 0, stays = false } = {}) {
+  let last = start;
+  function Form() {
+    const [value, setValue] = useState(start);
+    return <DateControl mode={mode} name="Starts" value={value} onChange={(v) => ((last = v), setValue(v))} />;
+  }
+  const { container } = render(<Form />, { wrapper: ({ children }) => <I18nProvider locale={locale}>{children}</I18nProvider> });
+  const user = userEvent.setup();
+  await user.click(container.querySelectorAll("[data-type]:not([data-type=literal])")[part]);
+  await user.keyboard(text);
+  if (stays) return last;
+  await user.tab();
+  await act(() => new Promise((done) => setTimeout(done)));
+  return last;
+}
+
+test.each([
+  ["en-US", "3/1/2026"],
+  ["en-US", "03/01/2026"],
+  ["en-US", "3/1/26"],
+  ["en-GB", "1/3/26"],
+  ["es-ES", "1/3/2026"],
+  ["nl-NL", "1-3-2026"],
+  ["cs-CZ", "1. 3. 2026"],
+  ["pl-PL", "1.03.2026"],
+  ["sv-SE", "2026-03-01"],
+  ["sv-SE", "26-3-1"],
+  ["th-TH", "01/03/2569"],
+  ["th-TH", "1/3/2569"],
+  ["th-TH", "1/3/69"],
+  ["de-DE", "1 3 2026"],
+  ["en-GB", "1 3 26"],
+])("in %s a date can be typed as %s", async (locale, text) => expect(await typeDate("date", text, { locale })).toBe("2026-03-01"));
+
+test("a short year is one of the last 80 or the next 20 years, and one with four digits is what it is", async () => {
+  vi.useFakeTimers({ now: new Date("2026-12-28T12:00:00Z"), toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
+  expect(await typeDate("date", "8/24/46")).toBe("2046-08-24");
+  expect(await typeDate("date", "8/24/79")).toBe("1979-08-24");
+  expect(await typeDate("date", "8/24/00")).toBe("2000-08-24");
+  expect(await typeDate("date", "8/24/0079")).toBe("0079-08-24");
+  expect(await typeDate("date", "27", { start: "2025-08-24", part: 2 })).toBe("2027-08-24");
+  expect(await typeDate("date", "4/31/26")).toBe("2026-04-30"); // as the picker does it with 4/31/2026
+  expect(await typeDate("date", "۰۰/۱/۵", { locale: "fa-IR" })).toBe("2021-03-25"); // the year 1400 there
+  // On a phone somebody taps on "Save" before anything else knows that the field was left.
+  expect(await typeDate("date", "8/24/27", { stays: true })).toBe("2027-08-24");
+  expect(await typeDate("date", "8/24/20", { stays: true })).toBe("0020-08-24"); // it can still become 2027
+});
+
+test("whoever only goes through a date of the first century with the Tab key does not change it", async () => {
+  expect(await typeDate("date", "{Tab}{Tab}", { start: "0079-08-24" })).toBe("0079-08-24");
+});
+
+test.each([
+  ["en-US", "1:30 PM", "13:30"],
+  ["en-US", "11:05 AM", "11:05"],
+  ["en-GB", "1:30", "01:30"],
+  ["en-GB", "13:30", "13:30"],
+  ["fi-FI", "2.15", "02:15"],
+  ["en-GB", "1 30", "01:30"],
+])("in %s a time can be typed as %s", async (locale, text, want) => {
+  expect(await typeDate("time", text, { locale })).toBe(want);
+});
+
+test("a date and its time can be typed in one go", async () => {
+  expect(await typeDate("datetime", "3/1/26, 9:05 PM")).toBe("2026-03-01T21:05:00");
+  expect(await typeDate("datetime", "3/1/26 9:05 PM")).toBe("2026-03-01T21:05:00");
+  expect(await typeDate("datetime", "1.3.26 14:30", { locale: "de-DE" })).toBe("2026-03-01T14:30:00");
+});
+
+test.each(["en-US", "th-TH", "fa-IR"])("in %s the calendar of a date with its time opens, and the time can be changed there", async (locale) => {
+  let last = "";
+  function Form() {
+    const [value, setValue] = useState("2026-05-20T09:00:00");
+    return <DateControl mode="datetime" name="When" value={value} onChange={(v) => ((last = v), setValue(v))} />;
+  }
+  render(<Form />, { wrapper: ({ children }) => <I18nProvider locale={locale}>{children}</I18nProvider> });
+  const user = userEvent.setup();
+  await user.click(document.querySelector("button")!);
+  const hour = screen.getByRole("dialog").querySelector<HTMLElement>("[data-type=hour]")!;
+  await user.click(hour);
+  await user.keyboard("8");
+  expect(last).toBe("2026-05-20T08:00:00");
 });
 
 test.each([

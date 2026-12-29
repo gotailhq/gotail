@@ -608,6 +608,16 @@ test("the year of a date can be typed again", async ({ page, cms }) => {
   expect(await cms.field(path, "starts")).toMatch(/^2025-03-14/);
 });
 
+test("a date is typed as people write it, and a short year is one of this century", async ({ page, cms }) => {
+  const path = await cms.page({ starts: "" });
+  await page.goto(`.${path}`);
+  await page.getByRole("spinbutton", { name: /^month/ }).click();
+  await page.keyboard.type("3/1/26");
+  await saveDraft(page); // while the keyboard is in the year
+  expect(await cms.field(path, "starts")).toBe("2026-03-01");
+  await expect(page.getByRole("spinbutton", { name: /^year/ })).toHaveText("2026");
+});
+
 test("half a date is not lost without a word", async ({ page, cms }) => {
   const path = await cms.page({ starts: "2024-03-14" });
   await page.goto(`.${path}`);
@@ -616,7 +626,12 @@ test("half a date is not lost without a word", async ({ page, cms }) => {
   for (let i = 0; i < 4; i++) await page.keyboard.press("Backspace");
   await saveKey(page);
   await expect(page.getByRole("alert").getByText("Starts must be a date.")).toBeVisible();
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await year.pressSequentially("202");
+  await saveKey(page);
+  await expect(page.getByRole("alert").getByText("Starts must be a date.")).toBeVisible();
   expect(await cms.field(path, "starts")).toBe("2024-03-14");
+  await title(page).click();
   await year.pressSequentially("2025");
   await saveDraft(page);
   expect(await cms.field(path, "starts")).toBe("2025-03-14");
@@ -663,6 +678,10 @@ test.describe("in Thailand", () => {
     await page.keyboard.type("21");
     await saveDraft(page);
     expect(await cms.field(path, "starts")).toBe("2026-05-21");
+    await page.locator("[data-type=day]").click();
+    await page.keyboard.type("3/6/2570");
+    await saveDraft(page);
+    expect(await cms.field(path, "starts")).toBe("2027-06-03");
   });
 });
 
