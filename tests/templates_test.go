@@ -1026,6 +1026,20 @@ func TestAPageAnswersItsForm(t *testing.T) {
 	}
 }
 
+func TestARouteWhoseTemplateFails(t *testing.T) {
+	defer captureDefaultLog(new(bytes.Buffer))()
+	project := newProject(t, gotail.Config{}, map[string]string{"section.html": ``, "shop.html": `{{.Nothing}}`, "500.html": `Sorry`}, &section{})
+	project.Mux().HandleFunc("GET /shop", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		gotail.Render(w, r, "templates/shop.html", section{})
+	})
+	w := httptest.NewRecorder()
+	project.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/shop", nil))
+	if w.Code != 500 || w.Body.String() != "Sorry" || w.Header().Get("Cache-Control") != "" {
+		t.Errorf("the answer is %d %q with %v", w.Code, w.Body, w.Header())
+	}
+}
+
 func TestAFormThatIsTooLarge(t *testing.T) {
 	project := newProject(t, gotail.Config{MaxUploadSize: 1 << 20}, map[string]string{"contact.html": `{{.Error}}`}, &contact{})
 	project.publish(project.home, "contact", &contact{})

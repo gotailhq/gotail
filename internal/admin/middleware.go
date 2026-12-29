@@ -47,7 +47,7 @@ func (s *Server) surviving(next http.Handler) http.Handler {
 				panic(v)
 			} else if v != nil {
 				r = r.WithContext(context.WithoutCancel(r.Context())) // for the log, also when the browser has left
-				answer.Forget()
+				httpstatus.Forget(w.Header())
 				s.fail(w, r, "answering", fmt.Errorf("panic: %v\n%s", v, debug.Stack()))
 			}
 		}()

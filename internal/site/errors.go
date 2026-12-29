@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"gotail.org/core/page"
+	"gotail.org/internal/httpstatus"
 )
 
 // ErrorData is what the error templates get. It has all that a page has, so that they can use
@@ -40,6 +41,7 @@ func (h *Handler) serverError(w http.ResponseWriter, r *http.Request, cause erro
 		return // the visitor has left
 	}
 	h.Logger.ErrorContext(r.Context(), "gotail: site: server error", "method", r.Method, "path", r.URL.Path, "error", cause)
+	httpstatus.Forget(w.Header())
 	h.renderError(w, r, http.StatusInternalServerError)
 }
 

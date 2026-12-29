@@ -91,7 +91,6 @@ func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) {
 					http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 				}
 			}()
-			answer.Forget()
 			h.serverError(w, r.WithContext(context.WithoutCancel(r.Context())), fmt.Errorf("panic: %v\n%s", v, debug.Stack())) // also when the visitor has left
 		}
 	}()

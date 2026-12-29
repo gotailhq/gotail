@@ -43,13 +43,13 @@ func (w *Recorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return http.NewResponseController(w.ResponseWriter).Hijack()
 }
 
-// Forget takes out what a handler has said about an answer that it has not given, or a browser would keep the page for errors for a day,
-// or offer it as a download.
-func (w *Recorder) Forget() {
-	for _, name := range []string{"Cache-Control", "Content-Disposition", "Content-Encoding", "Content-Length", "Etag", "Expires", "Last-Modified"} {
-		w.Header().Del(name)
-	}
-}
-
 // Unwrap lets http.ResponseController reach the underlying writer.
 func (w *Recorder) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// Forget takes out what a handler has said about an answer that it has not given, or a browser would keep the page for errors for a day,
+// or offer it as a download.
+func Forget(h http.Header) {
+	for _, name := range []string{"Cache-Control", "Content-Disposition", "Content-Encoding", "Content-Length", "Etag", "Expires", "Last-Modified"} {
+		h.Del(name)
+	}
+}
