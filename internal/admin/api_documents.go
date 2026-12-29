@@ -4,8 +4,10 @@ import (
 	"net/http"
 	"strings"
 
+	"gotail.org/core/hooks"
 	"gotail.org/core/media"
 	"gotail.org/core/search"
+	"gotail.org/internal/refusal"
 	"gotail.org/internal/trash"
 )
 
@@ -115,25 +117,22 @@ func (s *Server) apiDocumentUpdate(w http.ResponseWriter, r *http.Request) {
 	if !s.readJSON(w, r, &in) {
 		return
 	}
-	if title, carried := in["title"]; carried {
-		title = strings.TrimSpace(title)
-		if title == "" {
-			apiFieldError(w, http.StatusBadRequest, "Title is required.", "title")
-			return
+	err := s.saveRow(r.Context(), m, "document", false, func() error {
+		if title, carried := in["title"]; carried {
+			if m.Base().Title = strings.TrimSpace(title); m.Base().Title == "" {
+				return refusal.On("title", "Title is required.")
+			}
 		}
-		m.Base().Title = title
-	}
-	if name, carried := in["download_filename"]; carried {
-		m.Base().DownloadFilename = strings.TrimSpace(name)
-	}
-	if err := bindForm(m, in, documentFieldNames, true); err != nil {
+		if name, carried := in["download_filename"]; carried {
+			m.Base().DownloadFilename = strings.TrimSpace(name)
+		}
+		return bindForm(m, in, documentFieldNames, true)
+	})
+	if err != nil {
 		s.saveError(w, r, err)
 		return
 	}
-	if err := s.Media.SaveDocument(r.Context(), m); err != nil {
-		s.saveError(w, r, err)
-		return
-	}
+	hooks.Fire(r.Context(), hooks.HookAfterSave, m)
 	s.searchDocument(r.Context(), m.Base().ID)
 	writeJSON(w, http.StatusOK, H{"document": documentRowFrom(m.Base())})
 }

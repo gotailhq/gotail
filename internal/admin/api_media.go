@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"gotail.org/core/auth"
+	"gotail.org/core/hooks"
 	"gotail.org/core/media"
 	"gotail.org/core/search"
 	"gotail.org/internal/formfield"
@@ -217,31 +218,27 @@ func (s *Server) apiMediaUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	img := m.Base()
-	if title, carried := in["title"]; carried {
-		title = strings.TrimSpace(title)
-		if title == "" {
-			apiFieldError(w, http.StatusBadRequest, "Title is required.", "title")
-			return
+	err := s.saveRow(r.Context(), m, "image", false, func() error {
+		if title, carried := in["title"]; carried {
+			if img.Title = strings.TrimSpace(title); img.Title == "" {
+				return refusal.On("title", "Title is required.")
+			}
 		}
-		img.Title = title
-	}
-	if alt, carried := in["alt_text"]; carried {
-		img.AltText = strings.TrimSpace(alt)
-	}
-	if point, carried := in["focal_point"]; carried {
-		if err := setFocalPoint(img, point); err != nil {
-			s.saveError(w, r, err)
-			return
+		if alt, carried := in["alt_text"]; carried {
+			img.AltText = strings.TrimSpace(alt)
 		}
-	}
-	if err := bindForm(m, in, imageFieldNames, true); err != nil {
+		if point, carried := in["focal_point"]; carried {
+			if err := setFocalPoint(img, point); err != nil {
+				return err
+			}
+		}
+		return bindForm(m, in, imageFieldNames, true)
+	})
+	if err != nil {
 		s.saveError(w, r, err)
 		return
 	}
-	if err := s.Media.SaveImage(r.Context(), m); err != nil {
-		s.saveError(w, r, err)
-		return
-	}
+	hooks.Fire(r.Context(), hooks.HookAfterSave, m)
 	s.searchImage(r.Context(), img.ID)
 	row := s.mediaRowFrom(r.Context(), img)
 	writeJSON(w, http.StatusOK, H{"image": row})

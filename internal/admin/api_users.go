@@ -274,6 +274,11 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 	}
 
 	ctx, b, before := r.Context(), u.Base(), *u.Base()
+	read, err := columnValues(s.DB, u)
+	if err != nil {
+		s.fail(w, r, "reading an account", err)
+		return false
+	}
 	creating, self := b.ID == 0, s.isSelf(r, b.ID)
 	email, password := auth.NormalizeEmail(text("email", b.Email)), in["password"]
 	zone := b.TimeZone
@@ -331,11 +336,15 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 		s.saveError(w, r, err)
 		return false
 	}
-	var err error
 	if creating {
 		err = keepZeros(s.DB.WithContext(ctx), u, func() error { return s.users.Create(ctx, u) })
 	} else {
-		err = s.changeAccount(r, before, func(users *auth.UserStore) error { return users.Save(ctx, u) })
+		err = s.changeAccount(r, before, func(users *auth.UserStore, now auth.UserModel) error {
+			if err := keepOthers(s.DB, u, now, read); err != nil {
+				return err
+			}
+			return users.Save(ctx, u)
+		})
 	}
 	if err != nil {
 		s.saveError(w, r, err)
@@ -358,7 +367,7 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 // the account and that of the caller, and what both may do must still be the same. So a slow save
 // brings back neither an old password nor a deleted account, and two superusers cannot deactivate
 // each other: one of them is always left.
-func (s *Server) changeAccount(r *http.Request, before auth.User, change func(users *auth.UserStore) error) error {
+func (s *Server) changeAccount(r *http.Request, before auth.User, change func(users *auth.UserStore, now auth.UserModel) error) error {
 	ctx, caller := r.Context(), currentSession(r)
 	// Both in the order of their ids, or two requests could wait for each other.
 	both := func(tx *gorm.DB) *gorm.DB {
@@ -380,7 +389,7 @@ func (s *Server) changeAccount(r *http.Request, before auth.User, change func(us
 		if !isSame {
 			return errOutdated
 		}
-		return change(users)
+		return change(users, u)
 	})
 }
 
@@ -398,7 +407,7 @@ func (s *Server) apiUserDelete(w http.ResponseWriter, r *http.Request) {
 		s.refuseEdit(w, r)
 		return
 	}
-	if err := s.changeAccount(r, *b, func(users *auth.UserStore) error { return users.Delete(r.Context(), b.ID) }); err != nil {
+	if err := s.changeAccount(r, *b, func(users *auth.UserStore, _ auth.UserModel) error { return users.Delete(r.Context(), b.ID) }); err != nil {
 		s.saveError(w, r, err)
 		return
 	}

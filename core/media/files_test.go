@@ -341,6 +341,29 @@ func TestDeletingAMissingRecordIsAnError(t *testing.T) {
 	}
 }
 
+func TestSavingWhatSomebodyHasDeletedDoesNotBringItBack(t *testing.T) {
+	store, _ := newURLStore(t)
+	ctx := t.Context()
+	img, err := store.UploadImage(ctx, media.Image{Title: "one"}, bytes.NewReader(makeJPEG(t, 8, 8)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := store.UploadDocument(ctx, media.Document{Title: "two", DownloadFilename: "two.txt"}, strings.NewReader("two"))
+	if err := errors.Join(err, store.Delete(ctx, img.ID), store.DeleteDocument(ctx, doc.ID)); err != nil {
+		t.Fatal(err)
+	}
+	for what, err := range map[string]error{"image": store.SaveImage(ctx, img), "document": store.SaveDocument(ctx, doc)} {
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			t.Errorf("saving the %s: %v", what, err)
+		}
+	}
+	_, images, _ := store.ImagesPage(ctx, media.LibraryFilter{})
+	_, docs, _ := store.DocumentsPage(ctx, media.LibraryFilter{})
+	if images+docs != 0 {
+		t.Errorf("there are %d images and %d documents again", images, docs)
+	}
+}
+
 func TestAFailedUploadLeavesNoFileAndHurtsNoOther(t *testing.T) {
 	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.Document{})
 	storage := &recordingStorage{StorageBackend: media.NewLocalBackend(t.TempDir())}

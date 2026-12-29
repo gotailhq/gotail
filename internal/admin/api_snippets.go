@@ -175,7 +175,7 @@ func (s *Server) saveSnippet(r *http.Request, reg *snippet.Registration, inst an
 				return err
 			}
 		}
-		if err := saveForm(tx, inst); err != nil {
+		if err := saveForm(tx, inst, "entry"); err != nil {
 			return err
 		}
 		return s.recordSnippetRevision(ctx, tx, reg, reg.ID(inst), comment)

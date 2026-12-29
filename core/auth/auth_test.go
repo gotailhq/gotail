@@ -124,6 +124,20 @@ func TestAuthenticate(t *testing.T) {
 	}
 }
 
+func TestSavingADeletedAccountDoesNotBringItBack(t *testing.T) {
+	f := newAccountFixture(t, 0)
+	users := auth.NewUserStore(f.db)
+	if err := users.Delete(t.Context(), f.user.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := users.Save(t.Context(), f.user); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Errorf("saving it: %v", err)
+	}
+	if n, err := users.Count(t.Context(), ""); n != 0 || err != nil {
+		t.Errorf("there are %d accounts, %v", n, err)
+	}
+}
+
 func TestInactiveUser(t *testing.T) {
 	db := setup(t)
 	u, err := auth.CreateSuperuser(db, "off@example.com", "pw", "", "")

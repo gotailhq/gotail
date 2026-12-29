@@ -2,6 +2,7 @@ package admin_test
 
 import (
 	"context"
+	"database/sql/driver"
 	"fmt"
 	"net/http"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"gotail.org/core/hooks"
 	"gotail.org/core/media"
 	"gotail.org/core/page"
+	"gotail.org/core/setting"
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
 )
@@ -309,5 +311,123 @@ func TestWhatIsSavedMeanwhileStaysInASnippet(t *testing.T) {
 		if got := fieldByName(t, ask(t, env, "GET", path, nil), "name")["value"]; !strings.HasPrefix(answer, "This has changed since you opened it.") || got != newer {
 			t.Errorf("%s: the answer is %q, and the name %v", name, answer, got)
 		}
+	}
+}
+
+// The forms of these send only what was edited.
+func TestTwoPeopleSaveDifferentFieldsAtTheSameMoment(t *testing.T) {
+	env := newEnv(t)
+	upload(t, env, "/admin/api/media/upload", "photo.png", makePNG(t, 8, 8))
+	upload(t, env, "/admin/api/documents/upload", "notes.txt", []byte("notes"))
+	for _, tc := range []struct{ path, table, mine, theirs string }{
+		{fieldSettingsURL, "field_settings", "tagged", "note"}, // for the first time
+		{fieldSettingsURL, "field_settings", "note", "tagged"},
+		{"/admin/api/media/1", "gotail_images", "title", "alt_text"},
+		{"/admin/api/documents/1", "gotail_documents", "download_filename", "title"},
+	} {
+		meanwhile(t, env, tc.table,
+			func() { ask(t, env, "PUT", tc.path, map[string]string{tc.theirs: "Theirs, not " + tc.mine}) },
+			func() { ask(t, env, "PUT", tc.path, map[string]string{tc.mine: "Mine"}) })
+		stored := ask(t, env, "GET", tc.path, nil)
+		if mine, theirs := fieldByName(t, stored, tc.mine)["value"], fieldByName(t, stored, tc.theirs)["value"]; mine != "Mine" || theirs != "Theirs, not "+tc.mine {
+			t.Errorf("%s: %s is %v and %s is %v", tc.path, tc.mine, mine, tc.theirs, theirs)
+		}
+	}
+}
+
+// Its two numbers are one field: whoever comes last has chosen both.
+func TestTwoPeopleMoveAFocalPointAtTheSameMoment(t *testing.T) {
+	env := newEnv(t)
+	upload(t, env, "/admin/api/media/upload", "photo.png", makePNG(t, 8, 8))
+	move := func(to string) { ask(t, env, "PUT", "/admin/api/media/1", map[string]string{"focal_point": to}) }
+	move("5,5")
+	meanwhile(t, env, "gotail_images", func() { move("6,6") }, func() { move("5,7") })
+	if got := fieldByName(t, ask(t, env, "GET", "/admin/api/media/1", nil), "focal_point")["value"]; got != "5,7" {
+		t.Errorf("the focal point is %v", got)
+	}
+}
+
+func TestTwoPeopleSaveASettingForTheFirstTime(t *testing.T) {
+	env := newEnv(t)
+	for range 20 {
+		if err := env.db.Where("1 = 1").Delete(&fieldSettings{}).Error; err != nil {
+			t.Fatal(err)
+		}
+		var saving sync.WaitGroup
+		for _, values := range []map[string]string{{"tagged": "One"}, {"note": "Two"}} {
+			saving.Go(func() {
+				if w, out := doJSON(t, env, "PUT", fieldSettingsURL, env.admin, values); w.Code != http.StatusOK {
+					t.Errorf("%v: %d %v", values, w.Code, out)
+				}
+			})
+		}
+		saving.Wait()
+		if got := storedFields(t, env); *got.Tagged != "One" || got.Note == nil || *got.Note != "Two" || got.Name != "New" || got.Listed {
+			t.Fatalf("what is stored is %+v", got)
+		}
+	}
+}
+
+// level refuses to be empty, as a column with a few allowed words does.
+type level string
+
+func (l level) Value() (driver.Value, error) {
+	if l != "gold" && l != "silver" {
+		return nil, fmt.Errorf("there is no level %q", string(l))
+	}
+	return string(l), nil
+}
+
+type clubSettings struct {
+	ID    uint
+	Level level   `json:"level"`
+	Best  *level  `json:"best"`
+	Motto *string `json:"motto"`
+}
+
+func (clubSettings) TableName() string         { return "club_settings" }
+func (clubSettings) DisplayName() string       { return "Club" }
+func (clubSettings) Meta() setting.SettingMeta { return setting.SettingMeta{} }
+func (clubSettings) Defaults() map[string]any  { return nil }
+
+func TestAFieldThatRefusesToBeEmptyIsSaved(t *testing.T) {
+	env := newEnv(t)
+	for _, values := range []map[string]string{{"level": "gold", "motto": "Ahoy"}, {"level": "silver", "best": "gold"}, {"best": "silver"}} {
+		ask(t, env, "PUT", "/admin/api/settings/club_settings", values)
+	}
+	var got clubSettings
+	if err := env.db.First(&got).Error; err != nil || got.Level != "silver" || got.Best == nil || *got.Best != "silver" || got.Motto == nil || *got.Motto != "Ahoy" {
+		t.Errorf("%+v is stored, %v", got, err)
+	}
+}
+
+func TestWhatASignalChangesInASettingIsSaved(t *testing.T) {
+	env := newEnv(t)
+	hooks.BeforeSave(func(_ context.Context, s *fieldSettings) error {
+		if s.Name == "Loud" {
+			*s.Tagged += "!"
+		}
+		return nil
+	})
+	for _, values := range []map[string]string{{"tagged": "Ahoy"}, {"Name": "Loud"}} {
+		ask(t, env, "PUT", fieldSettingsURL, values)
+	}
+	if got := storedFields(t, env); *got.Tagged != "Ahoy!" {
+		t.Errorf("%q is stored", *got.Tagged)
+	}
+}
+
+func TestWhatIsDeletedWhileSomebodySavesItStaysDeleted(t *testing.T) {
+	env := newEnv(t)
+	upload(t, env, "/admin/api/media/upload", "photo.png", makePNG(t, 8, 8))
+	upload(t, env, "/admin/api/documents/upload", "notes.txt", []byte("notes"))
+	for path, table := range map[string]string{"/admin/api/media/1": "gotail_images", "/admin/api/documents/1": "gotail_documents"} {
+		meanwhile(t, env, table, func() { ask(t, env, "DELETE", path, nil) }, func() {
+			if w, out := doJSON(t, env, "PUT", path, env.admin, map[string]string{"title": "Late"}); w.Code != http.StatusNotFound {
+				t.Errorf("%s: saving what is gone: %d %v", path, w.Code, out)
+			}
+		})
+		trashed := ask(t, env, "GET", "/admin/api/trash", nil)["newest"]
+		ask(t, env, "POST", fmt.Sprintf("/admin/api/trash/%v/restore", trashed), map[string]any{})
 	}
 }

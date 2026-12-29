@@ -85,7 +85,7 @@ func (s *UserStore) Save(ctx context.Context, u UserModel) error {
 	if err := unique.Check(s.db.WithContext(ctx), u, "account"); err != nil {
 		return err
 	}
-	if err := s.db.WithContext(ctx).Save(u).Error; err != nil {
+	if err := lookup.Save(s.db.WithContext(ctx), u); err != nil {
 		return fmt.Errorf("auth: saving account: %w", err)
 	}
 	return nil

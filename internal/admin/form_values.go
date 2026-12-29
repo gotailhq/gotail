@@ -356,8 +356,8 @@ func parseTime(mode string, v reflect.Value, text string) error {
 
 func ticked(checkbox string) bool { return checkbox == "1" || checkbox == "true" }
 
-func saveForm(db *gorm.DB, item any) error {
-	if err := unique.Check(db, item, "entry"); err != nil {
+func saveForm(db *gorm.DB, item any, what string) error {
+	if err := unique.Check(db, item, what); err != nil {
 		return err
 	}
 	return keepZeros(db, item, func() error { return db.Save(item).Error })

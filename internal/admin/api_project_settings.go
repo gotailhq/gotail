@@ -126,15 +126,7 @@ func (s *Server) apiSettingSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "loading setting", err)
 		return
 	}
-	if err := bindForm(inst, vals, nil, false); err != nil {
-		s.saveError(w, r, err)
-		return
-	}
-	if err := hooks.Fire(ctx, hooks.HookBeforeSave, inst); err != nil {
-		s.saveError(w, r, err)
-		return
-	}
-	if err := saveForm(s.DB.WithContext(ctx), inst); err != nil {
+	if err := s.saveRow(ctx, inst, "entry", true, func() error { return bindForm(inst, vals, nil, false) }); err != nil {
 		s.saveError(w, r, err)
 		return
 	}

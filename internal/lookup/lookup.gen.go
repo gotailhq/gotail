@@ -21,3 +21,12 @@ func First(q *gorm.DB, dest any, conds ...any) error {
 	}
 	return found.Error
 }
+
+// Save is GORM's Save, except that it does not insert a row again that somebody has deleted.
+func Save(db *gorm.DB, item any) error {
+	saved := db.Select("*").Save(item) // without Select it does
+	if saved.Error == nil && saved.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return saved.Error
+}

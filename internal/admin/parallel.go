@@ -4,15 +4,23 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"database/sql/driver"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 
+	"gorm.io/gorm"
+
+	"gotail.org/core/hooks"
+	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/versioning"
+	"gotail.org/internal/lookup"
+	"gotail.org/internal/rowlock"
 )
 
 // Several people may have the same page or snippet open. The answers with its content name
@@ -38,6 +46,83 @@ func unchanged(r *http.Request, read string, stored []FieldView) error {
 func asSeen(r *http.Request, p page.PageInterface) page.Condition {
 	read := versionOf(pageFormFields(p))
 	return func(stored page.PageInterface) error { return unchanged(r, read, pageFormFields(stored)) }
+}
+
+// The forms of settings, images, documents and accounts send only what was edited. So they need no version: a request puts what it has
+// changed into the row as it is by then.
+
+// saveRow stores what change does with item, which the request has read. A setting may have no row yet.
+func (s *Server) saveRow(ctx context.Context, item any, what string, isSetting bool, change func() error) error {
+	read, err := columnValues(s.DB, item)
+	if err == nil {
+		err = change()
+	}
+	if err == nil {
+		err = hooks.Fire(ctx, hooks.HookBeforeSave, item)
+	}
+	if err != nil {
+		return err
+	}
+	key, err := lookup.KeyOf(item)
+	if err != nil {
+		return err
+	}
+	stored := reflect.New(reflect.TypeOf(item).Elem()).Interface()
+	save := func(tx *gorm.DB) error {
+		err := lookup.First(tx, stored, key.Get(item))
+		if err == nil {
+			err = keepOthers(tx, item, stored, read)
+		} else if isSetting && errors.Is(err, gorm.ErrRecordNotFound) {
+			err = nil
+		}
+		if err != nil {
+			return err
+		}
+		return saveForm(tx, item, what)
+	}
+	if isSetting {
+		return rowlock.Table(s.DB.WithContext(ctx), stored, save)
+	}
+	return rowlock.ByID(s.DB.WithContext(ctx), stored, key.Get(item), save)
+}
+
+// columnValues has something else for a column of item whenever that is changed.
+func columnValues(db *gorm.DB, item any) (map[string]any, error) {
+	stmt, values := &gorm.Statement{DB: db}, map[string]any{}
+	if err := stmt.Parse(item); err != nil {
+		return nil, err
+	}
+	for name, f := range stmt.Schema.FieldsByDBName {
+		value, _ := f.ValueOf(db.Statement.Context, reflect.ValueOf(item).Elem())
+		if stored, err := driver.DefaultParameterConverter.ConvertValue(value); err == nil {
+			values[name] = stored
+		} else { // a type that refuses to be empty, as it still is here
+			values[name] = reflect.Indirect(reflect.ValueOf(value)).Interface()
+		}
+	}
+	if m, isImage := item.(media.ImageModel); isImage { // these two are one field of the form
+		values["focal_point_x"], values["focal_point_y"] = focalPoint(m.Base()), focalPoint(m.Base())
+	}
+	return values, nil
+}
+
+// keepOthers gives item what is stored now, except where the request has changed what it had read.
+func keepOthers(db *gorm.DB, item, stored any, read map[string]any) error {
+	changed, err := columnValues(db, item)
+	if err != nil {
+		return err
+	}
+	stmt := &gorm.Statement{DB: db}
+	if err := stmt.Parse(item); err != nil {
+		return err
+	}
+	for name, f := range stmt.Schema.FieldsByDBName {
+		if reflect.DeepEqual(changed[name], read[name]) {
+			now := f.ReflectValueOf(db.Statement.Context, reflect.ValueOf(stored).Elem())
+			f.ReflectValueOf(db.Statement.Context, reflect.ValueOf(item).Elem()).Set(now)
+		}
+	}
+	return nil
 }
 
 type lastChange struct {

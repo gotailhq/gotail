@@ -425,6 +425,9 @@ func TestASaveUndoesNothingThatHasHappenedMeanwhile(t *testing.T) {
 		if c.email == slow && (now.ID != 0) != (c.values != nil) {
 			t.Errorf("%s: the account is %+v", what, now)
 		}
+		if name := c.values["last_name"]; name != nil && now.LastName != name {
+			t.Errorf("%s: the last name is %q", what, now.LastName)
+		}
 	}
 }
 

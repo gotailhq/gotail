@@ -99,7 +99,7 @@ func (s *Store) SaveDocument(ctx context.Context, m DocumentModel) error {
 	if err := unique.Check(s.db.WithContext(ctx), m, "document"); err != nil {
 		return err
 	}
-	if err := s.db.WithContext(ctx).Save(m).Error; err != nil {
+	if err := lookup.Save(s.db.WithContext(ctx), m); err != nil {
 		return fmt.Errorf("media: saving document: %w", err)
 	}
 	hooks.Fire(ctx, hooks.HookAfterSave, m)

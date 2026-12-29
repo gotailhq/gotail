@@ -116,7 +116,7 @@ func (s *Store) SaveImage(ctx context.Context, m ImageModel) error {
 	if err := unique.Check(s.db.WithContext(ctx), m, "image"); err != nil {
 		return err
 	}
-	if err := s.db.WithContext(ctx).Save(m).Error; err != nil {
+	if err := lookup.Save(s.db.WithContext(ctx), m); err != nil {
 		return fmt.Errorf("media: saving image: %w", err)
 	}
 	hooks.Fire(ctx, hooks.HookAfterSave, m)
