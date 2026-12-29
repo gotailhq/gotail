@@ -45,9 +45,16 @@ export function useUnsavedChanges(hasEdits: () => boolean): UnsavedGuard {
     return () => void forms.delete(hasEdits);
   }, []);
 
+  // The blocker stays "blocked" until the next screen is drawn, and to go on twice is an error.
+  const left = useRef<typeof blocker>(undefined);
+  const proceed = () => {
+    if (left.current !== blocker) blocker.proceed?.();
+    left.current = blocker;
+  };
+
   // They were saved while the question was open.
   useEffect(() => {
-    if (blocker.state === "blocked" && !hasUnsavedEdits()) blocker.proceed();
+    if (blocker.state === "blocked" && !hasUnsavedEdits()) proceed();
   });
 
   const allow = useCallback(() => {
@@ -59,7 +66,7 @@ export function useUnsavedChanges(hasEdits: () => boolean): UnsavedGuard {
 
   return {
     blocked: blocker.state === "blocked",
-    proceed: () => blocker.proceed?.(),
+    proceed,
     reset: () => blocker.reset?.(),
     allow,
   };

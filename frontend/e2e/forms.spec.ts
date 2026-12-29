@@ -53,9 +53,15 @@ test("whoever leaves while a save is running gets there when it is done", async 
   await held;
   await page.getByRole("navigation", { name: "Breadcrumbs" }).getByRole("link", { name: "Pages" }).click();
   await expect(page.getByRole("alertdialog", { name: "Unsaved changes" })).toBeVisible();
+  const errors = await page.evaluateHandle(() => {
+    const seen = new Set<string>();
+    new MutationObserver(() => void document.querySelectorAll("main p").forEach((p) => /went wrong/.test(p.textContent) && seen.add(p.textContent))).observe(document.body, { childList: true, subtree: true });
+    return seen;
+  });
   release();
   await expect(page).toHaveURL(/\/pages$/);
   await expect(page.getByRole("link", { name: "Saved in time", exact: true })).toBeVisible();
+  expect(await errors.evaluate((seen) => [...seen])).toEqual([]);
 });
 
 test("Ctrl+S twice creates one entry", async ({ page }) => {
