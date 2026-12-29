@@ -3,6 +3,7 @@
 import { type ComponentProps, type ReactNode, useId } from "react";
 import { Button, buttonVariants } from "@heroui/react";
 import { Link } from "react-router-dom";
+import { ApiError } from "../api";
 import { useCan } from "../auth";
 import { ChooseModal } from "./chooser-modal";
 import { IconAction, NEW_TAB } from "../buttons";
@@ -85,9 +86,11 @@ const Part = ({ icon, children }: { icon: ReactNode; children: string }) => (
 
 export function useSelected<T, R>(path: string, perm: string, pick: (data: T) => R | null): { sel: R | null; isGone: boolean } {
   const enabled = useCan()(perm) && path !== "";
-  const { data } = useApiQuery<T>(path, { enabled, staleTime: 5 * 60_000 });
-  const sel = enabled && data ? pick(data) : null;
-  return { sel, isGone: enabled && !!data && !sel };
+  const { data, error } = useApiQuery<T>(path, { enabled, staleTime: 5 * 60_000 });
+  // Of a page or an entry that is gone there are no rows, and for an image or a document there is a 404.
+  const isMissing = error instanceof ApiError && error.status === 404;
+  const sel = enabled && data && !isMissing ? pick(data) : null;
+  return { sel, isGone: enabled && (isMissing || !!data) && !sel };
 }
 
 export type Choices = Pick<ComponentProps<typeof ChooseModal>, "noun" | "list" | "inlineCreate" | "emptyHint">;

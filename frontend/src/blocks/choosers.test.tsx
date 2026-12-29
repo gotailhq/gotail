@@ -19,8 +19,8 @@ function openPage(user = superuser) {
 }
 
 it("a field says that what it refers to was deleted", async () => {
-  answer("get", "/media", { images: [], total: 0 });
-  answer("get", "/documents", { documents: [], total: 0 });
+  answer("get", "/media", { error: "This image no longer exists." }, 404);
+  answer("get", "/documents", { error: "This document no longer exists." }, 404);
   answer("get", "/pages", { rows: [], total: 0 });
   answer("get", "/snippets/authors", { rows: [], total: 0 });
   await openPage();
@@ -29,7 +29,7 @@ it("a field says that what it refers to was deleted", async () => {
 
 it("what a field refers to opens in a new tab, if it is still there", async () => {
   answer("get", "/media", { images: [{ id: 7, title: "Quay", file_url: "/media/images/original/quay.jpg", width: 4, height: 3 }], total: 1 });
-  answer("get", "/documents", { documents: [], total: 0 });
+  answer("get", "/documents", { error: "This document no longer exists." }, 404);
   answer("get", "/pages", { rows: [{ id: 7, title: "Imprint", type: "models.Page", type_label: "Page", live: true, numchild: 0 }], total: 1 });
   answer("get", "/snippets/authors", { rows: [{ id: 7, cells: ["Ada"] }], total: 1 });
   await openPage();

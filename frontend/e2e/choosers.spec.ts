@@ -62,6 +62,14 @@ test("a click beside a chooser leaves what was typed in it, and Escape asks firs
   await expect(dialog).toHaveCount(0);
 });
 
+test("a field says that its image was deleted", async ({ page, cms }) => {
+  const image = await cms.image();
+  const path = await cms.page({ cover: image.split("/").pop() });
+  await cms.send("DELETE", image);
+  await page.goto(`.${path}`);
+  await expect(page.getByText("This image was deleted")).toBeVisible();
+});
+
 test("cancelling a chooser keeps the choice", async ({ page, cms }) => {
   const id = Number((await cms.snippet("authors", { Name: "Kept" })).split("/").pop());
   await page.goto(`.${await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "authors", snippet_id: id } }) })}`);
