@@ -4,9 +4,11 @@ package media
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,6 +57,7 @@ func (s *LocalBackend) safePath(path string) (string, error) {
 }
 
 // Save writes reader to a new file at root/path, creating parent directories. The error is fs.ErrExist if there is one already.
+// The file gets its name when it is complete, because visitors may know the address already.
 func (s *LocalBackend) Save(_ context.Context, path string, reader io.Reader) error {
 	full, err := s.safePath(path)
 	if err != nil {
@@ -63,7 +66,24 @@ func (s *LocalBackend) Save(_ context.Context, path string, reader io.Reader) er
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return fmt.Errorf("media: creating directory: %w", err)
 	}
-	f, err := os.OpenFile(full, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+	unfinished := filepath.Join(filepath.Dir(full), "."+rand.Text())
+	defer os.Remove(unfinished)
+	if err := write(unfinished, reader); err != nil {
+		return err
+	}
+	if err = os.Link(unfinished, full); err == nil || errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	f, err := os.Open(unfinished) // not every disk can give a file two names: there it grows under its own
+	if err != nil {
+		return fmt.Errorf("media: reading file: %w", err)
+	}
+	defer f.Close()
+	return write(full, f)
+}
+
+func write(newFile string, reader io.Reader) error {
+	f, err := os.OpenFile(newFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
 	if err != nil {
 		return fmt.Errorf("media: creating file: %w", err)
 	}
