@@ -140,19 +140,19 @@ func (t table) stored(db *gorm.DB) (rows []ContentIndex, err error) {
 
 // indexRows indexes the rows of t with these IDs, and removes those that are gone or have no text.
 func (x *Indexer) indexRows(ctx context.Context, t table, ids ...uint) error {
-	var failed []error
-	for some := range slices.Chunk(ids, 200) {
+	return inPortions(ids, func(some []uint) error {
+		var failed []error
 		gone := slices.Clone(some)
 		err := t.read(x.db.WithContext(ctx), some, func(entries []Entry) {
 			failed = append(failed, x.Index(ctx, entries...))
 			gone = slices.DeleteFunc(gone, func(id uint) bool { return slices.ContainsFunc(entries, func(e Entry) bool { return e.ID == id }) })
 		})
 		if err != nil {
-			return errors.Join(append(failed, err)...)
+			return errors.Join(append(failed, unread{err})...)
 		}
 		if len(gone) > 0 {
 			failed = append(failed, x.Remove(ctx, t.key, gone...))
 		}
-	}
-	return errors.Join(failed...)
+		return errors.Join(failed...)
+	})
 }

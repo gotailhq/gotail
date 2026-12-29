@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"runtime/debug"
 	"slices"
 
 	"gotail.org/core/page"
@@ -14,19 +13,14 @@ import (
 // changes at the same moment the older one was indexed last. It only reads the texts of what differs, and of types that do
 // not say when a row was changed, because they have no UpdatedAt. A backend of the project cannot say what it has, so for
 // that Refresh does nothing. App.StartJobs calls it at the start and every hour.
-func (x *Indexer) Refresh(ctx context.Context) (err error) {
+func (x *Indexer) Refresh(ctx context.Context) error {
 	backend := x.builtIn()
 	if backend == nil {
 		return nil
 	}
-	defer func() { // nobody else would catch a panic in a type of the project, because no request is around this
-		if v := recover(); v != nil {
-			err = fmt.Errorf("search: panic: %v\n%s", v, debug.Stack())
-		}
-	}()
 	var entries []ContentIndex
 	// This comes before the content is read, or what is added in between would look as if it were gone.
-	err = backend.conn(ctx).Select("content_type", "object_id", "page", "live", "state").Find(&entries).Error
+	err := backend.conn(ctx).Select("content_type", "object_id", "page", "live", "state").Find(&entries).Error
 	if err != nil {
 		return fmt.Errorf("search: reading the index: %w", err)
 	}

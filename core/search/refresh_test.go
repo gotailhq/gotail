@@ -1,6 +1,7 @@
 package search_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -382,7 +383,12 @@ func TestABackendOfAProjectIsNotRefreshed(t *testing.T) {
 
 type brokenText string
 
-func (brokenText) Text() string { panic("no words") }
+func (b brokenText) Text() string {
+	if b == "" {
+		panic("no words")
+	}
+	return string(b)
+}
 
 type brokenPage struct {
 	page.BasePage `gorm:"embedded"`
@@ -394,14 +400,24 @@ func (brokenPage) AllowedParentTypes() []string { return nil }
 func (brokenPage) AllowedChildTypes() []string  { return nil }
 func (brokenPage) TemplatePath() string         { return "" }
 
-func TestARefreshReturnsAPanicAsAnError(t *testing.T) {
+// The index is also built at the start of a program, which must not end because of one page.
+func TestAPageThatPanicsOnlyKeepsItselfOutOfTheIndex(t *testing.T) {
 	u := newUnheard(t)
 	page.RegisterPageType(&brokenPage{})
 	u.must(page.MigrateExtras(u.db))
-	p := &brokenPage{}
-	p.Title, p.Slug = "Broken", "broken"
-	u.must(u.CreatePage(t.Context(), u.root, p))
-	if err := u.indexer.Refresh(t.Context()); err == nil || !strings.Contains(err.Error(), "no words") {
-		t.Errorf("the error is %v", err)
+	for i, words := range []brokenText{"fog", "", "rain"} {
+		p := &brokenPage{Words: words}
+		p.Title, p.Slug = fmt.Sprint("Page ", i), fmt.Sprint("page-", i)
+		u.must(u.CreatePage(t.Context(), u.root, p))
+	}
+	for name, build := range map[string]func(context.Context) error{"a refresh": u.indexer.Refresh, "the first time": u.indexer.Rebuild} {
+		if err := build(t.Context()); err == nil || strings.Count(err.Error(), "no words") != 1 {
+			t.Errorf("%s: the error is %v", name, err)
+		}
+		var indexed []string
+		u.must(u.db.Model(&search.ContentIndex{}).Where("content_type = ?", "idx.BrokenPage").Order("title").Pluck("title", &indexed).Error)
+		if !slices.Equal(indexed, []string{"Page 0", "Page 2"}) {
+			t.Errorf("%s: the index has %q", name, indexed)
+		}
 	}
 }

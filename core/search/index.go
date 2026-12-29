@@ -1,9 +1,11 @@
 package search
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"slices"
 
 	"gorm.io/gorm"
@@ -123,11 +125,10 @@ func (x *Indexer) indexStored(ctx context.Context, ids []uint) error {
 	if txctx.Has(ctx) {
 		store = page.NewStore(db)
 	}
-	var failed []error
-	for some := range slices.Chunk(ids, 200) {
+	return inPortions(ids, func(some []uint) error {
 		found, err := store.GetPages(ctx, some)
 		if err != nil {
-			return errors.Join(append(failed, err)...)
+			return unread{err}
 		}
 		var pages []page.BasePage
 		for _, id := range some {
@@ -135,11 +136,46 @@ func (x *Indexer) indexStored(ctx context.Context, ids []uint) error {
 				pages = append(pages, p)
 			}
 		}
-		if len(pages) > 0 {
-			failed = append(failed, x.indexPages(ctx, db, pages))
+		if len(pages) == 0 {
+			return nil
+		}
+		return x.indexPages(ctx, db, pages)
+	})
+}
+
+// unread is an error of the database. What comes after it could not be read either.
+type unread struct{ error }
+
+func (e unread) Unwrap() error { return e.error }
+
+// inPortions indexes some of the content at a time. When a type of the project panics, which nobody else would catch at the start or in
+// a job, only the page or entry that does so stays out of the index. One of them is enough for the log.
+func inPortions(ids []uint, index func(some []uint) error) error {
+	var failed []error
+	for some := range slices.Chunk(ids, 200) {
+		err, isPanic := survive(func() error { return index(some) })
+		if isPanic && len(some) > 1 {
+			err = nil
+			for _, id := range some {
+				alone, _ := survive(func() error { return index([]uint{id}) })
+				err = cmp.Or(err, alone)
+			}
+		}
+		failed = append(failed, err)
+		if errors.As(err, new(unread)) {
+			break
 		}
 	}
 	return errors.Join(failed...)
+}
+
+func survive(do func() error) (err error, isPanic bool) {
+	defer func() {
+		if v := recover(); v != nil {
+			err, isPanic = fmt.Errorf("search: panic: %v\n%s", v, debug.Stack()), true
+		}
+	}()
+	return do(), false
 }
 
 func (x *Indexer) indexPages(ctx context.Context, db *gorm.DB, bases []page.BasePage) error {
