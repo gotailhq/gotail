@@ -94,6 +94,8 @@
   display: inline-block;
   max-height: 16rem;
   max-width: 100%;
+  object-fit: contain; /* one that has a width of its own */
+  object-position: left;
   vertical-align: bottom;
 }
 
