@@ -3,7 +3,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
-import { ApiError, api, setMaxUpload } from "./api";
+import { ApiError, api, onChangedRights, setMaxUpload } from "./api";
 import { waitForAnswers } from "./opening";
 import { apiKey, queryClient, useApiQuery } from "./query";
 import { setZone } from "./zone";
@@ -49,6 +49,7 @@ export async function signIn(email: string, password: string, remember: boolean)
 
 // askWhoIsIn asks /me again. Without it RequireAuth would send a user who has just signed in back to /login.
 export const askWhoIsIn = () => queryClient.invalidateQueries({ queryKey: apiKey("/me") });
+onChangedRights(askWhoIsIn);
 
 export function useAuth() {
   return useContext(AuthContext);
@@ -130,9 +131,9 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading, failure } = useAuth();
   const loc = useLocation();
   if (loading) return null;
+  if (user) return children; // also when /me fails later on
   if (failure) throw failure;
-  if (!user) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />;
-  return children;
+  return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />;
 }
 
 // LogoutPage ends the session and loads the admin again, so that nothing of this account

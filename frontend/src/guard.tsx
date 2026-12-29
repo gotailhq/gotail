@@ -6,9 +6,10 @@ import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@heroui/react";
 import { EmptyState, PageHeader } from "./ui";
 import { LockIcon } from "./icons";
-import { hasPermission, PERM, useAuth, useCan } from "./auth";
+import { hasPermission, PERM, useAuth } from "./auth";
 import { NotFoundPage } from "./pages/not-found";
 import { useDocumentTitle } from "./hooks";
+import { useStillMay } from "./unsaved";
 
 const reasons: Record<string, string> = {
   "page:view": "viewing the page tree",
@@ -52,8 +53,8 @@ export function NoAdminAccessPage() {
 
 export function RequireAdminAccess({ children }: { children: ReactNode }) {
   const { user } = useAuth();
-  if (user && !hasPermission(user, PERM.adminAccess)) return <NoAdminAccessPage />;
-  return children;
+  const may = useStillMay(PERM.adminAccess);
+  return user && !may ? <NoAdminAccessPage /> : children;
 }
 
 export function ForbiddenPage({ perm }: { perm: string }) {
@@ -95,7 +96,6 @@ export function ForbiddenPage({ perm }: { perm: string }) {
 
 export function RequirePermission({ perm, children }: { perm: string; children: ReactNode }) {
   const { user } = useAuth();
-  const can = useCan();
-  if (can(perm)) return children;
+  if (useStillMay(perm)) return children;
   return hasPermission(user, perm) ? <NotFoundPage /> : <ForbiddenPage perm={perm} />;
 }

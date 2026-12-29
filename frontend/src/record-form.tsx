@@ -3,14 +3,13 @@ import { useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Button, Card } from "@heroui/react";
 import { api } from "./api";
-import { useCan } from "./auth";
 import { FormActions, ScopedForm } from "./action-buttons";
 import type { ActionResource, FormScope } from "./actions";
 import { Field, fieldSections, refuseEmpty } from "./fields";
 import { FOCAL_POINT } from "./focal-point";
 import { backTo, withWayBack } from "./list-address";
 import { useDocumentTitle, useFailure, useIsOpen } from "./hooks";
-import { useSaveShortcut, useUnsavedChanges } from "./unsaved";
+import { useSaveShortcut, useStillMay, useUnsavedChanges } from "./unsaved";
 import { Asked, OthersNotice, useShared } from "./parallel";
 import { forgetApi, invalidateApi } from "./query";
 import { toast } from "./toast";
@@ -60,8 +59,8 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
   moves?: (typed: Body) => boolean;
 }) {
   const path = id ? `${base}/${id}` : `${base}/new${query}`;
-  const can = useCan();
-  const lock = (d?: D) => (!id || !d ? "" : perm && !can(perm) ? SEE_ONLY : (whyReadOnly?.(d) ?? ""));
+  const mayEdit = useStillMay(perm);
+  const lock = (d?: D) => (!id || !d ? "" : !mayEdit ? SEE_ONLY : (whyReadOnly?.(d) ?? ""));
   const { data, error, refetch, form, submit, others } = useShared<D>(path, noun, (d) => ({ readOnly: lock(d) !== "" }));
   const readOnly = lock(data);
   const failure = useFailure(null, "");

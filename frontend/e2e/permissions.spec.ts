@@ -1,5 +1,5 @@
 import type { BrowserContextOptions } from "@playwright/test";
-import { CMS, expect, test as base } from "./site";
+import { CMS, expect, saveKey, test as base } from "./site";
 
 const email = "media@example.com";
 type Account = { id: number; session: BrowserContextOptions["storageState"] };
@@ -68,6 +68,86 @@ test("somebody who may publish but not edit gets only the publishing buttons", a
   await page.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.getByText("Page published")).toBeVisible();
   await expect(page.getByRole("button", { name: "Publish changes" })).toBeDisabled();
+  await request.dispose();
+});
+
+test("when a group changes, the open admin of its accounts follows at the first refusal, and keeps what was typed", async ({ page, site, admin, playwright }) => {
+  const request = await playwright.request.newContext({ baseURL: `${site.url}/admin/`, storageState: admin });
+  const cms = new CMS(request);
+  const may = (...permissions: string[]) => cms.send("PUT", "/roles/media-only", { permissions: ["admin:access", ...permissions] });
+  const sections = page.getByRole("navigation", { name: "Admin sections" }).getByRole("link");
+  await page.goto("./media");
+  await expect(sections).toHaveText(["Images", "Documents"]);
+  await may("snippet:view", "snippet:edit");
+  await sections.filter({ hasText: "Documents" }).click();
+  await expect(page.getByText(refusal)).toBeVisible();
+  await expect(sections).toHaveText(["Movies", "Snippets"]);
+
+  await page.goto(`.${await cms.snippet("authors", { Name: "Ada" })}`);
+  await page.getByLabel("Name").fill("Ada Lovelace");
+  await may("media:view");
+  await saveKey(page);
+  await expect(page.getByRole("alert")).toContainText("permission denied");
+  await expect(sections).toHaveText(["Images", "Documents"]);
+  await expect(page.getByLabel("Name")).toHaveValue("Ada Lovelace");
+  await request.dispose();
+});
+
+for (const [kind, view, edit, make, label] of [
+  ["page", "page:view", "page:edit", (cms: CMS) => cms.page(), "Headline"],
+  ["entry", "snippet:view", "snippet:edit", (cms: CMS) => cms.snippet("authors", { Name: "Ada" }), "Name"],
+] as const) {
+  test(`the form of a ${kind} with unsaved edits stays open when the right to edit it is gone, and is saved once that is back`, async ({ page, site, admin, playwright }) => {
+    const request = await playwright.request.newContext({ baseURL: `${site.url}/admin/`, storageState: admin });
+    const cms = new CMS(request);
+    const may = (...permissions: string[]) => cms.send("PUT", "/roles/media-only", { permissions: ["admin:access", ...permissions] });
+    await may(view, edit);
+    const path = await make(cms);
+    await page.goto(`.${path}`);
+    const field = page.getByLabel(label);
+    await field.fill("Typed words");
+    await may(view);
+    await saveKey(page);
+    await expect(page.getByRole("alert")).toContainText("permission denied");
+    await page.waitForTimeout(300); // for the answer to who one is
+    await expect(field).toBeEditable();
+
+    await page.route("**/admin/api/me", (route) => route.fulfill({ status: 500, json: { error: "The database is away." } }));
+    await saveKey(page);
+    await page.waitForTimeout(300);
+    await expect(field).toHaveValue("Typed words");
+    await page.unroute("**/admin/api/me");
+
+    await may(view, edit);
+    await saveKey(page);
+    await expect(page.getByText(/^(Draft|Entry) saved$/)).toBeVisible();
+    await expect(field).toBeEditable();
+    expect(await cms.field(path, label === "Name" ? "Name" : "headline")).toBe("Typed words");
+
+    // With nothing typed the form closes with the next refusal.
+    await may(view);
+    await page.reload();
+    await expect(field).not.toBeEditable();
+    await request.dispose();
+  });
+}
+
+test("a section that the group may not open says so also after an edited form", async ({ page, site, admin, playwright }) => {
+  const request = await playwright.request.newContext({ baseURL: `${site.url}/admin/`, storageState: admin });
+  const cms = new CMS(request);
+  await cms.send("PUT", "/roles/media-only", { permissions: ["admin:access", "snippet:view", "snippet:edit"] });
+  const path = await cms.snippet("authors", { Name: "Ada" });
+  await page.goto("./users");
+  await expect(page.getByText(refusal)).toBeVisible();
+  await page.getByRole("navigation", { name: "Admin sections" }).getByRole("link", { name: "Snippets" }).click();
+  await page.getByRole("link", { name: /Authors/ }).first().click();
+  await page.getByRole("link", { name: "Ada", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`${path}$`));
+  await page.getByLabel("Name").fill("Ada Lovelace");
+  await page.evaluate(() => history.go(-3));
+  await page.getByRole("button", { name: "Discard changes" }).click();
+  await expect(page).toHaveURL(/users$/);
+  await expect(page.getByText(refusal)).toBeVisible();
   await request.dispose();
 });
 

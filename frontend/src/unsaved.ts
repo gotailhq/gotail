@@ -1,7 +1,8 @@
 // Edits that are not saved: the question before they are lost, and Ctrl+S.
 
 import { useCallback, useEffect, useRef } from "react";
-import { useBlocker, type BlockerFunction } from "react-router-dom";
+import { useBlocker, useLocation, type BlockerFunction } from "react-router-dom";
+import { useCan } from "./auth";
 import { useLatest } from "./hooks";
 
 export type UnsavedGuard = {
@@ -15,6 +16,16 @@ export type UnsavedGuard = {
 const forms = new Set<() => boolean>();
 
 export const hasUnsavedEdits = () => [...forms].some((hasEdits) => hasEdits());
+
+// useStillMay is useCan for a screen that is open. What was typed there stays when the group changes, and can go on being
+// edited: the server has the last word, and the right may come back.
+export function useStillMay(perm = ""): boolean {
+  const { pathname } = useLocation();
+  const may = useCan()(perm);
+  const allowedAt = useRef("");
+  if (may) allowedAt.current = pathname;
+  return may || (allowedAt.current === pathname && hasUnsavedEdits());
+}
 
 // Guards unsaved edits with the browser's own prompt on reload or close, and with a dialog on navigation.
 export function useUnsavedChanges(hasEdits: () => boolean): UnsavedGuard {

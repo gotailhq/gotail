@@ -21,7 +21,7 @@ import { ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, EyeIcon, HistoryIc
 import { toast } from "../toast";
 import { backTo, withWayBack } from "../list-address";
 import { useDocumentTitle, useFailure } from "../hooks";
-import { useSaveShortcut, useUnsavedChanges } from "../unsaved";
+import { useSaveShortcut, useStillMay, useUnsavedChanges } from "../unsaved";
 import { publish as publishEvent } from "../extensions";
 import { Slot } from "../extension-hosts";
 import type { FormScope } from "../actions";
@@ -52,7 +52,7 @@ const TAB_STRIP_GAP = 12;
 export function PageEditPage() {
   const { id } = useParams();
   const can = useCan();
-  const readOnly = !can(PERM.pageEdit);
+  const readOnly = !useStillMay(PERM.pageEdit);
   const [busy, setBusy] = useState(false);
   const [compared, setCompared] = useState<string>(); // the published version that the open comparison is with
   const [discarding, setDiscarding] = useState<string>(); // the version that the question is about

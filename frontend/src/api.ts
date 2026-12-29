@@ -37,12 +37,24 @@ let signedOut = (_isWrite: boolean) => false;
 export const onSignedOut = (ask: typeof signedOut) => void (signedOut = ask);
 export const SIGNED_IN = "gotail:signed-in"; // an event on window, when the password was given
 
+let changedRights = () => {};
+let wasRefused = false;
+
+// onChangedRights sets what to do when the account may not do something, although the admin has offered it. The first change that is
+// accepted after that calls it as well: the right may be back.
+export const onChangedRights = (look: () => unknown) => void (changedRights = look);
+
 // send throws an ApiError for every answer that is not a success.
 async function send(path: string, init?: RequestInit, isWrite = !!init?.method && init.method !== "GET"): Promise<Response> {
   const asked = Date.now();
   const res = await fetch(BASE + path, { credentials: "same-origin", ...init }).catch((err) => {
     throw err instanceof TypeError ? new ApiError(0, NO_ANSWER) : err; // the other one is a request that was called off
   });
+  const isRefused = res.status === 403 && path !== "/me";
+  if (isRefused || (wasRefused && isWrite && res.ok)) {
+    wasRefused = isRefused;
+    changedRights();
+  }
   if (res.ok) return res;
   // The session has expired. A 401 from /me or /login is for the caller to handle.
   if (res.status === 401 && path !== "/me" && !path.startsWith("/login")) {
