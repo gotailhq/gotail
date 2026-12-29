@@ -1,9 +1,10 @@
 // The control for one value: a text, a number, a date, or yes and no. Fields of a form and fields
 // inside a block are both made of it, so that they look and work the same.
 
-import { type ComponentProps, type SyntheticEvent, type ReactNode, useId, useRef } from "react";
+import { type ComponentProps, type ReactNode, useId, useRef } from "react";
 import { Input, Label, Switch, TextArea, TextField } from "@heroui/react";
 import { LengthHint } from "./form-layout";
+import { useLatest } from "./hooks";
 import { DateControl, NumberControl } from "./lazy-controls";
 
 export const VALUE_KINDS = ["text", "textarea", "email", "url", "regex", "password", "number", "decimal", "checkbox", "date", "time", "datetime"];
@@ -76,20 +77,23 @@ export function ValueControl({ kind, value, onChange, label, title, help, limits
 
 const UNFINISHED = "unfinished";
 
-// WholeDate has UNFINISHED for a date without a year or a time without minutes, which the server refuses in words. The
-// picker by itself says nothing about it, and goes on with the date from before.
+// WholeDate has UNFINISHED for a date without a year, a day that does not exist or a time without minutes, which the server
+// refuses in words. The picker by itself says nothing about it, and goes on with the date from before.
 function WholeDate({ value, onChange, ...props }: ComponentProps<typeof DateControl>) {
   const whole = useRef(value);
   if (value !== UNFINISHED) whole.current = value;
-  const look = (e: SyntheticEvent<HTMLElement>) => {
-    const parts = [...e.currentTarget.querySelectorAll<HTMLElement>("[data-type]:not([data-type=literal])")]; // on an iPhone they have another role
+  const box = useRef<HTMLDivElement>(null);
+  const look = useLatest(() => {
+    const parts = [...(box.current?.querySelectorAll<HTMLElement>("[data-type]:not([data-type=literal])") ?? [])]; // on an iPhone they have another role
+    if (parts.length === 0) return;
     const isOpen = (part: HTMLElement) => part.hasAttribute("data-placeholder");
     const isTyped = parts.some((part) => !isOpen(part) && part.dataset.type !== "dayPeriod"); // AM may stay by itself
-    const next = !isTyped ? "" : parts.some(isOpen) ? UNFINISHED : whole.current;
+    const next = !isTyped ? "" : parts.some((part) => isOpen(part) || part.hasAttribute("data-not-held")) ? UNFINISHED : whole.current;
     if (next !== value) onChange(next);
-  };
+  });
   return (
-    <div onKeyUp={look} onBlur={look}>
+    // When somebody leaves the field, the picker first makes the last day of the month out of 31 April.
+    <div ref={box} onKeyUp={() => look.current()} onBlur={() => setTimeout(() => look.current())}>
       <DateControl {...props} value={whole.current} onChange={onChange} />
     </div>
   );

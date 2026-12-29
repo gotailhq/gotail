@@ -3,7 +3,8 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Autocomplete, Button, Calendar, DateField, DatePicker, Description, Label, ListBox, ListLayout, NumberField, Popover, RangeCalendar, SearchField, TimeField, Virtualizer } from "@heroui/react";
-import { CalendarDate, CalendarDateTime, Time } from "@internationalized/date";
+import { CalendarDate, type CalendarIdentifier, CalendarDateTime, createCalendar, DateFormatter, Time, toCalendar } from "@internationalized/date";
+import { useLocale } from "react-aria";
 import { boundsOf, DAY_RANGE_DAYS, dayRange, dayRangeLabel, endDay, matchesPreset, presetLabel, startDay, type DayRange } from "./dayrange";
 import { formatTime, slugify } from "./format";
 import { useClock } from "./hooks";
@@ -141,6 +142,11 @@ function TypedNumber({ text, number, onType }: { text: string; number: number; o
   return <NumberField.Input ref={input} onInput={() => (isTyping.current = true)} />;
 }
 
+// inCalendarOf gives a day as a browser in this language shows it: 2026 is 2569 in Thailand.
+const inCalendarOf = (locale: string, day: CalendarDate | CalendarDateTime) => toCalendar(day, createCalendar(new DateFormatter(locale).resolvedOptions().calendar as CalendarIdentifier));
+
+const isOfDay = (type: string) => type === "year" || type === "month" || type === "day";
+
 export function DateControl({
   mode,
   value,
@@ -161,6 +167,8 @@ export function DateControl({
   // The same object for the same text, or a part that was just deleted would come back.
   const time = useMemo(() => parseLocalTime(value), [value]);
   const date = useMemo(() => (mode === "date" ? parseLocalDate(value) : parseLocalDateTime(value)), [mode, value]);
+  const { locale } = useLocale();
+  const held = date && inCalendarOf(locale, date);
   if (mode === "time") {
     return (
       <TimeField.Root className="w-full" aria-label={name} isInvalid={isInvalid} validationBehavior="aria" shouldForceLeadingZeros value={time} onChange={(t) => onChange(t ? `${pad2(t.hour)}:${pad2(t.minute)}` : "")}>
@@ -193,7 +201,8 @@ export function DateControl({
           {label}
           <DateField.Group fullWidth>
             <DateField.Input>
-              {(segment) => <DateField.Segment segment={segment} />}
+              {/* The picker shows 31 April until somebody leaves the field, but does not pass it on. */}
+              {(segment) => <DateField.Segment segment={segment} data-not-held={(isOfDay(segment.type) && segment.value !== held?.[segment.type]) || undefined} />}
             </DateField.Input>
             <DateField.Suffix>
               <DatePicker.Trigger>

@@ -583,6 +583,44 @@ test("half a date is not lost without a word", async ({ page, cms }) => {
   expect(await cms.field(path, "starts")).toBe("");
 });
 
+test("a day that does not exist is not saved as another one", async ({ page, cms }) => {
+  const path = await cms.page({ starts: "2026-05-20" });
+  await page.goto(`.${path}`);
+  const day = page.getByRole("spinbutton", { name: /^day/ });
+  for (const typed of ["04312026", "02292025"]) {
+    await page.getByRole("spinbutton", { name: /^month/ }).click();
+    await page.keyboard.type(typed);
+    await saveKey(page);
+    await expect(page.getByRole("alert").getByText("Starts must be a date.")).toBeVisible();
+    await expect(day).toHaveText(typed.slice(2, 4));
+    await page.getByRole("button", { name: "Dismiss" }).click();
+  }
+  expect(await cms.field(path, "starts")).toBe("2026-05-20");
+  await title(page).click(); // the picker takes the last day of the month
+  await expect(day).toHaveText("28");
+  await saveDraft(page);
+  expect(await cms.field(path, "starts")).toBe("2025-02-28");
+  await day.press("ArrowUp");
+  await expect(day).toHaveText("29");
+  await expect(unsaved(page)).toBeVisible();
+  await title(page).click();
+  await expect(day).toHaveText("28");
+  await expect(unsaved(page)).toBeHidden();
+});
+
+test.describe("in Thailand", () => {
+  test.use({ locale: "th-TH" });
+  test("a date is typed in the calendar of the browser", async ({ page, cms }) => {
+    const path = await cms.page({ starts: "2026-05-20" });
+    await page.goto(`.${path}`);
+    await expect(page.locator("[data-type=year]")).toHaveText("2569");
+    await page.locator("[data-type=day]").click();
+    await page.keyboard.type("21");
+    await saveDraft(page);
+    expect(await cms.field(path, "starts")).toBe("2026-05-21");
+  });
+});
+
 test("a date stays when somebody with an iPhone touches it", async ({ page, cms }) => {
   const path = await cms.page({ starts: "2026-05-20" });
   await page.addInitScript(() => {
