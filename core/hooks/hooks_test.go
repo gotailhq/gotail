@@ -1,9 +1,11 @@
 package hooks_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -11,6 +13,7 @@ import (
 	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/snippet"
+	"gotail.org/internal/logs"
 )
 
 type articlePage struct {
@@ -114,6 +117,29 @@ func TestAHandlerThatPanicsStopsNoOther(t *testing.T) {
 	var refusal *hooks.Refusal
 	if err == nil || errors.As(err, &refusal) || !strings.Contains(err.Error(), "hooks_test.go") {
 		t.Errorf("a broken BeforeSave gives %v, want an error for the log that says where it is", err)
+	}
+}
+
+// A handler that saves its own page calls itself with that. Without an end the program would grow until it stops.
+func TestAHandlerThatCallsItselfIsLeftOutAtSomeTime(t *testing.T) {
+	defer hooks.Reset()
+	defer logs.UseDefault(nil)
+	var log bytes.Buffer
+	logs.UseDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	calls := 0
+	hooks.AfterSave(func(ctx context.Context, p *articlePage) error {
+		calls++
+		return hooks.Fire(ctx, hooks.HookAfterSave, p)
+	})
+	if err := hooks.Fire(context.Background(), hooks.HookAfterSave, &articlePage{}); err != nil || calls != 1000 {
+		t.Errorf("%d calls, %v", calls, err)
+	}
+	if got := log.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "change the content in BeforeSave") || !strings.Contains(got, "*hooks_test.articlePage") {
+		t.Errorf("the log says %q", got)
+	}
+	hooks.BeforeSave(func(ctx context.Context, p *articlePage) error { return hooks.Fire(ctx, hooks.HookBeforeSave, p) })
+	if err := hooks.Fire(context.Background(), hooks.HookBeforeSave, &articlePage{}); err == nil {
+		t.Error("a BeforeSave without an end lets everything pass")
 	}
 }
 

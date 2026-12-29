@@ -61,6 +61,11 @@ var (
 	registry = map[HookType][]handler{}
 )
 
+// deepest is how often a handler may save something whose handlers save something, and so on: a page may do so with the one above it.
+const deepest = 1000
+
+type inside struct{} // the key of how deep it is
+
 // Fire runs the handlers of hookType in order. GoTail calls it, applications never do.
 // more is what the event has besides its model, such as the old and the new URL of a page
 // that was moved. Only an error from a BeforeSave handler is returned, as a Refusal.
@@ -74,6 +79,17 @@ func Fire(ctx context.Context, hookType HookType, model any, more ...any) error 
 			ctx = limited
 		}
 	}
+	depth, _ := ctx.Value(inside{}).(int)
+	if depth == deepest {
+		err := fmt.Errorf("the handlers of %s save %T, which calls them again, and so on. "+
+			"They are left out after %d times: change the content in BeforeSave, where nobody has to save it", hookType, model, deepest)
+		if hookType == HookBeforeSave {
+			return err
+		}
+		logs.Default().Error("gotail hooks: " + err.Error())
+		return nil
+	}
+	ctx = context.WithValue(ctx, inside{}, depth+1)
 	mu.RLock()
 	handlers := slices.Clone(registry[hookType])
 	mu.RUnlock()
