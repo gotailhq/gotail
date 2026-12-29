@@ -127,13 +127,30 @@ func diffBlocks(field string, old, new []block) []FieldDiff {
 	partner := make([]int, len(old)) // the index in new, or -1
 	taken := make([]bool, len(new))
 	pair := func(i, j int) { partner[i], taken[j] = j, true }
+	for i := range partner {
+		partner[i] = -1
+	}
+	// What is the same at the beginning and at the end stays there, or one of two equal dividers would seem to have moved.
+	short, first, last := min(len(old), len(new)), 0, 0
+	for first < short && old[first].json == new[first].json {
+		pair(first, first)
+		first++
+	}
+	for last < short-first && old[len(old)-1-last].json == new[len(new)-1-last].json {
+		last++
+		pair(len(old)-last, len(new)-last)
+	}
 	equal := map[string][]int{}
 	for j, b := range new {
-		equal[b.json] = append(equal[b.json], j)
+		if !taken[j] {
+			equal[b.json] = append(equal[b.json], j)
+		}
 	}
 	var lost []int
 	for i, b := range old {
-		partner[i] = -1
+		if partner[i] >= 0 {
+			continue
+		}
 		if at := equal[b.json]; len(at) > 0 {
 			pair(i, at[0])
 			equal[b.json] = at[1:]
