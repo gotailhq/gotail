@@ -41,7 +41,7 @@ func (c *claims) wait(ctx context.Context, key string) (release func(), err erro
 		select {
 		case <-held:
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, context.Cause(ctx)
 		}
 	}
 }

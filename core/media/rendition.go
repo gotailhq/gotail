@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"gorm.io/gorm/clause"
@@ -126,8 +127,10 @@ func (s *Store) MakeRendition(ctx context.Context, imageID uint, spec string) (*
 
 // makeRenditions makes several copies of one image, which is read only once for them.
 func (s *Store) makeRenditions(ctx context.Context, imageID uint, specs []string) ([]*StoredRendition, error) {
+	inTime, stop := context.WithTimeoutCause(ctx, patience, errNoAnswer)
+	defer stop()
 	// Making one is slow, so requests that arrive meanwhile wait for the first.
-	release, err := s.busy.wait(ctx, fmt.Sprintf("image %d", imageID))
+	release, err := s.busy.wait(inTime, fmt.Sprintf("image %d", imageID))
 	if err != nil {
 		return nil, err
 	}
@@ -154,32 +157,73 @@ func (s *Store) makeRenditions(ctx context.Context, imageID uint, specs []string
 		}
 		return made, nil
 	}
+	copies, err := s.newCopies(ctx, img, specs, made)
+	for i, c := range copies {
+		if c == nil {
+			continue
+		}
+		var failed error
+		if made[i], failed = s.keepCopy(ctx, img, specs[i], c); failed != nil {
+			return nil, failed
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return made, nil
+}
+
+// patience is how long a picture waits for a storage, which can be a disk in the network or a bucket somewhere else.
+const patience = time.Minute
+
+var errNoAnswer = errors.New("media: the storage has not answered for a minute")
+
+// newCopies makes the copies that are not made yet, up to the first one that fails. While it runs, the original is in memory, and the
+// picture in it. The room for that is for all visitors together, so nobody waits for the storage in there.
+func (s *Store) newCopies(ctx context.Context, img *Image, specs []string, made []*StoredRendition) ([]*newCopy, error) {
+	for isIn := false; !isIn; {
+		select {
+		case s.originals <- struct{}{}:
+			isIn = true
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(patience): // others may only take long
+			if last := s.hung.Load(); last != nil && time.Since(*last) < 2*patience {
+				return nil, errNoAnswer
+			}
+		}
+	}
+	next := sync.OnceFunc(func() { <-s.originals })
+	defer next()
+	inTime, stop := context.WithTimeoutCause(ctx, patience, errNoAnswer)
+	defer stop()
+	data, err := s.readFile(inTime, img.File)
+	if errors.Is(err, errNoAnswer) {
+		s.hung.Store(new(time.Now()))
+	}
+	if err != nil {
+		return nil, err
+	}
 	leave, err := s.room(ctx, img.Width, img.Height)
 	if err != nil {
 		return nil, err
 	}
 	defer leave()
-	data, err := s.readFile(ctx, img.File)
-	if err != nil {
-		return nil, err
-	}
+	next() // this one does not wait any more
 	photo, err := decodeImage(data)
 	if err != nil {
 		return nil, err
 	}
+	copies := make([]*newCopy, len(specs))
 	for i, spec := range specs {
 		if made[i] != nil {
 			continue
 		}
-		c, err := photo.copy(img, spec)
-		if err != nil {
-			return nil, err
-		}
-		if made[i], err = s.keepCopy(ctx, img, spec, c); err != nil {
-			return nil, err
+		if copies[i], err = photo.copy(img, spec); err != nil {
+			return copies, err
 		}
 	}
-	return made, nil
+	return copies, nil
 }
 
 // newCopy is a copy that is not stored yet.

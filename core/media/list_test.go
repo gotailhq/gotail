@@ -88,9 +88,9 @@ func TestThePicturesOfAListAreMadeAtTheSameTime(t *testing.T) {
 		for range 2 {
 			visitors.Go(func() { show(t, store, ids[2], 20) })
 		}
-		time.Sleep(time.Minute) // SQLite waits for its lock
-		if got := storage.names(); len(strings.Fields(got)) != 2+4 {
-			t.Errorf("%s are read, want p1 and p2, and then four at once", got)
+		time.Sleep(30 * time.Second) // SQLite waits for its lock
+		if got := storage.names(); len(strings.Fields(got)) != 2+2 {
+			t.Errorf("%s are read, want p1 and p2, and then two at once", got)
 		}
 		close(open)
 		visitors.Wait()
@@ -132,14 +132,11 @@ func TestOneBadPictureHurtsNoOther(t *testing.T) {
 			panic("a decoder that cannot cope with p5")
 		}
 	}
-	visit := func(id uint) (panicked bool) {
-		defer func() { panicked = recover() != nil }()
-		show(t, store, id, 20)
-		return false
-	}
 	for i, id := range ids {
-		if visit(id) != (i == 4) {
-			t.Errorf("picture %d: the visitor learns something wrong about it", i+1)
+		if i != 4 {
+			show(t, store, id, 20)
+		} else if p, err := store.Rendition(t.Context(), id, "width-20"); err != nil || p.Width != 60 {
+			t.Errorf("the picture itself is %+v, %v, want it in its original size", p, err)
 		}
 	}
 	store.Wait()

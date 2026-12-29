@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -357,14 +358,45 @@ func (s *Store) findPlace(ctx context.Context, trashed uint) (leave func(), err 
 	return leave, err
 }
 
+// readFile gives up when ctx is done. A disk in the network does not look at ctx, and may come back in an hour.
 func (s *Store) readFile(ctx context.Context, file string) ([]byte, error) {
+	type answer struct {
+		data []byte
+		err  error
+	}
+	came := make(chan answer, 1)
+	go func() {
+		var a answer
+		defer func() {
+			if v := recover(); v != nil { // in a storage of the project
+				a.err = fmt.Errorf("media: reading %s: panic: %v\n%s", file, v, debug.Stack())
+			}
+			came <- a
+		}()
+		a.data, a.err = s.readAll(ctx, file)
+	}()
+	select {
+	case a := <-came:
+		return a.data, a.err
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
+	}
+}
+
+func (s *Store) readAll(ctx context.Context, file string) ([]byte, error) {
 	src, err := s.storage.Get(ctx, file)
 	if err != nil {
 		return nil, err
 	}
-	data, err := io.ReadAll(src)
+	var data bytes.Buffer // ReadAll takes several times the size of a file while it grows
+	if f, ok := src.(interface{ Stat() (fs.FileInfo, error) }); ok {
+		if info, err := f.Stat(); err == nil {
+			data.Grow(int(info.Size()) + bytes.MinRead)
+		}
+	}
+	_, err = data.ReadFrom(src)
 	if err := errors.Join(err, src.Close()); err != nil {
 		return nil, fmt.Errorf("media: reading %s: %w", file, err)
 	}
-	return data, nil
+	return data.Bytes(), nil
 }

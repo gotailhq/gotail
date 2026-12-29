@@ -13,6 +13,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -59,15 +61,17 @@ type Store struct {
 	busy          claims
 	atWork        chan struct{} // an entry for each million pixels, see room
 	entering      chan struct{}
-	ahead         sync.WaitGroup // of makeNext
-	begun         claims         // by makeNext, not long ago
+	originals     chan struct{}             // an entry for each one that waits in memory for its room
+	hung          atomic.Pointer[time.Time] // when it has not answered the last time
+	ahead         sync.WaitGroup            // of makeNext
+	begun         claims                    // by makeNext, not long ago
 	hasTrash      bool
 }
 
 func NewStore(db *gorm.DB, storage StorageBackend) *Store {
 	return &Store{
 		db: db, storage: storage, maxUploadSize: DefaultMaxUploadSize, hasTrash: trash.On(),
-		atWork: make(chan struct{}, megapixelsAtWork), entering: make(chan struct{}, 1),
+		atWork: make(chan struct{}, megapixelsAtWork), entering: make(chan struct{}, 1), originals: make(chan struct{}, 2),
 	}
 }
 
