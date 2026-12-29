@@ -131,7 +131,10 @@ func tables(db *gorm.DB, models []any) (changed map[string][]Day, err error) {
 			return nil, err
 		}
 		if postgres {
-			if err := errors.Join(checkCasts(db, stmt.Schema), textToJSON(db, stmt.Schema)); err != nil {
+			if err := textToJSON(db, stmt.Schema); err != nil {
+				return nil, err
+			}
+			if err := checkCasts(db, stmt.Schema); err != nil { // also of the text that was JSON until now
 				return nil, err
 			}
 		} else if texts, err := checkValues(db, stmt.Schema); err != nil {
@@ -409,16 +412,18 @@ func checkCasts(db *gorm.DB, s *schema.Schema) error {
 			continue
 		}
 		kind, column := strings.ToLower(db.Dialector.DataTypeOf(f)), db.Statement.Quote(c.Name)
-		isSame := aText.MatchString(c.Type) && aText.MatchString(kind) || aNumber.MatchString(c.Type) && !aText.MatchString(kind)
-		if kind == c.Type || !isSame || !narrow.MatchString(kind) {
+		if kind == c.Type || !narrow.MatchString(kind) || !aNumber.MatchString(c.Type) && !aText.MatchString(kind) {
 			continue
 		}
-		cast := "::" + kind
-		if kind == "boolean" {
-			cast = "::int::boolean::int"
+		was, there := column, "::"+kind+"::"+c.Type
+		switch {
+		case aText.MatchString(kind): // a date or a number can be cut as well
+			was, there = column+"::text", "::"+kind+"::text"
+		case kind == "boolean":
+			there = "::int::boolean::int::" + c.Type
 		}
 		var lost []string
-		if err := db.Raw("SELECT " + column + "::text FROM " + db.Statement.Quote(s.Table) + " WHERE " + column + cast + "::" + c.Type + " <> " + column + " LIMIT 1").Scan(&lost).Error; err != nil {
+		if err := db.Raw("SELECT " + column + "::text FROM " + db.Statement.Quote(s.Table) + " WHERE " + was + there + " <> " + was + " LIMIT 1").Scan(&lost).Error; err != nil {
 			return whatToDo(err, s.Table)
 		}
 		if len(lost) > 0 {

@@ -3,6 +3,7 @@ package migrate_test
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -305,6 +306,9 @@ type (
 	offerWithAShortText struct {
 		Text string `gorm:"size:20"`
 	}
+	offerWithAShortPrice struct {
+		Price string `gorm:"size:5"`
+	}
 	offerWithFewDecimals struct {
 		Price float64 `gorm:"type:decimal(10,1)"`
 	}
@@ -339,7 +343,7 @@ func TestATypeWithLessRoom(t *testing.T) {
 		value      string
 		alsoSQLite bool // which has no sizes
 	}{
-		{&offerWithAShortText{}, "Fish and chips on the quay", false}, {&offerWithFewDecimals{}, "9500.99", false}, {&offerWithSmallPrices{}, "", false},
+		{&offerWithAShortText{}, "Fish and chips on the quay", false}, {&offerWithAShortPrice{}, "9500.99", false}, {&offerWithFewDecimals{}, "9500.99", false}, {&offerWithSmallPrices{}, "", false},
 		{&offerInWholeNumbers{}, "9500.99", true}, {&offerInWholeKilos{}, "0.125", true}, {&offerWithASwitch{}, "5", true},
 	} {
 		if err := start(tc.model); (isPostgres || tc.alsoSQLite) && (err == nil || !strings.Contains(err.Error(), tc.value) || !strings.Contains(err.Error(), "does not fit")) {
@@ -584,6 +588,43 @@ func TestTextsBecomeBlocksAndGoBack(t *testing.T) {
 				t.Errorf("the %s time %q came back as %q", round, texts[i], n.Text)
 			}
 		}
+	}
+}
+
+// Editors have made blocks of a short text. The version from before must not cut them off, because the new one will come again.
+func TestBlocksThatDoNotFitIntoTheTextFromBeforeStayWhole(t *testing.T) {
+	type short struct {
+		ID   uint
+		Text string `gorm:"size:20"`
+	}
+	db := noticesOf(t, "Open today")
+	if err := migrate.Tables(db.Table("notices"), &short{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate.Tables(db, &noticeOf[words]{}); err != nil {
+		t.Fatal(err)
+	}
+	read := func() (now noticeOf[words]) {
+		t.Helper()
+		if err := db.First(&now).Error; err != nil {
+			t.Fatal(err)
+		}
+		return now
+	}
+	before := read()
+	if err := db.Save(&before).Error; err != nil { // until then it is the text
+		t.Fatal(err)
+	}
+	before = read()
+	err := migrate.Tables(db.Table("notices"), &short{})
+	if db.Dialector.Name() == "postgres" && (err == nil || !strings.Contains(err.Error(), "does not fit")) {
+		t.Errorf("the version from before starts, with %v", err)
+	}
+	if err := migrate.Tables(db, &noticeOf[words]{}); err != nil {
+		t.Fatal(err)
+	}
+	if after := read(); !reflect.DeepEqual(after, before) {
+		t.Errorf("the blocks were %+v, and are %+v", before, after)
 	}
 }
 
