@@ -19,12 +19,14 @@ import (
 //
 //	{{.Subtitle}}                {{.Subtitle | _gotail_shown}}
 //	{{.Intro.HTML}}              {{(_gotail_asked "HTML" .Intro).HTML}}
+//	{{.Date.Before .Until}}      {{_gotail_called "Before" .Date .Until}}
 //	{{template "card" .Parent}}  {{template "card" .Parent | _gotail_handed}}
 //
 // How functions get along with nothing is in funcs.
 const (
 	shown   = "_gotail_shown"
 	asked   = "_gotail_asked"
+	called  = "_gotail_called"
 	handed  = "_gotail_handed"
 	literal = "_gotail_literal"
 )
@@ -68,7 +70,7 @@ func (e empties) funcs() template.FuncMap {
 	for name, fn := range e.project {
 		all[name] = careful(fn)
 	}
-	all[shown], all[asked], all[handed] = orNothing, e.asked, orInvalid
+	all[shown], all[asked], all[called], all[handed] = orNothing, e.asked, e.called, orInvalid
 	all[literal] = func(s string) literalText { return literalText(s) }
 	return all
 }
@@ -120,16 +122,51 @@ func (e empties) changePipe(pipe *parse.PipeNode) {
 	if pipe == nil {
 		return
 	}
-	for _, cmd := range pipe.Cmds {
-		_, isOwn := e.project[function(cmd)]
-		for i, arg := range cmd.Args {
-			if constant, ok := arg.(*parse.StringNode); ok && isOwn {
-				cmd.Args[i] = e.pipeOf(e.call(constant.Pos, literal, constant))
-			} else {
-				cmd.Args[i] = e.changeArg(arg)
+	for i, cmd := range pipe.Cmds {
+		if on, name := methodOf(e.changeArg(cmd.Args[0].Copy())); name != "" && (i > 0 || slices.ContainsFunc(cmd.Args[1:], mayBeEmpty)) {
+			args := []parse.Node{text(cmd.Pos, name), on}
+			for _, arg := range cmd.Args[1:] {
+				args = append(args, e.given(arg))
 			}
+			pipe.Cmds[i] = e.call(cmd.Args[0].Position(), called, args...)
+			continue
+		}
+		change := e.changeArg
+		if _, isOwn := e.project[function(cmd)]; isOwn {
+			change = e.given
+		}
+		for i, arg := range cmd.Args {
+			cmd.Args[i] = change(arg)
 		}
 	}
+}
+
+// given is changeArg for a function or a method of the project. A text that stands in the template can be of any type that is one.
+func (e empties) given(arg parse.Node) parse.Node {
+	if constant, ok := arg.(*parse.StringNode); ok {
+		return e.pipeOf(e.call(constant.Pos, literal, constant))
+	}
+	return e.changeArg(arg)
+}
+
+// methodOf returns "Before" of what changeArg has made of {{.Date.Before .Until}}, and what it is asked of.
+func methodOf(first parse.Node) (on parse.Node, name string) {
+	switch n := first.(type) {
+	case *parse.FieldNode: // the only one, which is asked of a page or its context
+		return &parse.DotNode{NodeType: parse.NodeDot, Pos: n.Pos}, n.Ident[0]
+	case *parse.ChainNode:
+		return n.Node.(*parse.PipeNode).Cmds[0].Args[2], n.Field[0]
+	}
+	return nil, ""
+}
+
+// mayBeEmpty is false for what stands in the template itself, such as "2 January".
+func mayBeEmpty(arg parse.Node) bool {
+	switch arg.Type() {
+	case parse.NodeString, parse.NodeNumber, parse.NodeBool, parse.NodeNil:
+		return false
+	}
+	return true
 }
 
 // changeArg changes every step of {{.Author.Get.Name}}. The first one is asked of a page or of its context, which are not empty.
@@ -262,6 +299,35 @@ func (e empties) asked(name string, v reflect.Value) (reflect.Value, error) {
 	return reflect.Value{}, nil
 }
 
+// called calls a method with arguments that may be empty, see careful.
+func (e empties) called(name string, v reflect.Value, args ...reflect.Value) (reflect.Value, error) {
+	v, err := e.asked(name, v)
+	if v.Kind() == reflect.Interface {
+		v = v.Elem()
+	}
+	if err != nil || !v.IsValid() {
+		return reflect.Value{}, err
+	}
+	if v.Kind() != reflect.Pointer && v.CanAddr() {
+		v = v.Addr()
+	}
+	method := v.MethodByName(name)
+	if !method.IsValid() {
+		return reflect.Value{}, fmt.Errorf("%s has arguments but cannot be invoked as function", name)
+	}
+	if t := method.Type(); len(args) < t.NumIn() && !t.IsVariadic() || len(args) > t.NumIn() && !t.IsVariadic() || len(args) < t.NumIn()-1 {
+		return reflect.Value{}, fmt.Errorf("wrong number of args for %s: want %d got %d", name, t.NumIn(), len(args))
+	}
+	if n := method.Type().NumOut(); n == 0 || n > 2 || n == 2 && method.Type().Out(1) != reflect.TypeFor[error]() {
+		return reflect.Value{}, fmt.Errorf("can't call method/function %q with %d results", name, n)
+	}
+	out, err := careful(method.Interface()).(func(...reflect.Value) (reflect.Value, error))(args...)
+	if err != nil {
+		err = fmt.Errorf("error calling %s: %w", name, err)
+	}
+	return out, err
+}
+
 // noPage has an empty text for a template that compares one: {{if ne .page.URL ""}}.
 var noPage = reflect.ValueOf(page.OrphanPage{BasePage: page.BasePage{Path: "nowhere"}})
 
@@ -340,6 +406,9 @@ func careful(fn any) any {
 
 // fit makes an argument of v, as Go's templates do. It is invalid if v is empty and there is nothing like that in the type.
 func fit(v reflect.Value, to reflect.Type) (reflect.Value, error) {
+	if v.IsValid() && v.Type() == reflect.TypeFor[nothing]() {
+		v = reflect.Value{}
+	}
 	if to == reflect.TypeFor[reflect.Value]() {
 		return reflect.ValueOf(v), nil
 	}
@@ -369,6 +438,8 @@ func fit(v reflect.Value, to reflect.Type) (reflect.Value, error) {
 		return v.Elem(), nil
 	case v.CanAddr() && reflect.PointerTo(v.Type()).AssignableTo(to):
 		return v.Addr(), nil
+	case v.Kind() == reflect.Bool && to.Kind() == reflect.Bool:
+		return v.Convert(to), nil
 	case isNumber(v.Type()) && isNumber(to): // 5 in a template is an int here, and may stand for any number
 		if number := v.Convert(to); number.Convert(v.Type()).Equal(v) {
 			return number, nil
@@ -388,8 +459,10 @@ var ours = []struct {
 	{regexp.MustCompile(`\(` + asked + ` "\w+" \.\)`), ""},
 	{regexp.MustCompile(`\(` + asked + ` "\w+" ((?:[^()]|\([^()]*\))*)\)`), "$1"},
 	{regexp.MustCompile(`\(` + literal + ` ("(?:[^"\\]|\\.)*")\)`), "$1"},
+	{regexp.MustCompile(called + ` "(\w+)" \.([ >)|])`), ".$1$2"},
+	{regexp.MustCompile(called + ` "(\w+)" (\((?:[^()]|\([^()]*\))*\)|[^ >)|]+)`), "$2.$1"},
 	{regexp.MustCompile(` \| (` + shown + `|` + handed + `)`), ""},
-	{regexp.MustCompile(`error calling ` + asked + `: `), ""},
+	{regexp.MustCompile(`error calling (` + asked + `|` + called + `): `), ""},
 }
 
 // Go makes a copy of a template for each place where one stands, such as inside of <title>, and adds this to its name.

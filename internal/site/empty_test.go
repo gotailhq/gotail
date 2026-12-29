@@ -2,6 +2,7 @@ package site
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"html/template"
 	"io"
@@ -28,7 +29,7 @@ func TestAnErrorNamesTheSamePlaceAsGo(t *testing.T) {
 	for _, wrong := range []string{
 		`{{.Author.Nmae}}`, `{{.Title}} - {{.Author.Nmae}}`, "\n\n  {{.Author.Nmae}}", `{{.Nope}}`, `{{.Nope.Name}}`, `{{.At.Fromat "2006"}}`, `{{.At.Format}}`,
 		`{{index .Tags 7}}`, `{{$x := .Author}}{{$x.Nmae}}`, `{{if .Author.Nmae}}{{end}}`, `{{range .Author.Nmae}}{{end}}`, `{{range .Tags}}{{.Name}}{{end}}`, `{{with .Author}}{{.Nmae}}{{end}}`,
-		`{{.Title | fails}}`, `{{fails .Title}}`, `{{lt .Title 5}}`, `{{template "other" .Author.Nmae}}{{define "other"}}{{end}}`,
+		`{{.At.Bfore .At}}`, `{{.At.Before .At .At}}`, `{{.Title .At}}`, `{{.Author.Nmae .At}}`, `{{.Title | fails}}`, `{{fails .Title}}`, `{{lt .Title 5}}`, `{{template "other" .Author.Nmae}}{{define "other"}}{{end}}`,
 	} {
 		for _, text := range []string{"%s", "<title>{{block \"title\" .}}%s{{end}}</title>", "<h1>\n<a href=\"{{template \"x\" .}}\">x</a>{{define \"x\"}}%s{{end}}"} {
 			text = fmt.Sprintf(text, wrong)
@@ -49,6 +50,86 @@ func TestAnErrorNamesTheSamePlaceAsGo(t *testing.T) {
 			if err == nil || withoutNode(err) != withoutNode(want) || strings.Contains(err.Error(), "_gotail") || strings.Contains(err.Error(), "$html") {
 				t.Errorf("%s:\n%v, want\n%v", text, err, want)
 			}
+		}
+	}
+}
+
+type voyage struct {
+	Date  time.Time
+	Until *time.Time
+	Price *float64
+	Note  *string
+	Next  *voyage
+}
+
+func (v *voyage) Euro(n float64) string          { return fmt.Sprintf("%.2f €", n) }
+func (v voyage) Quote(text string) string        { return "“" + text + "”" }
+func (v voyage) Sum(first int, more ...int) int  { return first + len(more) }
+func (v voyage) Stop(why string) (string, error) { return "", errors.New("no ferry") }
+func (v voyage) Bold(note string) template.HTML  { return template.HTML("<b>" + note + "</b>") }
+func (v voyage) Silent(string)                   {}
+func (v voyage) In(l look, at time.Time) string  { return string(l) + at.Format(" 2006") }
+func (v voyage) Loud(on loud, note string) string {
+	return fmt.Sprint(bool(on), note)
+}
+
+type (
+	look string
+	loud bool
+)
+
+// An editor leaves an optional field empty, and the template gives it to a method.
+func TestAMethodGetsAlongWithAnEmptyField(t *testing.T) {
+	at := time.Date(2026, 12, 29, 8, 5, 0, 0, time.UTC)
+	full := &voyage{Date: at, Until: new(at.Add(time.Hour)), Price: new(2.5), Note: new("Fog"), Next: &voyage{Date: at}}
+	run := func(text string, data any, isOurs bool) (string, error) {
+		funcs := template.FuncMap{"html": func(s string) template.HTML { return template.HTML(s) }}
+		set, empty := template.New("t").Funcs(funcs), empties{project: funcs}
+		if isOurs {
+			set.Funcs(empty.funcs())
+		}
+		set = template.Must(set.Parse(text))
+		if isOurs {
+			empty.in("t", text).change(set.Tree.Root)
+		}
+		out, err := (&pageSet{tmpl: set}).render(data)
+		return string(out), err
+	}
+	for text, want := range map[string]string{
+		`{{if .Date.Before .Until}}until later{{end}}`: "",
+		`{{.Euro .Price}}`:      "",
+		`{{.Quote .Note}}`:      "“”",
+		`{{.Note | .Quote}}`:    "“”",
+		`{{.Next.Quote .Note}}`: "",
+		`{{$u := .Until}}{{if .Date.Before $u}}later{{end}}`: "",
+		`{{$v := .}}{{$v.Quote .Note | printf "%s!"}}`:       "“”!",
+		`{{with .Note}}{{$.Quote .}}{{else}}none{{end}}`:     "none",
+		`{{.Bold .Note}}`:                                       "<b></b>",
+		`{{.Sum 1 2 3}} {{.Sum (len "ab")}}`:                    "3 2",
+		`{{(.Date.AddDate 0 0 (len "ab")).Format "2 January"}}`: "31 December",
+		`{{.Note | html}}`:                                      "",
+		`{{.In "long" .Date}}`:                                  "long 2026",
+		`{{.Loud true .Note}}`:                                  "true",
+	} {
+		inGo, err := run(text, full, false)
+		if err != nil {
+			t.Fatalf("%s is wrong in Go: %v", text, err)
+		}
+		if got, err := run(text, full, true); err != nil || got != inGo {
+			t.Errorf("%s gives %q, %v, and in Go %q", text, got, err, inGo)
+		}
+		if got, err := run(text, &voyage{Date: at}, true); err != nil || got != want {
+			t.Errorf("%s of empty fields gives %q, %v, want %q", text, got, err, want)
+		}
+	}
+	for text, want := range map[string]string{
+		`{{.Stop .Note}}`:              `at <.Stop .Note>: error calling Stop: no ferry`,
+		`{{.Euro .Note}}`:              `at <.Euro .Note>: error calling Euro: wrong type for value; expected float64; got *string`,
+		`{{.Silent .Note}}`:            `at <.Silent .Note>: can't call method/function "Silent" with 0 results`,
+		`{{.Next.Stop (print .Note)}}`: `at <.Next.Stop (print .Note)>: error calling Stop: no ferry`,
+	} {
+		if _, err := run(text, full, true); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s says %v, want %s", text, err, want)
 		}
 	}
 }

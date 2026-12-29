@@ -18,7 +18,7 @@ Which Go type becomes which field in the admin, and the struct tags that change 
 
 **A field has to be filled in, and a pointer makes it optional:** a `media.ImageRef` has to be chosen, a `*media.ImageRef` may stay empty. The form marks what has to be there with a star. The draft of a page may be unfinished; publishing asks for what is missing.
 
-In a template, an optional field that is empty prints nothing, whatever you ask of it. A function of yours gets an empty text for an empty one, and is not called at all for an empty number or date. In Go such a field is `nil`, so look before you use it.
+In a template, an optional field that is empty prints nothing, whatever you ask of it. A function or a method of yours gets an empty text for an empty one, and is not called at all for an empty number or date. In Go such a field is `nil`, so look before you use it.
 
 ## Text
 
