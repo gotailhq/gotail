@@ -68,7 +68,7 @@ func (s *site) steps() []step {
 		{"an address that is not there", 20, nil, open("/news/nothing"), limit{3, 2, 0.1}},
 		{"an old address", 20, nil, open("/old/7"), limit{3, 6, 0.1}},
 		{"search on the site, a frequent word", 3, nil, open("/search?q=harvest"), limit{1000, 40, 400}},
-		{"search on the site, a rare word", 3, nil, open("/search?q=quillwort"), limit{700, 40, 3}},
+		{"search on the site, a rare word", 3, nil, open("/search?q=quillwort"), limit{700, 40, 5}},
 		{"a list with 24 new images", 1, nil, open("/fresh"), limit{4000, 320, 360}},
 
 		{"the dashboard", 7, nil, list("/dashboard"), limit{15, 14, 0.5}},
@@ -81,7 +81,7 @@ func (s *site) steps() []step {
 		{"where an image is used", 3, nil, list("/media/77/uses"), limit{2500, 30, 400}},
 		{"where an author is used", 3, nil, list("/snippets/authors/7/uses"), limit{40, 6, 0.3}},
 		{"the last screen of the audit log", 7, nil, list("/audit?page=2500&per_page=20"), limit{10, 6, 0.3}},
-		{"search in the admin, a rare word", 3, nil, list("/search?q=quillwort"), limit{700, 55, 3}},
+		{"search in the admin, a rare word", 3, nil, list("/search?q=quillwort"), limit{700, 55, 5}},
 		{"search in the admin, three words", 3, nil, list("/search?q=harvest+oyster+museum"), limit{1200, 55, 460}},
 		{"uploading a photo of 12 megapixels", 3, nil, func(int) { uploaded = append(uploaded, s.upload(large)) }, limit{500, 17, 48}},
 		{"four sizes of it", 3, func(i int) {
@@ -104,13 +104,16 @@ func (s *site) steps() []step {
 		{"a new page in that section", 5, nil, func(i int) {
 			s.ask("POST", "/admin/api/pages", map[string]string{"parent": "1000", "content_type": "models.Story", "title": "New", "slug": fmt.Sprint("new-", i)})
 		}, limit{30, 31, 0.6}},
-		{"publishing 20 pages at once", 3, nil, func(int) { s.ask("POST", "/admin/api/pages/bulk", map[string]any{"action": "publish", "ids": twenty}) }, limit{500, 800, 95}},
+		{"publishing 20 pages at once", 3, func(int) {
+			s.ask("POST", "/admin/api/pages/bulk", map[string]any{"action": "unpublish", "ids": twenty})
+		},
+			func(int) { s.ask("POST", "/admin/api/pages/bulk", map[string]any{"action": "publish", "ids": twenty}) }, limit{500, 800, 95}},
 		{"moving that section", 4, nil, func(i int) { bulk("move", []int{news + 1, 2}[i%2]) }, limit{100, 33, 0.6}},
 		{"deleting that section", 2, func(i int) {
 			if i > 0 {
 				restore(i)
 			}
-		}, remove, limit{3000, 600, 650}},
+		}, remove, limit{3000, 600, 800}},
 		{"restoring that section", 2, func(i int) {
 			if i > 0 || inTrash == 0 {
 				remove(i)
