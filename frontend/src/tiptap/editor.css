@@ -55,12 +55,13 @@
 .rich-text h4 { font-size: 1rem; }
 
 .rich-text :is(ul, ol) {
-  list-style: disc;
   padding-inline-start: 1.5rem;
 }
 
-.rich-text ol { list-style: decimal; }
-.rich-text ul ul { list-style: circle; }
+/* The signs that the browser has for every list, also for <ol type="a">, which no selector can tell from type="A" in Chrome. */
+@layer base {
+  .rich-text :is(ul, ol) { list-style: revert-layer; }
+}
 
 .rich-text li::marker {
   color: var(--muted);

@@ -103,14 +103,45 @@ it.each([
   ["The fields _id and _name, __init__ and ~~x~~", "The fields _id and _name, __init__ and ~~x~~"],
   ["J. Smith", "J. Smith"], // no list that begins with 10
   ["24. December: closed", "24. December: closed"],
+  ["Müller GmbH & Co.KG. Fog lay over the quay.It was cold. See README.md", "Müller GmbH &amp; Co.KG. Fog lay over the quay.It was cold. See README.md"],
+  ["www.example.com", `<a href="https://www.example.com">www.example.com</a>`],
   ["See https://example.com/a_b_c. Or mail ada@example.com", `See <a href="https://example.com/a_b_c">https://example.com/a_b_c</a>. Or mail <a href="mailto:ada@example.com">ada@example.com</a>`],
 ])("%j is pasted as it is, and addresses become links", (plain, want) => {
   const { stored } = open("");
   give("paste", { "text/plain": plain });
   expect(stored.value).toBe(`<p>${want}</p>`);
   const again = open("");
-  give("paste", { "text/html": `<p>${plain}</p>`, "text/plain": plain });
+  give("paste", { "text/html": `<p>${plain.replace("&", "&amp;")}</p>`, "text/plain": plain });
   expect(again.stored.value).toBe(`<p>${want}</p>`);
+});
+
+it("an address is one link, also when a part of it is bold", () => {
+  const { stored } = open("");
+  give("paste", { "text/html": "<p>See https://www.<b>example</b>.com/a, <a href='/b'>https://example.com/b</a></p>" });
+  expect(stored.value).toBe(`<p>See <a href="https://www.example.com/a">https://www.<strong>example</strong>.com/a</a>, <a href="/b">https://example.com/b</a></p>`);
+});
+
+it.each([
+  ["info@old.example.org", "info@new.example.org", `<a href="mailto:info@new.example.org">info@new.example.org</a>`],
+  ["www.old-ferry.com", "https://ferry.example.com", `<a href="https://ferry.example.com">https://ferry.example.com</a>`],
+  ["Ada", "Ines", "Ines"],
+  ["the timetable", "https://example.com/times", `<a href="https://example.com/times">the timetable</a>`], // the words get a link
+  ["our partner", "www.example.com", `<a href="https://www.example.com">our partner</a>`],
+  ["Ada Lovelace", "ada@example.com", `<a href="mailto:ada@example.com">Ada Lovelace</a>`],
+  ["the manual", "guide.md", "guide.md"],
+  ["the manual", "see https://example.com", `see <a href="https://example.com">https://example.com</a>`],
+])("when %s is selected, a pasted %s gives %s", (old, plain, want) => {
+  const { text, stored } = open(`<p>See ${old} today</p>`);
+  text.editor.commands.setTextSelection({ from: 5, to: 5 + old.length });
+  give("paste", { "text/plain": plain });
+  expect(stored.value).toBe(`<p>See ${want} today</p>`);
+});
+
+it("a selected picture gets the link that is pasted over it", () => {
+  const { text, stored } = open(`<p>See <img src="image:5"></p>`);
+  text.editor.commands.setNodeSelection(5);
+  give("paste", { "text/plain": "https://example.com" });
+  expect(stored.value).toBe(`<p>See <a href="https://example.com"><img src="image:5"></a></p>`);
 });
 
 it("words that are copied from VS Code stay words", () => {

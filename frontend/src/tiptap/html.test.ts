@@ -8,7 +8,8 @@ afterEach(() => editor?.destroy());
 const everything = () => true;
 function open(html: string, allows: Allows = everything) {
   editor?.destroy();
-  editor = new Editor({ extensions: extensionsFor(async (address) => ({ title: "", url: address }), allows), content: read(html, allows) });
+  editor = new Editor({ extensions: extensionsFor(async (address) => ({ title: "", url: address }), allows) });
+  editor.commands.setContent(read(html, editor.schema, allows));
   return editor;
 }
 const through = (html: string, allows?: Allows) => write(open(html, allows).state.doc);
@@ -66,8 +67,28 @@ it.each([
   [`<p><a href="/a">A</a>\n<a href="/b">B</a></p>`, `<p><a href="/a">A</a> <a href="/b">B</a></p>`],
   [`<ul>\n  <li>One\n    <b>two</b>\n<i>three</i></li>\n</ul>`, `<ul><li>One <strong>two</strong> <em>three</em></li></ul>`],
   [`<pre><span>a</span>\n<span>  b</span><br>c</pre>`, `<pre><code>a\n  b\nc</code></pre>`],
+  [`<pre><code><div>a</div><div>b</div></code></pre>`, `<pre><code>a</code></pre><p><code>b</code></p>`],
 ])("turns %s into %s", (html, want) => {
   expect(through(html)).toBe(want);
+});
+
+it.each([
+  ["an empty line in Google Docs", `<p>One</p><br><p>Two</p>`, `<p>One</p><p><br></p><p>Two</p>`],
+  ["an empty line in LibreOffice", `<p>One</p><p><br/></p><p><span>Two<br></span></p>`, `<p>One</p><p><br></p><p>Two</p>`],
+  ["one cell of Excel", `<table><colgroup><col></colgroup><tr><td class="xl65">12.50</td></tr></table>`, `<p>12.50</p>`],
+  ["the points of a contract", `<ol type="a"><li>One</li><li>Two</li></ol>`, `<ol type="a"><li>One</li><li>Two</li></ol>`],
+  ["two paragraphs from Slack", `<span>Hello</span><span data-stringify-type="paragraph-break"></span><span>second</span>`, `<p>Hello<br><br>second</p>`],
+  ["two cells of Excel", `<table><tr><td>12.50</td><td>13</td></tr></table>`, `<table><tbody><tr><td>12.50</td><td>13</td></tr></tbody></table>`],
+])("pastes %s as it was", (_, html, want) => {
+  expect(through(clean(html, everything))).toBe(want);
+});
+
+it("joins the lists of Word on the web", () => {
+  const item = (tag: string, level: number, text: string) =>
+    `<div class="ListContainerWrapper"><${tag}><li data-aria-level="${level}"><p><span>${text}</span><span class="EOP">&nbsp;</span></p></li></${tag}></div>`;
+  expect(through(clean(`${item("ul", 1, "One")}${item("ul", 2, "One a")}${item("ul", 2, "One b")}${item("ul", 1, "Two")}${item("ol", 2, "First")}<p>Text</p>${item("ol", 1, "Three")}`, everything))).toBe(
+    "<ul><li>One<ul><li>One a</li><li>One b</li></ul></li><li>Two<ol><li>First</li></ol></li></ul><p>Text</p><ol><li>Three</li></ol>"
+  );
 });
 
 it("does not try to load an image by its reference", () => {
@@ -82,6 +103,11 @@ it("makes lists of what Word calls lists", () => {
   expect(through(clean(`${item(1, "·", "One")}${item(2, "o", "One a")}${item(1, "·", "Two")}<p>Text</p>${item(1, "1.", "First")}`, everything))).toBe(
     "<ul><li>One<ul><li>One a</li></ul></li><li>Two</li></ul><p>Text</p><ol><li>First</li></ol>"
   );
+});
+
+it("keeps the letters of a list of Word", () => {
+  const item = (bullet: string, text: string) => `<p class=MsoListParagraph style='mso-list:l0 level1 lfo1'><span style='mso-list:Ignore'>${bullet}</span>${text}</p>`;
+  expect(through(clean(`${item("a)", "One")}${item("b)", "Two")}`, everything))).toBe(`<ol type="a"><li>One</li><li>Two</li></ol>`);
 });
 
 it("goes on counting where a list of Word goes on", () => {

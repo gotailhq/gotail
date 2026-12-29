@@ -58,6 +58,7 @@ func TestSanitizeKeepsWhatTheEditorMakes(t *testing.T) {
 		`<img src="/media/cat.jpg" alt="Cat">`,
 		`one<div>two</div>`,
 		`one<hr>two`,
+		`<ol start="3" type="a"><li>c</li></ol>`,
 	} {
 		if out := Sanitize(in); out != in {
 			t.Errorf("%s became %s", in, out)

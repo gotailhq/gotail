@@ -77,6 +77,7 @@ const spans = { addAttributes: () => ({ colspan: { default: 1 }, rowspan: { defa
 const linkOf = () =>
   Link.extend({ addAttributes: () => ({ href: { default: null, parseHTML: (a) => encoded(a.getAttribute("href")!) }, title: { default: null } }) }).configure({
     autolink: false,
+    linkOnPaste: false, // it leaves an old address there, and links it to the new one
     openOnClick: false,
     defaultProtocol: "https",
     HTMLAttributes: { target: null, rel: null },
@@ -156,60 +157,75 @@ function* textsOf(body: HTMLElement): Generator<CharacterData> {
   while (texts.nextNode()) if (!texts.currentNode.parentElement!.closest("pre")) yield texts.currentNode as CharacterData;
 }
 
-// isEdge reports whether there is nothing else in the block on this side of a line break. A browser shows no space there.
-function isEdge(br: Element, side: "nextSibling" | "previousSibling"): boolean {
-  let at: Node = br;
-  for (;;) {
-    let beside = at[side];
-    while (beside instanceof Text && !/[^ \t\r\n\f]/.test(beside.data)) beside = beside[side];
-    if (beside) return beside instanceof Element && beside.matches(BLOCK);
-    if (at.parentElement!.matches("body, div, p, li, td, th, h1, h2, h3, h4, h5, h6, blockquote")) return true;
-    at = at.parentElement!;
+// beside is what a browser shows next to a line break in the same block, or null at its edge. White space between tags is nothing.
+function beside(br: Element, way: "previousSibling" | "nextSibling"): Node | null {
+  for (let at: Node = br; ; at = at.parentNode!) {
+    let next = at[way];
+    while (next && !(next instanceof Element) && !/[^ \t\r\n\f]/.test(next.nodeValue!)) next = next[way];
+    if (next || at.parentElement!.matches("body, div, p, li, td, th, h1, h2, h3, h4, h5, h6, blockquote")) return next;
   }
 }
+const isEdge = (node: Node | null) => !node || (node instanceof Element && node.matches(`${BLOCK}, div`));
 
 // lastBreaks finds the line breaks that end a block. A browser shows no line behind them, the editor does.
-const lastBreaks = (body: HTMLElement) => [...body.querySelectorAll("br:not(pre *)")].filter((br) => isEdge(br, "nextSibling"));
+const lastBreaks = (body: HTMLElement) => [...body.querySelectorAll("br:not(pre *)")].filter((br) => isEdge(beside(br, "nextSibling")));
 
-// read makes the editor show what the site shows. A line break in the source is a space, also between two tags, where Tiptap
-// would throw it away. In code it stays one.
-export function read(html: string, allows: Allows): string {
-  const body = parse(paragraphs(html), allows);
+// asShown takes these breaks out. One that is alone between two blocks is an empty line.
+function asShown(body: HTMLElement) {
   for (const br of lastBreaks(body)) {
-    if (isEdge(br, "previousSibling") && !br.closest("p, h1, h2, h3, h4, h5, h6")) br.replaceWith(document.createElement("p")); // an empty line
+    if (isEdge(beside(br, "previousSibling")) && !br.closest("p, h1, h2, h3, h4, h5, h6")) br.replaceWith(document.createElement("p"));
     else br.remove();
   }
-  if (allows("code-block"))
-    for (const code of body.querySelectorAll("pre")) {
-      for (const br of code.querySelectorAll("br")) br.replaceWith("\n");
-      code.replaceChildren(`\n${code.textContent}`); // a browser leaves out the first one
-    }
-  for (const text of textsOf(body)) text.data = text.data.replace(/[ \t\r\n\f]+/g, " ");
-  return body.innerHTML;
 }
+
+// read makes the text that looks like the site. Tiptap itself would throw a line break between two tags away.
+export function read(html: string, schema: Schema, allows: Allows): Doc {
+  const body = parse(paragraphs(html), allows);
+  asShown(body);
+  return Parser.fromSchema(schema).parse(body);
+}
+
+// addressesIn leaves out "Co.KG" and "the quay.It was", although there are such domains.
+export const addressesIn = (text: string) =>
+  find(text, { defaultProtocol: "https" }).filter(({ type, value }) => type === "email" || /^(https?:\/\/|www\.)/i.test(value));
 
 // withLinks makes links of the addresses in what comes from another program.
 export function withLinks(slice: Slice, schema: Schema): Slice {
   const { link } = schema.marks;
   if (!link) return slice;
+  const freeIn = (inline: Fragment) => {
+    const text = inline.textBetween(0, inline.size, "", "\n"); // a place in it is one in the content
+    return addressesIn(text).filter(({ start, end }) => {
+      let isFree = true;
+      inline.nodesBetween(start, end, (node) => void (isFree &&= !node.marks.some((mark) => mark.type === link || mark.type.spec.code)));
+      return isFree;
+    });
+  };
   const change = (all: Fragment): Fragment => {
     const nodes: Doc[] = [];
-    all.forEach((node) => {
-      if (!node.isText) return void nodes.push(node.type.spec.code ? node : node.copy(change(node.content)));
+    if (!all.firstChild?.isInline) {
+      all.forEach((node) => void nodes.push(node.type.spec.code ? node : node.copy(change(node.content))));
+      return Fragment.from(nodes);
+    }
+    const found = freeIn(all);
+    all.forEach((node, from) => {
       let at = 0;
-      const isFree = !node.marks.some(({ type }) => type === link || type.spec.code);
-      for (const { start, end, href } of isFree ? find(node.text!, { defaultProtocol: "https" }) : []) {
-        if (!/^(https?|mailto):/.test(href)) continue;
-        if (start > at) nodes.push(node.cut(at, start));
-        nodes.push(node.cut(start, end).mark(link.create({ href }).addToSet(node.marks)));
-        at = end;
+      for (const { start, end, href } of node.isText ? found : []) {
+        const [first, last] = [Math.max(start - from, 0), Math.min(end - from, node.nodeSize)];
+        if (first >= last) continue;
+        if (first > at) nodes.push(node.cut(at, first));
+        nodes.push(node.cut(first, last).mark(link.create({ href }).addToSet(node.marks)));
+        at = last;
       }
-      if (at < node.text!.length) nodes.push(at ? node.cut(at) : node);
+      if (at < node.nodeSize) nodes.push(at ? node.cut(at) : node);
     });
     return Fragment.from(nodes);
   };
   return new Slice(change(slice.content), slice.openStart, slice.openEnd);
 }
+
+// isAddress is for words that somebody replaces by an address.
+export const isAddress = (words: string) => find(words.trim()).length > 0;
 
 // piece makes content of HTML that goes into a text. The spaces of " and " count, those around blocks do not.
 export function piece(html: string, schema: Schema, allows: Allows): Fragment {
@@ -257,7 +273,12 @@ function writeBlock(block: Doc): string {
 // written into the HTML, and returns their address.
 export function clean(html: string, allows: Allows, upload?: (file: File) => string): string {
   const body = parse(html.includes("mso-list:") ? wordLists(html) : html, allows);
+  webLists(body);
+  for (const gap of body.querySelectorAll("[data-stringify-type='paragraph-break']")) gap.replaceWith(document.createElement("br"), document.createElement("br")); // of Slack
   for (const sheet of body.querySelectorAll("style")) sheet.remove(); // ProseMirror would apply it
+  const cells = body.querySelectorAll("td, th");
+  if (cells.length === 1 && cells[0].textContent!.trim() === body.textContent!.trim()) body.replaceChildren(...cells[0].childNodes); // Excel gives a table for one cell
+  asShown(body);
   for (const el of body.querySelectorAll<HTMLElement>("[style]")) {
     if (el.closest("h1, h2, h3, h4, h5, h6, th") || el.style.fontWeight === "500") el.style.fontWeight = "";
     if (el.closest("a")) el.style.textDecoration = "";
@@ -268,6 +289,25 @@ export function clean(html: string, allows: Allows, upload?: (file: File) => str
       if (data) image.src = upload(new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], image.alt || "Pasted image", { type }));
     }
   return body.innerHTML;
+}
+
+// webLists joins the lists of Word on the web, which puts every item into one of its own and a space at the end of every line.
+function webLists(body: HTMLElement) {
+  for (const end of body.querySelectorAll(".EOP")) end.remove();
+  let open: Element[] = []; // the lists that go on, by their level
+  for (const box of body.querySelectorAll(".ListContainerWrapper")) {
+    const list = box.querySelector("ul, ol");
+    const item = list?.querySelector("li");
+    if (!list || !item) continue;
+    const level = Number(item.getAttribute("data-aria-level")) || 1;
+    open = box.previousElementSibling === open[0] ? open.slice(0, level) : [];
+    if (open.length === level && open[level - 1].localName !== list.localName) open.pop();
+    if (open.length === level) open[level - 1].append(item);
+    else if (open.length > 0) open.at(-1)!.lastElementChild!.append(list);
+    else box.before(list);
+    while (open.length < level) open.push(list);
+    box.remove();
+  }
 }
 
 function wordLists(html: string): string {
@@ -283,6 +323,8 @@ function wordLists(html: string): string {
       p.before((list = document.createElement(tag)));
       const start = Number(/\d+/.exec(number)?.[0] ?? 1);
       if (level === 1 && start > 1) list.setAttribute("start", String(start)); // it goes on behind other text
+      const letter = /^\W*([aAiI])\W/.exec(number)?.[1];
+      if (letter) list.setAttribute("type", letter);
     }
     let box: Element = list;
     for (; level > 1 && box.lastElementChild; level--) {

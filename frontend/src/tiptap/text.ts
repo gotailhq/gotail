@@ -4,7 +4,7 @@ import { Editor } from "@tiptap/core";
 import type { NodeSelection } from "@tiptap/pm/state";
 import type { RichTextContext } from "../extensions";
 import { afterPaint } from "../hooks";
-import { ARRIVING, clean, extensionsFor, piece, read, withLinks, write } from "./html";
+import { addressesIn, ARRIVING, clean, extensionsFor, isAddress, piece, read, withLinks, write } from "./html";
 
 const texts = new Set<Text>(); // on the screen
 
@@ -38,7 +38,6 @@ export class Text {
     this.editor = new Editor({
       element: this.element,
       extensions: extensionsFor(this.lookUp, ctx.allows),
-      content: read(ctx.value, ctx.allows),
       editable: !ctx.readOnly,
       // They would take the signs out of "4 * 5 m and 3 * 4 m", and a picture out of another text because of what is dropped into this one.
       enablePasteRules: false,
@@ -64,7 +63,7 @@ export class Text {
           return clean(html, ctx.allows, this.files.length === 0 ? (file) => this.upload(file) : undefined);
         },
         handleDrop: (view, event, _, isMove) => !isMove && this.take(view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos),
-        handlePaste: () => this.take(),
+        handlePaste: (_, event) => this.take() || this.link(event.clipboardData?.getData("text/plain").trim() ?? ""),
       },
       onTransaction: ({ transaction }) => {
         if (transaction.docChanged) this.settle();
@@ -77,12 +76,14 @@ export class Text {
         this.send(next);
       },
     });
+    this.fill(ctx.value).setMeta("addToHistory", false).setTextSelection(0).run();
     this.written = write(this.editor.state.doc);
-    // Behind a list or a table comes an empty line, with the first change of any kind. When that was the keyboard, which a button puts
-    // into the text on a phone and in Safari, the button had no effect.
-    this.editor.view.dispatch(this.editor.state.tr.setMeta("addToHistory", false));
     texts.add(this);
     this.editor.on("destroy", () => texts.delete(this));
+  }
+
+  private fill(value: string) {
+    return this.editor.chain().setContent(read(value, this.editor.schema, this.ctx.allows), { emitUpdate: false });
   }
 
   subscribe = (listener: () => void) => {
@@ -155,6 +156,16 @@ export class Text {
     return true; // or the browser opens the file in place of the admin
   }
 
+  // link makes a link of the selected words or image when an address is pasted over them, unless they are an address themselves.
+  private link(pasted: string): boolean {
+    const { state, schema } = this.editor;
+    const { from, to } = state.selection;
+    const words = state.doc.textBetween(from, to, " ", (node) => (node.type.name === "image" ? "image" : ""));
+    const [address] = addressesIn(pasted);
+    if (!schema.marks.link || !words.trim() || isAddress(words) || address?.value !== pasted) return false;
+    return this.editor.commands.setLink({ href: address.href });
+  }
+
   // upload returns the address that an image has until it is on the server.
   private upload(file: File): string {
     const address = `${ARRIVING}${++uploads}`;
@@ -206,7 +217,7 @@ export class Text {
     this.value = value;
     if (this.source !== null) this.source = value;
     const { from, to } = this.editor.state.selection;
-    this.editor.chain().setContent(read(value, this.ctx.allows), { emitUpdate: false }).setTextSelection({ from, to }).run();
+    this.fill(value).setTextSelection({ from, to }).run();
     this.written = write(this.editor.state.doc);
     this.tell();
   }
