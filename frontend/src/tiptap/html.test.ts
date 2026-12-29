@@ -27,6 +27,8 @@ it.each([
   `<pre><code>\n\nfunc main() {}</code></pre>`,
   `<table><thead><tr><th>Day</th><th>Hours</th></tr></thead><tbody><tr><td>Monday</td><td><strong>9–17</strong></td></tr><tr><td colspan="2">closed</td></tr></tbody></table>`,
   `<p>One</p><p><br></p><p>Two</p>`,
+  `<p>One<br>two<br><br></p><ul><li>Three<br><br><ul><li>Four</li></ul></li></ul><table><tbody><tr><td><strong>Five</strong><br><br></td></tr></tbody></table>`,
+  `<p>Monday&nbsp;&nbsp;&nbsp; 9 to 5</p>`,
   `<ol><li><h3>One</h3><p>More</p></li><li><ul><li>Two</li></ul></li><li><table><tbody><tr><td>Three</td></tr></tbody></table></li></ol>`,
 ])("keeps %s", (html) => {
   expect(through(html)).toBe(html);
@@ -40,7 +42,11 @@ it.each([
   [` \n`, ``],
   [`<h1>Title</h1><h5>Small</h5>`, `<h2>Title</h2><h4>Small</h4>`],
   [`<br>`, ``],
-  [`<p>One<br></p><p>Two<br><br></p>`, `<p>One</p><p>Two<br></p>`],
+  [`<p>One<br></p><p>Two<br><br></p><h2><strong>Three<br></strong></h2>`, `<p>One</p><p>Two<br><br></p><h2><strong>Three</strong></h2>`],
+  [`<ul><li>One<br><ul><li>Two</li></ul></li></ul>`, `<ul><li>One<ul><li>Two</li></ul></li></ul>`],
+  [`<p>\n  Monday<br>\n  Tuesday<br>\n</p><ul><li>Monday<br> </li></ul>`, `<p>Monday<br>Tuesday</p><ul><li>Monday</li></ul>`],
+  [`<p>One</p><br><p>Two</p>\n<br>\n<p>Three</p><div><br></div><ul><li>Four</li></ul><br><br>`, `<p>One</p><p><br></p><p>Two</p><p><br></p><p>Three</p><p><br></p><ul><li>Four</li></ul><p><br><br></p>`],
+  [`<ul><li><br></li><li><b><br></b></li></ul>`, `<ul><li></li><li></li></ul>`],
   [`<b>bold</b> <i>slanted</i> <strike>gone</strike>`, `<p><strong>bold</strong> <em>slanted</em> <s>gone</s></p>`],
   [`<div><div>One</div><div>Two</div></div>`, `<p>One</p><p>Two</p>`],
   [`<p style="color:red" class="x">a <span style="font-size:90px">b</span></p>`, `<p>a b</p>`],

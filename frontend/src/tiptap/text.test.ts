@@ -39,7 +39,7 @@ const TEMPLATE = `
 
 it.each([
   ["Yours", "HelloYours world"],
-  [" and ", "Hello and  world"],
+  [" and ", "Hello and&nbsp; world"],
   ["Tom &amp; Jerry &lt;b&gt;", "HelloTom &amp; Jerry &lt;b&gt; world"],
   [" <b>so</b>\nit goes", "Hello <strong>so</strong> it goes world"],
   [`<span class="x">word</span><iframe src="/"></iframe>`, "Helloword world"],
@@ -60,6 +60,18 @@ it("a picture is as wide as the text says, and an SVG without a word about it as
   expect(widths()).toEqual([null, "60", "90", "30", "50%"]);
   text.editor.commands.command(({ tr }) => !!tr.setNodeAttribute(1, "width", "20").setNodeAttribute(4, "width", null));
   expect(widths()).toEqual(["20", "60", "90", "90", "50%"]);
+});
+
+it("what is typed is on the site as in the editor: empty lines at the end, and several spaces", () => {
+  const { text, stored } = open("<p>Two</p>");
+  text.editor.chain().setTextSelection(4).setHardBreak().setHardBreak().setHardBreak().run();
+  expect(stored.value).toBe("<p>Two<br><br><br><br></p>"); // of which a browser shows three
+  const again = open(stored.value);
+  again.text.editor.commands.insertContentAt(1, "Monday    9 ");
+  expect(again.stored.value).toBe("<p>Monday&nbsp;&nbsp;&nbsp; 9 Two<br><br><br><br></p>");
+  const { text: spaced, stored: seen } = open("<p>One</p><p>Two</p>");
+  spaced.editor.commands.insertContentAt(5, { type: "paragraph", content: [{ type: "text", text: " " }] });
+  expect(seen.value).toBe("<p>One</p><p><br></p><p>Two</p>"); // or the site would show nothing between them
 });
 
 it("a script replaces what is selected, in the text and in its source", () => {
@@ -89,6 +101,8 @@ it.each([
   ["Rooms: 4 * 5 m and 3 * 4 m", "Rooms: 4 * 5 m and 3 * 4 m"],
   ["Dial *100# or *101# for help", "Dial *100# or *101# for help"],
   ["The fields _id and _name, __init__ and ~~x~~", "The fields _id and _name, __init__ and ~~x~~"],
+  ["J. Smith", "J. Smith"], // no list that begins with 10
+  ["24. December: closed", "24. December: closed"],
   ["See https://example.com/a_b_c. Or mail ada@example.com", `See <a href="https://example.com/a_b_c">https://example.com/a_b_c</a>. Or mail <a href="mailto:ada@example.com">ada@example.com</a>`],
 ])("%j is pasted as it is, and addresses become links", (plain, want) => {
   const { stored } = open("");

@@ -62,9 +62,12 @@ const between = (sign: string) => {
 };
 const kit = StarterKit.extend({
   addExtensions() {
-    const withSigns = (made: AnyExtension) =>
-      made.name in SIGNS ? made.extend({ addInputRules(this: any) { return SIGNS[made.name].map((sign) => markInputRule({ find: between(sign), type: this.type })); } }) : made;
-    return this.parent!().map(withSigns);
+    const ours = (made: AnyExtension) => {
+      if (made.name === "orderedList") return made.extend({ addProseMirrorPlugins: () => [] }); // it takes the J of a pasted "J. Smith" for a number
+      if (!(made.name in SIGNS)) return made;
+      return made.extend({ addInputRules(this: any) { return SIGNS[made.name].map((sign) => markInputRule({ find: between(sign), type: this.type })); } });
+    };
+    return this.parent!().map(ours);
   },
 });
 
@@ -147,21 +150,41 @@ function paragraphs(text: string): string {
   return `<p>${html}</p>`;
 }
 
-// read drops the line breaks at the end of blocks. A browser does not show them, the editor would. One in the source is a space on
-// the site, also between two tags, where Tiptap would throw it away. In code it stays one.
+// textsOf returns the texts outside of code, where a browser makes one space of many.
+function* textsOf(body: HTMLElement): Generator<CharacterData> {
+  const texts = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) if (!texts.currentNode.parentElement!.closest("pre")) yield texts.currentNode as CharacterData;
+}
+
+// isEdge reports whether there is nothing else in the block on this side of a line break. A browser shows no space there.
+function isEdge(br: Element, side: "nextSibling" | "previousSibling"): boolean {
+  let at: Node = br;
+  for (;;) {
+    let beside = at[side];
+    while (beside instanceof Text && !/[^ \t\r\n\f]/.test(beside.data)) beside = beside[side];
+    if (beside) return beside instanceof Element && beside.matches(BLOCK);
+    if (at.parentElement!.matches("body, div, p, li, td, th, h1, h2, h3, h4, h5, h6, blockquote")) return true;
+    at = at.parentElement!;
+  }
+}
+
+// lastBreaks finds the line breaks that end a block. A browser shows no line behind them, the editor does.
+const lastBreaks = (body: HTMLElement) => [...body.querySelectorAll("br:not(pre *)")].filter((br) => isEdge(br, "nextSibling"));
+
+// read makes the editor show what the site shows. A line break in the source is a space, also between two tags, where Tiptap
+// would throw it away. In code it stays one.
 export function read(html: string, allows: Allows): string {
   const body = parse(paragraphs(html), allows);
-  for (const br of body.querySelectorAll("br")) if (!br.nextSibling && br.parentElement!.matches("body, p, li, td, th, h1, h2, h3, h4, h5, h6")) br.remove();
+  for (const br of lastBreaks(body)) {
+    if (isEdge(br, "previousSibling") && !br.closest("p, h1, h2, h3, h4, h5, h6")) br.replaceWith(document.createElement("p")); // an empty line
+    else br.remove();
+  }
   if (allows("code-block"))
     for (const code of body.querySelectorAll("pre")) {
       for (const br of code.querySelectorAll("br")) br.replaceWith("\n");
       code.replaceChildren(`\n${code.textContent}`); // a browser leaves out the first one
     }
-  const texts = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
-  while (texts.nextNode()) {
-    const text = texts.currentNode as CharacterData;
-    if (!text.parentElement!.closest("pre")) text.data = text.data.replace(/[ \t\r\n\f]+/g, " ");
-  }
+  for (const text of textsOf(body)) text.data = text.data.replace(/[ \t\r\n\f]+/g, " ");
   return body.innerHTML;
 }
 
@@ -209,6 +232,8 @@ function writeBlock(block: Doc): string {
   const { body } = document.implementation.createHTMLDocument();
   body.append(DOMSerializer.fromSchema(block.type.schema).serializeNode(block, { document: body.ownerDocument }));
   for (const image of body.querySelectorAll(`img[src^="${ARRIVING}"]`)) image.remove();
+  for (const br of lastBreaks(body)) br.after(br.cloneNode());
+  for (const text of textsOf(body)) text.data = text.data.replace(/ {2,}/g, (run) => "\u00a0".repeat(run.length - 1) + " ");
   for (const line of body.querySelectorAll("li > p:first-child:empty")) if (line.nextElementSibling?.matches(":not(p)")) line.remove();
   for (const box of body.querySelectorAll("li, td, th")) {
     const paragraphs = [...box.children].filter((child) => child.localName === "p");
@@ -221,8 +246,9 @@ function writeBlock(block: Doc): string {
     const [first] = table.rows;
     if ([...first.cells].every((cell) => cell.localName === "th")) table.createTHead().append(first);
   }
-  // An empty line would have no height on the site.
-  for (const p of body.querySelectorAll("p:empty")) p.append(document.createElement("br"));
+  for (const p of body.querySelectorAll("p")) {
+    if (!p.querySelector("img, br") && !/[^ \t]/.test(p.textContent!)) p.replaceChildren(document.createElement("br")); // or it has no height on the site
+  }
   return body.innerHTML;
 }
 
