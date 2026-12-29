@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/hex"
+	"fmt"
 	"hash/crc32"
 	"image"
 	"image/color"
@@ -212,6 +213,24 @@ func TestACopyWithTooManyPixelsIsNotMade(t *testing.T) {
 	}
 	if _, err := store.MakeRendition(t.Context(), line.ID, "width-800"); err == nil || !strings.Contains(err.Error(), "800x3200000") {
 		t.Errorf("error = %v, want one that names the size", err)
+	}
+}
+
+func TestAWebPIsAsLongAsItCanBe(t *testing.T) {
+	store, _ := newProbeStore(t)
+	img, err := store.UploadImage(t.Context(), media.Image{Title: "strip"}, bytes.NewReader(makeJPEG(t, 10, 10_000)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for filter, want := range map[string]string{
+		"width-20|format-webp": "16x16383", "fill-40x20000|format-webp": "33x16383", "width-5|format-webp": "5x5000", "width-20": "20x20000",
+	} {
+		made, err := store.MakeRendition(t.Context(), img.ID, filter)
+		if err != nil {
+			t.Errorf("%s: %v", filter, err)
+		} else if got := fmt.Sprintf("%dx%d", made.Width, made.Height); got != want {
+			t.Errorf("%s is %s, want %s", filter, got, want)
+		}
 	}
 }
 

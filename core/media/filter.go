@@ -131,6 +131,15 @@ func (fr frame) through(f Filter) (to frame, kept part, err error) {
 	return to, kept, nil
 }
 
+// maxWebPSide is the longest side that a WebP can have.
+const maxWebPSide = 16383
+
+// within is fr in the same proportions, with no side longer than side.
+func (fr frame) within(side float64) frame {
+	r := min(side/max(fr.w, fr.h), 1)
+	return frame{max(1, math.Round(fr.w*r)), max(1, math.Round(fr.h*r)), fr.focusX * r, fr.focusY * r}
+}
+
 // position is where the focal point is, in the words of CSS.
 func (fr frame) position() string {
 	if fr.w <= 0 || fr.h <= 0 {
@@ -144,10 +153,14 @@ func (fr frame) position() string {
 // of the original.
 func applyFilters(o *original, filters []Filter, focalX, focalY *int) (image.Image, error) {
 	img, orientation, fr := o.picture, o.orientation, frameOf(o.w, o.h, focalX, focalY)
+	isWebP := o.copyFormat(filters) == "webp"
 	for _, f := range filters {
 		to, kept, err := fr.through(f)
 		if err != nil {
 			return nil, err
+		}
+		if isWebP {
+			to = to.within(maxWebPSide) // or there would be no copy at all
 		}
 		if to == fr {
 			continue

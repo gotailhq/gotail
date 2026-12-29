@@ -180,18 +180,9 @@ func (o *original) copy(img *Image, spec string) (*newCopy, error) {
 	if err != nil {
 		return nil, err
 	}
-	var format string
-	var quality int
+	format, quality := o.copyFormat(filters), 0
 	for _, f := range filters {
-		if f.Format != "" {
-			format = f.Format
-		}
-		if f.Quality > 0 {
-			quality = f.Quality
-		}
-	}
-	if format == "" {
-		format = renditionFormat(img.MimeType)
+		quality = cmp.Or(f.Quality, quality)
 	}
 	data, err := encodeImage(out, format, quality, colorProfile(o.data, o.format))
 	if err != nil {
@@ -378,10 +369,14 @@ func renditionFilename(img *Image, kept, format string) string {
 	return strings.Trim(stem, "-") + end
 }
 
-// renditionFormat is used when a spec names no format. One still GIF frame is best as a PNG.
-func renditionFormat(mime string) string {
-	if mime == "image/gif" {
-		return "png"
+// copyFormat is the last format that filters name, or else that of the original. One still GIF frame is best as a PNG.
+func (o *original) copyFormat(filters []Filter) string {
+	format := o.format
+	if format == "gif" {
+		format = "png"
 	}
-	return strings.TrimPrefix(mime, "image/")
+	for _, f := range filters {
+		format = cmp.Or(f.Format, format)
+	}
+	return format
 }
