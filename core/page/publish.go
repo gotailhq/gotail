@@ -62,6 +62,7 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface, when ...Condition
 // the links to previews.
 func (s *Store) Publish(ctx context.Context, p PageInterface) error { return s.PublishBy(ctx, p, 0) }
 
+// publish calls settle in its transaction. If the draft is still there then, it has something that this program does not know.
 func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, settle func(tx *gorm.DB) error) error {
 	base := p.GetBasePage()
 	if err := validateBase(base); err != nil {
@@ -84,13 +85,13 @@ func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, 
 		if renamed, err = s.writePage(ctx, tx, existing, p, updates); err != nil {
 			return err
 		}
-		if err := deleteDrafts(tx, base.ID); err != nil { // also one with something that this version cannot show
+		if err := settle(tx); err != nil {
+			return err
+		}
+		if err := deleteDrafts(tx, base.ID); err != nil {
 			return err
 		}
 		if err := deletePreviews(tx, base.ID); err != nil { // or an old link would show what comes next
-			return err
-		}
-		if err := settle(tx); err != nil {
 			return err
 		}
 		return deleteSchedules(tx, base.ID).Error

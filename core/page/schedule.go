@@ -124,6 +124,9 @@ func (s *Store) PublishScheduled(ctx context.Context, p PageInterface, due Sched
 		if taken.Error != nil {
 			return taken.Error
 		}
+		if err := publishUnknown(ctx, tx, p); err != nil {
+			return err
+		}
 		return settleReviews(tx, due.PageID, ReviewApproved, due.SetBy)
 	})
 }

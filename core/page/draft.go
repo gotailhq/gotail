@@ -231,6 +231,37 @@ func (c *pageContent) keepOthers(tx *gorm.DB, id uint) error {
 	return nil
 }
 
+// publishUnknown stores what the draft of p has for fields that only another version of the type knows. While the programs of a site are
+// replaced one after the other, an old one may publish the page that somebody has planned with the new one.
+func publishUnknown(ctx context.Context, tx *gorm.DB, p PageInterface) error {
+	draft, id := pageContent{}, p.GetBasePage().ID
+	if err := draft.keepOthers(tx, id); err != nil {
+		return err
+	}
+	known, err := contentOf(ctx, tx, p)
+	if err != nil {
+		return err
+	}
+	table := extrasTable(p.ContentType())
+	columns, err := storedColumns(tx, table)
+	if err != nil {
+		return err
+	}
+	for _, name := range columns {
+		value, isDrafted := draft.Fields[name]
+		if _, isKnown := known.Fields[name]; isKnown || !isDrafted {
+			continue
+		}
+		err := tx.Transaction(func(tx *gorm.DB) error { // PostgreSQL goes on only after a savepoint
+			return tx.Table(table).Where("base_id = ?", id).UpdateColumn(name, value.Any()).Error
+		})
+		if err != nil {
+			logs.For(ctx).Warn("gotail page: a draft value no longer fits its column", "page", id, "column", name, "error", err)
+		}
+	}
+	return nil
+}
+
 func deleteDrafts(tx *gorm.DB, ids any) error {
 	return tx.Where("page_id IN (?)", ids).Delete(&pageDraft{}).Error
 }

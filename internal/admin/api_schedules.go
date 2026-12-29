@@ -196,9 +196,13 @@ func (s *Server) publishAtItsTime(ctx context.Context, due page.Schedule) {
 	if due.SetBy != 0 { // else code has set the time
 		entry.UserID = &due.SetBy
 	}
+	isPatient := min(time.Since(due.At), time.Since(s.jobsSince())) < patience
 	title, err := s.publishScheduled(ctx, due)
 	if errors.Is(err, page.ErrNotScheduled) {
 		return // an edit or another server was faster
+	}
+	if isPatient && errors.Is(err, page.ErrUnknownType) {
+		return // another program may know it
 	}
 	details := map[string]any{"scheduled": fmtTime(&due.At)}
 	if err != nil {
@@ -207,7 +211,7 @@ func (s *Server) publishAtItsTime(ctx context.Context, due page.Schedule) {
 		if status == 0 {
 			status, reason = s.refusedByDatabase(http.MethodPost, err)
 		}
-		if status == 0 && min(time.Since(due.At), time.Since(s.jobsSince())) < patience {
+		if status == 0 && isPatient {
 			return // the next call tries it again
 		}
 		entry.Status = cmp.Or(status, http.StatusInternalServerError)

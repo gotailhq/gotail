@@ -357,6 +357,52 @@ func TestATroubleOfTheServerIsTriedAgain(t *testing.T) {
 	}
 }
 
+// While the programs are replaced one after the other, an old one may be the first to look.
+func TestAPlannedPageIsLeftToTheProgramThatKnowsItsType(t *testing.T) {
+	const known, unknown = "test.TestPage", "test.NewPage"
+	s := newScheduled(t)
+	change := func(from, to string) {
+		t.Helper()
+		if err := s.env.db.Exec("UPDATE gotail_pages SET content_type = ? WHERE content_type = ?", to, from).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.save(s.env.editor, "News")
+	s.ok(s.moderator, "POST", s.path+"/publish", nil)
+	for _, by := range []time.Duration{time.Minute, time.Hour} {
+		s.save(s.env.editor, fmt.Sprint("Newer by ", by))
+		s.schedule(s.moderator, newYear)
+		change(known, unknown)
+		s.late(by)
+		if got, schedule := s.page(); by == time.Minute && (got["has_unpublished_changes"] != true || schedule == nil || schedule["failure"] != nil) {
+			t.Errorf("the other program has had no time for it: %v", got)
+		} else if by == time.Hour && schedule["failure"] != "The project no longer has the type of this page. It can only be moved or deleted." {
+			t.Errorf("nobody else has published it: %v", got)
+		}
+		change(unknown, known)
+		s.late(time.Minute)
+		if got, schedule := s.page(); by == time.Minute && (got["has_unpublished_changes"] == true || schedule != nil) {
+			t.Errorf("the program that knows it has left the page as it is: %v", got)
+		}
+	}
+}
+
+// Drafts go on naming a field that the project has removed.
+func TestAPlannedPageIsOnTimeAfterAFieldIsGone(t *testing.T) {
+	s := newScheduled(t)
+	s.save(s.env.editor, "News")
+	s.ok(s.moderator, "POST", s.path+"/publish", nil)
+	s.save(s.env.editor, "Newer")
+	if err := s.env.db.Exec("UPDATE gotail_page_drafts SET data = replace(data, ?, ?)", `"Fields":{`, `"Fields":{"gone":{"Text":"Old"},`).Error; err != nil {
+		t.Fatal(err)
+	}
+	s.schedule(s.moderator, newYear)
+	s.late(time.Second)
+	if got, schedule := s.page(); got["has_unpublished_changes"] == true || schedule != nil || got["title"] != "Newer" {
+		t.Errorf("a second later it is %v, planned for %v", got, schedule)
+	}
+}
+
 func TestAHookKnowsWhoHasSetTheTime(t *testing.T) {
 	s := newScheduled(t)
 	var heard []string

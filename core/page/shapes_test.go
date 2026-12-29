@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"gotail.org/core/page"
 	"gotail.org/core/redirect"
@@ -375,6 +376,44 @@ func TestAnOlderVersionLeavesInADraftWhatItDoesNotKnow(t *testing.T) {
 	var drafts int64
 	if err := s.DB().Table("gotail_page_drafts").Count(&drafts).Error; err != nil || drafts != 1 {
 		t.Errorf("the newer version leaves %d drafts (%v), want the one with unpublished changes", drafts, err)
+	}
+}
+
+// While the servers get a new version one after the other, an old one may publish what somebody has planned with the new one.
+func TestAPlannedPageGoesOnlineWithWhatOnlyTheNewerVersionKnows(t *testing.T) {
+	s, root, start := newVersions(t)
+	ctx := context.Background()
+	start(&shapeBoth{})
+	p := &shapeBoth{Intro: "online", Place: "at the pier"}
+	p.Title, p.Slug = "Tide", "tide"
+	if err := errors.Join(s.CreatePage(ctx, root, p), s.Publish(ctx, p)); err != nil {
+		t.Fatal(err)
+	}
+	p.Intro, p.Place = "draft", "at the dock"
+	if err := errors.Join(s.SavePage(ctx, p), s.SchedulePublish(ctx, p, time.Now().Add(time.Hour), 0)); err != nil {
+		t.Fatal(err)
+	}
+	start(&shapeAfter{})
+	older, err := s.GetDraft(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, due := range comeDue(t, s) {
+		if err := s.PublishScheduled(ctx, older, due); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start(&shapeBoth{})
+	live, err := s.GetMaterialized(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if now := live.(*shapeBoth); now.Intro != "draft" || now.Place != "at the dock" || now.HasUnpublishedChanges {
+		t.Errorf("online are %q and %q, unpublished changes: %v", now.Intro, now.Place, now.HasUnpublishedChanges)
+	}
+	var drafts int64
+	if err := s.DB().Table("gotail_page_drafts").Count(&drafts).Error; err != nil || drafts != 0 {
+		t.Errorf("%d drafts are left, %v", drafts, err)
 	}
 }
 
