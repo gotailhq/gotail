@@ -560,6 +560,8 @@ func columnType(f *schema.Field, postgres bool) schema.DataType {
 	switch mode := formfield.DateMode(f.Tag); {
 	case kind == schema.Time && mode == "date":
 		return "date"
+	case kind == schema.Time && mode == "time" && postgres:
+		return aTimeOfDay
 	case kind == schema.Time && mode == "time":
 		return "timestamp"
 	case kind == schema.Float && f.Precision > 0 && postgres:

@@ -113,7 +113,7 @@ func (v Value) WithTime(change func(time.Time) time.Time) Value {
 	if v.Time != nil {
 		return Value{Time: new(change(*v.Time))}
 	}
-	for _, layout := range []string{"2006-01-02 15:04:05.999999999-07:00", "2006-01-02 15:04:05.999999999-07", time.DateOnly} {
+	for _, layout := range []string{"2006-01-02 15:04:05.999999999-07:00", "2006-01-02 15:04:05.999999999-07", "2006-01-02 15:04:05.999999999", time.DateOnly} {
 		if v.Text == nil {
 			break
 		}

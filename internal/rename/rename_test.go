@@ -13,7 +13,7 @@ func TestADayThatSomebodyHasWrittenAlreadyStays(t *testing.T) {
 	was := time.Local
 	defer func() { time.Local = was }()
 	time.Local = time.FixedZone("New York", -5*60*60)
-	changes := migrate.Changes{Fields: []migrate.Rename{{Was: "starts", Is: "day"}}, Days: []migrate.Day{{Column: "day", IsDay: true}}}
+	changes := migrate.Changes{Fields: []migrate.Rename{{Was: "starts", Is: "day"}}, Days: []migrate.Day{{Column: "day", Was: "datetime", Is: "date"}}}
 	before, day := time.Date(2026, 5, 2, 20, 0, 0, 0, time.Local), time.Date(2027, 3, 14, 0, 0, 0, 0, time.UTC)
 	text := func(at time.Time) stored.Value {
 		return stored.Value{Text: new(at.Format("2006-01-02 15:04:05.999999999-07:00"))}
