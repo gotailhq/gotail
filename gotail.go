@@ -31,6 +31,7 @@ import (
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield/blocks"
 	"gotail.org/internal/admin"
+	"gotail.org/internal/away"
 	"gotail.org/internal/cleancommit"
 	"gotail.org/internal/formfield"
 	"gotail.org/internal/logs"
@@ -133,6 +134,8 @@ func New(cfg Config) (*App, error) {
 	appCache := cfg.Cache
 	if appCache == nil {
 		appCache = cache.NewMemory()
+	} else {
+		appCache = away.Watch(appCache)
 	}
 	// These defaults are process-wide, as is that of logs.
 	trash.UseDefault(!cfg.DisableTrash)
