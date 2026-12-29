@@ -6,6 +6,8 @@ import { afterPaint } from "../hooks";
 import { ARRIVING, clean, extensionsFor, piece, read, withLinks, write } from "./html";
 
 let uploads = 0;
+// The address that an image has got on the server, by the one that it had on its way, or "" for one that the server has refused.
+const arrived = new Map<string, string>();
 
 export class Text {
   readonly element = document.createElement("div");
@@ -58,7 +60,10 @@ export class Text {
         handleDrop: (view, event, _, isMove) => !isMove && this.take(view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos),
         handlePaste: () => this.take(),
       },
-      onTransaction: () => this.tellSoon(),
+      onTransaction: ({ transaction }) => {
+        if (transaction.docChanged) this.settle();
+        this.tellSoon();
+      },
       onUpdate: () => {
         const next = write(this.editor.state.doc);
         if (next === this.written) return;
@@ -133,7 +138,8 @@ export class Text {
     this.arriving.set(address, { title: file.name, url });
     void this.ctx.uploadImage(file, () => this.has(address)).then((image) => {
       this.arriving.delete(address);
-      this.replace(address, image?.src);
+      arrived.set(address, image?.src ?? "");
+      this.settle();
       URL.revokeObjectURL(url);
       this.tell();
     });
@@ -146,12 +152,14 @@ export class Text {
     return isIn;
   }
 
-  // replace takes the image out if the server has refused it. For Undo it was like that from the beginning.
-  private replace(address: string, src?: string) {
-    if (this.editor.isDestroyed) return;
+  // settle gives an image that has arrived its address, and takes it out if the server has refused it. For Undo it was like that from
+  // the beginning, but it can bring an image back that has arrived in between, and so can Ctrl+V.
+  private settle() {
+    if (arrived.size === 0 || !this.editor || this.editor.isDestroyed) return;
     const { tr, doc } = this.editor.state;
     doc.descendants((node, pos) => {
-      if (node.attrs.src !== address) return;
+      const src = arrived.get(node.attrs.src);
+      if (src === undefined) return;
       const at = tr.mapping.map(pos);
       if (src) tr.setNodeAttribute(at, "src", src);
       else tr.delete(at, at + node.nodeSize);

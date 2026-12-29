@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { editor, expect, parts, PNG, saveDraft, test } from "./site";
+import { editor, expect, parts, PNG, saveDraft, test, WIDE } from "./site";
 
 const button = (page: Page | Locator, name: string) => page.getByRole("button", { name, exact: true });
 const linkDialog = (page: Page) => page.getByRole("dialog", { name: /link$/ });
@@ -167,6 +167,68 @@ test("a link leads to a page and not to its address, and can be changed and remo
   await button(page, "Remove link").click();
   await saveDraft(page);
   expect(await cms.field(path, "body")).toBe(`<p>See ${firstTitle} and more</p>`);
+});
+
+test("the dialog for links takes what a visitor can open, and says so about anything else", async ({ page, cms }) => {
+  const path = await cms.page({ body: "<p>Words</p>" });
+  await page.goto(`.${path}`);
+  await editor(page).getByText("Words").dblclick();
+  await button(page, "Link").first().click();
+  const dialog = page.getByRole("dialog", { name: "Insert link" });
+  await dialog.getByRole("radio", { name: "Address" }).click();
+  const address = dialog.getByLabel("Address", { exact: true }).last();
+  await address.fill("whatsapp://send?text=x");
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByText("“whatsapp:” does not work here. An address can begin with https://, http://, mailto: or tel:.")).toBeVisible();
+  await address.fill("https://");
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByText("This address is not complete.")).toBeVisible();
+  await address.fill("münchen.de/plan der stadt.pdf");
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await saveDraft(page);
+  expect(await cms.field(path, "body")).toBe('<p><a href="https://münchen.de/plan%20der%20stadt.pdf">Words</a></p>');
+});
+
+test("on a phone the first button that somebody presses works, whatever the text ends with", async ({ browser, site, cms, baseURL }) => {
+  const phone = await browser.newContext({ baseURL, storageState: await site.signIn("admin@example.com"), viewport: { width: 390, height: 800 }, hasTouch: true, userAgent: "Mozilla/5.0 (Linux; Android 16; Pixel 9) Chrome/150.0 Mobile Safari/537.36" });
+  const page = await phone.newPage();
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  const path = await cms.page({ body: "<p>First words</p><ul><li>One</li></ul>" });
+  await page.goto(`.${path}`);
+  await expect(editor(page)).toContainText("First words");
+  await button(page, "Heading 2").tap();
+  await expect(editor(page).locator("h2")).toHaveText("First words");
+  expect(errors).toEqual([]);
+  await phone.close();
+});
+
+test("a picture that was moved in one text stays when a file is dropped into another text of the page", async ({ page, cms }) => {
+  const image = (await cms.image("quay.png", WIDE)).split("/").at(-1);
+  const path = await cms.page({ body: `<p>One</p><p><img src="image:${image}"></p><p>Last words</p>`, parts: parts({ type: "rich_text", value: "<p>In a block</p>" }) });
+  await page.goto(`.${path}`);
+  const body = editor(page);
+  const picture = body.locator("img[src^='/media']");
+  await expect(picture).toBeVisible();
+  const [from, to] = [(await picture.boundingBox())!, (await body.getByText("Last words").boundingBox())!];
+  await page.mouse.move(from.x + 10, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 40, to.y + to.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(body.locator("p", { hasText: "Last" }).or(body.locator("p", { hasText: "words" })).locator("img[src^='/media']")).toBeVisible();
+  const block = page.locator("[contenteditable=true]", { hasText: "In a block" });
+  await block.evaluate((el, bytes) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([Uint8Array.from(bytes)], "new.png", { type: "image/png" }));
+    const { x, y, height } = el.getBoundingClientRect();
+    el.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true, clientX: x + 30, clientY: y + height / 2 }));
+  }, [...PNG]);
+  await expect(block.locator("img[src^='/media']")).toBeVisible();
+  await page.waitForTimeout(100); // Tiptap took the picture out of the other text a moment later
+  await expect(picture).toBeVisible();
+  await saveDraft(page);
+  expect(await cms.field(path, "body")).toContain(`<img src="image:${image}">`);
 });
 
 test("an image comes from the library, and gets its own alt text", async ({ page, cms }) => {

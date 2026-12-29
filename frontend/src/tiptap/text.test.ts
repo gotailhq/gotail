@@ -1,10 +1,15 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import type { RichTextContext } from "../extensions";
 import { Text } from "./text";
 
 let text: Text | undefined;
-afterEach(() => text?.editor.destroy()); // its timers must not outlive the page of the tests
+afterEach(() => {
+  text?.editor.destroy(); // its timers must not outlive the page of the tests
+  vi.unstubAllGlobals();
+});
 
-function open(value: string) {
+function open(value: string, more: Partial<RichTextContext> = {}) {
+  text?.editor.destroy();
   const stored = { value };
   text = new Text({
     value,
@@ -18,6 +23,7 @@ function open(value: string) {
     uploadImage: async () => null,
     lookUp: async (address) => ({ title: "", url: address, width: address === "image:90" ? 90 : undefined }),
     extras: {} as never,
+    ...more,
   });
   return { text, stored };
 }
@@ -69,6 +75,79 @@ it("a script replaces what is selected, in the text and in its source", () => {
   expect(text.selection()).toBe("Hello");
   text.insert("Bye,");
   expect(stored.value).toBe("<p>Bye, <em>you</em>ain</p>");
+});
+
+// A browser makes these events of what somebody copies or drags.
+function give(kind: "paste" | "drop", data: Record<string, string>, files: File[] = []) {
+  const event = new Event(kind, { bubbles: true, cancelable: true });
+  const from = { files, getData: (type: string) => data[type] ?? "", types: Object.keys(data) };
+  Object.assign(event, kind === "paste" ? { clipboardData: from } : { dataTransfer: from, clientX: 0, clientY: 0 });
+  text!.editor.view.dom.dispatchEvent(event);
+}
+
+it.each([
+  ["Rooms: 4 * 5 m and 3 * 4 m", "Rooms: 4 * 5 m and 3 * 4 m"],
+  ["Dial *100# or *101# for help", "Dial *100# or *101# for help"],
+  ["The fields _id and _name, __init__ and ~~x~~", "The fields _id and _name, __init__ and ~~x~~"],
+  ["See https://example.com/a_b_c. Or mail ada@example.com", `See <a href="https://example.com/a_b_c">https://example.com/a_b_c</a>. Or mail <a href="mailto:ada@example.com">ada@example.com</a>`],
+])("%j is pasted as it is, and addresses become links", (plain, want) => {
+  const { stored } = open("");
+  give("paste", { "text/plain": plain });
+  expect(stored.value).toBe(`<p>${want}</p>`);
+  const again = open("");
+  give("paste", { "text/html": `<p>${plain}</p>`, "text/plain": plain });
+  expect(again.stored.value).toBe(`<p>${want}</p>`);
+});
+
+it("an address that somebody moves from one text of the admin to another does not become a link by that", () => {
+  const { stored } = open("");
+  give("paste", { "text/html": `<p data-pm-slice="1 1 []">See https://example.com</p>` });
+  expect(stored.value).toBe("<p>See https://example.com</p>");
+});
+
+it.each([
+  ["4 * 5 m and 3 *", "4 * 5 m and 3 *"],
+  ["2 ** 3 ** 2", "2 ** 3 ** 2"],
+  ["the fields _id and _", "the fields _id and _"],
+  ["very *slanted*", "very <em>slanted</em>"],
+  ["very **bold words**", "very <strong>bold words</strong>"],
+  ["__a__", "<strong>a</strong>"],
+  ["_a_", "<em>a</em>"],
+  ["so ~~wrong~~", "so <s>wrong</s>"],
+])("whoever types %j gets %s", (typed, want) => {
+  const { text, stored } = open("");
+  for (const letter of typed) {
+    const { from, to } = text.editor.state.selection;
+    const { view } = text.editor;
+    if (!view.someProp("handleTextInput", (handle) => handle(view, from, to, letter, () => view.state.tr.insertText(letter, from, to)))) view.dispatch(view.state.tr.insertText(letter, from, to));
+  }
+  expect(stored.value).toBe(`<p>${want}</p>`);
+});
+
+it("an image that comes back after its upload has ended has its address, also in another text", async () => {
+  vi.stubGlobal("URL", Object.assign(class extends URL {}, { createObjectURL: () => "blob:quay", revokeObjectURL: () => {} }));
+  let arrive = (_: { src: string; title: string } | null) => {};
+  const uploadImage = () => new Promise<{ src: string; title: string } | null>((done) => (arrive = done));
+  const { text, stored } = open("<p>Text</p>", { uploadImage });
+  give("paste", {}, [new File(["x"], "quay.png", { type: "image/png" })]);
+  const [address] = text.arriving.keys();
+  expect(address).toMatch(/^arriving:/);
+  text.editor.commands.undo();
+  arrive({ src: "image:5", title: "Quay" });
+  await new Promise((done) => setTimeout(done));
+  expect(stored.value).toBe("<p>Text</p>");
+  text.editor.commands.redo();
+  expect(stored.value).toContain(`<img src="image:5">`);
+  const other = open("", { uploadImage });
+  give("paste", { "text/html": `<p data-pm-slice="1 1 []"><img src="${address}"></p>` });
+  expect(other.stored.value).toBe(`<p><img src="image:5"></p>`);
+});
+
+it("the empty line behind a list is there before the first button is pressed, and is no edit", () => {
+  const { text, stored } = open("<p>One</p><ul><li>Two</li></ul>");
+  expect(text.editor.state.doc.lastChild?.type.name).toBe("paragraph");
+  expect(stored.value).toBe("<p>One</p><ul><li>Two</li></ul>");
+  expect(text.editor.can().undo()).toBe(false);
 });
 
 it("what was set from outside can be undone, and is not reported as an edit", () => {
