@@ -28,7 +28,7 @@ func Check(db *gorm.DB, item any, what string) error {
 		if err != nil {
 			return nil, false
 		}
-		return stored, isZero
+		return stored, isZero || stored == "" // a pointer to it is not zero
 	})
 }
 

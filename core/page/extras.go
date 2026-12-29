@@ -24,6 +24,8 @@ type extrasModel struct {
 	proto reflect.Type
 	index [][]int
 	table string // explicit GORM table name
+	// notNull are the pointers whose column allows no null. A draft may be unfinished, so an empty one is stored as "" or 0 there.
+	notNull []*schema.Field
 }
 
 var basePageType = reflect.TypeFor[BasePage]()
@@ -81,20 +83,33 @@ func deriveExtras(proto PageInterface) *extrasModel {
 		m.index = append(m.index, f.Index)
 	}
 	m.proto = reflect.StructOf(fields)
+	if s := m.schema(); s != nil {
+		for _, f := range s.Fields {
+			if f.DBName != "" && f.NotNull && f.FieldType.Kind() == reflect.Pointer {
+				m.notNull = append(m.notNull, f)
+			}
+		}
+	}
 	return m
+}
+
+// schema is nil when GORM cannot read the type. The migration reports that.
+func (m *extrasModel) schema() *schema.Schema {
+	s, err := schema.Parse(reflect.New(m.proto).Interface(), &sync.Map{}, schema.NamingStrategy{})
+	if err != nil {
+		return nil
+	}
+	return s
 }
 
 // sharedColumn returns the field of m that has a column of BasePage, or "".
 func (m *extrasModel) sharedColumn() string {
-	var schemas [2]*schema.Schema
-	for i, t := range []reflect.Type{basePageType, m.proto} {
-		var err error
-		if schemas[i], err = schema.Parse(reflect.New(t).Interface(), &sync.Map{}, schema.NamingStrategy{}); err != nil {
-			return "" // the migration reports it
-		}
+	base, own := (&extrasModel{proto: basePageType}).schema(), m.schema()
+	if base == nil || own == nil {
+		return ""
 	}
-	for _, f := range schemas[1].Fields {
-		if f.DBName != "" && schemas[0].FieldsByDBName[f.DBName] != nil {
+	for _, f := range own.Fields {
+		if f.DBName != "" && base.FieldsByDBName[f.DBName] != nil {
 			return f.Name
 		}
 	}
@@ -144,11 +159,17 @@ func ExtrasTableName(contentType string) string {
 	return m.table
 }
 
-func (m *extrasModel) newRow(p PageInterface) any {
+// newRow is what the database gets for p. A new page has the defaults of the columns where it has nothing itself.
+func (m *extrasModel) newRow(p PageInterface, isNew bool) any {
 	row, v := reflect.New(m.proto), reflect.ValueOf(p).Elem()
 	row.Elem().Field(0).SetUint(uint64(p.GetBasePage().ID))
 	for i, index := range m.index {
 		row.Elem().Field(i + 1).Set(v.FieldByIndex(index))
+	}
+	for _, f := range m.notNull {
+		if field := f.ReflectValueOf(context.Background(), row.Elem()); field.IsNil() && !(isNew && f.HasDefaultValue) {
+			field.Set(reflect.New(f.FieldType.Elem()))
+		}
 	}
 	return row.Interface()
 }
@@ -165,10 +186,10 @@ func checkUnique(ctx context.Context, tx *gorm.DB, p PageInterface) error {
 	if !ok {
 		return nil
 	}
-	return unique.Check(tx.WithContext(ctx).Table(m.table), m.newRow(p), "page")
+	return unique.Check(tx.WithContext(ctx).Table(m.table), m.newRow(p, false), "page")
 }
 
-func saveExtras(ctx context.Context, tx *gorm.DB, p PageInterface) error {
+func saveExtras(ctx context.Context, tx *gorm.DB, p PageInterface, isNew bool) error {
 	m, ok := lookupExtras(p.ContentType())
 	if !ok {
 		return nil
@@ -176,7 +197,7 @@ func saveExtras(ctx context.Context, tx *gorm.DB, p PageInterface) error {
 	if err := checkUnique(ctx, tx, p); err != nil {
 		return err
 	}
-	row := m.newRow(p)
+	row := m.newRow(p, isNew)
 	if err := tx.WithContext(ctx).Table(m.table).Omit(clause.Associations).Save(row).Error; err != nil {
 		return fmt.Errorf("page: saving extras for %s: %w", p.ContentType(), err)
 	}

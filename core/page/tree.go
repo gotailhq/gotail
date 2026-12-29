@@ -76,7 +76,7 @@ func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterfac
 		if err := tx.Create(base).Error; err != nil {
 			return err
 		}
-		if err := saveExtras(ctx, tx, p); err != nil {
+		if err := saveExtras(ctx, tx, p, true); err != nil {
 			return err
 		}
 		if err := countChild(tx, above.Path, 1); err != nil {

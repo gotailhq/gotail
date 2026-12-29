@@ -183,6 +183,7 @@ func TestMain(m *testing.M) {
 	page.RegisterPageType(&posterPage{})
 	page.RegisterPageType(&concertPage{})
 	page.RegisterPageType(&essayPage{})
+	page.RegisterPageType(&strictPage{})
 	snippet.ResetSnippets()
 	snippet.RegisterSnippet(author{})
 	snippet.RegisterSnippet(testDirectSnippet{})

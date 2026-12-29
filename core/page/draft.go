@@ -112,7 +112,7 @@ func extrasFields(db *gorm.DB, p PageInterface) (*extrasModel, any, []*schema.Fi
 	if !ok {
 		return nil, nil, nil, nil
 	}
-	row := m.newRow(p)
+	row := m.newRow(p, false)
 	stmt := &gorm.Statement{DB: db}
 	if err := stmt.Parse(row); err != nil {
 		return nil, nil, nil, fmt.Errorf("page: reading the fields of %s: %w", p.ContentType(), err)

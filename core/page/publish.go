@@ -193,7 +193,7 @@ func (s *Store) writePage(ctx context.Context, tx *gorm.DB, existing *BasePage, 
 	if err := tx.Model(&BasePage{}).Where("id = ?", base.ID).Updates(updates).Error; err != nil {
 		return false, err
 	}
-	if err := saveExtras(ctx, tx, p); err != nil {
+	if err := saveExtras(ctx, tx, p, false); err != nil {
 		return false, err
 	}
 	now, err := contentOf(ctx, tx, p)
