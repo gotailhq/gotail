@@ -17,32 +17,44 @@ New in the admin:
 New for developers:
 
 - An image field or block offers SVGs when you ask for them: `gotail:"formats=svg|png"` or `blocks.RegisterImageChooser("logo", "svg", "png")`.
+- A block that you write as a Go type names its template with `TemplatePath()`, just like a page, and so does a snippet. `RenderPublic` is optional now.
 - When your program starts, it shows at a glance where the site and the admin are. With `Debug`, every request is one line that is easy to read.
 
 Faster:
 
-- On SQLite, lists of pages are several times faster when many people visit your site at once.
+- On SQLite, lists of pages are several times faster when many people visit your site at once, and searching takes about a third less time.
+- Long pages open as fast as short ones in the admin. With 30 blocks that is about twice as fast as before, with 100 blocks four times.
 - The menu of a large site is ready sooner, because GoTail only reads the pages in it.
 - The images of a new page are made right after you publish it, so the first visitor doesn't have to wait for them.
 - New projects save about twice as fast on SQLite. [Here is how to speed up yours](https://gotail.org/reference/configuration/#db).
+- Large photos, documents and long pages need less memory, so GoTail runs better on a small server.
 
 Fixes:
 
-- A page no longer breaks when one of its optional fields is empty.
+- A page no longer breaks when one of its optional fields is empty, and a template can compare such a field: `{{if eq .Tone "calm"}}`.
+- Text that you paste from Word, Excel, Google Docs or a website keeps its lines and lists, and only real addresses become links.
+- Empty lines, several spaces and signs such as * look the same on your site as in the editor.
+- You can type a date the way you write it, such as 3/1/2026 or 3/1/26. One that doesn't exist, such as 31 April, is refused instead of being saved as another day.
 - On an iPhone or iPad, a date is no longer emptied when you touch its field.
-- A date that doesn't exist, such as 31 April, is refused instead of being saved as another day.
-- Numbers are stored the way you typed them, also very long ones and those with a thousands separator.
+- Numbers are stored the way you typed them, also very long ones and those with a thousands separator. A price that you paste keeps its decimals.
+- Ctrl+S and the other shortcuts work with every keyboard layout, such as Ukrainian or Greek.
 - Two people can edit different fields of the same image, setting, account, group or site at once, and both keep their changes.
 - An alt text in the list of images is saved when you leave, and saving a page waits for images that are still being uploaded.
-- When you undo a deletion, everything that used the deleted thing uses it again.
+- When you undo a deletion, everything that used the deleted thing uses it again, also in your own tables. If something can't come back, you can read why.
+- The history keeps what a reviewer has decided, also when their account is deleted.
 - Redirects lead to the page that is there now, also after it has moved several times, and they work for deleted files as well.
 - When the smaller copies of your images are missing, for example after restoring a backup, GoTail makes them again.
 - Long screenshots in a text stay wide enough to read.
 - The sitemap works for sites with more than 50,000 pages.
 - With several servers, a new address of the front page no longer causes a 404 for a few seconds.
+- A rare problem in SQLite could stop all saves until a restart. GoTail comes with a newer version that doesn't have it.
+- When your own code, storage or cache fails, the rest of the site keeps running. Visitors see the page for errors, and the log says where it happened.
+- When a field gets another type in your code, its content stays, or your program tells you at the start what doesn't fit.
 
 What to change in your code:
 
+- A block that you have written as a Go type has to name its template now, and so does a snippet: `func (Countdown) TemplatePath() string { return "templates/blocks/countdown.html" }`. GoTail no longer finds it by the name of the file. For the blocks that come with GoTail, and those you make with a function such as `blocks.RegisterStructBlock`, nothing changes.
+- `RenderPublic` is no longer part of `streamfield.Block`. For the HTML of any block, call `streamfield.Render(ctx, block)`.
 - Your program now stops at the start if a signal takes a model by value, such as `media.Image` instead of `*media.Image`, or if a method such as `GetContext` has the wrong form. Before, GoTail never called them and said nothing. The message tells you what to write.
 - On SQLite, a transaction now waits for its turn right at the beginning. Inside of it, save only through `tx`, because a save through `db` would wait for the transaction itself. Open one that only reads with `&sql.TxOptions{ReadOnly: true}`, so that nobody has to wait for it.
 - `app.Media().Storage().Save` no longer replaces a file on your disk. Delete the old file first.
