@@ -544,7 +544,7 @@ export function PageEditPage() {
           confirmLabel="Send back"
           required
           words={words.current.sendBack}
-          onClose={() => setAsking(null)}
+          onClose={closeDialog}
           action={(comment) => act("send-back", "Sent back", { comment })}
         />
       )}
