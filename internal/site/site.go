@@ -111,8 +111,8 @@ func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) {
 		h.notFound(w, r)
 		return
 	}
-	key := ""
-	if h.Cache != nil && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+	key, isPreview := "", page.IsPreview(ctx) // see visitFirst
+	if h.Cache != nil && (r.Method == http.MethodGet || r.Method == http.MethodHead) && !isPreview {
 		key = h.pageKey(base, site, stamp)
 		if body, who, ok := h.cachedPage(asked, key); ok {
 			writePage(w, http.StatusOK, body, who)
@@ -128,8 +128,11 @@ func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) {
 		h.serverError(w, r, err)
 		return
 	}
-	visit := h.visit(asked, site)
-	streamfield.Bind(visit.In(page.Showing(context.Background(), base.ID)), obj)
+	visit, on := h.visit(asked, site), page.Showing(context.Background(), base.ID)
+	if isPreview {
+		on = page.InPreview(on, nil)
+	}
+	streamfield.Bind(visit.In(on), obj)
 	if !page.HasPublicTemplate(obj) {
 		h.notFound(w, r)
 		return

@@ -63,6 +63,7 @@ func (h *Handler) visitFirst(ctx context.Context, at address) {
 			h.Logger.Error("gotail: site: the first visit to a new page", "path", at.path, "error", v, "stack", string(debug.Stack()))
 		}
 	}()
+	ctx = page.InPreview(ctx, nil) // it is no reader
 	r, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+at.host+at.path, nil)
 	if err != nil {
 		return

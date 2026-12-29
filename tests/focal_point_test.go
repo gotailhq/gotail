@@ -8,11 +8,13 @@ import (
 	"image/png"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"gotail.org"
 	"gotail.org/core/media"
+	"gotail.org/core/page"
 )
 
 func TestTheNextVisitorSeesTheNewCrop(t *testing.T) {
@@ -87,5 +89,42 @@ func TestThePicturesOfANewPageAreMadeBeforeAnybodyComes(t *testing.T) {
 	}
 	if fmt.Sprint(made) != "[fill-10x10 fill-20x20]" {
 		t.Errorf("there are %v", made)
+	}
+}
+
+type counted struct {
+	page.BasePage `gorm:"embedded"`
+}
+
+func (counted) ContentType() string          { return "news.Counted" }
+func (counted) TemplatePath() string         { return "templates/counted.html" }
+func (counted) AllowedParentTypes() []string { return nil }
+func (counted) AllowedChildTypes() []string  { return nil }
+
+var readers, others atomic.Int32
+
+func (c counted) GetContext(request *gotail.Request) (any, error) {
+	if request.IsPreview() {
+		others.Add(1)
+	} else {
+		readers.Add(1)
+	}
+	return c, nil
+}
+
+func TestGoTailItselfIsNoReader(t *testing.T) {
+	readers.Store(0)
+	others.Store(0)
+	p := newProject(t, gotail.Config{}, map[string]string{"counted.html": `{{if .IsPreview}}nobody{{else}}a reader{{end}}`}, &counted{})
+	p.StartJobs()
+	defer p.Close()
+	p.publish(p.home, "story", &counted{})
+	for end := time.Now().Add(20 * time.Second); others.Load() == 0 && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+	}
+	if others.Load() == 0 || readers.Load() != 0 {
+		t.Errorf("before anybody came, the page has %d readers and %d others", readers.Load(), others.Load())
+	}
+	if _, body := p.visit("/story"); body != "a reader" || readers.Load() != 1 {
+		t.Errorf("the first reader gets %q, and is number %d", body, readers.Load())
 	}
 }

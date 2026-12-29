@@ -51,6 +51,8 @@ What counts your readers should not count you, and a draft could say that it is 
 
 In [GetContext](../../guides/request.md), also in that of a block, it is `request.IsPreview()`.
 
+GoTail opens a page once by itself after it was published, to make its pictures before anybody comes. That is no reader either, so `IsPreview` is true then, too.
+
 Nothing is saved, so no [signal](../../reference/signals.md) is sent. The admin sends no form from a preview either. Behind a link, a form that goes back to its own page is refused, and its `Post` does not run. Only a form that names another address in its `action` is sent there, as on your site.
 
 ## With a front end of your own
