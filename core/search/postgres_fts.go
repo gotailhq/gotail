@@ -2,8 +2,10 @@ package search
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -59,6 +61,23 @@ func (b *PostgresFTSBackend) prepare(tx *gorm.DB) error {
 		return err
 	}
 	return tx.Exec("CREATE INDEX ON gotail_content_index USING gin (" + b.column + ")").Error
+}
+
+// Index leaves out the end of a text with more words than PostgreSQL keeps for one row, such as a catalogue of 100,000 numbers.
+func (b *PostgresFTSBackend) Index(ctx context.Context, entries ...Entry) error {
+	err := b.SimpleBackend.Index(ctx, entries...)
+	var refused interface{ SQLState() string }
+	if !errors.As(err, &refused) || refused.SQLState() != "54000" {
+		return err
+	}
+	const fits = 400 << 10 // bytes, whatever the words are: with its place, a short one takes twice as much as in the text
+	entries = slices.Clone(entries)
+	for i, e := range entries {
+		if len(e.Body) > fits {
+			entries[i].Body = strings.ToValidUTF8(e.Body[:fits], "")
+		}
+	}
+	return b.SimpleBackend.Index(ctx, entries...)
 }
 
 // Search finds the objects with every word of query, best first. A title that is what somebody has typed, or begins with it,

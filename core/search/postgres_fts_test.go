@@ -2,6 +2,8 @@ package search_test
 
 import (
 	"context"
+	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -112,6 +114,26 @@ func TestFullTextFindsWhatIsBetweenAngleBrackets(t *testing.T) {
 	for _, word := range []string{"tenth", "ninth", "<tenth>", "a<ninth>"} {
 		if got := fullText(t, b, word, search.SearchOptions{}); len(got) != 1 {
 			t.Errorf("%q finds %+v", word, got)
+		}
+	}
+}
+
+// PostgreSQL refuses a row with more than a megabyte of different words, and the page could not even be found by its title.
+func TestFullTextOfAVeryLongList(t *testing.T) {
+	b, _ := newFullText(t, "simple")
+	var numbers, short strings.Builder
+	for i := range 150_000 {
+		fmt.Fprintf(&numbers, "part-%08d ", i)
+		fmt.Fprintf(&short, "%s ", strconv.FormatInt(int64(i), 36))
+	}
+	err := b.Index(context.Background(), search.Entry{Type: "blog.Post", ID: 10, Title: "Catalogue", Body: numbers.String()},
+		search.Entry{Type: "blog.Post", ID: 11, Title: "Codes", Body: "ж" + short.String() + numbers.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"catalogue", "codes", "part-00000007"} {
+		if got := fullText(t, b, query, search.SearchOptions{}); len(got) == 0 {
+			t.Errorf("%q finds nothing", query)
 		}
 	}
 }
