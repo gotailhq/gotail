@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -529,5 +530,67 @@ func TestAPageWithoutAPictureThatIsGoneIsKept(t *testing.T) {
 		if _, got := p.visit("/ferry"); got != "   <p>A plan</p> [Hull], made 1 times" {
 			t.Errorf("the page is %q", got)
 		}
+	}
+}
+
+// longList is a page that takes a while to make. For somebody it is another one than for everybody else.
+type longList struct {
+	page.BasePage `gorm:"embedded"`
+	IsOwn         bool `json:"is_own"`
+}
+
+var made struct {
+	sync.Mutex
+	now, most, all int
+}
+
+func (longList) ContentType() string          { return "news.LongList" }
+func (longList) TemplatePath() string         { return "templates/list.html" }
+func (longList) AllowedParentTypes() []string { return nil }
+func (longList) AllowedChildTypes() []string  { return nil }
+
+func (l *longList) GetContext(request *gotail.Request) (any, error) {
+	if l.IsOwn {
+		request.HTTP()
+	}
+	made.Lock()
+	made.now, made.all = made.now+1, made.all+1
+	made.most = max(made.most, made.now)
+	made.Unlock()
+	time.Sleep(50 * time.Millisecond)
+	made.Lock()
+	defer made.Unlock()
+	made.now--
+	return l, nil
+}
+
+// Every change of the site ends what is kept, and on a busy one many visitors come at that moment.
+func TestManyVisitorsAtOnceMakeAPageOnce(t *testing.T) {
+	project := newProject(t, gotail.Config{}, map[string]string{"list.html": `{{.Title}}`}, &longList{})
+	project.publish(project.home, "all", &longList{})
+	project.publish(project.home, "own", &longList{IsOwn: true})
+	visitAll := func(path, want string) (all, most int) {
+		t.Helper()
+		made.all, made.most = 0, 0
+		var visitors sync.WaitGroup
+		for range 30 {
+			visitors.Go(func() {
+				if code, body := project.visit(path); code != 200 || body != want {
+					t.Errorf("%s answers %d %s", path, code, body)
+				}
+			})
+		}
+		visitors.Wait()
+		return made.all, made.most
+	}
+	for range 2 {
+		if all, _ := visitAll("/all", "ALL"); all != 1 {
+			t.Errorf("30 visitors at the same moment made a page %d times", all)
+		}
+		project.ReloadSite()
+	}
+	visitAll("/own", "OWN")
+	if all, most := visitAll("/own", "OWN"); all != 30 || most < 10 {
+		t.Errorf("a page of each visitor was made %d times, and %d at once: they wait for each other", all, most)
 	}
 }

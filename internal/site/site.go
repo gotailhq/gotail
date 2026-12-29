@@ -54,6 +54,7 @@ type Handler struct {
 	tags      sync.Map // name of an embedded static file -> its ETag
 	parts     sync.Map // path of a template that a block or snippet asked for
 	partsAt   atomic.Pointer[partsState]
+	turns     turns
 	fresh     chan address // see BeFirst
 	front     struct {     // see frontHasMoved
 		sync.Mutex
@@ -139,6 +140,27 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var own *turn
+	if key != "" {
+		id, name := base.ID*2, key
+		if _, err := asked.Cookie(auth.SessionCookieName); err == nil {
+			id, name = id+1, key+" signed in" // they may get another page
+		}
+		var other *turn
+		if own, other = h.turns.take(id, name); other != nil {
+			select {
+			case <-other.over:
+			case <-time.After(longestTurn):
+			case <-asked.Context().Done():
+				return
+			}
+			if body, who, ok := h.cachedPage(asked, key); ok {
+				writePage(w, http.StatusOK, body, who)
+				return
+			}
+		}
+		defer own.end(false)
+	}
 	obj, err := page.MaterializePage(ctx, h.DB, base)
 	if errors.Is(err, page.ErrUnknownType) {
 		h.notFound(w, r)
@@ -182,12 +204,12 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 			asked.Body = http.MaxBytesReader(w, asked.Body, limit)
 		}
 	}
-	h.writeAnswer(w, asked, key, obj, visit, answer)
+	h.writeAnswer(w, asked, key, own, obj, visit, answer)
 }
 
 // writeAnswer sends what a page answers: its template, or what an http.Handler does instead. It is kept under key,
-// unless that is empty.
-func (h *Handler) writeAnswer(w http.ResponseWriter, r *http.Request, key string, p page.PageInterface, visit Visit, answer func() (any, error)) {
+// unless that is empty, and own is over before anything is sent: this visitor may be slow.
+func (h *Handler) writeAnswer(w http.ResponseWriter, r *http.Request, key string, own *turn, p page.PageInterface, visit Visit, answer func() (any, error)) {
 	before := together.LastFailure(h.DB)
 	path := strings.TrimSpace(p.TemplatePath())
 	var tmpl *pageSet
@@ -203,8 +225,9 @@ func (h *Handler) writeAnswer(w http.ResponseWriter, r *http.Request, key string
 		h.failed(w, r, fmt.Errorf("%s: %w", p.ContentType(), err))
 		return
 	}
-	if own, ok := data.(http.Handler); ok {
-		own.ServeHTTP(w, r)
+	if handler, ok := data.(http.Handler); ok {
+		own.end(false)
+		handler.ServeHTTP(w, r)
 		return
 	}
 	if tmpl == nil {
@@ -224,9 +247,11 @@ func (h *Handler) writeAnswer(w http.ResponseWriter, r *http.Request, key string
 		if failure := together.LastFailure(h.DB); failure != before { // it may lack something
 			h.Logger.Warn("gotail: site: a page is not kept for the next visitors, because a query has failed", "path", r.URL.Path, "error", *failure)
 		} else {
-			_ = h.Cache.Set(context.WithoutCancel(r.Context()), who.key(key), slices.Concat([]byte(path+"\n"+tmpl.stamp+"\n"), body), pageCacheTTL)
+			err := h.Cache.Set(context.WithoutCancel(r.Context()), who.key(key), slices.Concat([]byte(path+"\n"+tmpl.stamp+"\n"), body), pageCacheTTL)
+			own.end(err == nil)
 		}
 	}
+	own.end(false)
 	writePage(w, http.StatusOK, body, who)
 }
 
