@@ -23,7 +23,7 @@ func (p BasePage) Children() ([]PageInterface, error) {
 // Ancestors are the live pages above p, from the one at "/" down.
 func (p BasePage) Ancestors() ([]PageInterface, error) {
 	return p.livePagesAt(func(root, path Path) (above []Path) {
-		for path = parentPathOf(path); root.IsAncestorOf(path); path = parentPathOf(path) {
+		for path = parentPathOf(path); path != "" && root.IsAncestorOf(path); path = parentPathOf(path) { // root may be "", too
 			above = append(above, path)
 		}
 		slices.Reverse(above)
