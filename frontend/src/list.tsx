@@ -118,8 +118,11 @@ export function useSearchList<D extends { total: number }>(path: string, what: s
     placeholderData: keepPreviousData,
     ...(opts.staleTime !== undefined && { staleTime: opts.staleTime }),
   });
-  return { ...search, data, total: data?.total, isFromBefore: isPlaceholderData, error, failure: useFailure(error, `Failed to load ${what}`), refetch };
+  return { ...search, data: withoutNothing(data, isPlaceholderData, search.q), total: data?.total, isFromBefore: isPlaceholderData, error, failure: useFailure(error, `Failed to load ${what}`), refetch };
 }
+
+// withoutNothing leaves out what a search has not found once it is cleared: the whole list is not empty because of that.
+export const withoutNothing = <D extends { total: number }>(data: D | undefined, isFromBefore: boolean, q: string) => (isFromBefore && !q && data?.total === 0 ? undefined : data);
 
 type SearchList = ReturnType<typeof useListSearch> & { total?: number; isFromBefore?: boolean };
 

@@ -12,7 +12,7 @@ import { andList, count, formatDateTime, relativeTime } from "../format";
 import { reasonOf, useDocumentTitle, useFailure } from "../hooks";
 import { useListSearch } from "../list-address";
 import { ChevronRightIcon, ChevronsUpDownIcon, ExternalLinkIcon, EyeIcon, MoveIcon, PagesIcon, PencilIcon, PlusIcon, TrashIcon, UploadIcon } from "../icons";
-import { EditLink, ListPager, ListSearch, ListTable } from "../list";
+import { EditLink, ListPager, ListSearch, ListTable, withoutNothing } from "../list";
 import { invalidateApi, useApiQuery } from "../query";
 import { sayDone, useDue } from "../schedule";
 import { toast } from "../toast";
@@ -56,14 +56,15 @@ function PagesLevel({ section, show }: { section: string; show: string }) {
   const [, setParams] = useSearchParams();
   const search = useListSearch();
   const { q, page } = search;
-  const { data, error, refetch, isPlaceholderData } = useApiQuery<ListData>((q ? pagesPath(q, page) : pagesBrowsePath(Number(section), page)) + (show && `&show=${show}`), {
+  const { data: answer, error, refetch, isPlaceholderData } = useApiQuery<ListData>((q ? pagesPath(q, page) : pagesBrowsePath(Number(section), page)) + (show && `&show=${show}`), {
     placeholderData: keepPreviousData,
   });
+  const data = withoutNothing(answer, isPlaceholderData, q);
   const failure = useFailure(error, "Failed to load pages");
   useDue(data?.rows, refetch);
   const can = useCan();
   const mayEdit = can(PERM.pageEdit);
-  const list = { ...search, total: data?.total, isFromBefore: isPlaceholderData };
+  const list = { ...search, total: answer?.total, isFromBefore: isPlaceholderData };
 
   // A search sends neither, so the last answer for the section is kept.
   const level = useRef<ListData>(undefined);

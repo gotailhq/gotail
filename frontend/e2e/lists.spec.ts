@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, PNG, test } from "./site";
+import { expect, holdAnswers, PNG, test } from "./site";
 
 test("a list goes back when its last page is emptied", async ({ page, cms, request }) => {
   for (let { total } = await cms.send("GET", "/documents"); total < 21; total++) {
@@ -124,6 +124,26 @@ test("a search that finds nothing keeps its box", async ({ page, cms }) => {
   await expect(box).toBeFocused();
   await expect(box).toHaveValue("zzz");
 });
+
+for (const [path, what] of [["snippets/movies", "movies"], ["media", "images"], ["documents", "documents"], ["pages", "pages"]] as const) {
+  test(`${what} are missing only when there are none, and not while a search is being typed again after a reload`, async ({ page, cms, request }) => {
+    await cms.page({ title: "Quay" });
+    await cms.snippet("movies", { Name: "Quay" });
+    await cms.image("quay.png");
+    await expect(await request.post("api/documents/upload", { multipart: { file: { name: "quay.txt", mimeType: "text/plain", buffer: Buffer.from("Quay") } } })).toBeOK();
+    await page.goto(`./${path}?q=zzz`);
+    await expect(page.getByText("“zzz”")).toBeVisible();
+    const go = await holdAnswers(page);
+    const box = page.getByRole("searchbox");
+    await box.fill("");
+    await expect(page).not.toHaveURL(/q=/);
+    await expect(page.getByText(`No ${what} yet`)).toHaveCount(0);
+    await page.keyboard.type("quay");
+    go();
+    await expect(box).toHaveValue("quay");
+    await expect(page.getByRole("link", { name: /quay/i }).first()).toBeVisible();
+  });
+}
 
 test("deleting several pages asks first", async ({ page, cms }) => {
   const paths = [await cms.page({ title: "Doomed one" }), await cms.page({ title: "Doomed two" })];
