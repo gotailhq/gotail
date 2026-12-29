@@ -1,6 +1,6 @@
 // Choosing an image or a document, or uploading one.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, Input, Label, TextField } from "@heroui/react";
 import { ApiError, uploadDocument, uploadMedia } from "../api";
 import { PERM, useCan } from "../auth";
@@ -71,7 +71,7 @@ export function useMediaToChoose(kind: "image" | "document", formats?: string[])
       path: (q, page) => (isDoc ? documentsPath(q, page, formats) : mediaPath(q, page, formats)),
       items: (d: any) => ({ items: (d.documents ?? d.images ?? []).map(toItem), total: d.total }),
     },
-    inlineCreate: canUpload ? { render: (onCreated) => <MediaUploadPanel kind={kind} formats={formats} onCreated={onCreated} /> } : undefined,
+    inlineCreate: canUpload ? { render: (onCreated, onTyped) => <MediaUploadPanel kind={kind} formats={formats} onCreated={onCreated} onTyped={onTyped} /> } : undefined,
     emptyHint: !!formats?.length && <span className="mt-1 block">No {kind}s of the types this block accepts yet.</span>,
   };
 }
@@ -80,10 +80,12 @@ function MediaUploadPanel({
   kind,
   formats = [],
   onCreated,
+  onTyped,
 }: {
   kind: "image" | "document";
   formats?: string[];
   onCreated: (id: number) => void;
+  onTyped: (hasWords: boolean) => void;
 }) {
   const isDoc = kind === "document";
   const [file, setFile] = useState<File | null>(null);
@@ -91,6 +93,9 @@ function MediaUploadPanel({
   const [altText, setAltText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // The title that a file brings along is not typed.
+  const hasWords = !!altText.trim() || (!!title.trim() && title !== titleFromFile("", file, null));
+  useEffect(() => onTyped(hasWords), [hasWords]);
 
   const pickFile = (f: File | null) => {
     if (f && !acceptsFile(f.name, formats)) {

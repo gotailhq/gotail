@@ -148,8 +148,12 @@ it("a file that is something else than its name says is not chosen for a field t
   await openAdmin("/pages/5", superuser);
   const user = userEvent.setup({ applyAccept: false });
   await user.click(await screen.findByRole("button", { name: "Choose image" }));
+  await user.upload((await screen.findByText("choose a file")).querySelector("input")!, new File(["a"], "quay.png"));
+  expect(await screen.findByText("quay.png is not one of the types this field accepts (jpeg, webp).")).toBeInTheDocument();
   await user.upload((await screen.findByText("choose a file")).querySelector("input")!, new File(["a"], "quay.jpg"));
   await user.click(await screen.findByRole("button", { name: "Upload" }));
   expect(await screen.findByText("quay.jpg is really a PNG. It is in the library now, but this field accepts only jpeg, webp.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Select image" })).toBeDisabled();
+  await user.keyboard("{Escape}"); // nobody has typed anything
+  await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).not.toBeInTheDocument());
 });

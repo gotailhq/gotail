@@ -1,6 +1,6 @@
 // The dialog of every chooser: a search box, a paged list and a Select button.
 
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button, ListBox, Modal, Spinner } from "@heroui/react";
 import { ConfirmDialog } from "../confirm";
 import { count } from "../format";
@@ -231,8 +231,8 @@ export function ChooseModal<T>({
   // A button that replaces the list with a form for a new record, which is then the choice. The footer
   // submits that form by formId, so the panel must not have a submit button of its own.
   create?: { label: string; render: (formId: string, onCreated: (id: number) => void) => ReactNode };
-  // A creation area that is always visible above the search box, such as the upload panel.
-  inlineCreate?: { render: (onCreated: (id: number) => void) => ReactNode };
+  // A creation area that is always visible above the search box, such as the upload panel. It tells whether there are words in it.
+  inlineCreate?: { render: (onCreated: (id: number) => void, onTyped: (hasWords: boolean) => void) => ReactNode };
   emptyHint?: ReactNode;
   heading?: string;
   actionLabel?: string;
@@ -251,7 +251,7 @@ export function ChooseModal<T>({
   // What somebody has typed into a form in here is nowhere else. A click beside the dialog does nothing then, and Escape asks.
   const [isTyped, setTyped] = useState(false);
   const [isAsking, setAsking] = useState(false);
-  const typed = { onInput: () => setTyped(true) };
+  const typed = { onInput: (e: FormEvent) => e.currentTarget.contains(e.target as Node) && setTyped(true) }; // and not in a dialog above this one
   const selectButton = useRef<HTMLButtonElement>(null);
   const [searchBox, choices] = [useRef<HTMLDivElement>(null), useRef<HTMLDivElement>(null)];
   // One can type at once. A phone would cover the half of the dialog with its keys. A frame later, because the dialog comes first.
@@ -375,7 +375,7 @@ export function ChooseModal<T>({
                   </Button>
                 </div>
               )}
-              {inlineCreate && <div {...typed}>{inlineCreate.render(handleCreated)}</div>}
+              {inlineCreate && <div>{inlineCreate.render(handleCreated, setTyped)}</div>}
 
               {creating && create ? (
                 <div {...typed} className="rounded-lg border border-border bg-surface-secondary p-3">

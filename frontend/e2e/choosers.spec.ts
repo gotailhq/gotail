@@ -1,5 +1,5 @@
 import { devices } from "@playwright/test";
-import { expect, parts, test, WIDE, type CMS } from "./site";
+import { expect, parts, PNG, test, WIDE, type CMS } from "./site";
 
 const count = async (cms: CMS, table: string, q: string) => (await cms.send("GET", `/snippets/${table}?q=${q}`)).total;
 
@@ -54,11 +54,35 @@ test("a click beside a chooser leaves what was typed in it, and Escape asks firs
   await question.getByRole("button", { name: "Discard" }).click();
   await expect(dialog).toHaveCount(0);
 
-  // With nothing typed both close it at once.
+  // With nothing typed there both close it at once.
   await page.getByRole("button", { name: "Choose snippet" }).click();
   await dialog.getByRole("button", { name: "Add snippet" }).click();
   await expect(name).toHaveValue("");
   await beside();
+  await expect(dialog).toHaveCount(0);
+});
+
+test("the dialog for images asks before it closes only when words were typed", async ({ page, cms }) => {
+  await page.goto(`.${await cms.page()}`);
+  const [dialog, question] = [page.getByRole("dialog", { name: "Choose image" }), page.getByRole("alertdialog", { name: "Discard what you have typed?" })];
+  const open = async (name: string) => {
+    await page.getByRole("button", { name: "Choose image" }).first().click();
+    await dialog.getByLabel("choose a file").setInputFiles({ name, mimeType: "image/png", buffer: PNG });
+  };
+  await open("quay.png");
+  await expect(dialog.getByLabel("Title")).toHaveValue("quay");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  await open("quay.png");
+  const alt = dialog.getByLabel("Alt text");
+  await alt.fill("The quay");
+  await page.keyboard.press("Escape");
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(question).toHaveCount(0);
+  await expect(alt).toHaveValue("The quay");
+  await alt.fill("");
+  await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 });
 
