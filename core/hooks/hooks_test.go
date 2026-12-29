@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"gotail.org/core/hooks"
+	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/snippet"
 )
@@ -256,3 +257,71 @@ func (otherSnippet) SearchFields() []string           { return nil }
 func (otherSnippet) EditFields() []snippet.FieldGroup { return nil }
 func (otherSnippet) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{} }
 func (otherSnippet) Defaults() map[string]any         { return nil }
+
+type credited struct {
+	media.Image `gorm:"embedded"`
+	Credit      string
+}
+
+func (credited) TableName() string { return "photos" }
+
+func TestAHandlerForAnImageGetsThatOfAnOwnModel(t *testing.T) {
+	defer hooks.Reset()
+	var heard []string
+	hear := func(what string) func(context.Context, *media.Image) error {
+		return func(_ context.Context, img *media.Image) error {
+			heard = append(heard, what+" "+img.Title)
+			img.Title += "!"
+			return nil
+		}
+	}
+	hooks.BeforeSave(hear("any image"))
+	hooks.BeforeSave(hear("a photo"), &credited{})
+	photo := &credited{Image: media.Image{Title: "Quay"}}
+	for _, model := range []any{photo, &media.Image{Title: "Ferry"}, &media.Document{Title: "Plan"}} {
+		if err := hooks.Fire(t.Context(), hooks.HookBeforeSave, model); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := strings.Join(heard, ", "); got != "any image Quay, a photo Quay!, any image Ferry" || photo.Title != "Quay!!" {
+		t.Errorf("the handlers heard %s, and the title is %s", got, photo.Title)
+	}
+}
+
+type product struct{ Name string }
+
+func (product) TableName() string { return "products" }
+
+type variant struct{ Of *product }
+
+func (variant) TableName() string      { return "variants" }
+func (v *variant) Base() *product      { return v.Of }
+func (v *variant) GetBasePage() string { return v.Of.Name }
+
+func TestAMethodThatIsCalledBaseCanMeanAnythingElse(t *testing.T) {
+	defer hooks.Reset()
+	hooks.BeforeSave(func(_ context.Context, p *product) error { return errors.New("nobody has saved a product") })
+	for _, model := range []*variant{{Of: &product{"Rope"}}, {}} {
+		if err := hooks.Fire(t.Context(), hooks.HookBeforeSave, model); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// GoTail passes a pointer, so it would never be called.
+func TestAHandlerThatTakesAModelByValueIsRefused(t *testing.T) {
+	defer hooks.Reset()
+	for name, register := range map[string]func(){
+		"*hooks_test.articlePage": func() { hooks.BeforeSave(func(context.Context, articlePage) error { return nil }) },
+		"*page.BasePage":          func() { hooks.AfterPublish(func(context.Context, page.BasePage) error { return nil }) },
+	} {
+		func() {
+			defer func() {
+				if said := fmt.Sprint(recover()); !strings.Contains(said, name) {
+					t.Errorf("it says %s, and not that it has to be a %s", said, name)
+				}
+			}()
+			register()
+		}()
+	}
+}

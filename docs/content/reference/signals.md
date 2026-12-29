@@ -93,6 +93,8 @@ The three about reviews also get the review, with its `Note` and `Comment` and w
 
 It is called for every page, with the fields that all pages have. Name some types after the function, and it is called for those alone.
 
+The same goes for `*media.Image`, `*media.Document` and `*auth.User`, also when your program has [models of its own](../guides/users-and-files/index.md) for them.
+
 ### Anything
 
 `func(ctx context.Context, m any) error`
