@@ -89,6 +89,11 @@ func days(db *gorm.DB, model any, s *schema.Schema) (found []Day, err error) {
 				continue
 			}
 			d.Was, d.HasZones = "time", !postgres
+		case d.Is == "datetime" && aText.MatchString(strings.Replace(c.Type, "character varying", "varchar", 1)):
+			if err := withZones(db, table, column); err != nil {
+				return nil, err
+			}
+			continue
 		default:
 			continue
 		}
@@ -113,6 +118,27 @@ func days(db *gorm.DB, model any, s *schema.Schema) (found []Day, err error) {
 		found = append(found, d)
 	}
 	return found, nil
+}
+
+// withZones gives the zone of the server to the dates in a text column that is to have moments. Databases would take them for UTC.
+func withZones(db *gorm.DB, table, column string) error {
+	var texts []string
+	if err := db.Raw("SELECT DISTINCT " + column + " FROM " + table + " WHERE " + column + " LIKE '____-__-__%'").Scan(&texts).Error; err != nil {
+		return err
+	}
+	for _, text := range texts {
+		for _, layout := range []string{"2006-01-02T15:04:05", "2006-01-02 15:04:05", "2006-01-02T15:04", "2006-01-02 15:04", "2006-01-02"} {
+			t, err := time.ParseInLocation(layout, strings.TrimSpace(text), time.Local)
+			if err != nil {
+				continue
+			}
+			if err := db.Exec("UPDATE "+table+" SET "+column+" = ? WHERE "+column+" = ?", t.Format("2006-01-02 15:04:05.999999999-07:00"), text).Error; err != nil {
+				return err
+			}
+			break
+		}
+	}
+	return nil
 }
 
 // wasTimeOfDay is about a column without a time zone. In the table of a page type nothing else can be the reason, and on SQLite only what

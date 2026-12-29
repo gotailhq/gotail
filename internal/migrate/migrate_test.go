@@ -679,6 +679,45 @@ func TestARefusedChangeLeavesTheOtherFieldsAlone(t *testing.T) {
 	}
 }
 
+func TestADateInATextIsOneOfTheServer(t *testing.T) {
+	type stay struct {
+		ID     uint
+		Starts string
+	}
+	type stayNow struct {
+		ID     uint
+		Starts *time.Time
+	}
+	testutil.SetTimeZone(t, "New York", -5)
+	db := testutil.NewTestDB(t)
+	if err := migrate.Tables(db.Table("stays"), &stay{}); err != nil {
+		t.Fatal(err)
+	}
+	texts := []string{"2027-05-01T08:30:00", "2027-05-01 08:30", "2027-05-01T08:30:00-05:00", "2027-05-01T13:30:00Z"}
+	for _, text := range append(texts, "2027-05-01") {
+		if err := db.Table("stays").Create(&stay{Starts: text}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := migrate.Tables(db.Table("stays"), &stayNow{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var now []stayNow
+	if err := db.Table("stays").Order("id").Find(&now).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i, s := range now[:len(texts)] {
+		if want := time.Date(2027, 5, 1, 8, 30, 0, 0, time.Local); s.Starts == nil || !s.Starts.Equal(want) {
+			t.Errorf("%s became %v", texts[i], s.Starts)
+		}
+	}
+	if day := now[len(texts)].Starts; day == nil || !day.Equal(time.Date(2027, 5, 1, 0, 0, 0, 0, time.Local)) {
+		t.Errorf("the day became %v", day)
+	}
+}
+
 // Nobody has ever written anything into the field.
 func TestAnEmptyTextBecomesAnEmptyList(t *testing.T) {
 	type noticeWithTags struct {
