@@ -18,14 +18,17 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"gotail.org"
 	"gotail.org/core/auth"
 	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/rbac"
+	"gotail.org/core/richtext"
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
 	"gotail.org/core/streamfield/blocks"
@@ -152,6 +155,9 @@ type optional struct {
 	Program       *media.DocumentRef   `json:"program"`
 	Author        *snippet.Ref[author] `json:"author"`
 	Subtitle      *string              `json:"subtitle"`
+	Text          *richtext.RichText   `json:"text"`
+	Ends          *time.Time           `json:"ends"`
+	Price         *float64             `json:"price"`
 }
 
 func (optional) ContentType() string          { return "news.Optional" }
@@ -161,11 +167,20 @@ func (optional) AllowedChildTypes() []string  { return nil }
 
 func TestAnOptionalFieldThatIsEmptyPrintsNothing(t *testing.T) {
 	const one = `{{.Subtitle}}{{.Cover.HTML "width-10"}}{{.Cover.URL}}{{with .Cover}}{{.FocalPoint}}{{end}}{{.Cover.Get.AltText}}` +
-		`{{.Program.HTML}}{{.Program.Get.Title}}{{if .Program}}has a program{{end}}{{.Author.Get.Name}}{{printf "%s" .Author.Get.Name}}{{$p := .}}{{$p.Author.Get.Name}}{{($p).Cover.URL "width-10"}}`
+		`{{.Program.HTML}}{{.Program.Get.Title}}{{if .Program}}has a program{{end}}{{.Author.Get.Name}}{{printf "%s" .Author.Get.Name}}{{$p := .}}{{$p.Author.Get.Name}}{{($p).Cover.URL "width-10"}}` +
+		`{{.Text.HTML}}{{.Ends.Format "15:04"}}{{with .Ends.Year}}{{.}}{{end}}{{printf "%.2f" .Price}}{{.Subtitle | printf "%s"}}{{html .Subtitle}}{{shout .Subtitle}}{{.Subtitle | shout}}{{with len .Subtitle}}{{.}}{{end}}` +
+		`{{template "line" .Subtitle}}{{date .Ends}}{{.Ends | date}}{{money 1 .Price}}{{template "line" (index (both .Subtitle .Ends) 0)}}`
 	snippet.ResetSnippets()
 	snippet.RegisterSnippet(&author{})
 	t.Cleanup(snippet.ResetSnippets)
-	project := newProject(t, gotail.Config{}, map[string]string{"optional.html": one + `{{range .Children}}|` + one + `{{end}}`}, &optional{})
+	project := newProject(t, gotail.Config{TemplateFuncs: template.FuncMap{
+		"shout": strings.ToUpper,
+		"date":  func(t time.Time) string { return t.Format("2 Jan ") },
+		"money": func(decimals int, n float64) string { return strconv.FormatFloat(n, 'f', decimals, 64) + " EUR" },
+		"both":  func(all ...any) []any { return all },
+	}}, map[string]string{
+		"optional.html": one + `{{range .Children}}|` + one + `{{end}}{{define "line"}}{{with .}}-{{.}}{{end}}{{end}}`,
+	}, &optional{})
 	above := project.publish(project.home, "empty", &optional{})
 	if code, body := project.visit("/empty"); code != 200 || body != "" {
 		t.Errorf("without anything a visitor gets %d %q", code, body)
@@ -183,11 +198,34 @@ func TestAnOptionalFieldThatIsEmptyPrintsNothing(t *testing.T) {
 	if err := project.DB().Create(&ada).Error; err != nil {
 		t.Fatal(err)
 	}
-	project.publish(above, "full", &optional{Cover: new(media.ImageRef(picture.ID)), Author: new(snippet.Ref[author](ada.ID)), Subtitle: new("Sea")})
+	project.publish(above, "full", &optional{
+		Cover: new(media.ImageRef(picture.ID)), Author: new(snippet.Ref[author](ada.ID)), Subtitle: new("Sea"),
+		Text: new(richtext.RichText("<p>Fog.</p>")), Ends: new(time.Date(2026, 10, 30, 21, 5, 0, 0, time.Local)), Price: new(2.5),
+	})
 	project.publish(above, "none", &optional{})
-	want := regexp.MustCompile(`^\|Sea<img [^>]*width="10"[^>]*>/media/\S+\.png50% 50%A craneAdaAdaAda/media/\S+width-10\.png\|$`)
+	want := regexp.MustCompile(`^\|Sea<img [^>]*width="10"[^>]*>/media/\S+\.png50% 50%A craneAdaAdaAda/media/\S+width-10\.png<p>Fog\.</p>21:0520262\.50SeaSeaSEASEA3-Sea30 Oct 30 Oct 2\.5 EUR-Sea\|$`)
 	if code, body := project.visit("/empty"); code != 200 || !want.MatchString(body) {
 		t.Errorf("a list with a full and an empty one gives %d %s", code, body)
+	}
+}
+
+// In Go the pointer is nil, so a wrong name could be taken for a field that is empty.
+func TestAWrongNameIsAnErrorAlsoOfAnEmptyField(t *testing.T) {
+	for name, want := range map[string]string{
+		`{{.Cover.Htlm}}`:                       "at <.Cover.Htlm>: can't evaluate field Htlm in type media.ImageRef",
+		`{{.Ends.Fromat "15:04"}}`:              "Fromat",
+		`{{.Author.Get.Nmae}}`:                  "at <.Author.Get.Nmae>: can't evaluate field Nmae in type tests.author",
+		`{{range .Children}}{{end}}{{.Coverr}}`: "can't evaluate field Coverr in type *tests.optional",
+	} {
+		t.Run(name, func(t *testing.T) {
+			project := newProject(t, gotail.Config{}, map[string]string{"optional.html": name}, &optional{})
+			project.publish(project.home, "empty", &optional{})
+			var log bytes.Buffer
+			defer captureDefaultLog(&log)()
+			if code, _ := project.visit("/empty"); code != 500 || !strings.Contains(log.String(), want) || strings.Contains(log.String(), "_gotail") {
+				t.Errorf("a visitor gets %d, and the log says %s", code, &log)
+			}
+		})
 	}
 }
 
@@ -381,14 +419,17 @@ func TestAPageThatIsNotOnlinePrintsNothing(t *testing.T) {
 	defer streamfield.ResetBlocks()
 	blocks.RegisterAll()
 	longreadBlocks = []streamfield.Block{blocks.RegisterPageChooser("page_chooser.card", &section{})}
-	project := newProject(t, gotail.Config{}, map[string]string{
+	project := newProject(t, gotail.Config{TemplateFuncs: template.FuncMap{"shout": strings.ToUpper}}, map[string]string{
 		"longread.html":                 `{{.Body.HTML}}`,
 		"blocks/page_chooser.card.html": `{{.Title}} in {{.Parent.Title}}{{with .Parent.URL}} at {{.}}{{end}}`,
 		"section.html": `{{.Title}} in {{.Parent.Title}} {{.Parent.URL}}{{range .Parent.Children}}, {{.Title}}{{end}}` +
 			`; {{$p := .}}{{$p.Parent.Parent.Title}}; {{if eq .Parent.Title "PORT"}}ships{{end}}; {{.Home.Title}}:{{range .Home.Children}} {{.Title}}{{end}}` +
-			`{{range .Children}}|{{.Title}} in {{.Parent.Title}}{{end}}`,
+			`{{range .Children}}|{{.Title}} in {{.Parent.Title}}{{end}}` +
+			`; {{$above := .Parent}}{{$above.Title}}{{(.Parent).Intro}}{{len .Parent.Children}}{{shout .Parent.Title}}{{printf "%s" .Parent.Intro}}{{.Parent.Title | html}}` +
+			`{{if not .Parent}}{{.Parent.ID}}{{.Parent.CreatedAt.Format "/"}}{{range .Parent.Ancestors}}{{.Title}}{{end}}{{end}}` +
+			`{{define "card"}}{{if .}}<{{end}}{{.Title}}{{.URL}}{{.Intro}}{{if .}}>{{end}}{{end}}{{template "card" .Parent}}`,
 	}, &section{}, &longread{})
-	port := project.publish(project.home, "port", &section{})
+	port := project.publish(project.home, "port", &section{Intro: "Ships"})
 	deep := project.publish(port, "deep", &section{})
 	list := &longread{}
 	if err := json.Unmarshal(fmt.Appendf(nil, `{"items":[{"type":"page_chooser.card","value":%d}]}`, deep.ID), &list.Body); err != nil {
@@ -401,7 +442,7 @@ func TestAPageThatIsNotOnlinePrintsNothing(t *testing.T) {
 			t.Errorf("a visitor gets %d %q, want %q", code, body, want)
 		}
 	}
-	check("DEEP in PORT /port, DEEP, LIST; Home; ships; Home: PORT")
+	check("DEEP in PORT /port, DEEP, LIST; Home; ships; Home: PORT; PORTShips2PORTShipsPORT&lt;PORT/portShips>")
 	if _, body := project.visit("/port/list"); body != "DEEP in PORT at /port" {
 		t.Errorf("in a block a visitor gets %q", body)
 	}
@@ -409,8 +450,8 @@ func TestAPageThatIsNotOnlinePrintsNothing(t *testing.T) {
 		offline *page.BasePage
 		want    string
 	}{
-		{port, "DEEP in  ; ; ; Home:"},
-		{project.home, "DEEP in  ; ; ; :"},
+		{port, "DEEP in  ; ; ; Home:; 0"},
+		{project.home, "DEEP in  ; ; ; :; 0"},
 	} {
 		if err := project.Pages().Unpublish(context.Background(), &section{BasePage: *step.offline}); err != nil {
 			t.Fatal(err)
@@ -558,15 +599,17 @@ func TestABlockThatFailsLeavesThePageWhole(t *testing.T) {
 		blocks.RegisterStructBlock("struct.typo", text),
 		blocks.RegisterStructBlock("struct.all", text, blocks.StructField{Name: "content", Block: stream}),
 	}
-	project := newProject(t, gotail.Config{}, map[string]string{
-		"section.html":                `{{.Title}}`,
-		"longread.html":               `<main>{{.Body.HTML}}</main>`,
-		"blocks/struct.careful.html":  `<p>{{.text}}{{with .link}} {{.URL}}{{end}}</p>`,
-		"blocks/struct.careless.html": `<p>{{.text}} <a href="{{.link.URL}}">more</a></p>`,
-		"blocks/struct.typo.html":     `<p>{{.txet}}</p>`,
-		"blocks/struct.all.html":      `<div>{{.text}} {{.content}}</div>`,
+	project := newProject(t, gotail.Config{TemplateFuncs: template.FuncMap{"shout": strings.ToUpper, "join": strings.Join}}, map[string]string{
+		"section.html":               `{{.Title}}`,
+		"longread.html":              `<main>{{.Body.HTML}}</main>`,
+		"blocks/struct.careful.html": `<p>{{.text}}{{with .link}} {{.URL}}{{end}}</p>`,
+		"blocks/struct.careless.html": `<p>{{.text}} <a href="{{.link.URL}}">more</a>{{.link.Intro}}{{.link.LastPublishedAt.Format "/"}}{{with .link.LastPublishedAt.Year}}!{{end}}</p>` +
+			`{{$to := .link}}{{$to.Title}}{{shout .link.Intro}}{{range .link.Ancestors}}{{.Title}}{{end}}{{range $n, $p := .link.Children}}{{$n}}{{end}}` +
+			`{{template "to" .link}}{{if ne .link.URL ""}}.{{end}}{{define "to"}}<i>{{.Intro}}{{.URL}}</i>{{end}}`,
+		"blocks/struct.typo.html": `<p>{{.txet}}</p>`,
+		"blocks/struct.all.html":  `<div>{{.text}} {{.content}}</div>`,
 	}, &longread{}, &section{})
-	other := &section{}
+	other := &section{Intro: "Far"}
 	project.publish(project.home, "other", other)
 	story := &longread{}
 	if err := json.Unmarshal(fmt.Appendf(nil, `{"items":[
@@ -581,7 +624,7 @@ func TestABlockThatFailsLeavesThePageWhole(t *testing.T) {
 
 	var log bytes.Buffer
 	defer captureDefaultLog(&log)()
-	want := `<main><p>A /other</p><p>B <a href="/other">more</a></p><div>D E<a class="page-link" href="/other">OTHER</a></div></main>`
+	want := `<main><p>A /other</p><p>B <a href="/other">more</a>Far/!</p>OTHERFARHome<i>Far/other</i>.<div>D E<a class="page-link" href="/other">OTHER</a></div></main>`
 	if code, body := project.visit("/long"); code != 200 || body != want {
 		t.Errorf("a visitor gets %d\n%s, want\n%s", code, body, want)
 	}
@@ -591,7 +634,7 @@ func TestABlockThatFailsLeavesThePageWhole(t *testing.T) {
 	if err := project.Pages().Unpublish(context.Background(), other); err != nil {
 		t.Fatal(err)
 	}
-	want = `<main><p>A</p><div>D E</div></main>`
+	want = `<main><p>A</p><p>B <a href="">more</a></p><i></i><div>D E</div></main>`
 	if code, body := project.visit("/long"); code != 200 || body != want {
 		t.Errorf("with a link to a page that went offline a visitor gets %d\n%s, want\n%s", code, body, want)
 	}

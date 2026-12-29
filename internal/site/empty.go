@@ -1,0 +1,382 @@
+package site
+
+import (
+	"fmt"
+	"html/template"
+	"reflect"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"text/template/parse"
+
+	"gotail.org/core/page"
+)
+
+// What is empty is nothing, and so is everything that a template asks of it. An optional field that is empty is nil, and so is a page
+// that is not online. Go's templates print "<nil>" for that, and end with an error when something is asked of it. So every template is
+// changed after it was read:
+//
+//	{{.Subtitle}}                {{.Subtitle | _gotail_shown}}
+//	{{.Intro.HTML}}              {{(_gotail_asked "HTML" .Intro).HTML}}
+//	{{template "card" .Parent}}  {{template "card" .Parent | _gotail_handed}}
+//
+// How functions get along with nothing is in funcs.
+const (
+	shown   = "_gotail_shown"
+	asked   = "_gotail_asked"
+	handed  = "_gotail_handed"
+	literal = "_gotail_literal"
+)
+
+// empties is for the templates of one set. In that of a block, {{.}} is a map, and a name that it does not have is an error.
+type empties struct {
+	project template.FuncMap
+	isBlock bool
+}
+
+// funcs are the functions of the project, and those of Go that would not take nil.
+func (e empties) funcs() template.FuncMap {
+	all := template.FuncMap{
+		"len":     count,
+		"print":   func(args ...any) string { return fmt.Sprint(printable(args)...) },
+		"printf":  func(format string, args ...any) string { return fmt.Sprintf(format, printable(args)...) },
+		"println": func(args ...any) string { return fmt.Sprintln(printable(args)...) },
+		"js":      func(args ...any) string { return template.JSEscaper(printable(args)...) },
+	}
+	for name, fn := range e.project {
+		all[name] = careful(fn)
+	}
+	all[shown], all[asked], all[handed] = orNothing, e.asked, orInvalid
+	all[literal] = func(s string) literalText { return literalText(s) }
+	return all
+}
+
+func (e empties) change(node parse.Node) {
+	branch := func(b *parse.BranchNode) { e.changePipe(b.Pipe); e.change(b.List); e.change(b.ElseList) }
+	switch n := node.(type) {
+	case *parse.ListNode:
+		if n != nil {
+			for _, child := range n.Nodes {
+				e.change(child)
+			}
+		}
+	case *parse.IfNode:
+		branch(&n.BranchNode)
+	case *parse.RangeNode:
+		branch(&n.BranchNode)
+	case *parse.WithNode:
+		branch(&n.BranchNode)
+	case *parse.TemplateNode:
+		e.changePipe(n.Pipe)
+		if n.Pipe != nil {
+			n.Pipe.Cmds = append(n.Pipe.Cmds, call(n.Pos, handed))
+		}
+	case *parse.ActionNode:
+		e.changePipe(n.Pipe)
+		if len(n.Pipe.Decl) == 0 {
+			n.Pipe.Cmds = printed(n.Pipe.Cmds)
+		}
+	}
+}
+
+// printed adds shown to the steps of {{...}}, before html and urlquery, which html/template wants to be the last.
+func printed(cmds []*parse.CommandNode) []*parse.CommandNode {
+	last := len(cmds) - 1
+	if name := function(cmds[last]); name != "html" && name != "urlquery" {
+		return append(cmds, call(cmds[last].Pos, shown))
+	}
+	for i, arg := range cmds[last].Args[1:] {
+		cmds[last].Args[i+1] = pipeOf(call(arg.Position(), shown, arg))
+	}
+	if last > 0 {
+		cmds = slices.Insert(cmds, last, call(cmds[last].Pos, shown))
+	}
+	return cmds
+}
+
+func (e empties) changePipe(pipe *parse.PipeNode) {
+	if pipe == nil {
+		return
+	}
+	for _, cmd := range pipe.Cmds {
+		_, isOwn := e.project[function(cmd)]
+		for i, arg := range cmd.Args {
+			if constant, ok := arg.(*parse.StringNode); ok && isOwn {
+				cmd.Args[i] = pipeOf(call(constant.Pos, literal, constant))
+			} else {
+				cmd.Args[i] = e.changeArg(arg)
+			}
+		}
+	}
+}
+
+// changeArg changes every step of {{.Author.Get.Name}}. The first one is asked of a page or of its context, which are not empty.
+func (e empties) changeArg(arg parse.Node) parse.Node {
+	var on parse.Node // what names[0] is asked of
+	var names []string
+	switch n := arg.(type) {
+	case *parse.PipeNode:
+		e.changePipe(n)
+	case *parse.FieldNode:
+		on, names = &parse.FieldNode{NodeType: n.NodeType, Pos: n.Pos, Ident: n.Ident[:1]}, n.Ident[1:]
+		if e.isBlock {
+			on, names = &parse.DotNode{NodeType: parse.NodeDot, Pos: n.Pos}, n.Ident
+		}
+	case *parse.VariableNode:
+		on, names = &parse.VariableNode{NodeType: n.NodeType, Pos: n.Pos, Ident: n.Ident[:1]}, n.Ident[1:]
+	case *parse.ChainNode:
+		on, names = e.changeArg(n.Node), n.Field
+	}
+	if len(names) == 0 {
+		return arg
+	}
+	for _, name := range names {
+		pos := on.Position()
+		on = &parse.ChainNode{NodeType: parse.NodeChain, Pos: pos, Node: pipeOf(call(pos, asked, text(pos, name), on)), Field: []string{name}}
+	}
+	return on
+}
+
+func function(cmd *parse.CommandNode) string {
+	if name, ok := cmd.Args[0].(*parse.IdentifierNode); ok {
+		return name.Ident
+	}
+	return ""
+}
+
+func call(pos parse.Pos, name string, args ...parse.Node) *parse.CommandNode {
+	return &parse.CommandNode{NodeType: parse.NodeCommand, Pos: pos, Args: append([]parse.Node{parse.NewIdentifier(name).SetPos(pos)}, args...)}
+}
+
+func pipeOf(cmd *parse.CommandNode) *parse.PipeNode {
+	return &parse.PipeNode{NodeType: parse.NodePipe, Pos: cmd.Pos, Cmds: []*parse.CommandNode{cmd}}
+}
+
+func text(pos parse.Pos, s string) parse.Node {
+	return &parse.StringNode{NodeType: parse.NodeString, Pos: pos, Quoted: strconv.Quote(s), Text: s}
+}
+
+// nothing prints nothing, also with printf.
+type nothing struct{}
+
+func (nothing) String() string               { return "" }
+func (nothing) Format(fmt.State, rune)       {}
+func (nothing) MarshalJSON() ([]byte, error) { return []byte("null"), nil }
+
+// orNothing is what is printed of v. printf would print the address of an optional number.
+func orNothing(v any) any {
+	p := reflect.ValueOf(v)
+	if v == nil || p.Kind() == reflect.Pointer && p.IsNil() {
+		return nothing{}
+	}
+	if _, ok := v.(fmt.Stringer); !ok && p.Kind() == reflect.Pointer && isPlain(p.Type().Elem()) {
+		return p.Elem().Interface()
+	}
+	return v
+}
+
+// isPlain is true for texts, numbers and switches.
+func isPlain(t reflect.Type) bool {
+	return t.Kind() == reflect.String || t.Kind() >= reflect.Bool && t.Kind() <= reflect.Float64
+}
+
+func printable(args []any) []any {
+	for i, arg := range args {
+		args[i] = orNothing(arg)
+	}
+	return args
+}
+
+// orInvalid is what a partial gets. Whatever is asked of an invalid value is nothing, and it is false.
+func orInvalid(v reflect.Value) reflect.Value {
+	if (v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface) && v.IsNil() {
+		return reflect.Value{}
+	}
+	return v
+}
+
+// asked is what a template asks for name: v, or an invalid value if v is empty. The name has to be right anyway, as far as anybody
+// can know. The errors are those of Go, which would name what stands before the wrong name.
+func (e empties) asked(name string, v reflect.Value) (reflect.Value, error) {
+	at := v
+	if at.Kind() == reflect.Interface && !at.IsNil() {
+		at = at.Elem()
+	}
+	if !at.IsValid() {
+		return v, nil
+	}
+	t := at.Type()
+	switch t.Kind() {
+	case reflect.Interface: // a page that is not online, or that nobody has chosen
+		if isText(noPage.Type(), name) {
+			return noPage, nil
+		}
+		return reflect.Value{}, nil
+	case reflect.Map:
+		if e.isBlock && t.Key().Kind() == reflect.String && !has(t, name) && !at.MapIndex(reflect.ValueOf(name).Convert(t.Key())).IsValid() {
+			return v, fmt.Errorf("map has no entry for key %q", name)
+		}
+		return v, nil
+	case reflect.Pointer:
+		t = t.Elem()
+	}
+	switch {
+	case !has(t, name) && !has(reflect.PointerTo(t), name):
+		return v, fmt.Errorf("can't evaluate field %s in type %s", name, t)
+	case at.Kind() != reflect.Pointer || !at.IsNil() || !has(t, name): // a method of the pointer may know what to do
+		return v, nil
+	case t.Kind() == reflect.Uint || has(t, "HTML"): // a picture, a document, an entry, a text, blocks: they can be empty themselves
+		return reflect.Zero(t), nil
+	}
+	return reflect.Value{}, nil
+}
+
+// noPage has an empty text for a template that compares one: {{if ne .page.URL ""}}.
+var noPage = reflect.ValueOf(page.OrphanPage{BasePage: page.BasePage{Path: "nowhere"}})
+
+func isText(t reflect.Type, name string) bool {
+	if m, ok := t.MethodByName(name); ok {
+		return m.Type.NumOut() > 0 && m.Type.Out(0) == reflect.TypeFor[string]()
+	}
+	f, ok := t.FieldByName(name)
+	return ok && f.Type == reflect.TypeFor[string]()
+}
+
+// has reports whether t has a field or a method with this name.
+func has(t reflect.Type, name string) bool {
+	if _, ok := t.MethodByName(name); ok {
+		return true
+	}
+	if t.Kind() != reflect.Struct {
+		return false
+	}
+	_, ok := t.FieldByName(name)
+	return ok
+}
+
+// count is len, which would not take nothing.
+func count(v reflect.Value) (int, error) {
+	for v.Kind() == reflect.Interface || v.Kind() == reflect.Pointer {
+		v = v.Elem()
+	}
+	switch v.Kind() {
+	case reflect.Invalid:
+		return 0, nil
+	case reflect.Array, reflect.Chan, reflect.Map, reflect.Slice, reflect.String:
+		return v.Len(), nil
+	}
+	return 0, fmt.Errorf("len of type %s", v.Type())
+}
+
+// literalText stands in the template itself, so it can be of any type that is a text, such as template.HTML.
+type literalText string
+
+// careful is a function of the project for templates in which something may be empty. It gets "" for a text, and nil for what can be nil.
+// There is no such value of a number or a date, so it is not called then, and gives nothing.
+func careful(fn any) any {
+	f := reflect.ValueOf(fn)
+	if f.Kind() != reflect.Func {
+		return fn // Funcs says what is wrong with it
+	}
+	t, fixed := f.Type(), f.Type().NumIn()
+	if t.IsVariadic() {
+		fixed--
+	}
+	return func(args ...reflect.Value) (reflect.Value, error) {
+		if len(args) < fixed || len(args) > fixed && !t.IsVariadic() {
+			return reflect.Value{}, fmt.Errorf("wrong number of args: want %d got %d", fixed, len(args))
+		}
+		for i, arg := range args {
+			var to reflect.Type
+			if i < fixed {
+				to = t.In(i)
+			} else {
+				to = t.In(fixed).Elem()
+			}
+			fitting, err := fit(arg, to)
+			if err != nil || !fitting.IsValid() {
+				return reflect.Value{}, err
+			}
+			args[i] = fitting
+		}
+		out := f.Call(args)
+		if len(out) > 1 && !out[1].IsNil() {
+			return out[0], out[1].Interface().(error)
+		}
+		return out[0], nil
+	}
+}
+
+// fit makes an argument of v, as Go's templates do. It is invalid if v is empty and there is nothing like that in the type.
+func fit(v reflect.Value, to reflect.Type) (reflect.Value, error) {
+	if to == reflect.TypeFor[reflect.Value]() {
+		return reflect.ValueOf(v), nil
+	}
+	if v.IsValid() && v.Type() == reflect.TypeFor[literalText]() {
+		if to.Kind() == reflect.String {
+			return v.Convert(to), nil
+		}
+		v = reflect.ValueOf(v.String())
+	}
+	if v.IsValid() && v.Type().AssignableTo(to) {
+		return v, nil
+	}
+	if v.Kind() == reflect.Interface {
+		v = v.Elem()
+	}
+	if !v.IsValid() || v.Kind() == reflect.Pointer && v.IsNil() {
+		switch to.Kind() {
+		case reflect.String, reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
+			return reflect.Zero(to), nil
+		}
+		return reflect.Value{}, nil
+	}
+	switch {
+	case v.Type().AssignableTo(to):
+		return v, nil
+	case v.Kind() == reflect.Pointer && v.Type().Elem().AssignableTo(to):
+		return v.Elem(), nil
+	case v.CanAddr() && reflect.PointerTo(v.Type()).AssignableTo(to):
+		return v.Addr(), nil
+	case isNumber(v.Type()) && isNumber(to): // 5 in a template is an int here, and may stand for any number
+		if number := v.Convert(to); number.Convert(v.Type()).Equal(v) {
+			return number, nil
+		}
+	}
+	return reflect.Value{}, fmt.Errorf("wrong type for value; expected %s; got %s", to, v.Type())
+}
+
+func isNumber(t reflect.Type) bool { return t.Kind() >= reflect.Int && t.Kind() <= reflect.Float64 }
+
+var ours = []struct {
+	pattern *regexp.Regexp
+	written string
+}{
+	{regexp.MustCompile(`<` + asked + ` "(\w+)" \.>`), "<.$1>"},
+	{regexp.MustCompile(`<` + asked + ` "(\w+)" (.*?)>: `), "<$2.$1>: "},
+	{regexp.MustCompile(`\(` + asked + ` "\w+" \.\)`), ""},
+	{regexp.MustCompile(`\(` + asked + ` "\w+" ((?:[^()]|\([^()]*\))*)\)`), "$1"},
+	{regexp.MustCompile(`\(` + literal + ` ("(?:[^"\\]|\\.)*")\)`), "$1"},
+	{regexp.MustCompile(` \| (` + shown + `|` + handed + `)`), ""},
+	{regexp.MustCompile(`error calling ` + asked + `: `), ""},
+}
+
+// asWritten is an error of a template that names what stands in the file.
+type asWritten struct{ error }
+
+func (e asWritten) Error() string {
+	text := e.error.Error()
+	for strings.Contains(text, "_gotail_") {
+		before := text
+		for _, name := range ours {
+			text = name.pattern.ReplaceAllString(text, name.written)
+		}
+		if text == before {
+			break
+		}
+	}
+	return text
+}
+
+func (e asWritten) Unwrap() error { return e.error }
