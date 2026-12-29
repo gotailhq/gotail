@@ -2,8 +2,10 @@ package admin
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -11,6 +13,7 @@ import (
 	"gotail.org/core/audit"
 	"gotail.org/core/auth"
 	"gotail.org/core/rbac"
+	"gotail.org/internal/httpstatus"
 	"gotail.org/internal/sameorigin"
 )
 
@@ -28,9 +31,27 @@ func (s *Server) guarded(h http.Handler, perms ...rbac.Perm) http.Handler {
 	for _, perm := range slices.Backward(perms) {
 		h = s.requirePerm(perm, h)
 	}
-	inner := s.sameOrigin(s.requireSession(s.audited(h))) // the audit log needs the session
+	inner := s.surviving(s.sameOrigin(s.requireSession(s.audited(s.surviving(h))))) // the audit log needs the session, and the answer to a panic
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		inner.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), routePermsKey{}, perms)))
+	})
+}
+
+// surviving answers when the code of the project panics in next, such as a hook of one of its models. Otherwise the connection would
+// just end, and an editor would be sent to look for a lost network.
+func (s *Server) surviving(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		answer := &httpstatus.Recorder{ResponseWriter: w}
+		defer func() {
+			if v := recover(); v != nil && (v == http.ErrAbortHandler || answer.HasAnswered()) {
+				panic(v)
+			} else if v != nil {
+				r = r.WithContext(context.WithoutCancel(r.Context())) // for the log, also when the browser has left
+				answer.Forget()
+				s.fail(w, r, "answering", fmt.Errorf("panic: %v\n%s", v, debug.Stack()))
+			}
+		}()
+		next.ServeHTTP(answer, r)
 	})
 }
 

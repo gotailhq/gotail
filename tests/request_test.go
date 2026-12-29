@@ -2,23 +2,32 @@ package tests
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"gorm.io/gorm"
+
 	"gotail.org"
+	"gotail.org/core/audit"
 	"gotail.org/core/auth"
+	"gotail.org/core/cache"
 	"gotail.org/core/page"
 	"gotail.org/core/search"
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
 	"gotail.org/core/streamfield/blocks"
+	"gotail.org/internal/testutil"
 )
 
 type front struct {
@@ -475,3 +484,116 @@ func (lateSnippet) TableName() string   { return "late_snippets" }
 func (lateSnippet) DisplayName() string { return "Late" }
 func (lateSetting) TableName() string   { return "late_settings" }
 func (lateSetting) DisplayName() string { return "Late" }
+
+// fragile is a page type with a mistake in what it answers itself.
+type fragile struct {
+	page.BasePage `gorm:"embedded"`
+	Intro         string `json:"intro"`
+}
+
+func (fragile) ContentType() string          { return "news.Fragile" }
+func (fragile) TemplatePath() string         { return "templates/fragile.html" }
+func (fragile) AllowedParentTypes() []string { return nil }
+func (fragile) AllowedChildTypes() []string  { return nil }
+
+func (f *fragile) GetContext(*gotail.Request) (any, error) {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		w.Header().Set("Content-Length", "2000")
+		if f.Intro == "half" {
+			fmt.Fprint(w, "one half")
+			w.(http.Flusher).Flush()
+		}
+		if f.Intro != "" {
+			panic("and no more")
+		}
+	}), nil
+}
+
+// ship is a snippet with a mistake in a hook of GORM.
+type ship struct {
+	ID   uint
+	Name string `json:"name"`
+}
+
+func (ship) TableName() string   { return "ships" }
+func (ship) DisplayName() string { return "Ships" }
+
+func (s *ship) AfterFind(*gorm.DB) error {
+	if s.Name == "broken" {
+		panic("no such ship")
+	}
+	return nil
+}
+
+type panickyCache struct {
+	cache.Cache
+	isBroken *atomic.Bool
+}
+
+func (c panickyCache) Get(ctx context.Context, key string) ([]byte, bool, error) {
+	if c.isBroken.Load() {
+		panic("no such cache")
+	}
+	return c.Cache.Get(ctx, key)
+}
+
+func TestAPanicInTheProjectIsAnAnswer(t *testing.T) {
+	snippet.ResetSnippets()
+	defer snippet.ResetSnippets()
+	snippet.RegisterSnippet(&ship{})
+	var log bytes.Buffer
+	defer captureDefaultLog(&log)()
+	kept := panickyCache{cache.NewMemory(), new(atomic.Bool)}
+	project := newProject(t, gotail.Config{Cache: kept}, map[string]string{"fragile.html": ``, "500.html": `Sorry`}, &fragile{})
+	for _, intro := range []string{"", "early", "half"} {
+		project.publish(project.home, cmp.Or(intro, "fine"), &fragile{Intro: intro})
+	}
+	for path, want := range map[string][2]string{"/fine": {"no such cache", "Internal Server Error\n"}, "/early": {"and no more", "Sorry"}} {
+		log.Reset()
+		kept.isBroken.Store(path == "/fine")
+		if code, body := project.visit(path); code != 500 || body != want[1] || !strings.Contains(log.String(), want[0]) {
+			t.Errorf("%s answers %d %q, and the log says %.300s", path, code, body, &log)
+		}
+	}
+	kept.isBroken.Store(false)
+	w := httptest.NewRecorder()
+	project.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/early", nil))
+	if w.Header().Get("Cache-Control") != "" || w.Header().Get("Content-Length") != "5" {
+		t.Errorf("the page for errors comes with the headers of what was to be answered: %v", w.Header())
+	}
+	server := httptest.NewUnstartedServer(project.Handler())
+	server.Config.ErrorLog = slog.NewLogLogger(slog.DiscardHandler, slog.LevelError)
+	server.Start()
+	defer server.Close()
+	res, err := http.Get(server.URL + "/half")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if body, err := io.ReadAll(res.Body); err == nil {
+		t.Errorf("half of an answer looks complete: %q", body)
+	}
+
+	if _, err := project.CreateSuperuser("admin@test.dev", "pw-admin", "Ada", "Marsh"); err != nil {
+		t.Fatal(err)
+	}
+	token, err := auth.NewStore(project.DB(), testutil.SecretKey, 0).Create(1, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := &testEnv{app: project.App, cookie: token}
+	if err := project.DB().Create(&ship{Name: "broken"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range []string{"GET", "PUT"} {
+		log.Reset()
+		if w, out := env.do(t, method, "/admin/api/snippets/ships/1", `{"name":"A"}`); w.Code != 500 || out["error"] != "Something went wrong on the server. Its log has the details." || !strings.Contains(log.String(), "no such ship") {
+			t.Errorf("%s answers %d %v, and the log says %.300s", method, w.Code, out, &log)
+		}
+	}
+	var failed audit.Entry
+	if err := project.DB().Where("action = ?", "snippet.update").Take(&failed).Error; err != nil || failed.Status != 500 {
+		t.Errorf("the audit log has %+v, %v", failed, err)
+	}
+}

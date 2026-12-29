@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,6 +27,7 @@ import (
 	"gotail.org/core/page"
 	"gotail.org/core/redirect"
 	"gotail.org/core/streamfield"
+	"gotail.org/internal/httpstatus"
 	"gotail.org/internal/sameorigin"
 	"gotail.org/internal/together"
 )
@@ -78,6 +80,24 @@ func (h *Handler) Register(mux *http.ServeMux) {
 // ServePage answers with the live page at the URL, or else with a redirect. It can be the
 // fallback route of your own router.
 func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) {
+	answer := &httpstatus.Recorder{ResponseWriter: w}
+	defer func() { // the code of the project may panic anywhere, such as a hook of a model
+		if v := recover(); v != nil && (v == http.ErrAbortHandler || answer.HasAnswered()) {
+			panic(v)
+		} else if v != nil {
+			defer func() {
+				if recover() != nil { // the page for errors needs the same thing
+					http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+				}
+			}()
+			answer.Forget()
+			h.serverError(w, r.WithContext(context.WithoutCancel(r.Context())), fmt.Errorf("panic: %v\n%s", v, debug.Stack())) // also when the visitor has left
+		}
+	}()
+	h.servePage(answer, r)
+}
+
+func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 	if len(r.URL.Path) > page.MaxURLPathLength {
 		h.notFound(w, r)
 		return
@@ -97,7 +117,7 @@ func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) {
 	}
 	base, err := h.Pages.GetPageByPath(ctx, site.RootPath.PathForURL(r.URL.Path))
 	if errors.Is(err, page.ErrNotFound) && h.frontHasMoved(r, site) {
-		h.ServePage(w, asked)
+		h.servePage(w, asked)
 		return
 	}
 	if err != nil && !errors.Is(err, page.ErrNotFound) {

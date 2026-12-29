@@ -24,9 +24,9 @@ func (s *Server) registerRoutes() {
 	})
 
 	// These two need no session.
-	s.Mux.Handle("POST /admin/api/login", s.sameOrigin(http.HandlerFunc(s.apiLogin)))
+	s.Mux.Handle("POST /admin/api/login", s.surviving(s.sameOrigin(http.HandlerFunc(s.apiLogin))))
 	s.Mux.HandleFunc("GET /admin/api/setup", s.apiSetupOpen)
-	s.Mux.Handle("POST /admin/api/setup", s.sameOrigin(http.HandlerFunc(s.apiSetup))) // first-admin creation; token-gated, one-shot
+	s.Mux.Handle("POST /admin/api/setup", s.surviving(s.sameOrigin(http.HandlerFunc(s.apiSetup)))) // first-admin creation; token-gated, one-shot
 
 	s.apiOpen("GET", "/admin/api/me", s.apiMe)
 	s.apiOpen("POST", "/admin/api/logout", s.apiLogout)

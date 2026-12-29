@@ -7,7 +7,10 @@ import (
 	"strings"
 	"testing"
 
+	"bytes"
+	"gorm.io/gorm"
 	"gotail.org/core/auth"
+	"log/slog"
 )
 
 func TestAnActionIsFinishedWhenTheBrowserLeaves(t *testing.T) {
@@ -39,5 +42,28 @@ func TestAnActionIsFinishedWhenTheBrowserLeaves(t *testing.T) {
 	send("GET", "/admin/api/users", env.editor, "")
 	if rows, _ := auditRows(t, env, env.admin, "action=access.denied"); len(rows) != 1 {
 		t.Errorf("%d audit entries for the refusal", len(rows))
+	}
+}
+
+// An editor presses Save and closes the tab, and a hook of the model panics.
+func TestAPanicIsLoggedWhenTheBrowserHasLeft(t *testing.T) {
+	env := newEnv(t)
+	var log bytes.Buffer
+	env.server.Logger = slog.New(slog.NewTextHandler(&log, nil))
+	ctx, leave := context.WithCancel(context.Background())
+	if err := env.db.Callback().Create().Before("gorm:create").Register("test:panic", func(tx *gorm.DB) {
+		if tx.Statement.Table == "test_authors" {
+			leave()
+			panic("a nil map in the project")
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("POST", "/admin/api/snippets/test_authors", strings.NewReader(`{"name":"Ada"}`)).WithContext(ctx)
+	r.Header.Set("Content-Type", "application/json")
+	r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: env.admin})
+	env.server.Handler().ServeHTTP(httptest.NewRecorder(), r)
+	if !strings.Contains(log.String(), "a nil map in the project") {
+		t.Errorf("the log says %q", log.String())
 	}
 }
