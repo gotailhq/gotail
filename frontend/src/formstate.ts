@@ -101,6 +101,7 @@ export class FormState {
   get saved() { return this.store.state.saved; }
   get dirty() { return this.store.isDirty; }
   get waitsFor() { return this.store.stop ? this.store.wanted : 0; }
+  get arriving() { return this.store.wanted; } // images on their way into a text
 
   watch = (name: string, listener: Listener) => this.store.watch(name, listener);
   observe = (listener: Listener) => this.store.observe(listener);

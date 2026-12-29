@@ -133,6 +133,52 @@ test("Cancel in a dialog also ends its wait for an image, and the edits can be s
   expect(await cms.field(path, "body")).toMatch(/^<p>Text<img src="image:\d+"><\/p>$/);
 });
 
+test("Cancel also ends the wait of a reviewer who sends a page back", async ({ page, cms, playwright, site, baseURL }) => {
+  await cms.send("POST", "/users", { email: "yann@example.com", password: "secret123", role: "editor", is_active: "1" });
+  const path = await cms.page();
+  const yann = await playwright.request.newContext({ baseURL, storageState: await site.signIn("yann@example.com") });
+  expect((await yann.post(`api${path}/submit`, { data: { note: "Please look" } })).ok()).toBe(true);
+  await page.goto(`.${path}`);
+  const release = await holdAnswers(page, "**/admin/api/media/upload");
+  await give(page, "drop", [{ name: "one.png" }]);
+  await page.getByRole("button", { name: /^Send back/ }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Send it back?" });
+  await dialog.getByRole("textbox").fill("Not this one");
+  await dialog.getByRole("button", { name: "Send back" }).click();
+  await expect(waiting(page)).toBeAttached();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(waiting(page)).toHaveCount(0);
+  release();
+  await expect(images(page)).toHaveAttribute("src", /^\/media\//);
+  await saveDraft(page);
+  expect((await cms.send("GET", path)).review.status).toBe("waiting");
+});
+
+test("whoever keeps their edits beside those of somebody else also keeps an image that is on its way", async ({ page, cms }) => {
+  const path = await cms.page({ body: "<p>Text</p>" });
+  await page.clock.install();
+  await page.goto(`.${path}`);
+  await expect(editor(page)).toContainText("Text");
+  const release = await holdAnswers(page, "**/admin/api/media/upload");
+  await give(page, "drop", [{ name: "one.png" }]);
+  await expect(images(page)).toHaveCount(1);
+  const { fields } = await cms.send("GET", path);
+  await cms.send("PUT", path, { ...Object.fromEntries(fields.map((f: { name: string; value?: string }) => [f.name, f.value ?? ""])), headline: "From somebody else" });
+  await page.mouse.move(210, 200);
+  await page.clock.fastForward(21_000);
+  await page.getByRole("button", { name: "See what changed" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Waiting for 1 image to arrive…")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Keep my edits" })).toBeDisabled();
+  release();
+  await expect(dialog.getByText("None of this touches your edits.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Keep my edits" }).click();
+  await expect(images(page)).toHaveCount(1);
+  await saveDraft(page);
+  expect(await cms.field(path, "body")).toMatch(/^<p>Text<img src="image:\d+"><\/p>$/);
+  expect(await cms.field(path, "headline")).toBe("From somebody else");
+});
+
 test("an image that somebody takes out of the text again is not waited for", async ({ page, cms }) => {
   const path = await cms.page();
   await page.goto(`.${path}`);
