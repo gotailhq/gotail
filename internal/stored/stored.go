@@ -108,6 +108,22 @@ func (v Value) Equal(o Value) bool {
 	return reflect.DeepEqual(v, o)
 }
 
+// WithTime returns v with another moment in it. The trash bin has the text that a database had for one.
+func (v Value) WithTime(change func(time.Time) time.Time) Value {
+	if v.Time != nil {
+		return Value{Time: new(change(*v.Time))}
+	}
+	for _, layout := range []string{"2006-01-02 15:04:05.999999999-07:00", "2006-01-02 15:04:05.999999999-07", time.DateOnly} {
+		if v.Text == nil {
+			break
+		}
+		if t, err := time.Parse(layout, *v.Text); err == nil {
+			return Value{Text: new(change(t).Format("2006-01-02 15:04:05.999999999-07:00"))}
+		}
+	}
+	return v
+}
+
 // OfJSON is Of for a column with JSON.
 func OfJSON(v any) (Value, error) {
 	value, err := Of(v)

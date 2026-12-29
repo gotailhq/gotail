@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"gotail.org/core/page"
 	"gotail.org/core/rbac"
@@ -118,6 +119,36 @@ func TestBulkPublishReportsEachPage(t *testing.T) {
 		if live, _ := page["live"].(bool); !live {
 			t.Errorf("page %d is not live after the bulk publish", id)
 		}
+	}
+}
+
+// Visitors may see when a page was published last, and signals may tell the world.
+func TestBulkPublishLeavesAloneWhatIsOnlineAlready(t *testing.T) {
+	env := newEnv(t)
+	home := homePageID(t, env)
+	online, draft := createPage(t, env, home, "Online", "online"), createPage(t, env, home, "Draft", "draft")
+	published := func() (at time.Time) {
+		t.Helper()
+		if err := env.db.Table("gotail_pages").Where("id = ?", online).Select("last_published_at").Scan(&at).Error; err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	if _, results, _ := bulk(t, env, env.admin, "publish", []uint{online}, nil); !results[0].OK {
+		t.Fatal(results)
+	}
+	before := published()
+	if _, results, _ := bulk(t, env, env.admin, "publish", []uint{online, draft}, nil); len(results) != 2 || !results[0].OK || !results[1].OK {
+		t.Errorf("the answer is %+v", results)
+	}
+	if now := published(); !now.Equal(before) {
+		t.Errorf("a page that was online already was published at %v, and now at %v", before, now)
+	}
+	if w, out := doJSON(t, env, "PUT", fmt.Sprintf("/admin/api/pages/%d", online), env.admin, map[string]string{"title": "Changed"}); w.Code != http.StatusOK {
+		t.Fatalf("saving a draft: %d %v", w.Code, out)
+	}
+	if bulk(t, env, env.admin, "publish", []uint{online}, nil); published().Equal(before) {
+		t.Error("its draft was not published")
 	}
 }
 

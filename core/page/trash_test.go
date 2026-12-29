@@ -119,6 +119,9 @@ func TestARestoredSectionIsWhatItWas(t *testing.T) {
 		if err != nil || now.LastPublishedAt.Equal(*now.FirstPublishedAt) {
 			t.Errorf("%s looks as if it went online for the first time (%v)", p.Title, err)
 		}
+		if moved := now.LastPublishedAt.Sub(*p.LastPublishedAt).Abs(); moved > 2*time.Microsecond {
+			t.Errorf("%s was published last at %v, and that has moved by %v", p.Title, p.LastPublishedAt, moved)
+		}
 		if err := db.Model(now).UpdateColumn("last_published_at", p.LastPublishedAt).Error; err != nil {
 			t.Fatal(err)
 		}

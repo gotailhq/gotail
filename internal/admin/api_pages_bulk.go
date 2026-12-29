@@ -112,6 +112,10 @@ func (s *Server) apiPagesBulk(w http.ResponseWriter, r *http.Request) {
 			result.Title, err = p.Title, nil // deleted with a page above it
 		} else if err == nil {
 			result.Title = base.Title
+			if in.Action == "publish" && base.Live && !base.HasUnpublishedChanges {
+				results = append(results, bulkPageResult{ID: id, Title: base.Title, OK: true, Message: "published already"})
+				continue // it would get another date
+			}
 			if err = s.mayTouchLive(r, in.Action, base); err == nil {
 				err = action.do(s, r, obj, dest)
 			}

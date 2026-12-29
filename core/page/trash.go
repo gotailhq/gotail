@@ -15,6 +15,7 @@ import (
 	"gotail.org/core/hooks"
 	"gotail.org/internal/refusal"
 	"gotail.org/internal/sectionctx"
+	"gotail.org/internal/stored"
 	"gotail.org/internal/trash"
 )
 
@@ -107,6 +108,15 @@ func (s *Store) RestorePage(ctx context.Context, trashed uint, under *BasePage, 
 		if err != nil {
 			return err
 		}
+		if goesLive {
+			// A page that goes online for the first time has the same date twice, which tells a signal so. The last one is what visitors
+			// may see, so it stays as it is but for the smallest step that a database knows.
+			e.Data[0].Change(func(row map[string]stored.Value) {
+				if last := row["last_published_at"]; last.Equal(row["first_published_at"]) {
+					row["last_published_at"] = last.WithTime(func(t time.Time) time.Time { return t.Add(time.Microsecond) })
+				}
+			})
+		}
 		pages := e.Data[0]
 		was := pages.Text(0, "path")
 		path, err := freePath(tx, above.Path, Path(was).Slug(), e.ObjectID)
@@ -144,12 +154,7 @@ func (s *Store) RestorePage(ctx context.Context, trashed uint, under *BasePage, 
 			return err
 		}
 		restored := func() *gorm.DB { return subtreeWhere(tx.Model(&BasePage{}), path, true) }
-		if goesLive {
-			// Or a page that was published once would look as if it went online for the first time.
-			if err := restored().Where("live = ?", true).UpdateColumn("last_published_at", time.Now()).Error; err != nil {
-				return err
-			}
-		} else {
+		if !goesLive {
 			if err := restored().Where("live = ?", true).Pluck("id", &back.Drafts).Error; err != nil {
 				return err
 			}
