@@ -18,6 +18,7 @@ import (
 
 	"gotail.org/core/richtext"
 	"gotail.org/core/streamfield"
+	"gotail.org/internal/cleancommit"
 	"gotail.org/internal/formfield"
 	"gotail.org/internal/refusal"
 	"gotail.org/internal/unique"
@@ -380,9 +381,9 @@ func saveForm(db *gorm.DB, item any, what string, isNew bool) error {
 	}
 	return keepZeros(db, item, func() error {
 		if isNew { // it may have its id already, and Save would look for a row with that
-			return db.Create(item).Error
+			return cleancommit.ErrorOf(db.Create(item))
 		}
-		return db.Save(item).Error
+		return cleancommit.ErrorOf(db.Save(item))
 	})
 }
 

@@ -16,9 +16,12 @@ package cleancommit
 import (
 	"context"
 	"database/sql"
+	"strings"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+
+	"gotail.org/core/hooks"
 )
 
 // Use changes db itself, because the transactions of the project need this as well.
@@ -94,6 +97,17 @@ func (t *transaction) Rollback() error {
 	return t.Tx.Rollback()
 }
 
+// ErrorOf returns the error of a save or a deletion that is over. When a method of the model has refused it, such as BeforeSave, that is a
+// hooks.Refusal: an editor gets to read what it says.
+func ErrorOf(done *gorm.DB) error {
+	if _, byMethod := done.InstanceGet(refused); byMethod && done.Error != nil {
+		return &hooks.Refusal{Err: done.Error}
+	}
+	return done.Error
+}
+
+const refused = "gotail:refused"
+
 type guard struct{}
 
 func (guard) Name() string { return "gotail:guard" }
@@ -118,8 +132,9 @@ func (guard) Initialize(db *gorm.DB) error {
 			if step == nil {
 				continue
 			}
+			isMethod := strings.HasPrefix(name, "before_") || strings.HasPrefix(name, "after_")
 			if err := of.replace("gorm:"+name, func(save *gorm.DB) {
-				isOver := false
+				isOver, before := false, save.Error
 				defer func() {
 					if isOver {
 						return
@@ -130,6 +145,9 @@ func (guard) Initialize(db *gorm.DB) error {
 				}()
 				step(save)
 				isOver = true
+				if isMethod && before == nil && save.Error != nil {
+					save.InstanceSet(refused, true)
+				}
 			}); err != nil {
 				return err
 			}

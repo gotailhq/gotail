@@ -6,6 +6,8 @@ import (
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
+	"gotail.org/internal/cleancommit"
 )
 
 // First is GORM's First, except that a missing row is not logged as an error.
@@ -28,5 +30,5 @@ func Save(db *gorm.DB, item any) error {
 	if saved.Error == nil && saved.RowsAffected == 0 {
 		return gorm.ErrRecordNotFound
 	}
-	return saved.Error
+	return cleancommit.ErrorOf(saved)
 }

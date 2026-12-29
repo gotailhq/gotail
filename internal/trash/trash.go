@@ -13,6 +13,7 @@ import (
 
 	"gotail.org/core/auth"
 	"gotail.org/core/versioning"
+	"gotail.org/internal/cleancommit"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/rowlock"
 )
@@ -178,7 +179,7 @@ func Discard(ctx context.Context, db *gorm.DB, model any, e *Entry, hasTrash boo
 		if hasTrash {
 			gone = gone.Unscoped() // a model may have a DeletedAt of its own
 		}
-		return gone.Delete(model).Error
+		return cleancommit.ErrorOf(gone.Delete(model))
 	})
 }
 

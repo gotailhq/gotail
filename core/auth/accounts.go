@@ -11,6 +11,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"gotail.org/internal/cleancommit"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/unique"
 )
@@ -74,7 +75,7 @@ func (s *UserStore) Create(ctx context.Context, u UserModel) error {
 	if err := unique.Check(s.db.WithContext(ctx), u, "account"); err != nil {
 		return err
 	}
-	if err := s.db.WithContext(ctx).Create(u).Error; err != nil {
+	if err := cleancommit.ErrorOf(s.db.WithContext(ctx).Create(u)); err != nil {
 		return fmt.Errorf("auth: creating account: %w", err)
 	}
 	return nil
