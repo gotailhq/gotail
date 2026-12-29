@@ -37,6 +37,7 @@ jobs:
         run: npm ci && npm run build
         working-directory: frontend
       - run: go vet ./...
+      - run: GOARCH=arm go vet ./... # 32 bits, as in an older Raspberry Pi
       - name: Test with SQLite
         run: go test ./...
       - name: Test with PostgreSQL
