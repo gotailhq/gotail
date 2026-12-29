@@ -3,6 +3,7 @@ package page_test
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -168,6 +169,33 @@ func TestSiteCRUD(t *testing.T) {
 	}
 	if _, err := s.GetSite(ctx, got.ID); !errors.Is(err, page.ErrNotFound) {
 		t.Errorf("after delete error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestASiteIsNotDeletedInTheMomentWhenItBecomesTheDefaultOne(t *testing.T) {
+	s, root := newSiteStore(t)
+	ctx := context.Background()
+	second := page.Site{Hostname: "b.example", RootPageID: root.ID}
+	if err := errors.Join(s.CreateSite(ctx, &page.Site{Hostname: "a.example", RootPageID: root.ID}), s.CreateSite(ctx, &second)); err != nil {
+		t.Fatal(err)
+	}
+	second.IsDefaultSite = true
+	var isRead atomic.Bool
+	chosen := make(chan error, 1)
+	if err := s.DB().Callback().Query().After("gorm:query").Register("test:meanwhile", func(db *gorm.DB) {
+		if db.Statement.Table == "gotail_sites" && isRead.CompareAndSwap(false, true) {
+			go func() { chosen <- s.UpdateSite(ctx, second) }()
+			time.Sleep(50 * time.Millisecond) // it is stored now, or waits
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	deleted := s.DeleteSite(ctx, second.ID)
+	if chosen := <-chosen; (deleted == nil) == (chosen == nil) {
+		t.Errorf("deleting it says %v, and choosing it %v", deleted, chosen)
+	}
+	if _, err := s.FindDefaultSite(ctx); err != nil {
+		t.Errorf("the default site: %v", err)
 	}
 }
 
