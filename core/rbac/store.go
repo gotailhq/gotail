@@ -18,6 +18,7 @@ import (
 	"gotail.org/internal/logs"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/refusal"
+	"gotail.org/internal/rowlock"
 )
 
 // Store reads and writes groups. A write also updates the enforcer, so that it takes
@@ -299,22 +300,21 @@ func (s *Store) UpdateRole(name string, role Role, perms []Perm) error {
 
 // DeleteRole removes a group. A group that accounts still hold cannot be deleted.
 func (s *Store) DeleteRole(name string) error {
-	role, err := s.Role(name)
-	if err != nil {
-		return err
-	}
-	n, err := s.CountUsers(role.Name)
-	if err != nil {
-		return err
-	}
-	if n > 0 {
-		return refusal.New("%d account(s) still use this group. Move them to another group first.", n)
-	}
-	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("role_name = ?", role.Name).Delete(&RolePermission{}).Error; err != nil {
+	// The group comes first, as in UpdateRole. An account that gets it at the same moment locks it as well.
+	group := func(tx *gorm.DB) *gorm.DB { return tx.Model(&Role{}).Where("name = ?", name) }
+	if err := rowlock.Transaction(s.db, group, "name", func(tx *gorm.DB) error {
+		n, err := (&Store{db: tx}).CountUsers(name)
+		if err != nil {
 			return err
 		}
-		return tx.Where("name = ?", role.Name).Delete(&Role{}).Error
+		if n > 0 {
+			return refusal.New("%d account(s) still use this group. Move them to another group first.", n)
+		}
+		gone := tx.Where("name = ?", name).Delete(&Role{})
+		if gone.Error == nil && gone.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return errors.Join(gone.Error, tx.Where("role_name = ?", name).Delete(&RolePermission{}).Error)
 	}); err != nil {
 		return err
 	}

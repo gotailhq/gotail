@@ -258,8 +258,8 @@ func (s *Server) allowedRolePermissions(w http.ResponseWriter, r *http.Request, 
 
 func (s *Server) roleFormAfterWrite(w http.ResponseWriter, r *http.Request, name string) (roleForm, bool) {
 	role, err := s.roles.Role(rbac.NormalizeRoleName(name))
-	if err != nil {
-		s.fail(w, r, "loading a group", err)
+	if err != nil { // somebody else may have deleted or renamed it by now
+		s.loadError(w, r, err, "group")
 		return roleForm{}, false
 	}
 	form, err := s.roleFormOf(r, *role)

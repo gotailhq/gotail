@@ -12,6 +12,7 @@ import (
 	"gotail.org/core/auth"
 	"gotail.org/core/hooks"
 	"gotail.org/core/rbac"
+	"gotail.org/internal/refusal"
 	"gotail.org/internal/rowlock"
 )
 
@@ -336,16 +337,17 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 		s.saveError(w, r, err)
 		return false
 	}
-	if creating {
-		err = keepZeros(s.DB.WithContext(ctx), u, func() error { return s.users.Create(ctx, u) })
-	} else {
-		err = s.changeAccount(r, before, func(users *auth.UserStore, now auth.UserModel) error {
-			if err := keepOthers(s.DB, u, now, read); err != nil {
+	err = s.withGroup(ctx, role, role != before.Role, func(db *gorm.DB) error {
+		if creating {
+			return keepZeros(db, u, func() error { return auth.NewUserStore(db).Create(ctx, u) })
+		}
+		return s.changeAccount(db, r, before, func(users *auth.UserStore, now auth.UserModel) error {
+			if err := keepOthers(db, u, now, read); err != nil {
 				return err
 			}
 			return users.Save(ctx, u)
 		})
-	}
+	})
 	if err != nil {
 		s.saveError(w, r, err)
 		return false
@@ -363,17 +365,37 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 	return true
 }
 
+// withGroup runs save, which gives an account the group if isNew is set. Nobody can delete or rename the group meanwhile.
+func (s *Server) withGroup(ctx context.Context, name string, isNew bool, save func(db *gorm.DB) error) error {
+	db := s.DB.WithContext(ctx)
+	if name == "" || !isNew {
+		return save(db)
+	}
+	// The group is locked before the accounts, as rbac.Store does it, or the two could wait for each other.
+	group := func(tx *gorm.DB) *gorm.DB { return tx.Model(&rbac.Role{}).Where("name = ?", name) }
+	return rowlock.Transaction(db, group, "name", func(tx *gorm.DB) error {
+		exists, err := rbac.NewStore(tx, nil).RoleExists(name)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return refusal.On("role", "Unknown group: %s", name)
+		}
+		return save(tx)
+	})
+}
+
 // changeAccount lets change save or delete an account that the request has read as before. It locks
 // the account and that of the caller, and what both may do must still be the same. So a slow save
 // brings back neither an old password nor a deleted account, and two superusers cannot deactivate
 // each other: one of them is always left.
-func (s *Server) changeAccount(r *http.Request, before auth.User, change func(users *auth.UserStore, now auth.UserModel) error) error {
+func (s *Server) changeAccount(db *gorm.DB, r *http.Request, before auth.User, change func(users *auth.UserStore, now auth.UserModel) error) error {
 	ctx, caller := r.Context(), currentSession(r)
 	// Both in the order of their ids, or two requests could wait for each other.
 	both := func(tx *gorm.DB) *gorm.DB {
 		return tx.Model(auth.NewUser()).Where("id IN ?", []uint{before.ID, caller.UserID}).Order("id")
 	}
-	return rowlock.Transaction(s.DB.WithContext(ctx), both, "id", func(tx *gorm.DB) error {
+	return rowlock.Transaction(db, both, "id", func(tx *gorm.DB) error {
 		asks, err := s.Sessions.GetIn(tx, caller.Token)
 		if err != nil {
 			return err
@@ -407,7 +429,7 @@ func (s *Server) apiUserDelete(w http.ResponseWriter, r *http.Request) {
 		s.refuseEdit(w, r)
 		return
 	}
-	if err := s.changeAccount(r, *b, func(users *auth.UserStore, _ auth.UserModel) error { return users.Delete(r.Context(), b.ID) }); err != nil {
+	if err := s.changeAccount(s.DB.WithContext(r.Context()), r, *b, func(users *auth.UserStore, _ auth.UserModel) error { return users.Delete(r.Context(), b.ID) }); err != nil {
 		s.saveError(w, r, err)
 		return
 	}

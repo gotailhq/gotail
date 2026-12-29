@@ -2,8 +2,10 @@ package admin_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -460,6 +462,68 @@ func TestManySuperusersSaveAtOnce(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+// atOnce sends requests of the first superuser at the same moment, and returns their answers.
+func atOnce(t *testing.T, env *testEnv, requests ...[3]any) []string {
+	t.Helper()
+	answers, start := make([]string, len(requests)), make(chan struct{})
+	var asking sync.WaitGroup
+	for i, r := range requests {
+		asking.Go(func() {
+			<-start
+			w, out := doJSON(t, env, r[0].(string), r[1].(string), env.admin, r[2])
+			answers[i] = fmt.Sprint(w.Code, " ", out["error"])
+			if w.Code >= http.StatusInternalServerError {
+				t.Errorf("%v %v: %s", r[0], r[1], answers[i])
+			}
+		})
+	}
+	close(start)
+	asking.Wait()
+	return answers
+}
+
+func TestNoAccountGetsAGroupThatIsDeletedOrRenamedAtTheSameMoment(t *testing.T) {
+	env := newEnv(t)
+	group := func(name string) map[string]any {
+		return map[string]any{"name": name, "display_name": "Crew", "permissions": []string{"admin:access"}}
+	}
+	editor := fmt.Sprintf("/admin/api/users/%d", accountID(t, env, "editor@test.dev"))
+	for n := range 20 {
+		ask(t, env, "POST", "/admin/api/roles", group("crew"))
+		change := [3]any{"DELETE", "/admin/api/roles/crew", nil}
+		if n%2 == 1 {
+			change = [3]any{"PUT", "/admin/api/roles/crew", group("sailors")}
+		}
+		answers := atOnce(t, env, change, [3]any{"PUT", editor, map[string]string{"role": "crew"}},
+			[3]any{"POST", "/admin/api/users", map[string]string{"email": fmt.Sprintf("new%d@test.dev", n), "password": "long-enough", "role": "crew", "is_active": "1"}})
+		var lost []string
+		exists := env.db.Model(&rbac.Role{}).Select("name")
+		if err := env.db.Model(&auth.User{}).Where("role <> '' AND role NOT IN (?)", exists).Pluck("email", &lost).Error; err != nil || len(lost) > 0 {
+			t.Fatalf("round %d: %v have a group that does not exist, %v: %q", n, lost, err, answers)
+		}
+		if err := errors.Join(
+			env.db.Model(&auth.User{}).Where("role IN ?", []string{"crew", "sailors"}).Update("role", rbac.RoleEditor).Error,
+			env.db.Where("name IN ?", []string{"crew", "sailors"}).Delete(&rbac.Role{}).Error,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestAGroupIsDeletedWhileSomebodySavesOrRenamesIt(t *testing.T) {
+	env := newEnv(t)
+	for range 20 {
+		crew := map[string]any{"name": "crew", "display_name": "Crew", "permissions": []string{"admin:access", "page:view"}}
+		ask(t, env, "POST", "/admin/api/roles", crew)
+		renamed := maps.Clone(crew)
+		renamed["name"] = "sailors"
+		atOnce(t, env, [3]any{"PUT", "/admin/api/roles/crew", crew}, [3]any{"DELETE", "/admin/api/roles/crew", nil}, [3]any{"PUT", "/admin/api/roles/crew", renamed})
+		for _, name := range []string{"crew", "sailors"} {
+			doJSON(t, env, "DELETE", "/admin/api/roles/"+name, env.admin, nil)
+		}
+	}
 }
 
 func TestAGroupIsRenamedWhileItsMembersAreSaved(t *testing.T) {

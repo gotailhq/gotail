@@ -10,12 +10,12 @@ import (
 
 var readCommitted = &sql.TxOptions{Isolation: sql.LevelReadCommitted} // on PostgreSQL, waiting for a lock needs this level
 
-// Transaction locks the rows, in their order if they have one, and runs fn. column is any number that they have.
+// Transaction locks the rows, in their order if they have one, and runs fn. column is any that they have.
 func Transaction(db *gorm.DB, rows func(tx *gorm.DB) *gorm.DB, column string, fn func(tx *gorm.DB) error) error {
 	if db.Dialector.Name() == "postgres" {
 		return db.Transaction(func(tx *gorm.DB) error {
 			var locked []int64
-			if err := rows(tx).Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).Pluck(column, &locked).Error; err != nil {
+			if err := rows(tx).Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).Select("1").Scan(&locked).Error; err != nil {
 				return err
 			}
 			return fn(tx)
