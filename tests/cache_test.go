@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -478,6 +480,45 @@ func TestAPageThatLacksSomethingIsNotKept(t *testing.T) {
 				t.Errorf("once %s is back, the page is\n%s, want\n%s", table, again, fmt.Sprintf(whole, made))
 			}
 		}
+	}
+}
+
+func TestAPageIsKeptWhenAnotherServerMakesItsPictureAtTheSameMoment(t *testing.T) {
+	var logged bytes.Buffer
+	defer captureDefaultLog(&logged)()
+	made := 0
+	p := newProject(t, gotail.Config{TemplateFuncs: template.FuncMap{"made": func() int { made++; return made }}},
+		map[string]string{"gallery.html": `{{.Cover.URL "width-10"}}, made {{made}} times`}, &gallery{})
+	var file bytes.Buffer
+	if err := png.Encode(&file, image.NewRGBA(image.Rect(0, 0, 80, 40))); err != nil {
+		t.Fatal(err)
+	}
+	picture, err := p.Media().UploadImage(t.Context(), media.Image{Title: "Crane", OriginalFilename: "crane.png"}, &file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.publish(p.home, "crane", &gallery{Cover: media.ImageRef(picture.ID)})
+	isFirst := true
+	err = p.DB().Callback().Create().Before("gorm:create").Register("test:faster", func(db *gorm.DB) {
+		if copied, ok := db.Statement.Dest.(*media.StoredRendition); ok && isFirst {
+			isFirst = false
+			theirs := *copied
+			theirs.File = "images/renditions/theirs.png"
+			if err := p.DB().Create(&theirs).Error; err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, got := p.visit("/crane"); got != "/media/images/renditions/theirs.png, made 1 times" {
+			t.Errorf("the page is %q", got)
+		}
+	}
+	if logged.Len() > 0 {
+		t.Errorf("the log says %s", &logged)
 	}
 }
 

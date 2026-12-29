@@ -10,7 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"gorm.io/gorm/clause"
+
 	"gotail.org/core/streamfield"
+	"gotail.org/internal/lookup"
 	"gotail.org/internal/together"
 )
 
@@ -211,16 +214,20 @@ func (s *Store) keepCopy(ctx context.Context, img *Image, spec string, c *newCop
 		Width:      c.w,
 		Height:     c.h,
 	}
-	if err := s.db.WithContext(ctx).Create(&rd).Error; err != nil {
-		s.deleteFile(ctx, renditionsDir, path)
-		// Another process may have stored the same rendition first.
-		var theirs []StoredRendition
-		if s.db.WithContext(ctx).Where("image_id = ? AND filter_spec = ?", img.ID, kept).Find(&theirs); len(theirs) > 0 {
-			return &theirs[0], nil
-		}
+	// Another server may store the same copy first. That is no error, or the page that waits for it would not be kept.
+	created := s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&rd)
+	if created.Error == nil && created.RowsAffected > 0 {
+		return &rd, nil
+	}
+	s.deleteFile(ctx, renditionsDir, path)
+	var theirs StoredRendition
+	if err = created.Error; err == nil {
+		err = lookup.First(s.db.WithContext(ctx).Where("image_id = ? AND filter_spec = ?", img.ID, kept), &theirs)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("media: recording rendition: %w", err)
 	}
-	return &rd, nil
+	return &theirs, nil
 }
 
 // deleteCopies deletes the copies of these images, or of all, if they are not in the library any more. It returns how many there
