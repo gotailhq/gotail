@@ -80,6 +80,29 @@ type sqlState string
 func (s sqlState) SQLState() string { return string(s) }
 func (s sqlState) Error() string    { return "could not extend file (SQLSTATE " + string(s) + ")" }
 
+// An import of the project keeps SQLite busy, or PostgreSQL is just being stopped.
+func TestABusyDatabaseIsCalledThat(t *testing.T) {
+	env := newEnv(t)
+	var refuse error
+	tried := 0
+	if err := env.db.Callback().Create().Before("gorm:create").Register("test:busy", func(tx *gorm.DB) {
+		tried++
+		_ = tx.AddError(refuse)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, err := range []error{errors.New("database is locked (5) (SQLITE_BUSY)"), sqlState("57P01")} {
+		refuse, tried = err, 0
+		w, out := doJSON(t, env, "POST", "/admin/api/snippets/test_authors", env.admin, map[string]string{"name": "Ada"})
+		if w.Code != http.StatusServiceUnavailable || out["error"] != "The database does not answer. Try again in a moment." {
+			t.Errorf("%v: %d %v", err, w.Code, out)
+		}
+		if tried != 1 { // SQLite makes everybody wait for some seconds
+			t.Errorf("%v: %d attempts to write, want no other one for the audit log", err, tried)
+		}
+	}
+}
+
 // Whoever reads that the database does not answer, or that something went wrong, looks in the wrong place.
 func TestAFullDiskIsCalledThat(t *testing.T) {
 	env := newEnv(t)

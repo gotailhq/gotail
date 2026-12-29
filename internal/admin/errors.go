@@ -31,22 +31,34 @@ const (
 	diskFull      = "The disk of the server is full. Somebody has to make room on it, for example by emptying the trash bin."
 )
 
-// failure is what to say about err: text, or that there is no room on the disk of the database or of the pictures.
-func failure(err error, text string) string {
+// failure is what to say about err when nobody here is to blame: there is no room on the disk of the database or of the pictures,
+// the database is busy with something long, or anything else.
+func failure(r *http.Request, err error) (status int, text string) {
 	full := syscall.ENOSPC
 	if runtime.GOOS == "windows" {
 		full = 112 // Go knows this one only by its number
 	}
 	var refused interface{ SQLState() string }
-	if errors.Is(err, full) || errors.As(err, &refused) && refused.SQLState() == "53100" || strings.Contains(err.Error(), "database or disk is full") {
-		return diskFull
+	var state string
+	if errors.As(err, &refused) {
+		state = refused.SQLState()
 	}
-	return text
+	switch {
+	case errors.Is(err, full), state == "53100", strings.Contains(err.Error(), "database or disk is full"):
+		return http.StatusInternalServerError, diskFull
+	case strings.HasPrefix(state, "57P"), strings.Contains(err.Error(), "SQLITE_BUSY"): // PostgreSQL is shut down, or SQLite is locked
+		if st := auditStateOf(r); st != nil {
+			st.recorded = true // the entry would have to wait as well
+		}
+		return http.StatusServiceUnavailable, noDatabase
+	}
+	return http.StatusInternalServerError, serverFailure
 }
 
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, doing string, err error) {
 	s.logFailure(r, doing, err)
-	apiError(w, http.StatusInternalServerError, failure(err, serverFailure))
+	status, text := failure(r, err)
+	apiError(w, status, text)
 }
 
 // noSession answers when a session has ended, or cannot be read.
@@ -60,7 +72,11 @@ func (s *Server) noSession(w http.ResponseWriter, r *http.Request, err error) {
 
 func (s *Server) unavailable(w http.ResponseWriter, r *http.Request, err error) {
 	s.logFailure(r, "checking the account", err)
-	apiError(w, http.StatusServiceUnavailable, failure(err, noDatabase))
+	_, text := failure(r, err)
+	if text == serverFailure {
+		text = noDatabase
+	}
+	apiError(w, http.StatusServiceUnavailable, text)
 }
 
 func (s *Server) saveError(w http.ResponseWriter, r *http.Request, err error) {
@@ -90,7 +106,8 @@ func (s *Server) explain(r *http.Request, doing string, err error) (status int, 
 	if status, text = s.refusedByDatabase(r.Method, err); status > 0 {
 		return status, text, nil
 	}
-	return http.StatusInternalServerError, failure(err, serverFailure), nil
+	status, text = failure(r, err)
+	return status, text, nil
 }
 
 // reasonOf is what an error says to editors, or 0 when it was not written for them.
