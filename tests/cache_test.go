@@ -264,6 +264,44 @@ func TestAnotherServerShowsAChangeAtOnce(t *testing.T) {
 	}
 }
 
+// bearings is a page that asks in GetContext where it is.
+type bearings struct{ page.BasePage }
+
+func (bearings) ContentType() string          { return "news.Bearings" }
+func (bearings) TemplatePath() string         { return "templates/bearings.html" }
+func (bearings) AllowedParentTypes() []string { return nil }
+func (bearings) AllowedChildTypes() []string  { return nil }
+
+func (bearings) GetContext(request *gotail.Request) (any, error) { return request.Site().SiteName, nil }
+
+// Somebody gives the site another name while a visitor is on the way to a page.
+func TestAPageWithTheOldNameOfTheSiteIsNotKept(t *testing.T) {
+	p := newProject(t, gotail.Config{}, map[string]string{"bearings.html": `{{.}}`}, &bearings{})
+	p.visit("/")
+	p.ReloadSite()
+	site, _, err := p.SiteRoot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	renamed := false
+	err = p.DB().Callback().Query().Before("gorm:query").Register("test:rename", func(db *gorm.DB) {
+		if db.Statement.Table == site.TableName() || renamed {
+			return // the site is read first
+		}
+		renamed, site.SiteName = true, "Harbour"
+		if err := p.Pages().UpdateSite(t.Context(), *site); err != nil {
+			t.Error(err)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.visit("/")
+	if _, got := p.visit("/"); got != "Harbour" || !renamed {
+		t.Errorf("the next visitor is on %q, want Harbour", got)
+	}
+}
+
 var storyTemplate string
 
 type storyPage struct {

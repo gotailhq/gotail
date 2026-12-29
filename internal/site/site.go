@@ -85,6 +85,7 @@ func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) {
 	}
 	asked, ctx := r, context.WithoutCancel(r.Context())
 	r = r.WithContext(ctx)
+	stamp := h.Pages.SiteStamp(ctx) // before the site, or a page made with an old one would be kept under a new stamp
 	site, err := h.site(r)
 	if err != nil {
 		h.failed(w, r, err)
@@ -104,7 +105,7 @@ func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) {
 	}
 	key := ""
 	if h.Cache != nil && r.Method != http.MethodPost {
-		key = h.pageKey(ctx, base, site)
+		key = h.pageKey(base, site, stamp)
 		if body, who, ok := h.cachedPage(asked, key); ok {
 			writePage(w, http.StatusOK, body, who)
 			return
@@ -202,8 +203,8 @@ func (h *Handler) writeAnswer(w http.ResponseWriter, r *http.Request, key string
 const pageCacheTTL = time.Minute
 
 // pageKey identifies a rendered page by its site, its last change, the templates of its parts and the site stamp.
-func (h *Handler) pageKey(ctx context.Context, p *page.BasePage, site page.SiteTree) string {
-	return fmt.Sprintf("page:%d:%d:%d:%s:%s", site.ID, p.ID, p.UpdatedAt.UnixNano(), h.partsStamp(), h.Pages.SiteStamp(ctx))
+func (h *Handler) pageKey(p *page.BasePage, site page.SiteTree, stamp string) string {
+	return fmt.Sprintf("page:%d:%d:%d:%s:%s", site.ID, p.ID, p.UpdatedAt.UnixNano(), h.partsStamp(), stamp)
 }
 
 // cachedPage finds a page that was rendered with the template as it is now.
