@@ -10,14 +10,14 @@ import { FOCAL_POINT } from "./focal-point";
 import { backTo, withWayBack } from "./list-address";
 import { useDocumentTitle, useFailure, useIsOpen } from "./hooks";
 import { useSaveShortcut, useStillMay, useUnsavedChanges } from "./unsaved";
-import { Asked, OthersNotice, useShared } from "./parallel";
+import { OthersNotice, useShared } from "./parallel";
 import { forgetApi, invalidateApi } from "./query";
 import { toast } from "./toast";
 import { toastDeleted, type Trashed } from "./trash";
 import type { Crumb, FieldView } from "./types";
 import { ButtonLink } from "./buttons";
 import { ConfirmAction, UnsavedChangesDialog, type Question } from "./confirm";
-import { FormActionBar, FormSection, FormSkeleton } from "./form-layout";
+import { FormActionBar, FormSection, FormSkeleton, ImagesNotice } from "./form-layout";
 import { LoadFailure, MutedText, PageHeader, SectionTitle } from "./ui";
 
 type Body = Record<string, string>;
@@ -71,7 +71,7 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
   const isOpen = useIsOpen();
   const otherEdits = !!data && !!isEdited?.(data);
   const hasEdits = () => form.dirty || otherEdits;
-  const guard = useUnsavedChanges(hasEdits);
+  const guard = useUnsavedChanges(hasEdits, form.leave);
 
   async function save() {
     if (!data || busy || readOnly) return;
@@ -100,7 +100,7 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
         return; // still busy, or one more Ctrl+S would create another record before the next screen is there
       }
     } catch (err) {
-      if (!(err instanceof Asked)) failure.show(err, `Failed to save the ${noun}`);
+      failure.show(err, `Failed to save the ${noun}`);
     }
     setBusy(false);
     setLocked(false);
@@ -207,7 +207,12 @@ export function RecordScreen({
 
           <FormActionBar
             failure={failure}
-            notice={<OthersNotice others={record.others} />}
+            notice={
+              <>
+                <OthersNotice others={record.others} />
+                <ImagesNotice form={form} />
+              </>
+            }
             hint={readOnly ? undefined : dirty ? "Unsaved edits — Ctrl/⌘+S saves." : "Ctrl/⌘+S saves."}
             secondary={
               <>

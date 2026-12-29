@@ -15,7 +15,7 @@ import { calledOff, hasFailed, noLonger, openReview, plannedAt, sayDone, Schedul
 import type { Crumb, FieldView, PageRow, Review } from "../types";
 import { ButtonLink, ExternalButton, ExternalLink, ToggleAction } from "../buttons";
 import { ConfirmAction, ConfirmDialog, UnsavedChangesDialog } from "../confirm";
-import { FormActionBar, FormSection, FormSkeleton } from "../form-layout";
+import { FormActionBar, FormSection, FormSkeleton, ImagesNotice } from "../form-layout";
 import { Gliding, LoadFailure, MutedText, PageHeader, PageStatus } from "../ui";
 import { ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, EyeIcon, HistoryIcon } from "../icons";
 import { toast } from "../toast";
@@ -99,7 +99,7 @@ export function PageEditPage() {
   const preview = usePreview(`/pages/${id}`, form, state, data);
   const failure = useFailure(null, "");
   const nav = useNavigate();
-  const guard = useUnsavedChanges(() => form.dirty);
+  const guard = useUnsavedChanges(() => form.dirty, form.leave);
   const schedule = useShownSchedule(data?.page, data?.published);
   const mine = useRef<string>(undefined); // the version that this account has saved, whatever somebody else has saved since
   useDue(data && [data.page], look);
@@ -169,9 +169,12 @@ export function PageEditPage() {
     }
   }
   const refused = (fallback: string) => (err: unknown) => {
-    if (err instanceof Asked) return;
     failure.show(err, fallback);
     if (err instanceof ApiError) openBlamedTab(err.fields);
+  };
+  const closeDialog = () => {
+    form.stop();
+    setAsking(null);
   };
   const showInForm = (err: ApiError) => {
     setAsking(null);
@@ -361,7 +364,12 @@ export function PageEditPage() {
       <FormActionBar
         folds
         failure={failure}
-        notice={<OthersNotice others={others} />}
+        notice={
+          <>
+            <OthersNotice others={others} />
+            <ImagesNotice form={form} />
+          </>
+        }
         hint={readOnly ? undefined : form.dirty ? "Unsaved edits — Ctrl/⌘+S saves the draft." : "Ctrl/⌘+S saves the draft."}
         secondary={
           <>
@@ -515,7 +523,7 @@ export function PageEditPage() {
         onOpenChange={() => setDiscarding(undefined)}
         action={discard}
       />
-      {asking === "schedule" && <ScheduleDialog schedule={page.schedule} onClose={() => setAsking(null)} onRefusedField={showInForm} action={(at) => act("schedule", "Page scheduled", { at })} />}
+      {asking === "schedule" && <ScheduleDialog schedule={page.schedule} onClose={closeDialog} onRefusedField={showInForm} action={(at) => act("schedule", "Page scheduled", { at })} />}
       {asking === "submit" && (
         <NoteDialog
           title="Submit for review?"
@@ -523,7 +531,7 @@ export function PageEditPage() {
           label="Note for the reviewer (optional)"
           confirmLabel="Submit"
           words={words.current.submit}
-          onClose={() => setAsking(null)}
+          onClose={closeDialog}
           onRefusedField={showInForm}
           action={(note) => act("submit", "Submitted for review", { note })}
         />

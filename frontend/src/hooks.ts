@@ -89,6 +89,9 @@ const isReachable = (el: Element) => !el.closest("[inert]"); // and not in a blo
 
 export const reasonOf = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
 
+// Stopped is an error that nobody needs to hear of: somebody has called the thing off, or the screen shows why.
+export class Stopped extends Error {}
+
 export function useFailure(loadError: Error | null, fallback: string): Failure {
   const [action, setAction] = useState({ text: "", fields: [] as string[], asked: 0 });
   const [dismissed, setDismissed] = useState<Error | null>(null);
@@ -102,7 +105,7 @@ export function useFailure(loadError: Error | null, fallback: string): Failure {
     message: action.text || (loadError && loadError !== dismissed ? reasonOf(loadError, fallback) : ""),
     isLoad: !action.text,
     show: (err, text = "") => {
-      if (err instanceof ApiError && err.status === 401) return; // SignInAgain asks
+      if (err instanceof Stopped || (err instanceof ApiError && err.status === 401)) return; // for that one, SignInAgain asks
       setAction({ text: reasonOf(err, text), ...(err instanceof ApiError ? { fields: err.fields, asked: err.asked } : { fields: [], asked: 0 }) });
     },
     of: (field) => (!action.fields.includes(field) ? "" : action.fields.length > 1 ? "This is required." : action.text),

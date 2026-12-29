@@ -9,7 +9,7 @@ import { ChooseModal } from "./chooser-modal";
 import { snippetChoice, snippetChoices, snippetItemPath, snippetRowsPath, useSnippetTypes } from "./chooserdata";
 import { type FormScope, FormScopeContext } from "../actions";
 import { Field } from "../fields";
-import { SelectList } from "../form-layout";
+import { SelectList, useWaiting } from "../form-layout";
 import { useFormState } from "../formstate";
 import { enter, useFailure } from "../hooks";
 import { SnippetIcon } from "../icons";
@@ -77,7 +77,7 @@ export function SnippetChooser({
           type && canAdd
             ? {
                 label: "Add snippet",
-                render: (formId, onCreated) => <SnippetCreatePanel formId={formId} table={type} onCreated={onCreated} />,
+                render: (formId, onCreated, onBusy) => <SnippetCreatePanel formId={formId} table={type} onCreated={onCreated} onBusy={onBusy} />,
               }
             : undefined
         }
@@ -88,14 +88,16 @@ export function SnippetChooser({
   );
 }
 
-function SnippetCreatePanel({ formId, table, onCreated }: { formId: string; table: string; onCreated: (id: number) => void }) {
+function SnippetCreatePanel({ formId, table, onCreated, onBusy }: { formId: string; table: string; onCreated: (id: number) => void; onBusy: (isBusy: boolean) => void }) {
   const [busy, setBusy] = useState(false);
+  useEffect(() => onBusy(busy), [busy]);
   const { data, error } = useApiQuery<{ type_name: string; fields: FieldView[] }>(
     `/snippets/${table}/new`,
     { staleTime: 5 * 60_000 }
   );
   const form = useFormState(data?.fields ?? []);
   const failure = useFailure(error, "Failed to load the form");
+  const waiting = useWaiting(form);
   const box = useRef<HTMLFormElement>(null);
   useEffect(() => {
     if (data) enter(box.current); // the button that has opened the form is gone
@@ -129,6 +131,9 @@ function SnippetCreatePanel({ formId, table, onCreated }: { formId: string; tabl
       className="space-y-3"
     >
       {failure.message && <DialogError className="text-xs">{failure.message}</DialogError>}
+      <p role="status" className={waiting ? "text-sm text-muted" : "sr-only"}>
+        {waiting}
+      </p>
       <ScrollShadow.Root className="max-h-90 low:max-h-none space-y-3 pr-1">
         {data ? (
           <FormScopeContext.Provider value={scope}>

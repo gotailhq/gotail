@@ -27,8 +27,9 @@ export function useStillMay(perm = ""): boolean {
   return may || (allowedAt.current === pathname && hasUnsavedEdits());
 }
 
-// Guards unsaved edits with the browser's own prompt on reload or close, and with a dialog on navigation.
-export function useUnsavedChanges(hasEdits: () => boolean): UnsavedGuard {
+// Guards unsaved edits with the browser's own prompt on reload or close, and with a dialog on navigation. leave is called when they
+// are discarded: the screen is still there for a moment.
+export function useUnsavedChanges(hasEdits: () => boolean, leave?: () => void): UnsavedGuard {
   const allowRef = useRef(false);
   const ask = useLatest(hasEdits);
   const blocker = useBlocker(
@@ -47,14 +48,14 @@ export function useUnsavedChanges(hasEdits: () => boolean): UnsavedGuard {
 
   // The blocker stays "blocked" until the next screen is drawn, and to go on twice is an error.
   const left = useRef<typeof blocker>(undefined);
-  const proceed = () => {
+  const goOn = () => {
     if (left.current !== blocker) blocker.proceed?.();
     left.current = blocker;
   };
 
-  // They were saved while the question was open.
+  // They were saved while the question was open. If they are about to be published as well, they will be.
   useEffect(() => {
-    if (blocker.state === "blocked" && !hasUnsavedEdits()) proceed();
+    if (blocker.state === "blocked" && !hasUnsavedEdits()) goOn();
   });
 
   const allow = useCallback(() => {
@@ -66,7 +67,10 @@ export function useUnsavedChanges(hasEdits: () => boolean): UnsavedGuard {
 
   return {
     blocked: blocker.state === "blocked",
-    proceed,
+    proceed: () => {
+      leave?.();
+      goOn();
+    },
     reset: () => blocker.reset?.(),
     allow,
   };

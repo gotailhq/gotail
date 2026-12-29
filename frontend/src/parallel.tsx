@@ -7,7 +7,7 @@ import { ApiError } from "./api";
 import { ChangesDialog } from "./changes";
 import { andList, relativeTime } from "./format";
 import { useFormState, type FormState } from "./formstate";
-import { usePoll } from "./hooks";
+import { Stopped, usePoll } from "./hooks";
 import { answerApi, stopApi, useApiQuery } from "./query";
 import { toast } from "./toast";
 import type { FieldView } from "./types";
@@ -31,7 +31,7 @@ export type Others = {
 
 // Asked says that a request was refused because of what somebody else has done, and that the screen shows it. Its
 // message is for a dialog that covers the screen.
-export class Asked extends Error {}
+export class Asked extends Stopped {}
 
 function news({ changed }: Shared, noun: string): string {
   if (changed?.own) return `You changed this ${noun} in another window`;
@@ -71,6 +71,7 @@ export function useShared<D extends Shared>(path: string, noun: string, options:
   usePoll(look, 20);
 
   async function send<A>(run: (query: string) => Promise<A>, isAboutContent = true): Promise<A> {
+    if (form.isLeft) throw new Stopped();
     if (waits && isAboutContent) {
       ask(true);
       throw new Asked();

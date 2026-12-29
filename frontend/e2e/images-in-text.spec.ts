@@ -1,13 +1,13 @@
 // Images that go into a rich text without a detour: files are dropped, and what was copied is pasted.
 import type { Page } from "@playwright/test";
-import { editor, expect, holdAnswers, PNG, saveDraft, test, WIDE, type CMS } from "./site";
+import { editor, expect, holdAnswers, PNG, saveDraft, saveKey, test, WIDE, type CMS } from "./site";
 
 type Piece = { name: string; type?: string; data?: Buffer };
 
 // give does what the browser does with a paste, and with a drop at the words that at says.
-async function give(page: Page, how: "paste" | "drop", files: Piece[], { html = "", at = "Text" } = {}) {
+async function give(page: Page, how: "paste" | "drop", files: Piece[], { html = "", at = "Text", box = editor(page) } = {}) {
   const pieces = files.map(({ name, type = "image/png", data = PNG }) => ({ name, type, data: data.toString("base64") }));
-  await editor(page).evaluate(
+  await box.evaluate(
     (el, { how, pieces, html, at }) => {
       const data = new DataTransfer();
       if (html) data.setData("text/html", html);
@@ -27,7 +27,14 @@ async function give(page: Page, how: "paste" | "drop", files: Piece[], { html = 
 const newest = async (cms: CMS) => (await cms.send("GET", "/media")).images[0] as { id: number; title: string; file_url: string };
 const images = (page: Page) => editor(page).locator("img:not(.ProseMirror-separator)");
 
-test("a dropped image is in the text at once, and one can go on writing while it is uploaded", async ({ page, cms }) => {
+const waiting = (page: Page) => page.getByText(/^Waiting for \d+ images? to arrive/);
+
+async function publish(page: Page) {
+  await page.getByRole("button", { name: "Publishing actions" }).click();
+  await page.getByRole("menuitem", { name: /^Publish(?! later)/ }).click();
+}
+
+test("a dropped image is in the text at once, one can go on writing while it is uploaded, and a save waits for it", async ({ page, cms }) => {
   const path = await cms.page({ body: "<p>One</p><p>Two</p>" });
   await page.goto(`.${path}`);
   const release = await holdAnswers(page, "**/admin/api/media/upload");
@@ -38,17 +45,129 @@ test("a dropped image is in the text at once, and one can go on writing while it
   await editor(page).getByText("Two").click();
   await page.keyboard.press("End");
   await page.keyboard.type(" three");
-  await saveDraft(page);
-  expect(await cms.field(path, "body")).toBe("<p>One</p><p>Two three</p>");
+  await saveKey(page);
+  await expect(waiting(page)).toHaveText("Waiting for 1 image to arrive…");
+  await page.keyboard.type(" four");
+  expect(await cms.field(path, "body")).toBe("<p>One</p><p>Two</p>");
 
   release();
+  await expect(page.getByText("Draft saved")).toBeVisible();
+  await expect(waiting(page)).toHaveCount(0);
   await expect(images(page)).toHaveAttribute("src", /^\/media\//);
-  await expect(page.getByText("3 words")).toBeVisible();
-  await page.keyboard.type(" four");
-  await saveDraft(page);
+  await expect(page.getByText("4 words")).toBeVisible();
   const { id, title } = await newest(cms);
   expect(title).toBe("harbour");
   expect(await cms.field(path, "body")).toBe(`<p>One<img src="image:${id}"></p><p>Two three four</p>`);
+});
+
+test("a page that is published at once has the images that were still on their way", async ({ page, cms }) => {
+  const path = await cms.page();
+  await page.goto(`.${path}`);
+  const release = await holdAnswers(page, "**/admin/api/media/upload");
+  await give(page, "drop", [{ name: "one.png" }, { name: "two.png", data: WIDE }]);
+  await expect(images(page)).toHaveCount(2);
+  await publish(page);
+  await expect(waiting(page)).toHaveText("Waiting for 2 images to arrive…");
+  release();
+  await expect(page.getByText("Page published")).toBeVisible();
+  expect(await cms.field(path, "body")).toMatch(/^<p>Text<img src="image:\d+"><img src="image:\d+"><\/p>$/);
+  expect((await cms.send("GET", path)).page.has_unpublished_changes).toBeFalsy();
+});
+
+test("a refused image stops the publishing that waits for it, and the rest of the text stays", async ({ page, cms }) => {
+  const path = await cms.page();
+  await page.goto(`.${path}`);
+  const release = await holdAnswers(page, "**/admin/api/media/upload");
+  await give(page, "drop", [{ name: "broken.png", data: Buffer.from("no image") }]);
+  await page.getByRole("textbox", { name: "Headline" }).fill("Fog in the harbour");
+  await publish(page);
+  await expect(waiting(page)).toBeVisible();
+  release();
+  await expect(page.getByText("broken.png was not uploaded")).toBeVisible();
+  await expect(page.getByRole("alert").getByText("An image was not uploaded, so nothing has been saved yet.")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Headline" })).toHaveValue("Fog in the harbour");
+  expect((await cms.send("GET", path)).page.live).toBe(false);
+  await publish(page);
+  await expect(page.getByText("Page published")).toBeVisible();
+  expect(await cms.field(path, "headline")).toBe("Fog in the harbour");
+});
+
+test("whoever discards the edits while publishing waits for an image has published nothing", async ({ page, cms }) => {
+  const path = await cms.page();
+  await page.goto(`.${path}`);
+  const release = await holdAnswers(page, "**/admin/api/media/upload");
+  await give(page, "drop", [{ name: "one.png" }]);
+  await page.getByRole("textbox", { name: "Headline" }).fill("Not for visitors");
+  await publish(page);
+  await expect(waiting(page)).toBeVisible();
+  await page.getByRole("navigation", { name: "Admin sections" }).getByRole("link", { name: "Images" }).click();
+  await page.getByRole("button", { name: "Discard changes" }).click();
+  await expect(page).toHaveURL(/media$/);
+  const uploaded = page.waitForResponse("**/admin/api/media/upload");
+  release();
+  await uploaded;
+  await page.waitForTimeout(500); // so long would a page that goes online all the same take
+  await expect(page.getByText("Page published")).toHaveCount(0);
+  expect((await cms.send("GET", path)).page.live).toBe(false);
+  expect(await cms.field(path, "headline")).not.toBe("Not for visitors");
+});
+
+test("Cancel in a dialog also ends its wait for an image, and the edits can be saved after it", async ({ page, cms }) => {
+  const path = await cms.page();
+  await page.goto(`.${path}`);
+  const release = await holdAnswers(page, "**/admin/api/media/upload");
+  await give(page, "drop", [{ name: "one.png" }]);
+  await page.getByRole("button", { name: "Publishing actions" }).click();
+  await page.getByRole("menuitem", { name: /^Submit for review/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Submit for review?" });
+  await dialog.getByRole("button", { name: "Submit" }).click();
+  await expect(waiting(page)).toBeAttached();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(waiting(page)).toHaveCount(0);
+  await expect(page.getByText("Unsaved edits", { exact: true })).toBeVisible();
+  release();
+  await expect(images(page)).toHaveAttribute("src", /^\/media\//);
+  await saveDraft(page);
+  await expect(page.getByText("Submitted for review")).toHaveCount(0);
+  expect((await cms.send("GET", path)).review).toBeFalsy();
+  expect(await cms.field(path, "body")).toMatch(/^<p>Text<img src="image:\d+"><\/p>$/);
+});
+
+test("an image that somebody takes out of the text again is not waited for", async ({ page, cms }) => {
+  const path = await cms.page();
+  await page.goto(`.${path}`);
+  const release = await holdAnswers(page, "**/admin/api/media/upload");
+  await give(page, "drop", [{ name: "broken.png", data: Buffer.from("no image") }]);
+  await page.getByRole("textbox", { name: "Headline" }).fill("Fog");
+  await saveKey(page);
+  await expect(waiting(page)).toBeVisible();
+  await editor(page).click();
+  await page.keyboard.press("Control+z");
+  await expect(images(page)).toHaveCount(0);
+  await expect(page.getByText("Draft saved")).toBeVisible();
+  expect(await cms.field(path, "headline")).toBe("Fog");
+  release();
+  await expect(page.getByText("broken.png was not uploaded")).toBeVisible();
+  await expect(page.getByText("An image was not uploaded, so nothing has been saved yet.")).toHaveCount(0);
+});
+
+test("the dialog for a new snippet says that it waits for an image", async ({ page }) => {
+  await page.goto("./snippets/movies/new");
+  await page.getByRole("button", { name: "Choose snippet" }).click();
+  const dialog = page.getByRole("dialog", { name: "Choose snippet" });
+  const add = dialog.getByRole("button", { name: "Add snippet" });
+  await add.click();
+  await dialog.getByRole("textbox", { name: "Name" }).fill("Ada");
+  const bio = dialog.getByRole("textbox", { name: "Bio" });
+  await bio.fill("She paints");
+  const release = await holdAnswers(page, "**/admin/api/media/upload");
+  await give(page, "drop", [{ name: "one.png" }], { at: "She paints", box: bio });
+  await add.click();
+  await expect(waiting(page)).toHaveText("Waiting for 1 image to arrive…");
+  await expect(add).toHaveAttribute("data-pending", "true");
+  release();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Ada", { exact: true })).toBeVisible();
 });
 
 test("a screenshot is pasted where the caret is, and Undo takes it out again", async ({ page, cms }) => {

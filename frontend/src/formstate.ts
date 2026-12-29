@@ -1,9 +1,10 @@
 // The state of a form that the API describes as a list of FieldView.
 
-import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
+import { ApiError } from "./api";
 import { parseStreamValue, serializeStreamItems } from "./blocks/streamfield";
-import { afterPaint } from "./hooks";
+import { afterPaint, Stopped } from "./hooks";
 import type { FieldView } from "./types";
 import { mergeBlocks } from "./mergeblocks";
 
@@ -52,9 +53,16 @@ type Listener = () => void;
 // and the rest of the screen when the change is on it: a key must not wait for that.
 class Store {
   state: State = { fields: [], values: {}, saved: {} };
+  readonly arriving = new Map<Promise<unknown>, () => boolean>(); // images on their way, and whether each is still in its text
+  stop?: () => void; // ends the wait of a save for them
+  isRefused = false; // one of them, since the save has begun to wait
+  isLeft = false; // nothing is sent any more
   private fields = new Map<string, Set<Listener>>();
   private others = new Set<Listener>();
   private isWaiting = false;
+
+  get wanted() { return [...this.arriving.values()].filter((isIn) => isIn()).length; }
+  get isDirty() { return this.wanted > 0 || isEdited(this.state); }
 
   watch(name: string, listener: Listener) {
     const all = this.fields.get(name) ?? new Set();
@@ -91,7 +99,8 @@ export class FormState {
 
   get values() { return this.store.state.values; } // another object after every change
   get saved() { return this.store.state.saved; }
-  get dirty() { return isEdited(this.store.state); }
+  get dirty() { return this.store.isDirty; }
+  get waitsFor() { return this.store.stop ? this.store.wanted : 0; }
 
   watch = (name: string, listener: Listener) => this.store.watch(name, listener);
   observe = (listener: Listener) => this.store.observe(listener);
@@ -121,8 +130,48 @@ export class FormState {
   join(newer: FieldView[]) { this.store.set(load(this.store.state, newer, true)); }
   discard() { this.store.set({ ...this.store.state, values: this.saved }); }
 
+  // expect lets a save wait for an image that is on its way into a text, as long as it is in there. A refused one comes as null.
+  expect(image: Promise<unknown>, isIn: () => boolean) {
+    const { store } = this;
+    const inText = image.then((found) => {
+      if (!found && isIn()) store.isRefused = true;
+      return new Promise((done) => setTimeout(done)); // its editor puts it there first, or takes it out
+    });
+    store.arriving.set(inText, isIn);
+    setTimeout(() => store.tell()); // it is about to get there
+    void inText.then(() => {
+      store.arriving.delete(inText);
+      store.tell();
+    });
+  }
+
+  // stop calls off a save that still waits for an image. Nothing of it has been sent.
+  stop = () => this.store.stop?.();
+  leave = () => {
+    this.store.isLeft = true;
+    this.stop();
+  };
+  get isLeft() { return this.store.isLeft; }
+
+  private async arrived() {
+    const { store } = this;
+    const stopped = new Promise<never>((_, refuse) => (store.stop = () => refuse(new Stopped())));
+    store.isRefused = false;
+    try {
+      while (store.wanted > 0) {
+        store.tell();
+        await Promise.race([stopped, ...store.arriving.keys(), new Promise((done) => setTimeout(done, 200))]); // or somebody takes it out
+      }
+    } finally {
+      store.stop = undefined;
+      store.tell();
+    }
+    if (store.isRefused) throw new ApiError(400, "An image was not uploaded, so nothing has been saved yet.");
+  }
+
   // Edits made while send is running stay unsaved edits.
   async submit<T>(send: (body: Values) => Promise<T>): Promise<T> {
+    if (this.store.wanted > 0) await this.arrived();
     const { fields, values } = this.store.state;
     const answer = await send(values);
     // A password is not shown again, unless a new one was typed meanwhile.
@@ -140,8 +189,13 @@ export function useFormState(fields: FieldView[], { excludePageId, readOnly }: {
   const [store] = useState(() => new Store());
   if (fields.length > 0 && fields !== store.state.fields) store.state = load(store.state, fields);
   useLayoutEffect(() => store.tell(), [fields]);
-  useSyncExternalStore(store.observe, () => isEdited(store.state));
-  return useMemo(() => new FormState(store, readOnly, excludePageId), [readOnly, excludePageId]);
+  useSyncExternalStore(store.observe, () => store.isDirty);
+  const form = useMemo(() => new FormState(store, readOnly, excludePageId), [readOnly, excludePageId]);
+  useEffect(() => {
+    store.isLeft = false;
+    return form.leave;
+  }, []);
+  return form;
 }
 
 // useFieldValue follows one field.

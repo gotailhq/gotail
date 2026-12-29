@@ -230,7 +230,7 @@ export function ChooseModal<T>({
   form?: { label: string; render: (formId: string) => ReactNode };
   // A button that replaces the list with a form for a new record, which is then the choice. The footer
   // submits that form by formId, so the panel must not have a submit button of its own.
-  create?: { label: string; render: (formId: string, onCreated: (id: number) => void) => ReactNode };
+  create?: { label: string; render: (formId: string, onCreated: (id: number) => void, onBusy: (isBusy: boolean) => void) => ReactNode };
   // A creation area that is always visible above the search box, such as the upload panel. It tells whether there are words in it.
   inlineCreate?: { render: (onCreated: (id: number) => void, onTyped: (hasWords: boolean) => void) => ReactNode };
   emptyHint?: ReactNode;
@@ -247,6 +247,7 @@ export function ChooseModal<T>({
   const formId = useId();
   const [selected, setSelected] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
+  const [isAdding, setAdding] = useState(false);
   const [uploaded, setUploaded] = useState(0); // the last one from here
   // What somebody has typed into a form in here is nowhere else. A click beside the dialog does nothing then, and Escape asks.
   const [isTyped, setTyped] = useState(false);
@@ -379,7 +380,7 @@ export function ChooseModal<T>({
 
               {creating && create ? (
                 <div {...typed} className="rounded-lg border border-border bg-surface-secondary p-3">
-                  {create.render(formId, handleNew)}
+                  {create.render(formId, handleNew, setAdding)}
                 </div>
               ) : form ? null : (
                 <>
@@ -464,7 +465,7 @@ export function ChooseModal<T>({
                   <Button variant="ghost" onPress={() => (setCreating(false), setTyped(false))}>
                     Cancel
                   </Button>
-                  <Button type="submit" form={formId} variant="primary">
+                  <Button type="submit" form={formId} variant="primary" isPending={isAdding}>
                     {create.label}
                   </Button>
                 </>

@@ -106,7 +106,7 @@ export const actionContext = ({ targets, refresh = () => {}, ...query }: ActionQ
 export type FormScope = {
   resource: ActionResource;
   read: () => { targets: ActionTarget[]; data?: Record<string, unknown> };
-  form?: Pick<FormState, "observe">;
+  form?: Pick<FormState, "observe" | "expect">;
   save?: () => Promise<void>;
 };
 

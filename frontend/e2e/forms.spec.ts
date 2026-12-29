@@ -64,6 +64,26 @@ test("whoever leaves while a save is running gets there when it is done", async 
   expect(await errors.evaluate((seen) => [...seen])).toEqual([]);
 });
 
+for (const discards of [false, true]) {
+  test(`a page that is about to be published ${discards ? "stays offline when its edits are discarded" : "goes online also when its editor is leaving already"}`, async ({ page, cms }) => {
+    const path = await cms.page();
+    await page.goto(`.${path}`);
+    const { held, release } = await holdSaves(page);
+    await title(page).fill("In a hurry");
+    await page.getByRole("button", { name: "Publishing actions" }).click();
+    await page.getByRole("menuitem", { name: /^Publish(?! later)/ }).click();
+    await held;
+    await page.getByRole("navigation", { name: "Breadcrumbs" }).getByRole("link", { name: "Pages" }).click();
+    await expect(page.getByRole("alertdialog", { name: "Unsaved changes" })).toBeVisible();
+    if (discards) await page.getByRole("button", { name: "Discard changes" }).click();
+    release();
+    await expect(page).toHaveURL(/\/pages$/);
+    if (discards) await page.waitForTimeout(500);
+    else await expect(page.getByText("Page published")).toBeVisible();
+    expect((await cms.send("GET", path)).page.live).toBe(!discards);
+  });
+}
+
 test("Ctrl+S twice creates one entry", async ({ page }) => {
   await waitForScreens(page);
   await page.goto("./snippets/authors/new");

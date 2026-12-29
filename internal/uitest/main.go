@@ -104,6 +104,7 @@ func (options) Defaults() map[string]any  { return map[string]any{"Motto": "Firs
 type author struct {
 	ID   uint `gorm:"primaryKey"`
 	Name string
+	Bio  *richtext.RichText
 }
 
 func (author) TableName() string                { return "authors" }

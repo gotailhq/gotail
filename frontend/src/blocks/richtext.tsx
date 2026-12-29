@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { RichTextActions } from "../action-buttons";
 import { PERM } from "../auth";
 import { extras, guard, ownTextEditor, useRegistry, type RichTextEditorSpec, type RichTextHandle } from "../extensions";
-import type { RichText } from "../actions";
+import { FormScopeContext, type RichText } from "../actions";
 import { useLatest } from "../hooks";
 import { useLoaded } from "../opening";
 import type { Features } from "../types";
@@ -24,6 +24,7 @@ type Props = { html: string; onChange: (html: string) => void; label: string; na
 
 export function RichTextEditor({ html, onChange, label, name = "", features }: Props) {
   const readOnly = useContext(ReadOnly);
+  const { form } = useContext(FormScopeContext);
   const allows = (feature: string) => (!features?.only || features.only.includes(feature)) && !features?.without?.includes(feature);
   const own = useRegistry().richTextEditor;
   const { part, failed } = useLoaded("text editor", own ?? builtIn, loadEditor);
@@ -54,11 +55,19 @@ export function RichTextEditor({ html, onChange, label, name = "", features }: P
         };
         setAsked({ kind, now, onClose });
       });
+    let last: ReturnType<typeof uploadImage> = Promise.resolve(null);
+    let isHere = true;
+    const upload: typeof uploadImage = (file, isIn = () => true) => {
+      last = last.then(() => uploadImage(file)); // one after the other
+      form?.expect(last, () => isHere && isIn());
+      return last;
+    };
     const el = host.current!.appendChild(document.createElement("div"));
     handle.current = guard("rich text editor", () =>
-      spec.render(el, { value: value.current, onChange: send, label, readOnly, allows, actions, chooseLink: ask("link"), chooseImage: ask("image"), uploadImage, lookUp, extras })
+      spec.render(el, { value: value.current, onChange: send, label, readOnly, allows, actions, chooseLink: ask("link"), chooseImage: ask("image"), uploadImage: upload, lookUp, extras })
     );
     return () => {
+      isHere = false;
       guard("rich text editor", () => handle.current?.destroy());
       handle.current = undefined;
       el.remove();

@@ -7,7 +7,7 @@ import { PERM, useCan } from "../auth";
 import { extras, type RichTextContext } from "../extensions";
 import { titleFromFile } from "../format";
 import { reasonOf } from "../hooks";
-import { fetchApiQuery, invalidateApi } from "../query";
+import { answerApi, fetchApiQuery, invalidateApi } from "../query";
 import { toast } from "../toast";
 import { ChooseModal } from "./chooser-modal";
 import { documentItemPath, mediaItemPath, pageItemPath } from "./chooserdata";
@@ -35,6 +35,7 @@ export const uploadImage: RichTextContext["uploadImage"] = async (file) => {
     if (!extras.hasPerm(PERM.mediaUpload)) throw new ApiError(403, "Your group may not upload images.");
     const { image } = await uploadMedia(file, titleFromFile("", file, null));
     void invalidateApi("/media");
+    answerApi(mediaItemPath(image.id), { images: [image] }); // so that lookUp knows it when the editor asks
     return { src: `image:${image.id}`, title: image.title };
   } catch (err) {
     toast("err", `${file.name} was not uploaded`, { description: reasonOf(err, "The upload did not get through.") });

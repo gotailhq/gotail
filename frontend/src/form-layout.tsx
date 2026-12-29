@@ -1,10 +1,11 @@
 // What a form is made of around its fields: sections, the bar at the bottom, and small parts of controls.
 
-import { createContext, type ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button, Card, Checkbox, ListBox, Select } from "@heroui/react";
 import { createPortal } from "react-dom";
 import { IconAction } from "./buttons";
 import { count } from "./format";
+import type { FormState } from "./formstate";
 import { useSettled, type Failure } from "./hooks";
 import { ChevronRightIcon, CloseIcon, MoreIcon, WarningIcon } from "./icons";
 import { STOPS } from "./keyboard";
@@ -205,6 +206,17 @@ export function BarNotice({ isError = false, children, action }: { isError?: boo
       </div>
     </div>
   );
+}
+
+// useWaiting says that a save waits for images that are still on their way into a text, or nothing.
+export function useWaiting(form: FormState): string {
+  const n = useSyncExternalStore(form.observe, () => form.waitsFor);
+  return n > 0 ? `Waiting for ${count(n, "image")} to arrive…` : "";
+}
+
+export function ImagesNotice({ form }: { form: FormState }) {
+  const words = useWaiting(form);
+  return words && <BarNotice>{words}</BarNotice>;
 }
 
 // LengthHint describes the control of a text. It is said again when somebody pauses, and not after every letter.

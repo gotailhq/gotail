@@ -20,7 +20,6 @@ export class Text {
   isLeaving = false;
   // The images on their way to the server, by the address that they have in the text until then.
   readonly arriving = new Map<string, { title: string; url: string }>();
-  private queue = Promise.resolve();
   private files: File[] = []; // of the paste or the drop that is going on
   private value: string;
   // What the editor makes of value. It differs from HTML that somebody has written.
@@ -115,20 +114,24 @@ export class Text {
     return true; // or the browser opens the file in place of the admin
   }
 
-  // upload returns the address that an image has until it is on the server. They go there one after the other.
+  // upload returns the address that an image has until it is on the server.
   private upload(file: File): string {
     const address = `${ARRIVING}${++uploads}`;
     const url = URL.createObjectURL(file);
     this.arriving.set(address, { title: file.name, url });
-    this.queue = this.queue.then(async () => {
-      const image = await this.ctx.uploadImage(file);
-      if (image) await this.ctx.lookUp(image.src); // so that it is known when the editor asks
+    void this.ctx.uploadImage(file, () => this.has(address)).then((image) => {
       this.arriving.delete(address);
       this.replace(address, image?.src);
       URL.revokeObjectURL(url);
       this.tell();
     });
     return address;
+  }
+
+  private has(address: string): boolean {
+    let isIn = false;
+    if (!this.editor.isDestroyed) this.editor.state.doc.descendants((node) => void (isIn ||= node.attrs.src === address));
+    return isIn;
   }
 
   // replace takes the image out if the server has refused it. For Undo it was like that from the beginning.
