@@ -12,7 +12,7 @@ import (
 	"slices"
 )
 
-// metadata goes through what a file says about its picture, by name: "Exif" and "ICC_PROFILE" in a
+// metadata goes through what a file says about its picture, by name: "Exif", "ICC_PROFILE", "SOF2" and "DRI" in a
 // JPEG, "eXIf" and "iCCP" in a PNG, "ICCP" in a WebP.
 func metadata(data []byte, format string) iter.Seq2[string, []byte] {
 	return func(yield func(string, []byte) bool) {
@@ -20,15 +20,22 @@ func metadata(data []byte, format string) iter.Seq2[string, []byte] {
 		case "jpeg":
 			for i := 2; i+4 <= len(data) && data[i] == 0xFF; {
 				marker, size := data[i+1], int(binary.BigEndian.Uint16(data[i+2:]))
-				const startOfScan, app1, app2 = 0xDA, 0xE1, 0xE2
+				const progressive, startOfScan, restarts, app1, app2 = 0xC2, 0xDA, 0xDD, 0xE1, 0xE2
 				if marker == startOfScan || size < 2 || i+2+size > len(data) {
 					return
 				}
-				if marker == app1 || marker == app2 {
-					name, body, _ := bytes.Cut(data[i+4:i+2+size], []byte{0})
-					if !yield(string(name), body) {
-						return
-					}
+				body := data[i+4 : i+2+size]
+				var name []byte
+				switch marker {
+				case progressive:
+					name = []byte("SOF2")
+				case restarts:
+					name = []byte("DRI")
+				case app1, app2:
+					name, body, _ = bytes.Cut(body, []byte{0})
+				}
+				if name != nil && !yield(string(name), body) {
+					return
 				}
 				i += 2 + size
 			}

@@ -3,8 +3,10 @@ package media_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"image"
@@ -16,6 +18,7 @@ import (
 	"testing"
 
 	"gotail.org/core/media"
+	"gotail.org/internal/refusal"
 )
 
 // turnedJPEG is a 40x20 JPEG, red in its stored top left quarter, that asks to be shown in
@@ -124,6 +127,37 @@ func TestAnImageWithNoPixelsIsRefused(t *testing.T) {
 	// A document with the same bytes is not an image, and may be stored as a document.
 	if _, err := store.UploadDocument(context.Background(), media.Document{Title: "empty", DownloadFilename: "empty.gif"}, bytes.NewReader(data)); err != nil {
 		t.Errorf("UploadDocument of the 0x0 GIF: %v", err)
+	}
+}
+
+// restartedJPEG is progressive and has restart markers, and its colours have half as many pixels. Browsers show it, but Go looks for the
+// markers in the wrong places.
+const restartedJPEG = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDACgcHiMeGSgjISMtKygwPGRBPDc3PHtYXUlkkYCZlo+AjIqgtObDoKrarYqMyP/L2u71////m8H////6/+b9//j/2wBDASstLTw1PHZBQXb4" +
+	"pYyl+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj/wgARCAAYABgDASIAAhEBAxEB/8QAFwABAQEBAAAAAAAAAAAAAAAAAAECA//EABcBAAMB" +
+	"AAAAAAAAAAAAAAAAAAACAwT/3QAEAAL/2gAMAwEAAhADEAAAAeOldqM9/wD/0MiWkA//xAAXEAEAAwAAAAAAAAAAAAAAAAAQAAER/90ABAAD/9oACAEBAAEFApR//9DH/9F//8QAFhEB" +
+	"AQEAAAAAAAAAAAAAAAAAAQIQ/90ABAAC/9oACAEDAQE/AYhHP//Qz//EABYRAQEBAAAAAAAAAAAAAAAAAAIQAf/aAAgBAgEBPwFs6Z//0J//xAAUEAEAAAAAAAAAAAAAAAAAAAAQ/90A" +
+	"BAAD/9oACAEBAAY/An//0H//0X//xAAYEAACAwAAAAAAAAAAAAAAAAABEAARcf/aAAgBAQABPyFv/9DUApf/0X//3QAEAAL/2gAMAwEAAgADAAAAEHPP/9Dzz//EABURAQEAAAAAAAAA" +
+	"AAAAAAAAAAEQ/9oACAEDAQE/EAqk/9Cf/8QAFREBAQAAAAAAAAAAAAAAAAAAARD/2gAIAQIBAT8QcAz/0J//xAAZEAACAwEAAAAAAAAAAAAAAAAQEQAhQfD/3QAEAAP/2gAIAQEAAT8Q" +
+	"mx//0OlL1tj/0T//2Q=="
+
+func TestAJPEGThatGoCannotReadSaysWhatToDo(t *testing.T) {
+	data, err := base64.StdEncoding.DecodeString(restartedJPEG)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := jpeg.Decode(bytes.NewReader(data)); err == nil {
+		t.Skip("this version of Go can read it")
+	}
+	store, _ := newURLStore(t)
+	usual := turnedJPEG(t, binary.LittleEndian, 1)
+	for want, data := range map[string][]byte{
+		"The file is fine, but GoTail cannot read this kind of JPEG. Save it again as a normal JPEG with an image editor, and upload that one.": data,
+		"The image is damaged and cannot be read.": usual[:len(usual)-9],
+	} {
+		var refused *refusal.Error
+		if _, err := store.UploadImage(t.Context(), media.Image{Title: "photo"}, bytes.NewReader(data)); !errors.As(err, &refused) || refused.Error() != want {
+			t.Errorf("the answer is %v, want %s", err, want)
+		}
 	}
 }
 

@@ -63,7 +63,11 @@ func decodeImage(data []byte) (*original, error) {
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("%w (%s: %w)", refusal.New("The image is damaged and cannot be read."), format, err)
+		why := refusal.New("The image is damaged and cannot be read.")
+		if format == "jpeg" && isRestarted(data) {
+			why = refusal.New("The file is fine, but GoTail cannot read this kind of JPEG. Save it again as a normal JPEG with an image editor, and upload that one.")
+		}
+		return nil, fmt.Errorf("%w (%s: %w)", why, format, err)
 	}
 	if canvas := image.Rect(0, 0, w, h); img.Bounds() != canvas { // the first frame of a GIF may be smaller
 		whole := image.NewRGBA(canvas)
@@ -75,6 +79,21 @@ func decodeImage(data []byte) (*original, error) {
 		w, h = h, w
 	}
 	return &original{data, format, img, orientation, w, h}, nil
+}
+
+// isRestarted reports whether a JPEG is progressive, has restart markers, and fewer pixels for its colours. Go looks for the markers in
+// the wrong places then.
+func isRestarted(data []byte) bool {
+	isHalved, hasRestarts := false, false
+	for name, body := range metadata(data, "jpeg") {
+		switch name {
+		case "SOF2":
+			isHalved = len(body) > 7 && body[7] != 0x11 // how many blocks the brightness has for one of each colour
+		case "DRI":
+			hasRestarts = !bytes.Equal(body, []byte{0, 0})
+		}
+	}
+	return isHalved && hasRestarts
 }
 
 // encodeImage takes the ICC profile of the original, or nil.
