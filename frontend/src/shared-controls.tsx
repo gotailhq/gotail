@@ -100,6 +100,7 @@ export function NumberControl({
       minValue={min}
       maxValue={max}
       step={step}
+      isWheelDisabled // who scrolls on after typing would change the number
       formatOptions={{ maximumFractionDigits: whole ? 0 : 15 }}
       commitBehavior="validate" // clamping would show another number than is stored
       validationBehavior="aria" // the server says what is wrong, where the browser would only block the form

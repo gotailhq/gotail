@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Label } from "@heroui/react";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nProvider } from "react-aria";
 import { expect, onTestFinished, test, vi } from "vitest";
@@ -28,6 +28,14 @@ test("a number is passed on at every key, and tidied up at the end", async () =>
   await user.tab();
   expect(input.value).toBe("1,200.5");
   expect(passed.at(-1)).toBe(1200.5);
+});
+
+test("the wheel scrolls the page, and leaves the number alone", async () => {
+  const { input, passed } = open(100);
+  await userEvent.setup().click(input);
+  expect(fireEvent.wheel(input, { deltaY: 100 })).toBe(true); // nobody has kept it from the page
+  expect(input.value).toBe("100");
+  expect(passed).toEqual([]);
 });
 
 test("a whole number that JavaScript would round keeps all of its digits", async () => {
