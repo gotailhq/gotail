@@ -312,7 +312,7 @@ function Footer({ text }: { text: Text }) {
   const { editor } = text;
   const isSource = useText(text, () => text.source !== null);
   const inTable = useText(text, () => editor.isActive("table")) && !isSource;
-  const uploading = useText(text, () => (text.arriving.size > 0 ? `Uploading ${count(text.arriving.size, "image")}…` : ""));
+  const uploading = useText(text, () => (text.waitsFor > 0 ? `Uploading ${count(text.waitsFor, "image")}…` : ""));
   const notice = useText(text, () => uploading || (text.hasTakenTab ? "Esc, then Tab leaves the text" : ""));
   const said = useText(text, () => text.said);
   useSteps(text);
@@ -408,7 +408,8 @@ function Bubble({ text }: { text: Text }) {
     if (!box.current) return;
     const { view, state } = editor;
     const { from, to } = state.selection;
-    const [start, end] = what === "image" ? Array(2).fill((view.nodeDOM(from) as Element).getBoundingClientRect()) : [view.coordsAtPos(from), view.coordsAtPos(to)];
+    const image = view.nodeDOM(from); // or text already, when somebody types while another image arrives
+    const [start, end] = what === "image" && image instanceof Element ? Array(2).fill(image.getBoundingClientRect()) : [view.coordsAtPos(from), view.coordsAtPos(to)];
     const parent = box.current.offsetParent!;
     const frame = parent.getBoundingClientRect();
     const toolbar = parent.querySelector(".rich-text-toolbar")!.getBoundingClientRect();

@@ -104,9 +104,9 @@ export function RichTextEditor({ html, onChange, label, name = "", features }: P
       });
     let last: ReturnType<typeof uploadImage> = Promise.resolve(null);
     let isHere = true;
-    const upload: typeof uploadImage = (file, isIn = () => true) => {
+    const upload: typeof uploadImage = (file, isIn = () => isHere) => {
       last = last.then(() => uploadImage(file)); // one after the other
-      form?.expect(last, () => isHere && isIn());
+      form?.expect(last, isIn);
       return last;
     };
     const el = host.current!.appendChild(document.createElement("div"));

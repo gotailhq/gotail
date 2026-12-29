@@ -1,6 +1,6 @@
 // Images that go into a rich text without a detour: files are dropped, and what was copied is pasted.
 import type { Page } from "@playwright/test";
-import { editor, expect, holdAnswers, PNG, saveDraft, saveKey, test, WIDE, type CMS } from "./site";
+import { editor, expect, holdAnswers, parts, PNG, saveDraft, saveKey, test, WIDE, type CMS } from "./site";
 
 type Piece = { name: string; type?: string; data?: Buffer };
 
@@ -311,6 +311,22 @@ test("an image that is moved within the text is not uploaded again", async ({ pa
   await images(page).dragTo(editor(page).getByText("Last words"));
   await expect(editor(page).locator("p").filter({ hasText: "Last words" }).locator("img:not(.ProseMirror-separator)")).toHaveCount(1);
   expect((await cms.send("GET", "/media")).total).toBe(1);
+});
+
+test("an image that is dragged into another text of the page is moved there, unless that takes none", async ({ page, cms }) => {
+  const id = (await cms.image("quay.png", WIDE)).split("/").at(-1);
+  const path = await cms.page({ body: `<p>One</p><p><img src="image:${id}"></p>`, parts: parts({ type: "rich_text", value: "<p>In a block</p>" }, { type: "rich_text.short", value: "<p>Short text</p>" }) });
+  await page.goto(`.${path}`);
+  await expect(images(page)).toHaveAttribute("src", /^\/media\//);
+  const [block, short] = ["In a block", "Short text"].map((words) => page.locator("[data-block-card] .ProseMirror", { hasText: words }));
+  await images(page).dragTo(short.getByText("Short text"));
+  await expect(images(page)).toHaveCount(1);
+  await images(page).dragTo(block.getByText("In a block"));
+  await expect(images(page)).toHaveCount(0);
+  await expect(block.locator("img:not(.ProseMirror-separator)")).toHaveCount(1);
+  await saveDraft(page);
+  expect(await cms.field(path, "body")).toBe("<p>One</p>");
+  expect(await cms.field(path, "parts")).toContain(`image:${id}`);
 });
 
 test("a file does not take the browser away, whatever it is and whoever drops it", async ({ browser, page, cms, site }) => {

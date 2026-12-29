@@ -1,11 +1,16 @@
 // Text is one rich text on the screen: Tiptap's editor, or the HTML of the source view.
 
 import { Editor } from "@tiptap/core";
+import type { NodeSelection } from "@tiptap/pm/state";
 import type { RichTextContext } from "../extensions";
 import { afterPaint } from "../hooks";
 import { ARRIVING, clean, extensionsFor, piece, read, withLinks, write } from "./html";
 
+const texts = new Set<Text>(); // on the screen
+
 let uploads = 0;
+// The images on their way to the server, by the address that they have in the text until then. They can go into another one meanwhile.
+const arriving = new Map<string, { title: string; url: string }>();
 // The address that an image has got on the server, by the one that it had on its way, or "" for one that the server has refused.
 const arrived = new Map<string, string>();
 
@@ -20,8 +25,6 @@ export class Text {
   // A list or a table has taken the Tab key for itself. After Escape the next one leads out of the text.
   hasTakenTab = false;
   isLeaving = false;
-  // The images on their way to the server, by the address that they have in the text until then.
-  readonly arriving = new Map<string, { title: string; url: string }>();
   private files: File[] = []; // of the paste or the drop that is going on
   private isOwn = false; // it comes from a text of this admin
   private value: string;
@@ -50,7 +53,10 @@ export class Text {
           },
           blur: () => this.setTab(false),
           paste: (_, event) => this.look(event.clipboardData),
-          drop: (_, event) => this.look(event.dataTransfer),
+          drop: (_, event) => {
+            this.look(event.dataTransfer);
+            if (this.isOwn && !event.ctrlKey && !event.altKey) this.endMove(); // or it is a copy
+          },
         },
         transformPasted: (slice, view) => (this.isOwn || view.dragging ? slice : withLinks(slice, view.state.schema)),
         transformPastedHTML: (html) => {
@@ -75,6 +81,8 @@ export class Text {
     // Behind a list or a table comes an empty line, with the first change of any kind. When that was the keyboard, which a button puts
     // into the text on a phone and in Safari, the button had no effect.
     this.editor.view.dispatch(this.editor.state.tr.setMeta("addToHistory", false));
+    texts.add(this);
+    this.editor.on("destroy", () => texts.delete(this));
   }
 
   subscribe = (listener: () => void) => {
@@ -117,7 +125,23 @@ export class Text {
     this.isOwn = !!data?.getData("text/html").includes("data-pm-slice");
   }
 
-  lookUp: RichTextContext["lookUp"] = async (address) => this.arriving.get(address) ?? this.ctx.lookUp(address);
+  // endMove takes what is dropped here out of the text that it comes from, which knows nothing of the drop.
+  private endMove() {
+    const other = [...texts].find((text) => text !== this && !text.ctx.readOnly && text.editor.view.dragging);
+    if (!other) return;
+    const { doc } = this.editor.state;
+    const { node } = other.editor.view.dragging as { node?: NodeSelection }; // an image, which is not selected by that
+    other.editor.view.dragging = null; // Firefox tells nobody about the end of a drag whose image is gone
+    setTimeout(() => {
+      if (this.editor.state.doc === doc || other.editor.isDestroyed) return; // it was not taken here
+      const { tr } = other.editor.state;
+      if (node) node.replace(tr);
+      else tr.deleteSelection();
+      other.editor.view.dispatch(tr);
+    });
+  }
+
+  lookUp: RichTextContext["lookUp"] = async (address) => arriving.get(address) ?? this.ctx.lookUp(address);
 
   // take puts the images among the files into the text, in place of what is selected or where they were dropped.
   private take(at?: number): boolean {
@@ -135,22 +159,27 @@ export class Text {
   private upload(file: File): string {
     const address = `${ARRIVING}${++uploads}`;
     const url = URL.createObjectURL(file);
-    this.arriving.set(address, { title: file.name, url });
-    void this.ctx.uploadImage(file, () => this.has(address)).then((image) => {
-      this.arriving.delete(address);
+    arriving.set(address, { title: file.name, url });
+    void this.ctx.uploadImage(file, () => [...texts].some((text) => text.count((src) => src === address) > 0)).then((image) => {
+      arriving.delete(address);
       arrived.set(address, image?.src ?? "");
-      this.settle();
+      for (const text of texts) {
+        text.settle();
+        text.tell();
+      }
       URL.revokeObjectURL(url);
-      this.tell();
     });
     return address;
   }
 
-  private has(address: string): boolean {
-    let isIn = false;
-    if (!this.editor.isDestroyed) this.editor.state.doc.descendants((node) => void (isIn ||= node.attrs.src === address));
-    return isIn;
+  private count(isOne: (src: string) => boolean): number {
+    let found = 0;
+    this.editor.state.doc.descendants((node) => void (isOne(node.attrs.src) && found++));
+    return found;
   }
+
+  // waitsFor is how many images in it are on their way.
+  get waitsFor(): number { return arriving.size === 0 ? 0 : this.count((src) => arriving.has(src)); }
 
   // settle gives an image that has arrived its address, and takes it out if the server has refused it. For Undo it was like that from
   // the beginning, but it can bring an image back that has arrived in between, and so can Ctrl+V.
@@ -169,7 +198,7 @@ export class Text {
 
   // setValue is show for what comes from outside. An image on its way is not in the value yet.
   setValue(value: string) {
-    if (value !== this.value || this.arriving.size > 0) this.show(value);
+    if (value !== this.value || this.waitsFor > 0) this.show(value);
   }
 
   // show replaces the text without telling the form. Undo can take it back.

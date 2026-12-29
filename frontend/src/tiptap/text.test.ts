@@ -8,8 +8,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function open(value: string, more: Partial<RichTextContext> = {}) {
-  text?.editor.destroy();
+function open(value: string, more: Partial<RichTextContext> = {}, isBeside = false) {
+  if (!isBeside) text?.editor.destroy();
   const stored = { value };
   text = new Text({
     value,
@@ -151,8 +151,8 @@ it("an image that comes back after its upload has ended has its address, also in
   const uploadImage = () => new Promise<{ src: string; title: string } | null>((done) => (arrive = done));
   const { text, stored } = open("<p>Text</p>", { uploadImage });
   give("paste", {}, [new File(["x"], "quay.png", { type: "image/png" })]);
-  const [address] = text.arriving.keys();
-  expect(address).toMatch(/^arriving:/);
+  const address = /arriving:\d+/.exec(text.editor.getHTML())![0];
+  expect(text.waitsFor).toBe(1);
   text.editor.commands.undo();
   arrive({ src: "image:5", title: "Quay" });
   await new Promise((done) => setTimeout(done));
@@ -162,6 +162,29 @@ it("an image that comes back after its upload has ended has its address, also in
   const other = open("", { uploadImage });
   give("paste", { "text/html": `<p data-pm-slice="1 1 []"><img src="${address}"></p>` });
   expect(other.stored.value).toBe(`<p><img src="image:5"></p>`);
+});
+
+it("an image that goes into another text while it is uploaded arrives there", async () => {
+  vi.stubGlobal("URL", Object.assign(class extends URL {}, { createObjectURL: () => "blob:quay", revokeObjectURL: () => {} }));
+  let arrive = (_: { src: string; title: string } | null) => {};
+  let isIn = () => false;
+  const uploadImage = (_: File, isThere = () => true) => {
+    isIn = isThere;
+    return new Promise<{ src: string; title: string } | null>((done) => (arrive = done));
+  };
+  const one = open("<p>Text</p>", { uploadImage });
+  give("paste", {}, [new File(["x"], "quay.png", { type: "image/png" })]);
+  const address = /arriving:\d+/.exec(one.text.editor.getHTML())![0];
+  one.text.editor.commands.undo();
+  expect(isIn()).toBe(false);
+  const other = open("<p></p>", {}, true);
+  give("paste", { "text/html": `<p data-pm-slice="1 1 []"><img src="${address}"></p>` });
+  expect([isIn(), one.text.waitsFor, other.text.waitsFor]).toEqual([true, 0, 1]);
+  arrive({ src: "image:5", title: "Quay" });
+  await new Promise((done) => setTimeout(done));
+  expect(other.stored.value).toBe(`<p><img src="image:5"></p>`);
+  expect(one.stored.value).toBe("<p>Text</p>");
+  one.text.editor.destroy();
 });
 
 it("the empty line behind a list is there before the first button is pressed, and is no edit", () => {
