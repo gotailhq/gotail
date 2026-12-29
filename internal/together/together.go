@@ -390,7 +390,7 @@ type node struct {
 	leads      bool // to a reference
 }
 
-// field is one of a struct, or what a pointer, a slice or an array has inside.
+// field is one of a struct, or what a pointer, a slice, an array or a map has inside.
 type field struct {
 	index int
 	*node
@@ -405,7 +405,7 @@ func nodeOf(t reflect.Type, reference func(t reflect.Type) Collect, all map[refl
 	all[t] = n
 	switch {
 	case n.leads:
-	case t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array:
+	case t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map:
 		n.inside = []field{{node: nodeOf(t.Elem(), reference, all)}}
 	case t.Kind() == reflect.Struct:
 		for i := range t.NumField() {
@@ -425,6 +425,10 @@ func (n *node) collect(v reflect.Value, add func(table string, id uint), pointer
 	case v.Kind() == reflect.Struct:
 		for _, f := range n.inside {
 			f.collect(v.Field(f.index), add, pointers)
+		}
+	case v.Kind() == reflect.Map:
+		for _, one := range v.Seq2() {
+			n.inside[0].collect(one, add, pointers)
 		}
 	case v.Kind() != reflect.Pointer:
 		for i := range v.Len() {

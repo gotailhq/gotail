@@ -36,10 +36,11 @@ type extra struct{ Second *writerRef }
 type book struct {
 	ID       uint
 	Writer   writerRef
-	Extra    extra          `gorm:"embedded"`
-	Guests   []writerRef    `gorm:"serializer:json"`
-	Chapters []chapter      `gorm:"serializer:json"`
-	Notes    map[string]any `gorm:"serializer:json"`
+	Extra    extra              `gorm:"embedded"`
+	Guests   []writerRef        `gorm:"serializer:json"`
+	Chapters []chapter          `gorm:"serializer:json"`
+	Shelves  map[string]chapter `gorm:"serializer:json"`
+	Notes    map[string]any     `gorm:"serializer:json"`
 	Weight   *float64
 }
 
@@ -110,14 +111,14 @@ func TestOneQueryForAList(t *testing.T) {
 func TestReferencesAreFoundWhereverTheyAre(t *testing.T) {
 	db, asked := library(t, 9)
 	second := writerRef(2)
-	db.Create(&book{Writer: 1, Extra: extra{&second}, Guests: []writerRef{3, 4}, Chapters: []chapter{{Writer: 5}, {Title: "none", Parts: []chapter{{Writer: 7}}}}})
+	db.Create(&book{Writer: 1, Extra: extra{&second}, Guests: []writerRef{3, 4}, Chapters: []chapter{{Writer: 5}, {Title: "none", Parts: []chapter{{Writer: 7}}}}, Shelves: map[string]chapter{"north": {Writer: 8}, "south": {}}})
 	db.Create(&book{Writer: 6})
 	db.Create(&writer{Name: "Pupil", Tutor: 7})
 	db.Create(&writer{Name: "Pupil", Tutor: 8})
 
 	var books []*book
 	db.Order("id").Find(&books)
-	for id := range writerRef(7) {
+	for id := range writerRef(8) {
 		name(t, db, id+1)
 	}
 	if n := asked(); n != 1 {
