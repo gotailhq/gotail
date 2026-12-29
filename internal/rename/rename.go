@@ -18,30 +18,15 @@ import (
 
 // Columns gives the values of a row, or of a draft, the new names of their columns, and those that became a day what they are now.
 func Columns(values map[string]stored.Value, c migrate.Changes) {
+	isNew := map[string]bool{} // somebody has written it under the new name, as what it is now
 	for _, f := range c.Fields {
-		move(values, f.Was, f.Is, isNothing)
+		isNew[f.Is] = !move(values, f.Was, f.Is, isNothing)
 	}
 	for _, d := range c.Days {
-		if v, has := values[d.Column]; has {
-			values[d.Column] = dayOf(v, d)
+		if v, has := values[d.Column]; has && !isNew[d.Column] {
+			values[d.Column] = v.WithTime(d.Of)
 		}
 	}
-}
-
-// dayOf changes the value of a field that has become a day, or was one. In the trash bin it is the text that the database had for it.
-func dayOf(v stored.Value, d migrate.Day) stored.Value {
-	if v.Time != nil {
-		return stored.Value{Time: new(d.Of(*v.Time))}
-	}
-	for _, layout := range []string{"2006-01-02 15:04:05.999999999-07:00", "2006-01-02 15:04:05.999999999-07", time.DateOnly} {
-		if v.Text == nil {
-			break
-		}
-		if t, err := time.Parse(layout, *v.Text); err == nil {
-			return stored.Value{Text: new(d.Of(t).Format("2006-01-02 15:04:05-07:00"))}
-		}
-	}
-	return v
 }
 
 // move gives a value its new name. What somebody has written under that already stays there. When it is empty and there is
