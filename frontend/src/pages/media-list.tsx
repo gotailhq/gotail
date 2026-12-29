@@ -1,19 +1,20 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Allowed, PERM, useCan } from "../auth";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { fileSize } from "../format";
 import { RowActions } from "../action-buttons";
-import { useDocumentTitle } from "../hooks";
+import { useDocumentTitle, useLate, useLatest } from "../hooks";
 import { ExternalLinkIcon, GridIcon, ImageIcon, ListIcon } from "../icons";
 import { EditLink, ListPager, ListSearch, ListTable, useSearchList } from "../list";
 import { invalidateApi } from "../query";
 import { toast } from "../toast";
 import type { MediaImage } from "../types";
-import { DeleteAction } from "../confirm";
+import { DeleteAction, UnsavedChangesDialog } from "../confirm";
 import { EmptyState, FailureBanner, MutedText, PageHeader, Thumbnail } from "../ui";
 import { ExternalIcon, IconAction, TextLink } from "../buttons";
 import { deletionOf, toastDeleted, TrashLink, type Trashed } from "../trash";
+import { useUnsavedChanges } from "../unsaved";
 import { UploadPanel } from "../upload";
 
 const VIEW = "gotail.images";
@@ -30,15 +31,28 @@ export function MediaListPage() {
     setView(next);
   }
 
-  async function saveAlt(image: MediaImage, alt: string) {
-    if (alt === (image.alt_text ?? "")) return;
+  // The alt texts that are not stored yet, by the id of their image.
+  const typed = useRef(new Map<number, string>()).current;
+  const guard = useUnsavedChanges(() => typed.size > 0);
+  // Whoever goes to another screen leaves the box, and that saves. There is a question only when it does not work, or takes long.
+  useEffect(() => void (guard.blocked && (document.activeElement as HTMLElement).blur()), [guard.blocked]);
+  const isStuck = useLate(guard.blocked, 3000) || (!failure.isLoad && !!failure.message);
+  const leaving = useLatest(guard);
+  const [, goOn] = useReducer((n: number) => n + 1, 0);
+
+  async function saveAlt({ id }: MediaImage) {
+    const alt = typed.get(id);
+    if (alt === undefined) return;
     failure.clear();
     try {
-      await api.put(`/media/${image.id}`, { alt_text: alt });
+      await api.put(`/media/${id}`, { alt_text: alt });
+      if (typed.get(id) === alt) typed.delete(id);
+      goOn();
       toast("ok", "Alt text saved");
       await invalidateApi("/media");
     } catch (err) {
       failure.show(err, "Failed to save the alt text");
+      if (err instanceof ApiError && err.status === 401) leaving.current.reset(); // SignInAgain asks already
     }
   }
 
@@ -109,9 +123,10 @@ export function MediaListPage() {
                 cell: (img) =>
                   canEdit ? (
                     <input
-                      defaultValue={img.alt_text ?? ""}
+                      defaultValue={typed.get(img.id) ?? img.alt_text ?? ""}
                       aria-label={`Alt text for ${img.title}`}
-                      onBlur={(e) => void saveAlt(img, e.target.value)}
+                      onChange={({ target: { value } }) => void (value === (img.alt_text ?? "") ? typed.delete(img.id) : typed.set(img.id, value))}
+                      onBlur={() => void saveAlt(img)}
                       placeholder="Describe the image"
                       className={`w-full min-w-40 @max-[40rem]:min-w-0 rounded-md border bg-field px-2 py-1 text-sm text-foreground outline-none placeholder:text-field-placeholder focus:ring-2 focus:ring-focus ${
                         img.alt_text ? "border-border" : "border-warning"
@@ -131,6 +146,7 @@ export function MediaListPage() {
           {canEdit && view === "list" && <MutedText className="mt-3">Screen readers say the alt text aloud. It is saved when you leave its box.</MutedText>}
         </>
       )}
+      {isStuck && <UnsavedChangesDialog guard={guard} />}
     </div>
   );
 }

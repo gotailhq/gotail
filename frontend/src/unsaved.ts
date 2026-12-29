@@ -1,7 +1,7 @@
 // Edits that are not saved: the question before they are lost, and Ctrl+S.
 
 import { useCallback, useEffect, useRef } from "react";
-import { useBlocker } from "react-router-dom";
+import { useBlocker, type BlockerFunction } from "react-router-dom";
 import { useLatest } from "./hooks";
 
 export type UnsavedGuard = {
@@ -20,7 +20,13 @@ export const hasUnsavedEdits = () => [...forms].some((hasEdits) => hasEdits());
 export function useUnsavedChanges(hasEdits: () => boolean): UnsavedGuard {
   const allowRef = useRef(false);
   const ask = useLatest(hasEdits);
-  const blocker = useBlocker(useCallback(() => !allowRef.current && hasUnsavedEdits(), []));
+  const blocker = useBlocker(
+    useCallback<BlockerFunction>(
+      // Another page of a list is still the same screen.
+      ({ currentLocation, nextLocation }) => !allowRef.current && nextLocation.pathname !== currentLocation.pathname && hasUnsavedEdits(),
+      []
+    )
+  );
 
   useEffect(() => {
     const hasEdits = () => ask.current();

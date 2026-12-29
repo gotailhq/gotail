@@ -45,6 +45,64 @@ test("images are shown as a grid or a list, and the choice stays", async ({ page
   await expect(card).toContainText("1×1");
 });
 
+test("an alt text in the list of images is not lost when somebody leaves, reloads or has been signed out", async ({ page, cms, context }) => {
+  const path = await cms.image();
+  const go = (name: string) => page.getByRole("link", { name, exact: true }).click();
+  const question = page.getByRole("alertdialog", { name: "Unsaved changes" });
+  await page.goto("./documents");
+  await go("Images");
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  const alt = page.getByRole("textbox", { name: "Alt text for quay" });
+  await alt.fill("The quay at night");
+  const asked = page.waitForEvent("dialog");
+  await page.evaluate(() => void setTimeout(() => location.reload()));
+  await (await asked).dismiss();
+  await page.route("**/api/media/*", (route) => route.abort());
+  await go("Documents");
+  await question.getByRole("button", { name: "Keep editing" }).click();
+  await page.unroute("**/api/media/*");
+  await expect(alt).toBeFocused();
+  await page.goBack();
+  await expect(page).toHaveURL(/documents$/);
+  expect(await cms.field(path, "alt_text")).toBe("The quay at night");
+
+  await go("Images");
+  await alt.fill("The quay at dawn");
+  await context.clearCookies();
+  await go("Documents");
+  const signIn = page.getByRole("dialog", { name: "You have been signed out" });
+  await signIn.getByRole("textbox", { name: /^Password/ }).fill("secret123");
+  await signIn.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("You are signed in again. Your edits are not saved yet")).toBeVisible();
+  await expect(question).toHaveCount(0);
+  await expect(alt).toBeFocused();
+  await go("Documents");
+  await expect(page).toHaveURL(/documents$/);
+  expect(await cms.field(path, "alt_text")).toBe("The quay at dawn");
+});
+
+test("on a slow connection nobody is asked about an alt text that is just being saved", async ({ page, cms }) => {
+  const path = await cms.image();
+  await page.goto("./documents");
+  await page.getByRole("link", { name: "Images", exact: true }).click();
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await page.getByRole("textbox", { name: "Alt text for quay" }).fill("The quay at night");
+  await page.route("**/admin/api/**", async (route) => {
+    await new Promise((done) => setTimeout(done, 600));
+    await route.continue();
+  });
+  const wasAsked = await page.evaluateHandle(() => {
+    const seen = { question: false };
+    new MutationObserver(() => void (seen.question ||= document.body.innerText.includes("Unsaved changes"))).observe(document.body, { childList: true, subtree: true });
+    return seen;
+  });
+  await page.getByRole("link", { name: "Documents", exact: true }).click();
+  await expect(page).toHaveURL(/documents$/);
+  await expect(page.getByText("Alt text saved")).toBeVisible();
+  expect(await wasAsked.evaluate((seen) => seen.question)).toBe(false);
+  expect(await cms.field(path, "alt_text")).toBe("The quay at night");
+});
+
 test("an image is beside its form, as the preview of a page is, and above it on a phone", async ({ page, cms }) => {
   await page.goto(`.${await cms.image()}`);
   const title = page.getByRole("textbox", { name: "Title" });
