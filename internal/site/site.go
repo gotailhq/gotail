@@ -53,6 +53,10 @@ type Handler struct {
 	parts     sync.Map // path of a template that a block or snippet asked for
 	partsAt   atomic.Pointer[partsState]
 	fresh     chan address // see BeFirst
+	front     struct {     // see frontHasMoved
+		sync.Mutex
+		lookedAt time.Time
+	}
 }
 
 func New(o Options) *Handler {
@@ -92,6 +96,10 @@ func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base, err := h.Pages.GetPageByPath(ctx, site.RootPath.PathForURL(r.URL.Path))
+	if errors.Is(err, page.ErrNotFound) && h.frontHasMoved(r, site) {
+		h.ServePage(w, asked)
+		return
+	}
 	if err != nil && !errors.Is(err, page.ErrNotFound) {
 		h.serverError(w, r, err)
 		return
@@ -264,6 +272,22 @@ func (h *Handler) site(r *http.Request) (page.SiteTree, error) {
 		return site, page.ErrNotFound
 	}
 	return site, err
+}
+
+// frontHasMoved is for a path without a page. Another server, which shares no cache with this one, may have given the front
+// page a new slug, and then no page is where this one looks. So it reads the sites again if the front page is not at its old
+// path any more. It looks once a second at most.
+func (h *Handler) frontHasMoved(r *http.Request, site page.SiteTree) bool {
+	h.front.Lock()
+	defer h.front.Unlock()
+	if time.Since(h.front.lookedAt) > time.Second {
+		h.front.lookedAt = time.Now()
+		if _, err := h.Pages.GetPageByPath(r.Context(), site.RootPath); errors.Is(err, page.ErrNotFound) {
+			h.Pages.ReloadSites(r.Context())
+		}
+	}
+	now, err := h.site(r)
+	return err == nil && now.RootPath != site.RootPath
 }
 
 // failed answers 404 when something was not found, and 500 for any other error.

@@ -133,6 +133,34 @@ func TestSitemapLeavesOutPagesWithoutATemplate(t *testing.T) {
 	}
 }
 
+// Another server gives the front page a new slug, and shares no cache with this one.
+func TestTheFrontPageGetsANewSlugOnAnotherServer(t *testing.T) {
+	mux, _, db, _, _ := newServingEnv(t, true)
+	queries := 0
+	if err := db.Callback().Query().After("gorm:query").Register("test:count", func(*gorm.DB) { queries++ }); err != nil {
+		t.Fatal(err)
+	}
+	for i, path := range []string{"/hello", "/hello", "/"} {
+		if i == 1 {
+			if err := db.Exec("UPDATE gotail_pages SET path = replace(path, 'root.home', 'root.start')").Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		if w := getFrom(mux, "example.com", path); w.Code != http.StatusOK {
+			t.Errorf("visit %d: %s = %d, want 200", i, path, w.Code)
+		}
+	}
+	queries = 0
+	for range 10 {
+		if w := getFrom(mux, "example.com", "/nothing"); w.Code != http.StatusNotFound {
+			t.Errorf("/nothing = %d, want 404", w.Code)
+		}
+	}
+	if queries > 10*2+3 {
+		t.Errorf("10 pages that are not there take %d queries, so the sites are read each time", queries)
+	}
+}
+
 // A sitemap may have 50,000 addresses.
 func TestTheSitemapOfALargeSiteIsInParts(t *testing.T) {
 	mux, _, db, _, _ := newServingEnv(t, false) // with two pages
