@@ -209,6 +209,45 @@ func TestATableThatWasThereBefore(t *testing.T) {
 	}
 }
 
+type venueSeen struct {
+	ID     uint
+	Size   float64
+	SeenAt time.Time
+}
+
+func (venueSeen) TableName() string { return "venues" }
+
+// A view and a trigger of another table use one that SQLite can only change by replacing it.
+func TestATableThatOthersUse(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	run := func(statements ...string) {
+		t.Helper()
+		for _, sql := range statements {
+			if err := db.Exec(sql).Error; err != nil {
+				t.Fatal(sql, err)
+			}
+		}
+	}
+	run("CREATE TABLE venues (id integer PRIMARY KEY, name text, size integer, seen_at timestamp)", "CREATE TABLE visits (id integer PRIMARY KEY)",
+		"INSERT INTO venues VALUES (1, 'Quay', 2, '2026-05-01 06:30:00')", "CREATE VIEW named AS SELECT id, name FROM venues WHERE name <> ''")
+	want := 2.0
+	if db.Dialector.Name() == "sqlite" {
+		run("CREATE TRIGGER counted AFTER INSERT ON visits BEGIN UPDATE venues SET size = size + 1; END")
+		want++
+	}
+	for range 2 {
+		if err := migrate.Tables(db, &venueSeen{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("INSERT INTO visits VALUES (1)", "ALTER TABLE venues RENAME TO places") // which the view follows
+	var name string
+	var size float64
+	if err := db.Raw("SELECT named.name, places.size FROM named JOIN places USING (id)").Row().Scan(&name, &size); err != nil || name != "Quay" || size != want {
+		t.Errorf("the venue is %s with a size of %v, %v", name, size, err)
+	}
+}
+
 type venue struct {
 	ID   uint
 	Size int

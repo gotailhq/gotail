@@ -103,6 +103,12 @@ func tables(db *gorm.DB, models []any) (changed map[string][]Day, err error) {
 		db = db.Session(&gorm.Session{})
 		db.IgnoreRelationshipsWhenMigrating = true
 	}
+	if !postgres { // GORM replaces a table by a changed copy. That would be an error when a view uses it, or a trigger of another table.
+		if err := db.Exec("PRAGMA legacy_alter_table = ON").Error; err != nil {
+			return nil, err
+		}
+		defer func() { db.Exec("PRAGMA legacy_alter_table = OFF") }() // or they would not follow a table that gets another name
+	}
 	before, err := indexesAndTriggers(db)
 	if err != nil {
 		return nil, err
