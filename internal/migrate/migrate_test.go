@@ -410,6 +410,15 @@ type (
 	berthWithADefaultDepth struct {
 		Depth int `gorm:"not null;default:4"`
 	}
+	berthWithADay struct {
+		Built time.Time `gorm:"not null"`
+	}
+	berthWithAFlag struct {
+		Free bool `gorm:"not null"`
+	}
+	berthWithANote struct {
+		Note string `gorm:"not null"`
+	}
 )
 
 func TestRowsThatANewRuleDoesNotAllowAreNamed(t *testing.T) {
@@ -436,7 +445,10 @@ func TestRowsThatANewRuleDoesNotAllowAreNamed(t *testing.T) {
 		{&berthWithOwnName{}, `"berths" has "A1" more than once in name, and that has to be unique now: `},
 		{&berthWithAUniqueName{}, `"berths" has "A1" more than once in name, and that has to be unique now: `},
 		{&berthWithAPlace{}, `"berths" has "A1", "North" more than once in name, quay, and that has to be unique now: `},
-		{&berthWithADepth{}, `the column "depth" of "berths" is new and may not be empty, but there are rows without it: give it a default`},
+		{&berthWithADepth{}, `the column "depth" of "berths" is new and may not be empty, but there are rows without it: give it a default, such as gorm:"not null;default:0"`},
+		{&berthWithADay{}, `there are rows without it: make it a *time.Time without "not null"`},
+		{&berthWithAFlag{}, `there are rows without it: give it a default, such as gorm:"not null;default:false"`},
+		{&berthWithANote{}, `there are rows without it: give it a default, such as gorm:"not null;default:''"`},
 	} {
 		if err := start(tc.model); err == nil || !strings.Contains(err.Error(), tc.says) {
 			t.Errorf("%T: %v", tc.model, err)
@@ -493,6 +505,55 @@ func noticesOf(t *testing.T, texts ...string) *gorm.DB {
 		}
 	}
 	return db
+}
+
+type (
+	recipeWithAText struct {
+		ID   uint
+		Tags string
+	}
+	recipeWithAList struct {
+		ID   uint
+		Tags []string `gorm:"serializer:json"`
+	}
+	recipeWithNumbers struct {
+		ID   uint
+		Tags []int `gorm:"serializer:json"`
+	}
+)
+
+func (recipeWithAText) TableName() string   { return "recipes" }
+func (recipeWithAList) TableName() string   { return "recipes" }
+func (recipeWithNumbers) TableName() string { return "recipes" }
+
+// For the database a list is a text, too, so it changes nothing, and every page with a value would be an error.
+func TestATextThatBecomesAListHasToBeOne(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	recipe := func(tags string) {
+		t.Helper()
+		if err := db.Create(&recipeWithAText{Tags: tags}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused := func(model any, want string) {
+		t.Helper()
+		if err := migrate.Tables(db, model); want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%T: %v, want %q", model, err, want)
+		}
+	}
+	refused(&recipeWithAText{}, "")
+	recipe("{}") // from a map
+	refused(&recipeWithAList{}, `and "{}" does not fit`)
+	if err := db.Exec("DELETE FROM recipes").Error; err != nil {
+		t.Fatal(err)
+	}
+	recipe("")
+	refused(&recipeWithAList{}, "")
+	recipe("blue, green")
+	refused(&recipeWithAList{}, `the column "tags" of "recipes" is []string now, and "blue, green" does not fit: give the field a new column`)
+	recipe(`["fish"]`)
+	refused(&recipeWithAList{}, "") // it is a list, and one row has a mistake in it
+	refused(&recipeWithNumbers{}, "is []int now")
 }
 
 func TestTextsBecomeBlocksAndGoBack(t *testing.T) {
@@ -574,5 +635,23 @@ func TestARefusedChangeLeavesTheOtherFieldsAlone(t *testing.T) {
 			t.Errorf("%s: the text is %q now (%v)", why, kept.Text, err)
 		}
 		db.Exec("UPDATE bulletins SET until = '7'")
+	}
+}
+
+// Nobody has ever written anything into the field.
+func TestAnEmptyTextBecomesAnEmptyList(t *testing.T) {
+	type noticeWithTags struct {
+		ID   uint
+		Text []string `gorm:"serializer:json;type:jsonb"`
+	}
+	db := noticesOf(t, "", "")
+	for range 2 {
+		if err := migrate.Tables(db.Table("notices"), &noticeWithTags{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var now []noticeWithTags
+	if err := db.Table("notices").Find(&now).Error; err != nil || len(now) != 2 || len(now[0].Text) != 0 {
+		t.Errorf("%+v, %v", now, err)
 	}
 }

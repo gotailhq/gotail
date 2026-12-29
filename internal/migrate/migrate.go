@@ -2,11 +2,14 @@
 package migrate
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -143,6 +146,11 @@ func tables(db *gorm.DB, models []any) (changed map[string][]Day, err error) {
 			return nil, err
 		}
 	}
+	for _, s := range schemas {
+		if err := checkSerialized(db, s); err != nil {
+			return nil, err
+		}
+	}
 	if err := errors.Join(bringBack(db, before), keepLastIDs(db, ids)); err != nil || !postgres || db.Statement.Table != "" {
 		return changed, err
 	}
@@ -175,6 +183,20 @@ func whatToDo(err error, table string) error {
 	return err
 }
 
+// defaultFor is what to do about a new field that may not be empty.
+func defaultFor(t reflect.Type) string {
+	value := "''"
+	switch kind := t.Kind(); {
+	case t == reflect.TypeFor[time.Time](): // SQLite takes no moment for a new column, and nothing could read an empty text
+		return `make it a *time.Time without "not null"`
+	case kind == reflect.Bool:
+		value = "false"
+	case kind >= reflect.Int && kind <= reflect.Float64:
+		value = "0"
+	}
+	return `give it a default, such as gorm:"not null;default:` + value + `"`
+}
+
 // brokenRule finds the rows that a table with new rules does not allow: some with a value twice, or without one.
 func brokenRule(db *gorm.DB, s *schema.Schema) string {
 	db = db.Session(&gorm.Session{Logger: logger.Discard})
@@ -189,7 +211,7 @@ func brokenRule(db *gorm.DB, s *schema.Schema) string {
 		}
 		var rows []int
 		if db.Raw("SELECT 1" + from + " LIMIT 1").Scan(&rows); len(rows) > 0 {
-			return fmt.Sprintf(`the column %q of %q is new and may not be empty, but there are rows without it: give it a default, such as gorm:"not null;default:''"`, f.DBName, s.Table)
+			return fmt.Sprintf("the column %q of %q is new and may not be empty, but there are rows without it: %s", f.DBName, s.Table, defaultFor(f.IndirectFieldType))
 		}
 	}
 	for _, index := range s.ParseIndexes() {
@@ -293,6 +315,28 @@ func checkReadable(db *gorm.DB, from, table string, f *schema.Field, kind string
 		}
 	}
 	return rows.Err()
+}
+
+// checkSerialized refuses a list or a struct that is stored as JSON when nothing in its column can be read as one. For the database it is
+// a text, as the field may have been before, and every page with a value would be an error. As long as one fits, the type is right.
+func checkSerialized(db *gorm.DB, s *schema.Schema) error {
+	if s.Table == "gotail_trash" { // it has whole sections in there, and never had anything else
+		return nil
+	}
+	for _, f := range s.Fields {
+		if _, isJSON := f.Serializer.(schema.JSONSerializer); !isJSON || f.DBName == "" || f.IgnoreMigration {
+			continue
+		}
+		var values []string
+		column := "CAST(" + db.Statement.Quote(f.DBName) + " AS text)"
+		if err := db.Raw("SELECT " + column + " FROM " + db.Statement.Quote(s.Table) + " WHERE " + column + ` NOT IN ('', 'null') LIMIT 20`).Scan(&values).Error; err != nil {
+			return err
+		}
+		if len(values) > 0 && !slices.ContainsFunc(values, func(v string) bool { return json.Unmarshal([]byte(v), reflect.New(f.FieldType).Interface()) == nil }) {
+			return doesNotFit(s.Table, f, f.FieldType.String(), values[0])
+		}
+	}
+	return nil
 }
 
 func doesNotFit(table string, f *schema.Field, kind, value string) error {
@@ -409,7 +453,11 @@ func textToJSON(db *gorm.DB, s *schema.Schema) error {
 		if f == nil || f.IgnoreMigration || wasJSON == isJSON(f) {
 			continue
 		}
-		change := strings.NewReplacer("$table", db.Statement.Quote(s.Table), "$column", db.Statement.Quote(f.DBName))
+		empty := `""` // of a list of blocks. Nothing else can be read from it.
+		if f.Serializer != nil {
+			empty = "null"
+		}
+		change := strings.NewReplacer("$table", db.Statement.Quote(s.Table), "$column", db.Statement.Quote(f.DBName), "$empty", "'"+empty+"'")
 		if wasJSON {
 			if f.IndirectFieldType.Kind() == reflect.String {
 				err = db.Exec(change.Replace("ALTER TABLE $table ALTER COLUMN $column TYPE text USING $column #>> '{}'")).Error
@@ -425,7 +473,7 @@ func textToJSON(db *gorm.DB, s *schema.Schema) error {
 						CONTINUE WHEN jsonb_typeof(old.value::jsonb) IN ('object', 'array');
 					EXCEPTION WHEN data_exception THEN -- a plain text
 					END;
-					UPDATE $table SET $column = to_jsonb(old.value)::text WHERE ctid = old.place;
+					UPDATE $table SET $column = CASE old.value WHEN '' THEN $empty ELSE to_jsonb(old.value)::text END WHERE ctid = old.place;
 				END LOOP;
 				ALTER TABLE $table ALTER COLUMN $column TYPE jsonb USING $column::jsonb;
 			END $$`)).Error
