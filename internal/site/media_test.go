@@ -3,11 +3,14 @@ package site_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/gif"
 	"io"
+	"io/fs"
+	"log/slog"
 	"mime"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"gotail.org/core/media"
@@ -224,5 +228,129 @@ func TestMediaFromABackendThatOnlyStreams(t *testing.T) {
 	}
 	if w := get(doc.File); w.Code != http.StatusOK || w.Body.String() != "streamed" {
 		t.Errorf("answers %d %q", w.Code, w.Body.String())
+	}
+}
+
+// remoteStorage is somewhere else, and can be out of reach or break off in the middle of a file.
+type remoteStorage struct {
+	media.StorageBackend
+	isAway     bool
+	misses     int   // so many times Get does not find a file, as if somebody stored it right after that
+	breaksOff  int64 // after so many bytes, unless it is 0
+	isSeekable bool
+}
+
+var errAway = errors.New("no route to the storage")
+
+func (s *remoteStorage) Exists(ctx context.Context, path string) (bool, error) {
+	if s.isAway {
+		return false, errAway
+	}
+	return s.StorageBackend.Exists(ctx, path)
+}
+
+func (s *remoteStorage) Get(ctx context.Context, path string) (io.ReadCloser, error) {
+	if s.isAway {
+		return nil, errAway
+	}
+	if s.misses > 0 {
+		s.misses--
+		return nil, fs.ErrNotExist
+	}
+	file, err := s.StorageBackend.Get(ctx, path)
+	if err != nil || s.breaksOff == 0 {
+		return file, err
+	}
+	part := io.MultiReader(io.LimitReader(file, s.breaksOff), iotest.ErrReader(errAway))
+	if s.isSeekable {
+		return struct {
+			io.Reader
+			io.Seeker
+			io.Closer
+		}{part, file.(io.Seeker), file}, nil
+	}
+	return struct {
+		io.Reader
+		io.Closer
+	}{part, file}, nil
+}
+
+func TestAFileOfAStorageThatDoesNotAnswerIsNotMissing(t *testing.T) {
+	var logged bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	defer slog.SetDefault(old)
+	storage := &remoteStorage{StorageBackend: media.NewLocalBackend(t.TempDir())}
+	store, get := newMediaEnv(t, storage)
+	doc, err := store.UploadDocument(t.Context(), media.Document{Title: "a", DownloadFilename: "a.txt"}, strings.NewReader("a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, isAway := range []bool{true, false} {
+		storage.isAway = isAway
+		for _, path := range []string{"documents/b.txt", "documents/" + strings.Repeat("b", 300), "documents%5C..%5C..%5Cb", "documents"} {
+			if w := get(path); w.Code != http.StatusNotFound {
+				t.Errorf("away %v: %.30s answers %d, want 404", isAway, path, w.Code)
+			}
+		}
+	}
+	storage.misses = 1
+	if w := get(doc.File); w.Code != http.StatusOK || w.Body.String() != "a" {
+		t.Errorf("a file that has come in the meantime answers %d with %q", w.Code, w.Body)
+	}
+	if logged.Len() > 0 {
+		t.Errorf("files that nobody has uploaded, or that have just come, are in the log: %s", &logged)
+	}
+	storage.isAway = true
+	if w := get(doc.File); w.Code != http.StatusServiceUnavailable || !strings.Contains(logged.String(), errAway.Error()) {
+		t.Errorf("a file of the library answers %d, want 503, and the log says %q", w.Code, &logged)
+	}
+	storage.isAway = false
+	if err := storage.Delete(t.Context(), doc.File); err != nil {
+		t.Fatal(err)
+	}
+	if w := get(doc.File); w.Code != http.StatusNotFound {
+		t.Errorf("a file that is lost answers %d, want 404", w.Code)
+	}
+}
+
+func TestADownloadThatBreaksOffDoesNotLookComplete(t *testing.T) {
+	for _, isSeekable := range []bool{false, true} {
+		var logged bytes.Buffer
+		storage := &remoteStorage{StorageBackend: media.NewLocalBackend(t.TempDir()), isSeekable: isSeekable}
+		db := testutil.NewTestDB(t, &page.BasePage{}, &media.Image{}, &media.StoredRendition{}, &media.Document{})
+		store, mux := media.NewStore(db, storage), http.NewServeMux()
+		log := slog.New(slog.NewTextHandler(&logged, nil))
+		site.New(site.Options{DB: db, Pages: page.NewStore(db), Media: store, StaticDir: t.TempDir(), Logger: log}).RegisterAssets(mux)
+		doc, err := store.UploadDocument(t.Context(), media.Document{Title: "film", DownloadFilename: "film.bin"}, bytes.NewReader(make([]byte, 100_000)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		calm := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { // Gin does the same
+			defer func() { _ = recover() }()
+			mux.ServeHTTP(w, r)
+		})
+		late := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx, cancel := context.WithTimeout(r.Context(), 0)
+			defer cancel()
+			mux.ServeHTTP(w, r.WithContext(ctx))
+		})
+		for name, router := range map[string]http.Handler{"net/http": mux, "a router that goes on after a panic": calm, "a router whose time limit is over": late} {
+			server := httptest.NewServer(router)
+			defer server.Close()
+			for _, after := range []int64{0, 50_000} {
+				storage.breaksOff = after
+				logged.Reset()
+				answer, err := http.Get(server.URL + "/media/" + doc.File)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := io.ReadAll(answer.Body)
+				answer.Body.Close()
+				if isWhole := after == 0; isWhole != (err == nil) || isWhole != (len(got) == 100_000) || isWhole != (logged.Len() == 0) {
+					t.Errorf("%s, seekable %v, broken off after %d: the browser gets %d bytes and %v, the log says %q", name, isSeekable, after, len(got), err, &logged)
+				}
+			}
+		}
 	}
 }

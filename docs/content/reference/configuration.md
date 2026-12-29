@@ -218,7 +218,7 @@ Default: `media.Document`
 
 `media.StorageBackend`
 
-Keeps uploads somewhere else. `URL` returns `/media/` and the path if GoTail serves the file, or else its whole address. Deleted files are below `trash/`, which should not be public. When you move to another storage, copy every file with the path that it has in `media`.
+Keeps uploads somewhere else. `URL` returns `/media/` and the path if GoTail serves the file, or else its whole address. When `Get` fails, GoTail asks `Exists`: visitors get a 404 if the file is not there, and a 503 if the storage does not answer. Deleted files are below `trash/`, which should not be public. When you move to another storage, copy every file with the path that it has in `media`.
 
 Default: files on disk
 

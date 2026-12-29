@@ -30,6 +30,7 @@ func TestAddressesThatNoPageCanHaveAreNotFound(t *testing.T) {
 	for path, want := range map[string]int{
 		"/hello/again": 200, "/hello.again": 404, "/HELLO": 404,
 		"/%00": 404, "/hello%00": 404, "/%ff": 404, "/hello/%c3%28": 404,
+		"/media/%00": 404, "/media/documents/%ff.pdf": 404, "/static/%00": 404,
 	} {
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, httptest.NewRequest("GET", path, nil))

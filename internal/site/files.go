@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gotail.org/core/media"
 	"gotail.org/internal/lookup"
@@ -139,9 +140,21 @@ func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
 		h.noFile(w, r)
 		return
 	}
-	rc, err := h.Media.Storage().Get(ctx, path)
-	if err != nil {
-		rc, err = h.makeAgain(ctx, path)
+	storage := h.Media.Storage()
+	rc, err := storage.Get(ctx, path)
+	if err != nil && utf8.ValidString(path) && !strings.Contains(path, "\x00") { // or PostgreSQL would not look for it
+		there, failed := storage.Exists(ctx, path)
+		switch {
+		case there: // somebody else may just have made it again
+			rc, err = storage.Get(ctx, path)
+		case failed == nil:
+			rc, err = h.makeAgain(ctx, path)
+		}
+		if err != nil && (there || failed != nil) && h.isInLibrary(ctx, path) {
+			h.Logger.Error("gotail: site: the storage does not give out a file", "path", path, "error", err)
+			http.Error(w, "This file cannot be read right now.", http.StatusServiceUnavailable)
+			return
+		}
 	}
 	if err != nil {
 		h.noFile(w, r)
@@ -157,19 +170,56 @@ func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
 	}
 	// Not for long: once a file is gone for good, another upload can take its name.
 	w.Header().Set("Cache-Control", "public, max-age=300")
-	file, ok := rc.(io.ReadSeeker)
-	if !ok {
-		_, _ = io.Copy(w, rc)
-		return
+	body := &watched{Reader: rc}
+	if file, ok := rc.(io.ReadSeeker); ok {
+		var modified time.Time
+		if f, ok := rc.(interface{ Stat() (os.FileInfo, error) }); ok {
+			if info, err := f.Stat(); err == nil {
+				modified = info.ModTime()
+				w.Header().Set("ETag", fileTag(info))
+			}
+		}
+		if _, isOnDisk := rc.(*os.File); !isOnDisk { // which the system sends by itself
+			file = struct {
+				io.Reader
+				io.Seeker
+			}{body, file}
+		}
+		http.ServeContent(w, r, "", modified, file)
+	} else {
+		_, _ = io.Copy(w, body)
 	}
-	var modified time.Time
-	if f, ok := rc.(interface{ Stat() (os.FileInfo, error) }); ok {
-		if info, err := f.Stat(); err == nil {
-			modified = info.ModTime()
-			w.Header().Set("ETag", fileTag(info))
+	if body.err != nil && ctx.Err() != context.Canceled { // else the visitor has left
+		h.Logger.Error("gotail: site: the storage has broken off in the middle of a file", "path", path, "error", body.err)
+		// Or a browser would take what it has for the whole file. Gin goes on after the panic, but can send nothing any more.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Unix(1, 0))
+		panic(http.ErrAbortHandler)
+	}
+}
+
+// watched knows why the end of a file came too early.
+type watched struct {
+	io.Reader
+	err error
+}
+
+func (w *watched) Read(p []byte) (n int, err error) {
+	n, err = w.Reader.Read(p)
+	if err != io.EOF {
+		w.err = err
+	}
+	return n, err
+}
+
+// isInLibrary reports whether GoTail has stored a file at path.
+func (h *Handler) isInLibrary(ctx context.Context, path string) bool {
+	for _, table := range []string{media.ImageTable(), media.DocumentTable(), media.StoredRendition{}.TableName()} {
+		var n int64
+		if h.DB.WithContext(ctx).Table(table).Where("file = ?", path).Count(&n); n > 0 {
+			return true
 		}
 	}
-	http.ServeContent(w, r, "", modified, file)
+	return false
 }
 
 // makeAgain opens a copy of a picture whose file is gone. It makes only what was made before, and not whatever size

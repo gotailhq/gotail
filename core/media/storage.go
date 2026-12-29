@@ -18,7 +18,7 @@ type StorageBackend interface {
 	Get(ctx context.Context, path string) (io.ReadCloser, error)
 	Delete(ctx context.Context, path string) error // a file that is not there is no error
 	URL(path string) string
-	Exists(ctx context.Context, path string) (bool, error)
+	Exists(ctx context.Context, path string) (bool, error) // an error means that the storage does not answer
 }
 
 // LocalBackend stores files under a local root directory. Paths are relative
