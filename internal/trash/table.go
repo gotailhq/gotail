@@ -111,14 +111,22 @@ func columnsOf(db *gorm.DB, table string) (columns []column, err error) {
 // Write puts the rows back, without the columns that are gone by now. A row is called what, such as "page", and model is the
 // struct that reads one. It may be nil. With it an error says whether a value is taken, or no longer fits its field.
 func (t Table) Write(tx *gorm.DB, model any, what string) error {
-	err := tx.Transaction(func(tx *gorm.DB) error { // PostgreSQL goes on only after a savepoint
-		if err := t.insert(tx, ""); err != nil || model == nil {
-			return err
-		}
-		return t.readBack(tx, model)
-	})
+	write := func() error {
+		return tx.Transaction(func(tx *gorm.DB) error { // PostgreSQL goes on only after a savepoint
+			if err := t.insert(tx, ""); err != nil || model == nil {
+				return err
+			}
+			return t.readBack(tx, model)
+		})
+	}
+	err := write()
 	if err == nil || model == nil {
 		return err
+	}
+	if isChanged, whyNot := t.emptyWhatIsGone(tx); isChanged && whyNot == nil {
+		if err = write(); err == nil {
+			return nil
+		}
 	}
 	for i := range t.Rows {
 		value := func(column string) any { return t.get(i, column).Any() }

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"gorm.io/gorm"
@@ -33,6 +34,70 @@ const (
 		WHERE here.foreign_keys AND child.type = 'table' AND key."table" = ? COLLATE NOCASE AND key.on_delete IN ('CASCADE', 'SET NULL', 'SET DEFAULT')
 		ORDER BY 1, 2`
 )
+
+// These find the columns of a table that the database empties when what they refer to is deleted.
+const (
+	optionalPostgres = `SELECT mine.attname AS "column", key.confrelid::regclass::text AS "table", theirs.attname AS "to",
+			CASE key.confdeltype WHEN 'n' THEN 'NULL' ELSE coalesce(pg_get_expr(def.adbin, def.adrelid), 'NULL') END AS empty
+		FROM pg_constraint key
+		JOIN pg_attribute mine ON mine.attrelid = key.conrelid AND mine.attnum = key.conkey[1]
+		JOIN pg_attribute theirs ON theirs.attrelid = key.confrelid AND theirs.attnum = key.confkey[1]
+		LEFT JOIN pg_attrdef def ON def.adrelid = key.conrelid AND def.adnum = key.conkey[1]
+		WHERE key.conrelid = to_regclass(?) AND key.contype = 'f' AND key.confdeltype IN ('n', 'd') AND cardinality(key.conkey) = 1`
+	optionalSQLite = `SELECT key."from" AS "column", key."table" AS "table", coalesce(key."to", 'id') AS "to",
+			CASE key.on_delete WHEN 'SET NULL' THEN 'NULL' ELSE coalesce((SELECT dflt_value FROM pragma_table_info(?1) WHERE name = key."from"), 'NULL') END AS empty
+		FROM pragma_foreign_key_list(?1) key, pragma_foreign_keys here
+		WHERE here.foreign_keys AND key.on_delete IN ('SET NULL', 'SET DEFAULT')`
+)
+
+// emptyWhatIsGone does with the rows what the database would have done if they had been there when something was deleted that they refer
+// to. It reports whether there was anything like that.
+func (t Table) emptyWhatIsGone(tx *gorm.DB) (isChanged bool, err error) {
+	tx = tx.Session(&gorm.Session{NewDB: true})
+	query, name := optionalSQLite, t.Name
+	if isPostgres(tx) {
+		query, name = optionalPostgres, tx.Statement.Quote(t.Name)
+	}
+	var keys []struct{ Column, Table, To, Empty string }
+	if err := tx.Raw(query, name).Scan(&keys).Error; err != nil {
+		return false, fmt.Errorf("trash: looking for what %s refers to: %w", t.Name, err)
+	}
+	for _, key := range keys {
+		if !isPostgres(tx) {
+			key.Table = tx.Statement.Quote(key.Table)
+		}
+		isThere, asked := map[string]bool{}, map[string]any{}
+		for i := range t.Rows {
+			if v := t.get(i, key.Column).Any(); v != nil {
+				asked[fmt.Sprint(v)] = v
+			}
+		}
+		to := "CAST(" + tx.Statement.Quote(key.To) + " AS text)"
+		for some := range slices.Chunk(slices.Collect(maps.Keys(asked)), 500) {
+			var found []string
+			if err := tx.Raw("SELECT "+to+" FROM "+key.Table+" WHERE "+to+" IN ?", some).Scan(&found).Error; err != nil {
+				return isChanged, err
+			}
+			for _, id := range found {
+				isThere[id] = true
+			}
+		}
+		if len(isThere) == len(asked) {
+			continue
+		}
+		var empty stored.Value
+		if err := tx.Raw("SELECT CAST(" + key.Empty + " AS text)").Row().Scan(&empty.Text); err != nil {
+			return isChanged, err
+		}
+		at := slices.Index(t.Columns, key.Column)
+		for i := range t.Rows {
+			if v := t.get(i, key.Column).Any(); v != nil && !isThere[fmt.Sprint(v)] {
+				t.Rows[i][at], isChanged = empty, true
+			}
+		}
+	}
+	return isChanged, nil
+}
 
 // Referrers are rows that stay when what they refer to is deleted, with nothing but their primary key and the column that the database
 // empties.
@@ -111,6 +176,10 @@ func (e *Entry) WriteBelongings(tx *gorm.DB) {
 		left = refused
 	}
 	lost := map[string]int{}
+	left = slices.DeleteFunc(left, func(t Table) bool { // only now, or one that refers to a later one would lose that
+		isChanged, err := t.emptyWhatIsGone(tx)
+		return err == nil && isChanged && t.Write(tx, nil, "") == nil
+	})
 	for _, t := range left {
 		lost[t.Name] += len(t.Rows)
 	}

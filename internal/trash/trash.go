@@ -53,6 +53,8 @@ type Entry struct {
 	Referrers []Referrers `gorm:"type:text;serializer:json"`
 	DeletedBy uint
 	DeletedAt time.Time `gorm:"not null;index"` // in UTC, because SQLite compares it as a text
+
+	seen map[identity]bool // the rows that are in it so far
 }
 
 func (Entry) TableName() string { return "gotail_trash" }
@@ -71,14 +73,14 @@ func Put(ctx context.Context, tx *gorm.DB, e *Entry, hasTrash bool) error {
 	if !hasTrash {
 		return forgetHistory(ctx, tx, e)
 	}
-	top, seen := e.Data[0], map[identity]bool{}
+	top := e.Data[0]
 	for some := range slices.Chunk(top.Rows, Portion) {
 		var rest Entry
-		err := rest.cascade(tx, Table{top.Name, top.Columns, some}, seen)
+		err := rest.cascade(tx, Table{top.Name, top.Columns, some}, e.taken())
 		switch {
 		case err != nil:
 		case len(top.Rows) <= Portion:
-			e.Belongings, e.Referrers = rest.Belongings, rest.Referrers
+			e.Belongings, e.Referrers = append(e.Belongings, rest.Belongings...), append(e.Referrers, rest.Referrers...)
 		case len(rest.Belongings)+len(rest.Referrers) > 0:
 			err = e.addRest(ctx, tx, &rest)
 		}
@@ -99,14 +101,26 @@ func (e *Entry) save(ctx context.Context, tx *gorm.DB) error {
 	return tx.Save(e).Error // it may be there already
 }
 
-// Add takes some rows of a table into e, before Put. A section can have thousands of pages, so their rows come in portions, and all
-// but the first of a table go into entries of their own at once: never is everything in memory.
+func (e *Entry) taken() map[identity]bool {
+	if e.seen == nil {
+		e.seen = map[identity]bool{}
+	}
+	return e.seen
+}
+
+// Add takes some rows of a table into e, before Put and before they are deleted, with what belongs to them. A section can have thousands
+// of pages, so their rows come in portions, and all but the first of a table go into entries of their own at once: never is everything
+// in memory.
 func (e *Entry) Add(ctx context.Context, tx *gorm.DB, rows Table) error {
+	rest := Entry{Data: []Table{rows}}
+	if err := rest.cascade(tx, rows, e.taken()); err != nil {
+		return err
+	}
 	if !slices.ContainsFunc(e.Data, func(t Table) bool { return t.Name == rows.Name }) {
-		e.Data = append(e.Data, rows)
+		e.Data, e.Belongings, e.Referrers = append(e.Data, rows), append(e.Belongings, rest.Belongings...), append(e.Referrers, rest.Referrers...)
 		return nil
 	}
-	return e.addRest(ctx, tx, &Entry{Data: []Table{rows}})
+	return e.addRest(ctx, tx, &rest)
 }
 
 func (e *Entry) addRest(ctx context.Context, tx *gorm.DB, rest *Entry) error {

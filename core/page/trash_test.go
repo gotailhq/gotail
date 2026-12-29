@@ -298,6 +298,67 @@ func TestALargeSectionTakesTheRowsOfTheProjectAlong(t *testing.T) {
 	}
 }
 
+// While a page is in the trash bin, others are deleted that its comments refer to. If they had been there, the database would have
+// emptied that.
+func TestTheRowsOfAProjectComeBackAsTheyWouldBeByNow(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx, db := context.Background(), s.DB()
+	if db.Dialector.Name() == "sqlite" {
+		pool, err := db.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		pool.SetMaxOpenConns(1) // the next line is for one connection
+		db.Exec("PRAGMA foreign_keys = ON")
+	}
+	news := mustCreate(t, s, root, "news")
+	post := &BlogPostPage{BasePage: page.BasePage{Title: "The ferry", Slug: "ferry"}, Date: time.Now()}
+	if err := s.CreatePage(ctx, news.GetBasePage(), post); err != nil {
+		t.Fatal(err)
+	}
+	run := func(statements ...string) {
+		t.Helper()
+		for _, sql := range statements {
+			if err := db.Exec(strings.ReplaceAll(sql, "POST", fmt.Sprint(post.ID))).Error; err != nil {
+				t.Fatal(sql, err)
+			}
+		}
+	}
+	run("CREATE TABLE people (id integer PRIMARY KEY)", "INSERT INTO people (id) VALUES (1), (2), (3)",
+		"CREATE TABLE comments (id integer PRIMARY KEY, page_id bigint REFERENCES gotail_pages (id) ON DELETE CASCADE, writer integer REFERENCES people (id) ON DELETE SET NULL, "+
+			"editor integer DEFAULT 3 REFERENCES people (id) ON DELETE SET DEFAULT, answers integer REFERENCES comments (id) ON DELETE SET NULL)",
+		"INSERT INTO comments (id, page_id, writer, editor) VALUES (2, POST, 2, 2)", "INSERT INTO comments (id, page_id, writer, editor, answers) VALUES (1, POST, 1, 1, 2)",
+		// These refer to the table of the type, and the first one to that of all pages as well.
+		"CREATE TABLE post_tags (id integer PRIMARY KEY, post_id bigint REFERENCES blog_blog_post_page (base_id) ON DELETE CASCADE, page_id bigint REFERENCES gotail_pages (id) ON DELETE CASCADE)",
+		"INSERT INTO post_tags (id, post_id, page_id) VALUES (1, POST, POST), (2, POST, NULL)",
+		"CREATE TABLE featured (id integer PRIMARY KEY, post_id bigint REFERENCES blog_blog_post_page (base_id) ON DELETE SET NULL)", "INSERT INTO featured (id, post_id) VALUES (1, POST)")
+	e := deletePage(t, s, news)
+	run("DELETE FROM people WHERE id = 1")
+	if _, err := s.RestorePage(ctx, e.ID, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	for table, want := range map[string]string{
+		"SELECT id || ':' || coalesce(writer, 0) || ',' || editor || ',' || coalesce(answers, 0) FROM comments ORDER BY id": "1:0,3,2 2:2,2,0",
+		"SELECT id || ':' || (post_id = POST) || ',' || coalesce(page_id = POST, false) FROM post_tags ORDER BY id":         "",
+		"SELECT id || ':' || (post_id = POST) FROM featured":                                                                "",
+	} {
+		var rows []string
+		if err := db.Raw(strings.ReplaceAll(table, "POST", fmt.Sprint(post.ID))).Scan(&rows).Error; err != nil {
+			t.Fatal(err)
+		}
+		got := strings.Join(rows, " ")
+		if want == "" { // SQLite writes 1 and 0
+			got = strings.NewReplacer("true", "1", "false", "0").Replace(got)
+			if want = "1:1,1 2:1,0"; strings.Contains(table, "featured") {
+				want = "1:1"
+			}
+		}
+		if got != want {
+			t.Errorf("%s is %s, want %s", table, got, want)
+		}
+	}
+}
+
 // The versions 0.1.0 and 0.1.1 have written everything into one row.
 func TestASectionFromAnOlderVersionComesBack(t *testing.T) {
 	s, root := newTestStore(t)

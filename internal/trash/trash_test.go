@@ -493,3 +493,66 @@ func TestARowThatANewRuleDoesNotAllowSaysSo(t *testing.T) {
 		}
 	}
 }
+
+type crate struct {
+	ID      uint
+	MakerID *uint
+}
+
+// What an entry refers to can be deleted for good while the entry is in the trash bin.
+func TestAnEntryComesBackWithoutWhatIsGoneMeanwhile(t *testing.T) {
+	db := newDB(t)
+	if db.Dialector.Name() == "sqlite" {
+		if pool, err := db.DB(); err == nil {
+			pool.SetMaxOpenConns(1)
+		}
+		db.Exec("PRAGMA foreign_keys = ON")
+	}
+	for _, sql := range []string{"CREATE TABLE makers (id integer PRIMARY KEY)", "INSERT INTO makers (id) VALUES (1), (2)",
+		"CREATE TABLE crates (id integer PRIMARY KEY, maker_id integer REFERENCES makers (id) ON DELETE SET NULL)", "INSERT INTO crates (id, maker_id) VALUES (1, 1), (2, 2)"} {
+		if err := db.Exec(sql).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := trash.Read(db.Model(&crate{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(db.Exec("DELETE FROM crates").Error, db.Exec("DELETE FROM makers WHERE id = 1").Error, rows.Write(db, &crate{}, "crate")); err != nil {
+		t.Fatal(err)
+	}
+	var crates []crate
+	if err := db.Order("id").Find(&crates).Error; err != nil || len(crates) != 2 || crates[0].MakerID != nil || crates[1].MakerID == nil || *crates[1].MakerID != 2 {
+		t.Errorf("the crates are %+v, %v", crates, err)
+	}
+}
+
+type dock struct {
+	ID   uint
+	Name string
+}
+
+func (dock) TableName() string { return "shop.docks" }
+
+func TestATableInAnotherSchema(t *testing.T) {
+	db := newDB(t)
+	if db.Dialector.Name() != "postgres" {
+		t.Skip("SQLite has none")
+	}
+	for _, sql := range []string{"CREATE SCHEMA shop", "CREATE TABLE shop.docks (id bigint PRIMARY KEY, name text)", "INSERT INTO shop.docks VALUES (1, 'North')"} {
+		if err := db.Exec(sql).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := trash.Read(db.Model(&dock{}).Where("id = 1"))
+	if err != nil || rows.Name != "shop.docks" || len(rows.Rows) != 1 {
+		t.Fatalf("the trash has %+v, %v", rows, err)
+	}
+	if err := errors.Join(db.Delete(&dock{}, 1).Error, rows.Write(db, &dock{}, "dock")); err != nil {
+		t.Fatal(err)
+	}
+	var back dock
+	if err := db.Take(&back).Error; err != nil || back.Name != "North" {
+		t.Errorf("it came back as %+v, %v", back, err)
+	}
+}
