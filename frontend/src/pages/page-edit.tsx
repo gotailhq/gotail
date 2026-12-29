@@ -19,7 +19,7 @@ import { FormActionBar, FormSection, FormSkeleton } from "../form-layout";
 import { Gliding, LoadFailure, MutedText, PageHeader, PageStatus } from "../ui";
 import { ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, EyeIcon, HistoryIcon } from "../icons";
 import { toast } from "../toast";
-import { backTo, withWayBack } from "../list-address";
+import { backFromDeleted, withWayBack } from "../list-address";
 import { useDocumentTitle, useFailure } from "../hooks";
 import { useSaveShortcut, useStillMay, useUnsavedChanges } from "../unsaved";
 import { publish as publishEvent } from "../extensions";
@@ -108,7 +108,6 @@ export function PageEditPage() {
   useSaveShortcut(save, busy, () => form.dirty);
 
   const title = data?.page.title || "Page";
-  const list = backTo(data?.crumbs.at(-2)?.url ?? "/pages");
   useDocumentTitle(title);
 
   // Memoized, because a new object would refill the header slot on every keystroke.
@@ -217,7 +216,7 @@ export function PageEditPage() {
     guard.allow();
     forgetApi(`/pages/${id}`);
     void invalidateApi("/pages");
-    nav(list);
+    nav(backFromDeleted(data.crumbs));
   }
 
   if (!data) {

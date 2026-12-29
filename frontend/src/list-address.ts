@@ -16,11 +16,20 @@ export function useLastList() {
   }, [pathname]);
 }
 
-// backTo is the address of a list as it was left. A search is of every section.
+// backTo is the address of a list as it was left. A search and a choice such as Drafts are of every section.
 export function backTo(list: string): string {
   const [left, wanted] = [lastList, list].map((address) => new URL(address, "http://admin"));
-  const isSame = left.pathname === wanted.pathname && (left.searchParams.has("q") || left.searchParams.get("section") === wanted.searchParams.get("section"));
+  const isOfAll = left.searchParams.has("q") || left.searchParams.has("show");
+  const isSame = left.pathname === wanted.pathname && (isOfAll || left.searchParams.get("section") === wanted.searchParams.get("section"));
   return lastList && isSame ? lastList : list;
+}
+
+// backFromDeleted is backTo for a page that is gone. So may be the section whose list was left, unless it is above that page.
+export function backFromDeleted(crumbs: Crumb[]): string {
+  const above = crumbs.slice(0, -1).map((c) => new URL(c.url ?? "/pages", "http://admin"));
+  const to = new URL(backTo(crumbs.at(-2)?.url ?? "/pages"), "http://admin");
+  if (!above.some((list) => list.searchParams.get("section") === to.searchParams.get("section"))) to.searchParams.delete("section");
+  return to.pathname + to.search;
 }
 
 // withWayBack lets the path above a record lead to its list as that was left.

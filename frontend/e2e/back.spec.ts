@@ -57,6 +57,34 @@ test("the path above the title leads to the section of the page, and so does del
   expect((await cms.send("GET", "/pages?flat=true&per_page=100")).rows.map((p: { id: number }) => p.id)).not.toContain(child);
 });
 
+test("the way back leads to the drafts or what else was chosen, also from a page of another section, and so does deleting it", async ({ page, cms }) => {
+  const section = (await cms.page()).split("/").at(-1);
+  const title = await cms.field(await cms.page({}, section), "title");
+  for (const show of ["drafts", "changed"]) {
+    await page.goto(`./pages?show=${show}`);
+    await page.getByRole("link", { name: title, exact: true }).click();
+    await page.getByRole("navigation", { name: "Breadcrumbs" }).getByRole("link").last().click();
+    await expect(page).toHaveURL(new RegExp(`pages\\?show=${show}$`));
+  }
+  await page.getByRole("link", { name: title, exact: true }).click();
+  await page.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete page" }).click();
+  await expect(page.getByText("Page deleted")).toBeVisible();
+  await expect(page).toHaveURL(/pages\?show=changed$/);
+});
+
+test("deleting a page whose own drafts one has looked at leads to all drafts", async ({ page, cms }) => {
+  const section = (await cms.page()).split("/").at(-1);
+  await cms.page({}, section);
+  await page.goto(`./pages?section=${section}&show=drafts`);
+  await page.getByRole("link", { name: "Edit this page" }).click();
+  await page.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete page" }).click();
+  await expect(page.getByText("Page deleted")).toBeVisible();
+  await expect(page).toHaveURL(/pages\?show=drafts$/);
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+});
+
 test("the sidebar leads to the whole list, also from a search in it", async ({ page, cms }) => {
   const title = await cms.field(await cms.page(), "title");
   await cms.page();
