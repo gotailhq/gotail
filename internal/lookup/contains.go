@@ -19,6 +19,7 @@ const around = `.,;:!?()[]{}"'“”„‚‘’«»‹›`
 // commas around them. Each costs a query.
 func Words(text string) []string {
 	var words []string
+	text = strings.ReplaceAll(text, "\x00", "") // PostgreSQL has no such character
 	for word := range strings.FieldsSeq(strings.ToLower(text)) {
 		word = cmp.Or(strings.Trim(word, around), word)
 		if len(words) < 20 && !slices.Contains(words, word) {

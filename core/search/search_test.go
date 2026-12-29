@@ -259,6 +259,20 @@ func TestWordsInQuotesAndBehindHyphensAreFound(t *testing.T) {
 	}
 }
 
+// PostgreSQL refuses every query with such a character, and anybody can write /search?q=%00.
+func TestANulInTheWordsIsLeftOut(t *testing.T) {
+	for _, b := range backendsOf(t, testutil.NewTestDB(t, &search.ContentIndex{})) {
+		if err := b.Index(t.Context(), search.Entry{Type: "blog.BlogPage", ID: 1, Title: "Regatta"}); err != nil {
+			t.Fatal(err)
+		}
+		for query, want := range map[string]int{"\x00": 0, "rega\x00tta": 1, "regatta \x00": 1} {
+			if found, err := b.Search(t.Context(), query, search.SearchOptions{}); err != nil || len(found) != want {
+				t.Errorf("%T: %q finds %d, %v, want %d", b, query, len(found), err, want)
+			}
+		}
+	}
+}
+
 func TestSearchReadsOnlyTheRowsThatMatch(t *testing.T) {
 	db := testutil.NewTestDB(t, &search.ContentIndex{})
 	b := search.NewSimpleBackend(db)
