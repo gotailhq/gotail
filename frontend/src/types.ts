@@ -48,6 +48,7 @@ export type FieldView = {
   required?: boolean;
   allowed_blocks?: BlockView[]; // kind == "stream"
   snippet_table?: string; // kind == "snippet": the fixed snippet type's table
+  formats?: string[]; // kind == "image" or "document": only these, such as "jpeg"
   is_parent?: boolean; // kind == "page": says where a page goes, which may be the top level
   max_length?: number; // kind == "text" or "textarea"
   features?: Features; // kind == "rich_text"
@@ -108,7 +109,7 @@ export type MediaImage = {
   size: number; // in bytes
   mime: string;
   file_url: string;
-  thumb_url: string;
+  thumb_url: string; // empty for an SVG
   position: string; // of the focal point, for object-position
 };
 

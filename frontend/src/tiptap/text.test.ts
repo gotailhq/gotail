@@ -16,7 +16,7 @@ function open(value: string) {
     chooseLink: async () => null,
     chooseImage: async () => null,
     uploadImage: async () => null,
-    lookUp: async (address) => ({ title: "", url: address }),
+    lookUp: async (address) => ({ title: "", url: address, width: address === "image:90" ? 90 : undefined }),
     extras: {} as never,
   });
   return { text, stored };
@@ -47,10 +47,10 @@ it.each([
   expect(stored.value).toBe(`<p>${want}</p>`);
 });
 
-it("a picture is as wide as the text says", async () => {
-  const { text } = open(`<p><img src="image:5"><img src="image:5" width="60"></p>`);
+it("a picture is as wide as the text says, and an SVG without a word about it as wide as it is", async () => {
+  const { text } = open(`<p><img src="image:5"><img src="image:5" width="60"><img src="image:90"><img src="image:90" width="30"></p>`);
   await new Promise((done) => setTimeout(done));
-  expect([...text.element.querySelectorAll("img[src]")].map((img) => img.getAttribute("width"))).toEqual([null, "60"]);
+  expect([...text.element.querySelectorAll("img[src]")].map((img) => img.getAttribute("width"))).toEqual([null, "60", "90", "30"]);
 });
 
 it("a script replaces what is selected, in the text and in its source", () => {

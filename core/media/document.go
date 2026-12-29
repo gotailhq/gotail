@@ -59,11 +59,11 @@ func (s *Store) UploadDocument(ctx context.Context, info Document, r io.Reader) 
 	if err != nil {
 		return nil, err
 	}
-	if _, _, _, err := imageHeader(data); err == nil {
-		return nil, refusal.New("This file is an image. Upload it under Images.")
-	}
 	title, filename := storable(info.Title), baseName(strings.TrimSpace(storable(info.DownloadFilename)))
 	ext := strings.ToLower(filepath.Ext(filename))
+	if _, _, _, err := imageHeader(data); err == nil || ext == ".svg" { // which is looked through there
+		return nil, refusal.New("This file is an image. Upload it under Images.")
+	}
 	if ext != "" && !safeExt(ext) {
 		ext = ".bin"
 	}

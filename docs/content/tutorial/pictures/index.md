@@ -33,6 +33,14 @@ In `templates/story.html`, give the cover a filter:
 
 Join as many as you like with `|`.
 
+Crops and formats are for photos. Vector images such as SVG are sharp in every size, so GoTail leaves them as they are and serves the original files directly. Because of this, a field offers them only when you ask for them:
+
+```go
+Logo media.ImageRef `gotail:"formats=svg|png"`
+```
+
+An SVG with a script inside is refused when you upload it.
+
 ## Keep what matters in view
 
 `fill` cuts off what is too much, and keeps the middle. But a face is rarely in the middle, and neither is the ferry. Open the picture under **Images** in the admin, and click on what matters most:

@@ -180,3 +180,37 @@ test("an account that may only look sees the point, and cannot move it", async (
   await expect(page.getByRole("heading", { name: "Preview" })).toBeVisible();
   await expect(page.getByText("Focal point")).toHaveCount(0);
 });
+
+const LOGO = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 30"><path fill="#0160e0" d="M0 0h90v30z"/></svg>');
+
+test("an SVG is shown whole, and can be chosen where it is welcome", async ({ page, cms }) => {
+  const [logo] = [await cms.image("logo.svg", LOGO), await cms.image("crane.png", WIDE)];
+  const whole = async (within: Locator) => {
+    const picture = within.locator('img[src$="/logo.svg"]');
+    await expect(picture).toHaveCSS("object-fit", "contain");
+    await expect(picture).toHaveCSS("background-image", /^linear-gradient/); // the grid behind it
+  };
+  await page.goto(`.${logo}`);
+  await whole(page.getByRole("main"));
+  await expect(page.getByText("90×30")).toBeVisible();
+  await expect(marker(page)).toHaveCount(0);
+  await page.getByRole("textbox", { name: "Alt text" }).fill("A blue flag");
+  await saveKey(page);
+  await expect(page.getByText("Image saved")).toBeVisible();
+
+  await page.goto("./media");
+  await whole(page.getByRole("list", { name: "Images" }));
+
+  // A text takes it, and a field only when its project has asked for SVGs.
+  await page.goto(`.${await cms.page()}`);
+  await page.getByRole("button", { name: "Image", exact: true }).first().click();
+  const dialog = page.getByRole("dialog");
+  await whole(dialog);
+  await dialog.getByRole("option", { name: /logo/ }).dblclick();
+  await expect(page.getByRole("textbox", { name: "Body" }).locator('img[src$="/logo.svg"]')).toHaveCSS("width", "90px"); // as on the site
+  await page.getByRole("button", { name: "Choose image" }).click();
+  await expect(dialog.getByRole("option")).toHaveCount(1);
+  await expect(dialog.getByRole("option", { name: /crane/ })).toBeVisible();
+  await dialog.getByLabel("choose a file").setInputFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: LOGO });
+  await expect(dialog.getByText("logo.svg is not one of the types this field accepts (PNG, JPEG, GIF or WebP).")).toBeVisible();
+});

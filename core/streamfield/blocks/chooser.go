@@ -17,6 +17,7 @@ import (
 	"gotail.org/core/page"
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
+	"gotail.org/internal/formfield"
 	"gotail.org/internal/logs"
 )
 
@@ -134,7 +135,9 @@ func (b ImageChooserBlock) TemplateData(context.Context) (any, error) {
 }
 
 func (b ImageChooserBlock) Describe() streamfield.BlockView {
-	return streamfield.ViewOf(b, "image_chooser")
+	v := streamfield.ViewOf(b, "image_chooser")
+	v.ImageTypes = formfield.Photos
+	return v
 }
 
 func (b ImageChooserBlock) References(add adder) { add("image", b.ImageID) }
@@ -265,7 +268,7 @@ func (d *documentChooserInstance) Describe() streamfield.BlockView {
 }
 
 // RegisterImageChooser registers an image chooser restricted to the given formats,
-// such as "jpeg". With no formats it accepts any image.
+// such as "jpeg". With no formats it accepts any image but an SVG.
 func RegisterImageChooser(typeID string, formats ...string) streamfield.Block {
 	return streamfield.RegisterBlock(&imageChooserInstance{typeID: typeID, formats: normalizeList(typeID, formats)})
 }
@@ -303,7 +306,9 @@ func (i *imageChooserInstance) TemplateData(ctx context.Context) (any, error) {
 
 func (i *imageChooserInstance) Describe() streamfield.BlockView {
 	v := streamfield.ViewOf(i, "image_chooser")
-	v.ImageTypes = i.formats
+	if v.ImageTypes = i.formats; len(i.formats) == 0 {
+		v.ImageTypes = formfield.Photos
+	}
 	return v
 }
 

@@ -106,6 +106,19 @@ func Features(f reflect.StructField) (allowed streamfield.Features) {
 	return allowed
 }
 
+// Photos are what an image can be when nobody says more. An SVG has to be asked for: it is not cropped, and may not fit where a
+// template has a place for a photo.
+var Photos = []string{"png", "jpeg", "gif", "webp"}
+
+// Formats reads the gotail tag of an image or a document, which then has to be one of these: "formats=svg|png".
+func Formats(tag reflect.StructTag) (formats []string) {
+	list, _ := names(tag, "formats")
+	for _, name := range list {
+		formats = append(formats, streamfield.CanonicalExt(name))
+	}
+	return formats
+}
+
 // CheckEmbedded panics when model type t embeds a struct that GORM would not store, or with a tag that would be ignored.
 func CheckEmbedded(t reflect.Type) {
 	for i := range t.NumField() {
@@ -138,7 +151,7 @@ func CheckFields(t reflect.Type, taken ...string) {
 		called[name] = f.Name
 		if option, wrong := ignored(f.Tag.Get("gotail")); wrong {
 			panic(fmt.Sprintf("gotail: %s: the field %s has the tag gotail:%q, and GoTail does not know %q: "+
-				"a tag is date or time, or has min=, max=, step=, features=, without=, or was= with one name, with commas in between", t, f.Name, f.Tag.Get("gotail"), option))
+				"a tag is date or time, or has min=, max=, step=, features=, without=, formats=, or was= with one name, with commas in between", t, f.Name, f.Tag.Get("gotail"), option))
 		}
 	}
 }
@@ -158,6 +171,8 @@ func ignored(tag string) (option string, wrong bool) {
 			wrong = err != nil || isTime
 		case "features", "without":
 			wrong = isTime
+		case "formats":
+			wrong = isTime || strings.Trim(value, "| ") == ""
 		case "was":
 			wrong = len(strings.Fields(value)) != 1 || strings.Contains(value, "|")
 		default:

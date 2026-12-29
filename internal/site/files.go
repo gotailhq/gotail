@@ -163,8 +163,8 @@ func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
 	defer rc.Close()
 	contentType := mimeForExt(filepath.Ext(path))
 	w.Header().Set("Content-Type", contentType)
-	// An uploaded SVG could run scripts on this origin. The sandbox stops that, not an <img>.
-	w.Header().Set("Content-Security-Policy", "sandbox")
+	// A file runs nothing and loads nothing, also when somebody opens an SVG by itself. An <img> does not care about this.
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; sandbox")
 	if !strings.HasPrefix(contentType, "image/") {
 		w.Header().Set("Content-Disposition", attachment(h.Media.DownloadNameForFile(ctx, path), filepath.Ext(path)))
 	}

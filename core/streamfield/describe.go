@@ -39,7 +39,7 @@ type BlockView struct {
 	// What a configured chooser accepts. Absent means anything.
 	PageTypes     []string `json:"page_types,omitempty"`     // page_chooser: allowed content types
 	DocumentTypes []string `json:"document_types,omitempty"` // document_chooser: allowed extensions
-	ImageTypes    []string `json:"image_types,omitempty"`    // image_chooser: allowed formats
+	ImageTypes    []string `json:"image_types,omitempty"`    // image_chooser: allowed formats, or any
 	LiveOnly      bool     `json:"live_only,omitempty"`      // page_chooser: published pages only
 	Min           *float64 `json:"min,omitempty"`            // number blocks: declared bounds (server-enforced)
 	Max           *float64 `json:"max,omitempty"`            // number blocks: declared bounds (server-enforced)

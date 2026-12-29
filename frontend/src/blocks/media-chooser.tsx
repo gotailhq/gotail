@@ -7,7 +7,7 @@ import { PERM, useCan } from "../auth";
 import { type Choices, ChooserCard, useSelected } from "./chooser-card";
 import { ChooseModal } from "./chooser-modal";
 import { documentItemPath, documentsPath, mediaItemPath, mediaPath } from "./chooserdata";
-import { extOf, fileSize, titleFromFile } from "../format";
+import { extOf, fileSize, titleFromFile, typesOf } from "../format";
 import { FileIcon, ImageIcon } from "../icons";
 import { invalidateApi } from "../query";
 import type { MediaDocument, MediaImage } from "../types";
@@ -72,7 +72,7 @@ export function useMediaToChoose(kind: "image" | "document", formats?: string[])
       items: (d: any) => ({ items: (d.documents ?? d.images ?? []).map(toItem), total: d.total }),
     },
     inlineCreate: canUpload ? { render: (onCreated, onTyped) => <MediaUploadPanel kind={kind} formats={formats} onCreated={onCreated} onTyped={onTyped} /> } : undefined,
-    emptyHint: !!formats?.length && <span className="mt-1 block">No {kind}s of the types this block accepts yet.</span>,
+    takes: formats?.length ? typesOf(formats) : undefined,
   };
 }
 
@@ -101,7 +101,7 @@ function MediaUploadPanel({
     if (f && !acceptsFile(f.name, formats)) {
       setFile(null);
       setTitle(titleFromFile(title, null, file));
-      setError(`${f.name} is not one of the types this field accepts (${formats.join(", ")}).`);
+      setError(`${f.name} is not one of the types this field accepts (${typesOf(formats)}).`);
       return;
     }
     setError("");
@@ -120,7 +120,7 @@ function MediaUploadPanel({
       const type = extOf(file_url); // the server looks into an image, whatever its name says
       if (acceptsFile(type, formats)) onCreated(id);
       else {
-        setError(`${file.name} is really a ${type}. It is in the library now, but this field accepts only ${formats.join(", ")}.`);
+        setError(`${file.name} is really a ${type}. It is in the library now, but this field accepts only ${typesOf(formats)}.`);
         await invalidateApi(isDoc ? "/documents" : "/media");
       }
       setFile(null);
@@ -145,7 +145,7 @@ function MediaUploadPanel({
             <span aria-hidden="true" className="pointer-coarse:hidden">{`Drag ${isDoc ? "a" : "an"} ${kind} here, or`}</span>
           )}
         </span>
-        {!file && formats.length > 0 && <MutedText className="order-last ml-auto text-xs">{formats.join(", ")} only</MutedText>}
+        {!file && formats.length > 0 && <MutedText className="order-last ml-auto text-xs max-sm:pointer-coarse:ml-0">{typesOf(formats)}</MutedText>}
       </DropZone>
       {!file && error && <DialogError className="text-xs">{error}</DialogError>}
       {file && (

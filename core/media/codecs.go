@@ -25,13 +25,16 @@ const MaxImagePixels = 128_000_000
 // weights for all of its pixels at once.
 const MaxImageDimension = 16384
 
-var formatExts = map[string]string{"jpeg": ".jpg", "png": ".png", "gif": ".gif", "webp": ".webp"}
+var formatExts = map[string]string{"jpeg": ".jpg", "png": ".png", "gif": ".gif", "webp": ".webp", svgFormat: ".svg"}
 
-// imageHeader reads the format and size of an image from its first bytes.
+// imageHeader reads the format and size of an image from its first bytes, and those of an SVG from all of it.
 func imageHeader(data []byte) (format string, w, h int, err error) {
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || formatExts[format] == "" {
-		return "", 0, 0, refusal.New("This is not a JPEG, PNG, GIF or WebP image.")
+		if w, h, err := svgSize(data); w > 0 || err != nil {
+			return svgFormat, w, h, err
+		}
+		return "", 0, 0, refusal.New("This is not a JPEG, PNG, GIF, WebP or SVG image.")
 	}
 	if cfg.Width <= 0 || cfg.Height <= 0 {
 		return "", 0, 0, refusal.New("This image has no width or height.")
@@ -43,7 +46,7 @@ func imageHeader(data []byte) (format string, w, h int, err error) {
 type original struct {
 	data        []byte
 	format      string
-	picture     image.Image // as the file has it, which may be on its side
+	picture     image.Image // as the file has it, which may be on its side; none for an SVG
 	orientation int         // see turn
 	w, h        int         // of the upright picture
 }

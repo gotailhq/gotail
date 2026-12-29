@@ -109,6 +109,15 @@ const LETTERS: Record<string, string> = latin(
 );
 const UKRAINIAN: Record<string, string> = { ...LETTERS, ...latin("г:h и:y") };
 
+export const SVG = "image/svg+xml";
+const TYPES: Record<string, string> = { webp: "WebP" };
+
+// typesOf names the formats of files, such as "PNG, JPEG or WebP".
+export function typesOf(formats: string[]): string {
+  const names = formats.map((f) => TYPES[f] ?? f.toUpperCase());
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : names.join();
+}
+
 // Turns a title into a URL slug ("My First Page!" -> "my-first-page").
 export function slugify(title: string): string {
   const text = title.toLowerCase();

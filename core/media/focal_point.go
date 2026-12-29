@@ -22,6 +22,9 @@ func (i *Image) focusIn(filters []Filter) string {
 		return ""
 	}
 	fr := i.frame()
+	if i.isSVG() {
+		filters = nil // it is not cropped
+	}
 	for _, f := range filters {
 		fr, _, _ = fr.through(f)
 	}

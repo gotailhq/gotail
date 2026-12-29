@@ -163,7 +163,7 @@ function FieldControl({ field, form, onValueChange, hint, refusal }: FieldProps)
       return labelled(<PageChooser value={Number(value) || 0} asParent={field.is_parent} onChange={(id) => set(field.is_parent || id ? String(id) : "")} />);
     case "image":
     case "document":
-      return labelled(<MediaChooser kind={field.kind} value={Number(value)} onChange={(id) => set(String(id))} />);
+      return labelled(<MediaChooser kind={field.kind} value={Number(value)} formats={field.formats} onChange={(id) => set(String(id))} />);
     case "snippet": {
       const type = field.snippet_table ?? "";
       return labelled(<SnippetChooser value={{ type, id: Number(value) }} types={[type]} onChange={(_, id) => set(String(id))} />);

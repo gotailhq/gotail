@@ -25,7 +25,7 @@ test("several files are uploaded at once, and a refused one says why", async ({ 
   const refused = page.getByRole("list", { name: "Uploads" }).getByRole("listitem");
   await expect(refused).toHaveCount(1);
   await expect(refused).toContainText("notes.png");
-  await expect(refused).toContainText("This is not a JPEG, PNG, GIF or WebP image.");
+  await expect(refused).toContainText("This is not a JPEG, PNG, GIF, WebP or SVG image.");
   await refused.getByRole("button", { name: "Dismiss notes.png" }).click();
   await expect(refused).toHaveCount(0);
 });

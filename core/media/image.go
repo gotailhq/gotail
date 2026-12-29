@@ -86,9 +86,12 @@ func (s *Store) UploadImage(ctx context.Context, info Image, r io.Reader) (*Imag
 // openUpload reads a new image, and makes its thumbnail while the picture is in memory. The image is
 // usable without a thumbnail, so a failure is only logged.
 func (s *Store) openUpload(ctx context.Context, img *Image, data []byte) (*original, *newCopy, error) {
-	_, w, h, err := imageHeader(data)
+	format, w, h, err := imageHeader(data)
 	if err != nil {
 		return nil, nil, err
+	}
+	if format == svgFormat {
+		return &original{data: data, format: format, w: w, h: h}, nil, nil
 	}
 	leave, err := s.room(ctx, w, h)
 	if err != nil {
@@ -107,7 +110,7 @@ func (s *Store) openUpload(ctx context.Context, img *Image, data []byte) (*origi
 	return photo, thumb, nil
 }
 
-var imageExts = map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true}
+var imageExts = map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true, ".svg": true}
 
 func (s *Store) SaveImage(ctx context.Context, m ImageModel) error {
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, m); err != nil {

@@ -203,7 +203,7 @@ test("several files keep their order, and one that is refused goes with a word a
   await give(page, "drop", [{ name: "one.png" }, { name: "broken.png", data: Buffer.from("no image") }, { name: "two.png", data: WIDE }, { name: "menu.pdf", type: "application/pdf" }]);
   await expect(page.getByText("Only images can be put here. Use the link button for other files.")).toBeVisible();
   await expect(page.getByText("broken.png was not uploaded")).toBeVisible();
-  await expect(page.getByText("This is not a JPEG, PNG, GIF or WebP image.")).toBeVisible();
+  await expect(page.getByText("This is not a JPEG, PNG, GIF, WebP or SVG image.")).toBeVisible();
   await expect(images(page)).toHaveCount(2);
   await expect(images(page).last()).toHaveAttribute("src", /^\/media\//);
   await saveDraft(page);

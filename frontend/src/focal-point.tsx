@@ -3,6 +3,7 @@
 
 import { useId, useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { Button } from "@heroui/react";
+import { SVG } from "./format";
 import { useFieldValue, type FormState } from "./formstate";
 import type { MediaImage } from "./types";
 
@@ -64,7 +65,9 @@ export function FocalPointPicker({ image, form }: { image: MediaImage; form: For
     move(point.x + dx * Math.max(1, width * step), point.y + dy * Math.max(1, height * step));
   }
 
-  if (!width || !height) return <img src={image.file_url} alt={image.alt_text ?? ""} className="max-h-[60dvh] w-full rounded-lg object-contain" />; // stored by code
+  // An SVG is never cropped, and an image that code has stored may have no size.
+  if (image.mime === SVG || !width || !height)
+    return <img src={image.file_url} alt={image.alt_text ?? ""} className="drawing max-h-[60dvh] w-full rounded-lg object-contain ring-1 ring-border" />;
 
   const ring = `absolute size-9 -translate-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgb(0_0_0/0.45),0_1px_6px_rgb(0_0_0/0.5),inset_0_0_0_1px_rgb(0_0_0/0.45)] ${value ? "" : "opacity-60"}`;
   const dot = <span className="absolute inset-0 m-auto size-1.5 rounded-full bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.45)]" />;

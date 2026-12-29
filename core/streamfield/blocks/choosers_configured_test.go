@@ -151,6 +151,13 @@ func TestConstrainedDocumentAndImageChoosers(t *testing.T) {
 	if got := strings.Join(iv.ImageTypes, ","); got != "jpeg,png" {
 		t.Errorf("image types = %q, want jpeg,png", got)
 	}
+	// An SVG has to be asked for.
+	logo, any := blocks.RegisterImageChooser("logo", "image/svg+xml", "PNG"), blocks.RegisterImageChooser("photo")
+	for want, b := range map[string]streamfield.Block{"svg,png": logo, "png,jpeg,gif,webp": any, "png,jpeg,gif,webp ": blocks.ImageChooserBlock{}} {
+		if got := strings.Join(streamfield.DescribeBlock(b).ImageTypes, ","); got != strings.TrimSpace(want) {
+			t.Errorf("%s takes %s, want %s", b.Type(), got, want)
+		}
+	}
 
 	imgCtx := func(ext string, err error) context.Context {
 		return streamfield.WithResolvers(context.Background(), streamfield.Resolvers{

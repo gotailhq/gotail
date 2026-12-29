@@ -54,6 +54,18 @@ func (i *Image) Renditions(ctx context.Context, specs ...string) ([]Rendition, e
 		return nil, errNoStore
 	}
 
+	out := make([]Rendition, 0, len(specs))
+	if i.isSVG() {
+		for _, spec := range specs {
+			rd, err := i.drawn(spec)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, s.rendition(i, spec, rd))
+		}
+		return out, nil
+	}
+
 	wanted := make([]string, 0, len(specs))
 	for _, spec := range specs {
 		wanted = append(wanted, i.copyFor(spec))
@@ -85,7 +97,6 @@ func (i *Image) Renditions(ctx context.Context, specs ...string) ([]Rendition, e
 		}
 	}
 
-	out := make([]Rendition, 0, len(specs))
 	for n, spec := range specs {
 		out = append(out, s.rendition(i, spec, stored[wanted[n]]))
 	}
@@ -134,6 +145,14 @@ func (s *Store) makeRenditions(ctx context.Context, imageID uint, specs []string
 	img, err := s.GetImage(ctx, imageID)
 	if err != nil {
 		return nil, err
+	}
+	if img.isSVG() {
+		for i, spec := range specs {
+			if made[i], err = img.drawn(spec); err != nil {
+				return nil, err
+			}
+		}
+		return made, nil
 	}
 	leave, err := s.room(ctx, img.Width, img.Height)
 	if err != nil {
@@ -274,19 +293,28 @@ func (s *Store) Rendition(ctx context.Context, id uint, filter string) (Renditio
 	if filter == "" {
 		return original, nil
 	}
-	others := func() []uint { return together.Listed(s.db, ImageTable(), id) }
-	rd, ok, err := together.Find(s.db, ImageTable(), id, others, (StoredRendition{}).TableName(), filter, func(ids []uint) (map[uint]*StoredRendition, error) {
-		return s.storedRenditions(ctx, ids, filter)
-	})
-	if !ok || err != nil || rd.FilterSpec != img.copyFor(filter) { // the point has just been moved
-		s.makeNext(ctx, others(), filter)
-		rd, err = s.MakeRendition(ctx, id, filter)
-	}
+	rd, err := s.copyOf(ctx, img, filter)
 	if err != nil {
 		s.logf("image %d stays in its original size, not %s: %v", id, filter, err)
 		return original, nil
 	}
 	return s.rendition(img, filter, rd), nil
+}
+
+// copyOf finds or makes the copy of img that filter describes.
+func (s *Store) copyOf(ctx context.Context, img *Image, filter string) (*StoredRendition, error) {
+	if img.isSVG() {
+		return img.drawn(filter)
+	}
+	others := func() []uint { return together.Listed(s.db, ImageTable(), img.ID) }
+	rd, ok, err := together.Find(s.db, ImageTable(), img.ID, others, (StoredRendition{}).TableName(), filter, func(ids []uint) (map[uint]*StoredRendition, error) {
+		return s.storedRenditions(ctx, ids, filter)
+	})
+	if ok && err == nil && rd.FilterSpec == img.copyFor(filter) { // or the point has just been moved
+		return rd, nil
+	}
+	s.makeNext(ctx, others(), filter)
+	return s.MakeRendition(ctx, img.ID, filter)
 }
 
 // makeNext begins with the copies that a template asks for next, so that a page with many new pictures does not wait

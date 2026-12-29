@@ -327,7 +327,7 @@ A single story has room for a larger one:
 	story.Cover.URL = whole(request, story.Cover.URL)
 ```
 
-When the address is all you need, `s.Cover.URL("width-1600")` is shorter. Without a filter, both give you the original.
+When the address is all you need, `s.Cover.URL("width-1600")` is shorter. Without a filter, both give you the original. An SVG has the same address in every size, because it is always the original.
 
 ## Send blocks instead of HTML
 

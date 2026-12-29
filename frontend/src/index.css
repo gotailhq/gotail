@@ -16,6 +16,7 @@
   --accent: oklch(55% 0.195 253.83);
   --danger: oklch(57% 0.2328 25.74);
   --muted: oklch(51.5% 0.0138 285.94);
+  --grid-line: rgb(0 0 0 / 0.07);
   --success: oklch(72% 0.1935 150.81);
   --admin-content-width: 72rem;
   /* HeroUI makes a hovered button lighter, and its white letters would be hard to read. */
@@ -28,6 +29,14 @@
   --field-border: oklch(42% 0.006 286);
   --switch-off: oklch(40% 0.008 286);
   --muted: oklch(70.5% 0.015 286.067);
+  --grid-line: rgb(255 255 255 / 0.08);
+}
+
+/* An SVG is often a logo all in black or all in white. The faint grid behind it shows where it is. In a text it is for the
+   dark: on a light page a picture stands there as on the site. */
+.drawing,
+[data-theme="dark"] .rich-text .is-drawing {
+  background: linear-gradient(var(--grid-line) 1px, transparent 1px) center / 1rem 1rem, linear-gradient(90deg, var(--grid-line) 1px, transparent 1px) center / 1rem 1rem, var(--surface-secondary);
 }
 
 ::placeholder {

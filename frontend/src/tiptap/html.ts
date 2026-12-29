@@ -86,7 +86,9 @@ const imageOf = (lookUp: RichTextContext["lookUp"]) =>
           if (shown !== src) return;
           dom.classList.toggle("is-gone", !found);
           dom.title = found ? found.title : "This image was deleted";
-          if (width) dom.width = width; // as on the site
+          dom.classList.toggle("is-drawing", !!found?.width);
+          const wide = width ?? found?.width; // as on the site
+          if (wide) dom.width = wide;
           else dom.removeAttribute("width");
           if (found?.url) dom.src = found.url;
           else dom.removeAttribute("src");

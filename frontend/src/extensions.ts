@@ -77,7 +77,8 @@ export type RichTextContext = {
   // long as isIn says that the image is still in the text.
   uploadImage: (file: File, isIn?: () => boolean) => Promise<{ src: string; title: string } | null>;
   // lookUp tells what such an address refers to, or null when that is gone.
-  lookUp: (address: string) => Promise<{ title: string; url: string; alt?: string } | null>;
+  // width is for a picture that a browser would make as wide as there is room: an SVG.
+  lookUp: (address: string) => Promise<{ title: string; url: string; alt?: string; width?: number } | null>;
   extras: Extras;
 };
 

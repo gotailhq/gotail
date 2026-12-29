@@ -38,6 +38,8 @@ type controlsFixture struct {
 	AuthorCard snippet.Ref[testRef]         `json:"author_card"`
 	Body       streamfield.Schema[anyBlock] `json:"body"`
 	Price      float64                      `json:"price" gotail:"min=0, max=10,step=0.01"`
+	Logo       *media.ImageRef              `json:"logo" gotail:"formats=SVG|jpg"`
+	Menu       *media.DocumentRef           `json:"menu" gotail:"formats=pdf"`
 }
 
 func TestModelFieldsPicksTheControl(t *testing.T) {
@@ -57,6 +59,8 @@ func TestModelFieldsPicksTheControl(t *testing.T) {
 		{"author_card", "AuthorCard", "snippet", "4", true},
 		{"body", "Body", "stream", `{"items":[]}`, false},
 		{"price", "Price", "number", "1.25", true},
+		{"logo", "Logo", "image", "", false},
+		{"menu", "Menu", "document", "", false},
 	}
 	if len(fields) != len(want) {
 		t.Fatalf("%d fields, want %d", len(fields), len(want))
@@ -78,6 +82,11 @@ func TestModelFieldsPicksTheControl(t *testing.T) {
 	}
 	if p := fields[7]; *p.MinValue != 0 || *p.MaxValue != 10 || *p.Step != 0.01 {
 		t.Errorf("price bounds = %v %v %v", p.MinValue, p.MaxValue, p.Step)
+	}
+	for i, want := range map[int]string{3: "png,jpeg,gif,webp", 4: "", 8: "svg,jpeg", 9: "pdf"} { // an SVG has to be asked for
+		if got := strings.Join(fields[i].Formats, ","); got != want {
+			t.Errorf("%s takes %q, want %q", fields[i].Name, got, want)
+		}
 	}
 }
 

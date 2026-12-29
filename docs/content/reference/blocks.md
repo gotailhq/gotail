@@ -115,7 +115,7 @@ One of several: `{{.Value}}` and `{{.Label}}`. Ask with `{{if .Value}}` whether 
 
 `blocks.ImageChooserBlock{}`
 
-A picture from the library. `{{.}}` is a `media.ImageRef`: `{{.HTML "width-1200"}}`, `{{.URL "width-600"}}`, `{{.Get.AltText}}`. Without a template of yours it is 1600 pixels wide at most. Only some formats: `blocks.RegisterImageChooser("photo", "jpeg", "webp")`.
+A picture from the library. `{{.}}` is a `media.ImageRef`: `{{.HTML "width-1200"}}`, `{{.URL "width-600"}}`, `{{.Get.AltText}}`. Without a template of yours it is 1600 pixels wide at most. It takes PNG, JPEG, GIF and WebP. For an SVG, or for fewer formats: `blocks.RegisterImageChooser("logo", "svg", "png")`.
 
 ![The chosen picture, small, with its name and a button to change it.](pictures/blocks/image_chooser.webp)
 

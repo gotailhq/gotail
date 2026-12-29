@@ -210,9 +210,15 @@ func TestTheBaseTemplateOfTheStarter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	news := &section{Intro: "Fresh"}
-	news.OGImageID = &picture.ID
+	drawing := strings.NewReader(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630"><path/></svg>`)
+	logo, err := project.Media().UploadImage(context.Background(), media.Image{OriginalFilename: "logo.svg"}, drawing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	news, other := &section{Intro: "Fresh"}, &section{Intro: "Drawn"}
+	news.OGImageID, other.OGImageID = &picture.ID, &logo.ID
 	project.publish(project.home, "news", news)
+	project.publish(project.home, "drawn", other)
 	project.publish(project.home, "plain", &section{})
 	for path, want := range map[string]struct {
 		code     int
@@ -220,6 +226,7 @@ func TestTheBaseTemplateOfTheStarter(t *testing.T) {
 	}{
 		"/news":           {200, []string{"<title>NEWS</title>", "Fresh", `property="og:image" content="https://www.example.com/media/`}, []string{"noindex"}},
 		"/plain":          {200, []string{"<title>PLAIN</title>"}, []string{"og:image"}},
+		"/drawn":          {200, []string{"<title>DRAWN</title>"}, []string{"og:image"}}, // Facebook and the others show no SVG
 		"/nowhere/at-all": {404, []string{"<title>404 Not Found</title>", "Not at /nowhere/at-all. Try", " NEWS", "noindex"}, nil},
 		"/No_such":        {404, []string{"Not at /No_such."}, nil},
 	} {

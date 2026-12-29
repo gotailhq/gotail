@@ -132,6 +132,22 @@ it("the same file can be chosen again after an upload, and after a refusal", asy
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
+it("a field says which types it takes, and its list has no others", async () => {
+  const asked = answer("get", "/media", { images: [], total: 0 });
+  answer("get", "/pages/5", {
+    page: { id: 5, title: "News", type: "models.Article", type_label: "Article", live: false, numchild: 0 },
+    crumbs: [],
+    review: null,
+    version: "v1",
+    fields: [{ name: "logo", label: "Logo", kind: "image", formats: ["svg", "png", "webp"] }],
+  });
+  const user = await openAdmin("/pages/5", superuser);
+  await user.click(await screen.findByRole("button", { name: "Choose image" }));
+  expect(await screen.findByText("SVG, PNG or WebP")).toBeInTheDocument();
+  expect(await screen.findByText("Only SVG, PNG or WebP can be chosen here.")).toBeInTheDocument();
+  expect(new URLSearchParams(asked.at(-1)!.query).get("formats")).toBe("svg,png,webp");
+});
+
 it("a file that is something else than its name says is not chosen for a field that takes only some formats", async () => {
   const real = window.fetch;
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
@@ -149,10 +165,10 @@ it("a file that is something else than its name says is not chosen for a field t
   const user = userEvent.setup({ applyAccept: false });
   await user.click(await screen.findByRole("button", { name: "Choose image" }));
   await user.upload((await screen.findByText("choose a file")).querySelector("input")!, new File(["a"], "quay.png"));
-  expect(await screen.findByText("quay.png is not one of the types this field accepts (jpeg, webp).")).toBeInTheDocument();
+  expect(await screen.findByText("quay.png is not one of the types this field accepts (JPEG or WebP).")).toBeInTheDocument();
   await user.upload((await screen.findByText("choose a file")).querySelector("input")!, new File(["a"], "quay.jpg"));
   await user.click(await screen.findByRole("button", { name: "Upload" }));
-  expect(await screen.findByText("quay.jpg is really a PNG. It is in the library now, but this field accepts only jpeg, webp.")).toBeInTheDocument();
+  expect(await screen.findByText("quay.jpg is really a PNG. It is in the library now, but this field accepts only JPEG or WebP.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Select image" })).toBeDisabled();
   await user.keyboard("{Escape}"); // nobody has typed anything
   await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).not.toBeInTheDocument());

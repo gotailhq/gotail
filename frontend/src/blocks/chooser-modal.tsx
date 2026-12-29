@@ -212,6 +212,7 @@ export function ChooseModal<T>({
   create,
   inlineCreate,
   emptyHint,
+  takes,
   heading,
   actionLabel,
   actionPending,
@@ -234,6 +235,7 @@ export function ChooseModal<T>({
   // A creation area that is always visible above the search box, such as the upload panel. It tells whether there are words in it.
   inlineCreate?: { render: (onCreated: (id: number) => void, onTyped: (hasWords: boolean) => void) => ReactNode };
   emptyHint?: ReactNode;
+  takes?: string; // the only types there are to choose from, such as "PNG or SVG"
   heading?: string;
   actionLabel?: string;
   actionPending?: boolean;
@@ -423,6 +425,7 @@ export function ChooseModal<T>({
                           ? `No ${noun}s match “${q}”.`
                           : `No ${noun}s yet.`}
                       {!q && emptyHint}
+                      {takes && <span className="mt-1 block">Only {takes} can be chosen here.</span>}
                     </>
                   ) : (
                     !failure.message && !isPlaceholderData && found

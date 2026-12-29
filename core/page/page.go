@@ -105,6 +105,9 @@ func (p BasePage) OGImageURL() string {
 		return ""
 	}
 	picture, err := find(ctx, *p.OGImageID, "fill-1200x630")
+	if address, _, _ := strings.Cut(picture.URL, "?"); strings.HasSuffix(address, ".svg") {
+		return "" // Facebook and the others do not show one
+	}
 	if err != nil || !strings.HasPrefix(picture.URL, "/") {
 		return picture.URL
 	}

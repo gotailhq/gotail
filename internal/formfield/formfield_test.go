@@ -117,6 +117,7 @@ func TestCheckFields(t *testing.T) {
 			Note  string    `json:"-"`
 			Aside string    `json:"-"`
 			Until time.Time `gotail:"date,was=end"`
+			Logo  uint      `gotail:"formats=svg|png,was=sign"`
 		}{}, ""},
 		{struct {
 			Summary string `json:"Teaser,omitempty"`
@@ -147,6 +148,12 @@ func TestCheckFields(t *testing.T) {
 		{struct {
 			Text string `gotail:"features=bold,link"`
 		}{}, `does not know "link"`},
+		{struct {
+			Logo uint `gotail:"formats=svg,png"`
+		}{}, `does not know "png"`},
+		{struct {
+			Logo uint `gotail:"formats="`
+		}{}, `does not know "formats="`},
 	} {
 		if got := refusal(c.model); !strings.Contains(got, c.want) || c.want == "" && got != "" {
 			t.Errorf("%T: %q, want %q", c.model, got, c.want)

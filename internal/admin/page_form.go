@@ -147,7 +147,8 @@ func frameworkField(name string, base *page.BasePage) (FieldView, bool) {
 	case "og_description":
 		return FieldView{Name: "og_description", Label: "Social description", Kind: "textarea", Value: base.OGDescription, HelpText: "Shown when the page is shared. Empty uses the SEO description."}, true
 	case "og_image_id":
-		return FieldView{Name: "og_image_id", Label: "Social image", Kind: "image", Value: idValue(base.OGImageID), HelpText: "Shown when the page is shared."}, true
+		return FieldView{Name: "og_image_id", Label: "Social image", Kind: "image", Value: idValue(base.OGImageID),
+			HelpText: "Shown when the page is shared.", Formats: formfield.Photos}, true
 	case "canonical_url":
 		return FieldView{Name: "canonical_url", Label: "Canonical URL", Kind: "text", Value: base.CanonicalURL, HelpText: "The address search engines should credit. Empty uses this page's own URL."}, true
 	case "no_index":

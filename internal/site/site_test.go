@@ -197,9 +197,9 @@ func TestServeMedia(t *testing.T) {
 	if ct := w.Header().Get("Content-Type"); ct != "image/jpeg" {
 		t.Errorf("content-type = %q", ct)
 	}
-	// Uploads are untrusted: an SVG must not run scripts on this origin.
-	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "sandbox") {
-		t.Errorf("media response is not sandboxed: Content-Security-Policy = %q", csp)
+	// Uploads are untrusted: an SVG must neither run a script on this origin nor load anything.
+	if csp := w.Header().Get("Content-Security-Policy"); !strings.HasPrefix(csp, "default-src 'none';") || !strings.HasSuffix(csp, "; sandbox") {
+		t.Errorf("an upload may do too much: Content-Security-Policy = %q", csp)
 	}
 
 	w2 := httptest.NewRecorder()

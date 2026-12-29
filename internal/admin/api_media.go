@@ -39,7 +39,7 @@ var (
 )
 
 // imageFormFields is the image edit form, with the fields of Config.ImageModel. The focal point
-// has its place on the picture, beside the other fields.
+// has its place on the picture, beside the other fields. An SVG has none, because it is never cropped.
 func (s *Server) imageFormFields(m media.ImageModel) []FieldView {
 	img := m.Base()
 	fields := []FieldView{
@@ -51,7 +51,9 @@ func (s *Server) imageFormFields(m media.ImageModel) []FieldView {
 			Value:    img.AltText,
 			HelpText: "Says what the picture shows, for people who cannot see it.",
 		},
-		{Name: "focal_point", Label: "Focal point", Kind: "focal_point", Value: focalPoint(img)},
+	}
+	if !isSVG(img) {
+		fields = append(fields, FieldView{Name: "focal_point", Label: "Focal point", Kind: "focal_point", Value: focalPoint(img)})
 	}
 	return append(fields, modelExtraFields(m, imageFieldNames)...)
 }
@@ -134,9 +136,12 @@ func mediaRowOf(img *media.Image) mediaRow {
 	}
 }
 
+// wantsThumbnail reports whether lists show a small copy of img. There is none of an SVG, which is sharp in every size.
 func wantsThumbnail(img *media.Image) bool {
-	return strings.HasPrefix(img.MimeType, "image/")
+	return strings.HasPrefix(img.MimeType, "image/") && !isSVG(img)
 }
+
+func isSVG(img *media.Image) bool { return img.MimeType == "image/svg+xml" }
 
 // apiMediaList returns the media library, newest first. It takes q (searches title and
 // alt text), page, per_page, id (a single item) and formats ("png,jpeg").

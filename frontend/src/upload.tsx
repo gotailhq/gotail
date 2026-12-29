@@ -10,6 +10,7 @@ import { IconAction } from "./buttons";
 import { MutedText } from "./ui";
 
 // DropZone takes the files that somebody chooses or drags onto it. A finger cannot drag a file, so on a phone nothing speaks of it.
+// What is said beside it stands below it there.
 export function DropZone({ accept, multiple = false, onFiles, choose, children, className = "" }: {
   accept?: string;
   multiple?: boolean;
@@ -36,7 +37,7 @@ export function DropZone({ accept, multiple = false, onFiles, choose, children, 
       } ${className}`}
     >
       <UploadIcon className="size-5 shrink-0 text-muted" />
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 max-sm:pointer-coarse:flex-col max-sm:pointer-coarse:items-start max-sm:pointer-coarse:gap-y-0">
         {children}
         <label className="cursor-pointer font-medium text-accent-soft-foreground hover:underline pointer-coarse:first-letter:uppercase">
           {choose}
@@ -59,7 +60,7 @@ export function DropZone({ accept, multiple = false, onFiles, choose, children, 
 const titleOf = (file: File) => file.name.replace(/\.[^.]+$/, "");
 
 const KINDS = {
-  image: { path: "/media", accept: ".png,.jpg,.jpeg,.gif,.webp", types: "PNG, JPEG, GIF or WebP", send: (f: File) => uploadMedia(f, titleOf(f)) },
+  image: { path: "/media", accept: ".png,.jpg,.jpeg,.gif,.webp,.svg", types: "PNG, JPEG, GIF, WebP or SVG", send: (f: File) => uploadMedia(f, titleOf(f)) },
   document: { path: "/documents", accept: undefined, types: "PDF, Word, Excel, PowerPoint, text, ZIP and others", send: (f: File) => uploadDocument(f, titleOf(f)) },
 };
 
@@ -104,7 +105,7 @@ export function UploadPanel({ kind }: { kind: keyof typeof KINDS }) {
     <div className="mb-6">
       <DropZone accept={accept} multiple onFiles={(files) => void add(files)} choose="choose files">
         <span className="-mr-2 pointer-coarse:hidden">Drag {kind}s here, or</span>
-        <MutedText className="order-last ml-auto min-w-0 truncate text-xs">{types}</MutedText>
+        <MutedText className="order-last ml-auto max-w-full min-w-0 truncate text-xs max-sm:pointer-coarse:ml-0">{types}</MutedText>
       </DropZone>
       {uploads.length > 0 && (
         <ul aria-label="Uploads" aria-live="polite" className="mt-2 divide-y divide-separator rounded-xl border border-border bg-surface text-sm">

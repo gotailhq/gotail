@@ -3,7 +3,7 @@ package streamfield
 import "strings"
 
 // extAliases maps an extension to the name of its format.
-var extAliases = map[string]string{"jpg": "jpeg", "tif": "tiff"}
+var extAliases = map[string]string{"jpg": "jpeg", "tif": "tiff", "svg+xml": "svg"}
 
 // CanonicalExt returns the format of an extension, in lower case and without a leading
 // dot, so "JPG", ".jpg" and "jpeg" are one format.

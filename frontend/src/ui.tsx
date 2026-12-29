@@ -308,7 +308,7 @@ export function When({ at = "", by, isPlanned }: { at?: string; by?: string; isP
 
 export type Thumb = Pick<MediaImage, "file_url" | "thumb_url" | "position">;
 
-// Thumbnail fills its box with an image, and keeps the focal point in view.
+// Thumbnail fills its box with an image, and keeps the focal point in view. An SVG, which has no small copy, is shown whole.
 export const Thumbnail = ({ of, className }: { of: Thumb; className: string }) => (
-  <img src={of.thumb_url || of.file_url} alt="" loading="lazy" className={`object-cover ${className}`} style={{ objectPosition: of.position }} />
+  <img src={of.thumb_url || of.file_url} alt="" loading="lazy" className={`${of.thumb_url ? "object-cover" : "drawing object-contain"} ${className}`} style={{ objectPosition: of.position }} />
 );

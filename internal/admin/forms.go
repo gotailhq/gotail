@@ -27,6 +27,7 @@ type FieldView struct {
 	Required      bool                    `json:"required,omitempty"`
 	AllowedBlocks []streamfield.BlockView `json:"allowed_blocks,omitempty"`
 	SnippetTable  string                  `json:"snippet_table,omitempty"` // typed snippet refs
+	Formats       []string                `json:"formats,omitempty"`       // images and documents: only these, such as "jpeg"
 	// IsParent marks the page field that says where a page goes, which may be the top level.
 	IsParent bool `json:"is_parent,omitempty"`
 	// Tab is the page editor's tab, Content or Promote. Other forms leave it empty.
@@ -102,6 +103,11 @@ func modelFields(model any) []modelField {
 			fv.DateMode = formfield.DateMode(f.Tag)
 		case kindRichText:
 			fv.Features = formfield.Features(f)
+		case kindImage, kindDocument:
+			fv.Formats = formfield.Formats(f.Tag)
+			if fv.Formats == nil && fv.Kind == kindImage {
+				fv.Formats = formfield.Photos
+			}
 		case kindSnippet:
 			fv.SnippetTable = zero.(snippetRef).SnippetTable()
 		case kindStream:
