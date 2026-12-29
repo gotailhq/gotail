@@ -19,6 +19,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"errors"
 	"gotail.org"
 	"gotail.org/core/auth"
 	"gotail.org/core/media"
@@ -182,4 +183,33 @@ func uploadImage(t *testing.T, app *gotail.App, cookie string) string {
 		t.Fatalf("no file_url in %s", w.Body.String())
 	}
 	return out.Image.FileURL
+}
+
+// A large file waits in the folder for temporary files on its way to the storage.
+func TestAnUploadSaysWhenItCannotBeReceived(t *testing.T) {
+	_, env := trashEnv(t, gotail.Config{}, &section{})
+	uploadImage(t, env.app, env.cookie) // the first one looks whether there is such a folder at all
+	var log bytes.Buffer
+	defer captureDefaultLog(&log)()
+	for _, name := range []string{"TMP", "TEMP", "TMPDIR"} {
+		t.Setenv(name, filepath.Join(t.TempDir(), "gone"))
+	}
+	var form bytes.Buffer
+	parts := multipart.NewWriter(&form)
+	file, err := parts.CreateFormFile("file", "menu.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = file.Write(make([]byte, 12<<20))
+	if err := errors.Join(err, parts.Close()); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("POST", "/admin/api/documents/upload", &form)
+	r.Header.Set("Content-Type", parts.FormDataContentType())
+	r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: env.cookie})
+	w := httptest.NewRecorder()
+	env.app.Handler().ServeHTTP(w, r)
+	if w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), "No file uploaded") {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
 }

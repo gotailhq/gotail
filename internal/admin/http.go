@@ -7,11 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gotail.org/core/media"
@@ -72,6 +75,18 @@ func isJSONContentType(ct string) bool {
 	return err == nil && mediaType == "application/json"
 }
 
+// inMemory is how much of an upload stays in the memory while it arrives. The rest goes to the folder for temporary files, unless the
+// computer has none, and removeFiles deletes it. Go would keep 32 MB, in a buffer that doubles.
+var inMemory = sync.OnceValue(func() int64 {
+	try, err := os.CreateTemp("", "gotail-")
+	if err != nil {
+		return 32 << 20
+	}
+	_ = try.Close()
+	_ = os.Remove(try.Name())
+	return 1 << 20
+})
+
 // uploadedFile opens the file of a multipart upload, or answers with an error. The file's name
 // is the title, unless the form has one.
 func (s *Server) uploadedFile(w http.ResponseWriter, r *http.Request) (file multipart.File, title, name string, ok bool) {
@@ -79,9 +94,17 @@ func (s *Server) uploadedFile(w http.ResponseWriter, r *http.Request) (file mult
 		const framing = 1 << 20 // what a form has around the file
 		r.Body = http.MaxBytesReader(w, r.Body, limit+framing)
 	}
-	file, header, err := r.FormFile("file")
+	var header *multipart.FileHeader
+	err := r.ParseMultipartForm(inMemory())
+	if err == nil {
+		file, header, err = r.FormFile("file")
+	}
 	var tooLarge *http.MaxBytesError
+	var noRoom *fs.PathError // in the folder for temporary files
 	switch {
+	case errors.As(err, &noRoom):
+		s.fail(w, r, "receiving a file", err)
+		return nil, "", "", false
 	case errors.As(err, &tooLarge):
 		limit := tooLarge.Limit
 		if own := s.Media.MaxUploadSize(); own > 0 {

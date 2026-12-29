@@ -32,8 +32,7 @@ const (
 	documentsDir  = "documents"
 )
 
-// DefaultMaxUploadSize is the upload limit unless SetMaxUploadSize changes it. The whole
-// upload is read into memory.
+// DefaultMaxUploadSize is the upload limit unless SetMaxUploadSize changes it. An image is read into memory as a whole.
 const DefaultMaxUploadSize = 32 << 20
 
 type TooLargeError struct {
@@ -138,9 +137,40 @@ func (s *Store) DownloadNameForFile(ctx context.Context, path string) string {
 	return ""
 }
 
+// openFile returns r and its size if it is a file, on the disk or in memory, and nil for something that can only be read once.
+func (s *Store) openFile(r io.Reader) (io.ReadSeeker, int64, error) {
+	file, ok := r.(io.ReadSeeker)
+	if !ok {
+		return nil, 0, nil
+	}
+	if at, err := file.Seek(0, io.SeekCurrent); err != nil || at != 0 {
+		return nil, 0, nil // such as a pipe, or the rest of a file
+	}
+	size, err := file.Seek(0, io.SeekEnd)
+	if err == nil {
+		_, err = file.Seek(0, io.SeekStart)
+	}
+	if err != nil {
+		return nil, 0, fmt.Errorf("media: reading upload: %w", err)
+	}
+	if s.maxUploadSize > 0 && size > s.maxUploadSize {
+		return nil, 0, &TooLargeError{Limit: s.maxUploadSize, Size: size}
+	}
+	return file, size, nil
+}
+
 // readUpload reads one byte past the limit, so that an upload that is too large is
 // refused instead of silently truncated.
 func (s *Store) readUpload(r io.Reader) ([]byte, error) {
+	if file, size, err := s.openFile(r); err != nil {
+		return nil, err
+	} else if file != nil {
+		data := make([]byte, size)
+		if _, err := io.ReadFull(file, data); err != nil {
+			return nil, fmt.Errorf("media: reading upload: %w", err)
+		}
+		return data, nil
+	}
 	if s.maxUploadSize <= 0 {
 		data, err := io.ReadAll(r)
 		if err != nil {
@@ -207,14 +237,22 @@ func (s *Store) freeName(ctx context.Context, db *gorm.DB, dir, name string, tra
 	return "", nil, errors.New("media: no free name is left for this file")
 }
 
-// saveNew stores data as a new file, whose path freeName finds.
-func (s *Store) saveNew(ctx context.Context, dir, name string, data []byte) (path string, release func(), err error) {
+// saveNew stores a new file, whose path freeName finds.
+func (s *Store) saveNew(ctx context.Context, dir, name string, file io.ReadSeeker) (path string, release func(), err error) {
+	if _, isLocal := s.storage.(*LocalBackend); !isLocal {
+		if file, err = inMemory(file); err != nil {
+			return "", nil, fmt.Errorf("media: reading upload: %w", err)
+		}
+	}
 	for range 10 {
 		path, release, err = s.freeName(ctx, s.db.WithContext(ctx), dir, name, 0)
 		if err != nil {
 			return "", nil, err
 		}
-		if err = s.storage.Save(ctx, path, bytes.NewReader(data)); err == nil {
+		if _, err = file.Seek(0, io.SeekStart); err == nil {
+			err = s.storage.Save(ctx, path, file)
+		}
+		if err == nil {
 			return path, release, nil
 		}
 		defer release() // not before the end, or the next turn would try this name again
@@ -224,6 +262,24 @@ func (s *Store) saveNew(ctx context.Context, dir, name string, data []byte) (pat
 		} // else another program was faster
 	}
 	return "", nil, fmt.Errorf("media: storing upload: %w", err)
+}
+
+// inMemory is for a storage of the project. One that sends the file with net/http has a Content-Length from a bytes.Reader only, and S3
+// takes nothing without that.
+func inMemory(file io.ReadSeeker) (io.ReadSeeker, error) {
+	if already, ok := file.(*bytes.Reader); ok {
+		return already, nil
+	}
+	size, err := file.Seek(0, io.SeekEnd)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	data := make([]byte, size)
+	_, err = io.ReadFull(file, data)
+	return bytes.NewReader(data), err
 }
 
 // isNamed reports whether a row names the file at path, which lies in dir.

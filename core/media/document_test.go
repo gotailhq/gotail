@@ -6,8 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	"errors"
 	"gotail.org/core/media"
 	"gotail.org/internal/testutil"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 )
 
 func TestStoreDocumentUpload(t *testing.T) {
@@ -78,5 +84,53 @@ func TestStoreDocumentUpload(t *testing.T) {
 	ok, _ := storage.Exists(ctx, doc.File)
 	if ok {
 		t.Error("document file still present after delete")
+	}
+}
+
+// bucket is a storage of a project that sends every file with net/http.
+type bucket struct {
+	media.StorageBackend
+	url string
+}
+
+func (b bucket) Save(ctx context.Context, path string, reader io.Reader) error {
+	r, err := http.NewRequestWithContext(ctx, http.MethodPut, b.url+"/"+path, reader)
+	if err != nil {
+		return err
+	}
+	res, err := http.DefaultClient.Do(r)
+	if err != nil {
+		return err
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return errors.New(res.Status)
+	}
+	return nil
+}
+
+// S3 answers "411 Length Required" to a file without one, and net/http knows only that of a few readers.
+func TestAStorageThatSendsFilesKnowsTheirLength(t *testing.T) {
+	var got []int64
+	s3 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got = append(got, r.ContentLength); r.ContentLength < 0 {
+			http.Error(w, "MissingContentLength", http.StatusLengthRequired)
+		}
+	}))
+	defer s3.Close()
+	store := media.NewStore(testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.Document{}), bucket{media.NewLocalBackend(t.TempDir()), s3.URL})
+	for _, size := range []int64{1000, 3 << 20} {
+		path := filepath.Join(t.TempDir(), "menu.pdf")
+		if err := os.WriteFile(path, make([]byte, size), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		file, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		if _, err := store.UploadDocument(t.Context(), media.Document{Title: "Menu", DownloadFilename: "menu.pdf"}, file); err != nil || got[len(got)-1] != size {
+			t.Errorf("a document of %d bytes is sent with a length of %d, %v", size, got, err)
+		}
 	}
 }

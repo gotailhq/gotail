@@ -710,3 +710,86 @@ func TestAFileThatCannotBeRemovedIsLogged(t *testing.T) {
 func contains(haystack, needle string) bool { return strings.Contains(haystack, needle) }
 
 func hasPrefix(s, prefix string) bool { return strings.HasPrefix(s, prefix) }
+
+// onlySizes takes files and reads them, as a storage somewhere else does.
+type onlySizes struct {
+	media.StorageBackend
+	saved int64
+}
+
+func (s *onlySizes) Save(_ context.Context, _ string, r io.Reader) (err error) {
+	s.saved, err = io.Copy(io.Discard, r)
+	return err
+}
+
+// On a small server a few documents at the same moment would take all of its memory.
+func TestADocumentOnTheDiskOfTheServerIsNeverInMemory(t *testing.T) {
+	const size = 40 << 20
+	folder := t.TempDir()
+	store := media.NewStore(testutil.NewTestDB(t, &media.Image{}, &media.Document{}), media.NewLocalBackend(folder))
+	store.SetMaxUploadSize(size)
+	file, err := os.Create(filepath.Join(t.TempDir(), "plan.pdf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if err := file.Truncate(size); err != nil {
+		t.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	doc, err := store.UploadDocument(t.Context(), media.Document{Title: "Plan", DownloadFilename: "plan.pdf"}, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&after)
+	stored, err := os.Stat(filepath.Join(folder, doc.File))
+	if used := after.TotalAlloc - before.TotalAlloc; err != nil || used > 8<<20 || stored.Size() != size {
+		t.Errorf("%d MB of memory for a file with %d bytes, %v", used>>20, size, err)
+	}
+}
+
+// A storage of the project gets it in memory, see inMemory, but only once.
+func TestADocumentIsInMemoryOnceForAStorageElsewhere(t *testing.T) {
+	const size = 40 << 20
+	storage := &onlySizes{StorageBackend: media.NewLocalBackend(t.TempDir())}
+	store := media.NewStore(testutil.NewTestDB(t, &media.Image{}, &media.Document{}), storage)
+	store.SetMaxUploadSize(size)
+	file, err := os.Create(filepath.Join(t.TempDir(), "plan.pdf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if err := file.Truncate(size); err != nil {
+		t.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	doc, err := store.UploadDocument(t.Context(), media.Document{Title: "Plan", DownloadFilename: "plan.pdf"}, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&after)
+	if used := after.TotalAlloc - before.TotalAlloc; used > size+8<<20 || doc.FileSize != size || storage.saved != size {
+		t.Errorf("%d MB of memory for a file with %d bytes, of which %d were stored", used>>20, doc.FileSize, storage.saved)
+	}
+	var tooLarge *media.TooLargeError
+	if err := file.Truncate(size + 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UploadDocument(t.Context(), media.Document{DownloadFilename: "plan.pdf"}, file); !errors.As(err, &tooLarge) || tooLarge.Limit != size {
+		t.Errorf("one byte more: %v", err)
+	}
+	// What can only be read once, or has been read in part, is stored as well.
+	if _, err := file.Seek(size-5, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	for name, r := range map[string]io.Reader{"a stream": io.LimitReader(file, 3), "a text": strings.NewReader("abc")} {
+		if doc, err := store.UploadDocument(t.Context(), media.Document{DownloadFilename: "a.txt"}, r); err != nil || doc.FileSize != 3 || storage.saved != 3 {
+			t.Errorf("%s: %+v, %v, and %d bytes were stored", name, doc, err, storage.saved)
+		}
+	}
+}

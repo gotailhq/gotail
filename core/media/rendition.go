@@ -256,7 +256,7 @@ func (o *original) copy(img *Image, spec string) (*newCopy, error) {
 
 func (s *Store) keepCopy(ctx context.Context, img *Image, spec string, c *newCopy) (*StoredRendition, error) {
 	kept := img.copyFor(spec)
-	path, release, err := s.saveNew(ctx, renditionsDir, renditionFilename(img, kept, c.format), c.data)
+	path, release, err := s.saveNew(ctx, renditionsDir, renditionFilename(img, kept, c.format), bytes.NewReader(c.data))
 	if err != nil {
 		return nil, err
 	}

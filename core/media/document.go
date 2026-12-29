@@ -1,6 +1,7 @@
 package media
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -55,13 +56,24 @@ var documentMimes = map[string]string{
 // UploadDocument stores a new file with the title, uploader and file name of info. It
 // refuses an image, whatever its name: those belong to the Images library.
 func (s *Store) UploadDocument(ctx context.Context, info Document, r io.Reader) (*Document, error) {
-	data, err := s.readUpload(r)
+	file, size, err := s.openFile(r)
 	if err != nil {
 		return nil, err
 	}
+	if file == nil {
+		data, err := s.readUpload(r)
+		if err != nil {
+			return nil, err
+		}
+		file, size = bytes.NewReader(data), int64(len(data))
+	}
+	start := make([]byte, min(size, 1<<20)) // the rest never has to be in memory
+	if _, err := io.ReadFull(file, start); err != nil {
+		return nil, fmt.Errorf("media: reading upload: %w", err)
+	}
 	title, filename := storable(info.Title), baseName(strings.TrimSpace(storable(info.DownloadFilename)))
 	ext := strings.ToLower(filepath.Ext(filename))
-	if _, _, _, err := imageHeader(data); err == nil || ext == ".svg" { // which is looked through there
+	if _, _, _, err := imageHeader(start); err == nil || ext == ".svg" { // which is looked through there
 		return nil, refusal.New("This file is an image. Upload it under Images.")
 	}
 	if ext != "" && !safeExt(ext) {
@@ -71,7 +83,7 @@ func (s *Store) UploadDocument(ctx context.Context, info Document, r io.Reader) 
 	if !known {
 		mime = "application/octet-stream"
 	}
-	path, release, err := s.saveNew(ctx, documentsDir, firstSlug(withoutExt(filename), title)+ext, data)
+	path, release, err := s.saveNew(ctx, documentsDir, firstSlug(withoutExt(filename), title)+ext, file)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +93,7 @@ func (s *Store) UploadDocument(ctx context.Context, info Document, r io.Reader) 
 	base := doc.Base()
 	base.Title = title
 	base.File = path
-	base.FileSize = int64(len(data))
+	base.FileSize = size
 	base.MimeType = mime
 	base.UploadedBy = info.UploadedBy
 	base.DownloadFilename = filename

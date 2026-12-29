@@ -47,7 +47,7 @@ type Config struct {
 	AdminScripts []string
 	AdminStyles  []string
 	// MaxUploadSize is the largest upload in bytes. 0 means 32 MiB, negative means no
-	// limit. Uploads are read into memory, so one request can use that much of it.
+	// limit. An image is read into memory, so one request can use that much of it.
 	MaxUploadSize int64
 	// LoginRateLimitMax is how many failed sign-ins in a row an account is allowed before
 	// it must wait. 0 means 5.

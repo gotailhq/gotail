@@ -1,6 +1,7 @@
 package media
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -54,7 +55,7 @@ func (s *Store) UploadImage(ctx context.Context, info Image, r io.Reader) (*Imag
 	if imageExts[strings.ToLower(filepath.Ext(name))] {
 		name = withoutExt(name)
 	}
-	path, release, err := s.saveNew(ctx, originalDir, firstSlug(name, withoutExt(filename))+formatExts[photo.format], data)
+	path, release, err := s.saveNew(ctx, originalDir, firstSlug(name, withoutExt(filename))+formatExts[photo.format], bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
