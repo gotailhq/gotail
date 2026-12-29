@@ -535,6 +535,25 @@ for (const locale of ["uk-UA", "fr-FR"]) {
   });
 }
 
+for (const [locale, copied, shown] of [["en-US", "€12,50", "12.50"], ["de-DE", "$1,250.99", "1250,99"]]) {
+  test.describe(locale, () => {
+    test.use({ locale });
+    test("a price from another country keeps its decimals when it is pasted", async ({ page, cms }) => {
+      const path = await cms.page();
+      await page.goto(`.${path}`);
+      await number(page, "Price").selectText();
+      await number(page, "Price").evaluate((input, copied) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text", copied);
+        input.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+      }, copied);
+      await expect(number(page, "Price")).toHaveValue(shown);
+      await saveDraft(page);
+      expect(await cms.field(path, "price")).toBe(String(Number(shown.replace(",", "."))));
+    });
+  });
+}
+
 test("a whole number takes no decimals", async ({ page, cms }) => {
   await page.goto(`.${await cms.page()}`);
   const rating = number(page, "Rating");

@@ -120,7 +120,15 @@ export function NumberControl({
           <NumberField.Group
             onBlur={() => setTyped(undefined)}
             onKeyDownCapture={(e) => ((isLarge && e.key === "Enter") || e.key === "Home" || e.key === "End") && e.stopPropagation()} // Home would set the smallest value
-            onPasteCapture={(e) => typeof exactNumber(inOne(e.clipboardData.getData("text"))) === "bigint" && e.stopPropagation()}
+            onPasteCapture={(e) => {
+              const text = e.clipboardData.getData("text");
+              const isLarge = typeof exactNumber(inOne(text)) === "bigint";
+              const number = isLarge ? undefined : numberIn(text, whole);
+              if (isLarge || number) e.stopPropagation();
+              if (!number) return;
+              e.preventDefault();
+              document.execCommand("insertText", false, number);
+            }}
           >
             <NumberField.DecrementButton />
             <TypedNumber text={state.inputValue} number={state.numberValue} onType={type} />
@@ -140,7 +148,7 @@ function written(text: string) {
   return text === "" ? null : String(n) === text ? n : text;
 }
 
-const signs = () => Object.fromEntries(new Intl.NumberFormat().formatToParts(12345.6).map(({ type, value }) => [type, value]));
+const signs = (options?: Intl.NumberFormatOptions) => Object.fromEntries(new Intl.NumberFormat(undefined, options).formatToParts(12345.6).map(({ type, value }) => [type, value]));
 
 // inOne takes out what stands between the thousands: the sign of this browser, or a space or an apostrophe from elsewhere.
 const inOne = (text: string) => text.replace(/[\s'’]/g, "").replaceAll(signs().group ?? "", "");
@@ -149,9 +157,24 @@ const inOne = (text: string) => text.replace(/[\s'’]/g, "").replaceAll(signs()
 // between the thousands there. It is what somebody means who is used to the other one. "1,500" stays as it is.
 function withDecimals(text: string): number | undefined {
   const { group = "", decimal } = signs();
-  const [, sign, before, decimals] = /^(-?)(\d+)[.,](\d\d?|\d{4,})$/.exec(text) ?? [];
+  const [, sign, before, decimals] = /^(-?)(?=0[.,]|\d+[.,](?:\d\d?|\d{4,})$)(\d+)[.,](\d+)$/.exec(text) ?? []; // no thousands begin with 0
   if (!before || text.includes(decimal) || !text.includes(group)) return undefined;
   return Number(`${sign}${before}.${decimals}`);
+}
+
+// numberIn finds the number in what is pasted, such as "12,50 €" or "$1,250.00", and writes it as this browser does. The last sign is the
+// one before the decimals, whatever country it is from. Only "1.500" can be both: it is 1500, unless this browser writes 1.5 with a point.
+export function numberIn(text: string, isWhole: boolean): string | undefined {
+  const { decimal } = signs({ numberingSystem: "latn" });
+  const joined = text.trim().replace(/(?<=\d)[ \u00a0\u202f'’](?=\d{3}(?!\d))/g, ""); // but for "10 20", which are two
+  const [, minus, digits] = /^([-−]?)(?:[^\d.,()\-−]+\.?)?\s*(\d[\d.,]*)[^\d()\-−]*$/.exec(joined) ?? [];
+  if (!digits) return undefined;
+  const [, before, sign, after] = /^(.*)([.,])(\d*)$/.exec(digits) ?? ["", digits, "", ""];
+  const isOften = before.includes(sign);
+  const isGroup = !!sign && after.length === 3 && (isOften || (/^[1-9]\d*$/.test(before) && (isWhole || sign !== decimal)));
+  if (sign && isOften && !isGroup) return undefined;
+  const isRound = !isGroup && isWhole && /^0+$/.test(after);
+  return (minus && "-") + before.replace(/[.,]/g, "") + (isRound ? "" : (after && !isGroup ? decimal : "") + after);
 }
 
 // Where a comma is before the decimals and no point between the thousands, the field ignores a point, and 1.5 would

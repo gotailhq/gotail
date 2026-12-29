@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nProvider } from "react-aria";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { DateControl, DateRangeControl, NumberControl, ZoneControl } from "./shared-controls";
+import { DateControl, DateRangeControl, NumberControl, numberIn, ZoneControl } from "./shared-controls";
 import { setZone } from "./zone";
 
 // open shows a number field, and returns it with all that it has passed on.
@@ -185,6 +185,37 @@ test("a number that is being typed is not called wrong before it is finished", a
   expect(input).not.toHaveAttribute("aria-invalid", "true");
   await user.tab();
   expect(input).toHaveAttribute("aria-invalid", "true");
+});
+
+test.each([
+  ["12,50", "12.50"],
+  ["0,99", "0.99"],
+  ["12.50 €", "12.50"],
+  ["€12,50", "12.50"],
+  ["$1,250.00", "1250.00"],
+  ["1.250,00 €", "1250.00"],
+  ["1 250,00 zł", "1250.00"],
+  ["CHF 1’250.50", "1250.50"],
+  ["Fr. 12.–", "12"],
+  ["1,250,000", "1250000"],
+  ["1.250.000,5", "1250000.5"],
+  ["1,500", "1500"],
+  ["1.500", "1.500"], // as it would be typed
+  ["− 12,5", "-12.5"],
+  ["-$3.20", "-3.20"],
+  ["12.50 EUR/kg", "12.50"],
+  ["0,125 kg", "0.125"], // no thousands begin with 0
+  ["-0.125", "-0.125"],
+])("%s is pasted as %s", (text, want) => expect(numberIn(text, false)).toBe(want));
+
+test.each(["", "abc", "10\t20", "12 50", "2026-03-01", "10:30", "12.50 - 15.00", "(12.50)", ".5", "1,2.3,4", "A-12"])("%j is not one number", (text) => expect(numberIn(text, false)).toBeUndefined());
+
+test("a field for whole numbers takes 1.250 for a thousand and more", () => {
+  expect(numberIn("1.250", true)).toBe("1250");
+  expect(numberIn("1,250", true)).toBe("1250");
+  expect(numberIn("1,250.00", true)).toBe("1250");
+  expect(numberIn("3,00 €", true)).toBe("3");
+  expect(numberIn("2,5", true)).toBe("2.5"); // which it refuses
 });
 
 test("a decimal in a field for whole numbers can be replaced", async () => {
