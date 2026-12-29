@@ -360,6 +360,51 @@ func TestTheRowsOfAProjectComeBackAsTheyWouldBeByNow(t *testing.T) {
 }
 
 // The versions 0.1.0 and 0.1.1 have written everything into one row.
+// Somebody writes a comment, others answer, and the first one's account is deleted while the page is in the trash bin.
+func TestRepliesToSomebodyWhoIsGoneComeBack(t *testing.T) {
+	for _, action := range []string{"CASCADE", "SET NULL"} {
+		t.Run(action, func(t *testing.T) {
+			s, root := newTestStore(t)
+			ctx, db := context.Background(), s.DB()
+			if db.Dialector.Name() == "sqlite" {
+				pool, err := db.DB()
+				if err != nil {
+					t.Fatal(err)
+				}
+				pool.SetMaxOpenConns(1) // the next line is for one connection
+				db.Exec("PRAGMA foreign_keys = ON")
+			}
+			news := mustCreate(t, s, root, "news")
+			run := func(statements ...string) {
+				t.Helper()
+				for _, sql := range statements {
+					if err := db.Exec(strings.ReplaceAll(sql, "PAGE", fmt.Sprint(news.ID))).Error; err != nil {
+						t.Fatal(sql, err)
+					}
+				}
+			}
+			run("CREATE TABLE people (id integer PRIMARY KEY)", "INSERT INTO people (id) VALUES (1), (2)",
+				"CREATE TABLE comments (id integer PRIMARY KEY, page_id bigint REFERENCES gotail_pages (id) ON DELETE CASCADE, "+
+					"writer integer REFERENCES people (id) ON DELETE SET NULL, answers integer REFERENCES comments (id) ON DELETE "+action+")",
+				"INSERT INTO comments (id, page_id, writer, answers) VALUES (9, PAGE, 1, NULL)",
+				"INSERT INTO comments (id, page_id, writer, answers) VALUES (3, PAGE, 2, 9)", "INSERT INTO comments (id, page_id, writer, answers) VALUES (2, PAGE, 2, 3)",
+				"INSERT INTO comments (id, page_id, writer, answers) VALUES (4, PAGE, 1, 3)", "UPDATE comments SET answers = 2 WHERE id = 4")
+			e := deletePage(t, s, news)
+			run("DELETE FROM people WHERE id = 1")
+			if _, err := s.RestorePage(ctx, e.ID, nil, true); err != nil {
+				t.Fatal(err)
+			}
+			var rows []string
+			if err := db.Raw("SELECT id || ':' || coalesce(writer, 0) || ',' || coalesce(answers, 0) FROM comments ORDER BY id").Scan(&rows).Error; err != nil {
+				t.Fatal(err)
+			}
+			if got, want := strings.Join(rows, " "), "2:2,3 3:2,9 4:0,2 9:0,0"; got != want {
+				t.Errorf("came back: %s, want %s", got, want)
+			}
+		})
+	}
+}
+
 func TestASectionFromAnOlderVersionComesBack(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx, db := context.Background(), s.DB()

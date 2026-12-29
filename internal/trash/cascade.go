@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -51,8 +52,8 @@ const (
 )
 
 // emptyWhatIsGone does with the rows what the database would have done if they had been there when something was deleted that they refer
-// to. It reports whether there was anything like that.
-func (t Table) emptyWhatIsGone(tx *gorm.DB) (isChanged bool, err error) {
+// to. It reports whether there was anything like that. What is in toCome is not gone.
+func (t Table) emptyWhatIsGone(tx *gorm.DB, toCome ...Table) (isChanged bool, err error) {
 	tx = tx.Session(&gorm.Session{NewDB: true})
 	query, name := optionalSQLite, t.Name
 	if isPostgres(tx) {
@@ -63,12 +64,19 @@ func (t Table) emptyWhatIsGone(tx *gorm.DB) (isChanged bool, err error) {
 		return false, fmt.Errorf("trash: looking for what %s refers to: %w", t.Name, err)
 	}
 	for _, key := range keys {
+		isThere, asked := map[string]bool{}, map[string]any{}
+		for _, other := range toCome {
+			if strings.EqualFold(other.Name, strings.ReplaceAll(key.Table, `"`, "")) {
+				for i := range other.Rows {
+					isThere[fmt.Sprint(other.get(i, key.To).Any())] = true
+				}
+			}
+		}
 		if !isPostgres(tx) {
 			key.Table = tx.Statement.Quote(key.Table)
 		}
-		isThere, asked := map[string]bool{}, map[string]any{}
 		for i := range t.Rows {
-			if v := t.get(i, key.Column).Any(); v != nil {
+			if v := t.get(i, key.Column).Any(); v != nil && !isThere[fmt.Sprint(v)] {
 				asked[fmt.Sprint(v)] = v
 			}
 		}
@@ -80,9 +88,10 @@ func (t Table) emptyWhatIsGone(tx *gorm.DB) (isChanged bool, err error) {
 			}
 			for _, id := range found {
 				isThere[id] = true
+				delete(asked, id)
 			}
 		}
-		if len(isThere) == len(asked) {
+		if len(asked) == 0 {
 			continue
 		}
 		var empty stored.Value
@@ -166,20 +175,34 @@ func identityOf(table string, row []stored.Value) identity {
 // WriteBelongings puts back the rows that the database had deleted along with e, and lets others refer to e again. One stays away
 // when its place is taken, or when something else that it refers to is gone. The log says so.
 func (e *Entry) WriteBelongings(tx *gorm.DB) {
-	left, before := e.Belongings, 0
-	for count(left) != before { // the first of them may refer to a later one
-		before = count(left)
+	left := e.Belongings
+	without := func(t Table, toCome ...Table) (isChanged bool) {
+		err := tx.Transaction(func(tx *gorm.DB) (err error) { // PostgreSQL goes on only after a savepoint
+			isChanged, err = t.emptyWhatIsGone(tx, toCome...)
+			return err
+		})
+		return isChanged && err == nil
+	}
+	for _, t := range left {
+		without(t, left...)
+	}
+	for len(left) > 0 {
+		before := count(left)
 		var refused []Table
-		for _, t := range left {
+		for _, t := range left { // the first of them may refer to a later one
 			refused = append(refused, t.writeSome(tx)...)
 		}
-		left = refused
+		if left = refused; count(left) < before {
+			continue
+		}
+		// Some refer to each other in a circle, so one of them goes without the other.
+		i := slices.IndexFunc(left, func(t Table) bool { return without(t) && t.Write(tx, nil, "") == nil })
+		if i < 0 {
+			break
+		}
+		left = slices.Delete(left, i, i+1)
 	}
 	lost := map[string]int{}
-	left = slices.DeleteFunc(left, func(t Table) bool { // only now, or one that refers to a later one would lose that
-		isChanged, err := t.emptyWhatIsGone(tx)
-		return err == nil && isChanged && t.Write(tx, nil, "") == nil
-	})
 	for _, t := range left {
 		lost[t.Name] += len(t.Rows)
 	}
