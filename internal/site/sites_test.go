@@ -133,6 +133,41 @@ func TestSitemapLeavesOutPagesWithoutATemplate(t *testing.T) {
 	}
 }
 
+// A sitemap may have 50,000 addresses.
+func TestTheSitemapOfALargeSiteIsInParts(t *testing.T) {
+	mux, _, db, _, _ := newServingEnv(t, false) // with two pages
+	err := db.Exec(`INSERT INTO gotail_pages (path, depth, title, slug, content_type, live)
+		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 49999)
+		SELECT 'root.home.hello.p' || i, 3, 'P', 'p' || i, 'test.TestPage', true FROM n`).Error
+	if err != nil {
+		t.Fatal(err)
+	}
+	sitemap := func(query string, addresses int) string {
+		t.Helper()
+		w := getFrom(mux, "example.com", "/sitemap.xml"+query)
+		body := w.Body.String()
+		if n := strings.Count(body, "<url>"); w.Code != http.StatusOK || n != addresses {
+			t.Errorf("/sitemap.xml%s = %d with %d addresses, want %d", query, w.Code, n, addresses)
+		}
+		return body
+	}
+	const parts = `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` +
+		`<sitemap><loc>https://example.com/sitemap.xml?part=1</loc></sitemap><sitemap><loc>https://example.com/sitemap.xml?part=2</loc></sitemap></sitemapindex>`
+	if index := sitemap("", 0); !strings.HasSuffix(index, parts) {
+		t.Errorf("the index is %.500s", index)
+	}
+	if first, last := sitemap("?part=1", 50_000), sitemap("?part=2", 1); !strings.Contains(first, "<loc>https://example.com/</loc>") || !strings.Contains(last, "/hello/p9999<") {
+		t.Errorf("the parts begin with %.200s and %.200s", first, last)
+	}
+	if w := getFrom(mux, "example.com", "/sitemap.xml?part=3"); w.Code != http.StatusNotFound {
+		t.Errorf("a part that is not there = %d, want 404", w.Code)
+	}
+	if err := db.Exec("UPDATE gotail_pages SET live = false WHERE slug = 'p1'").Error; err != nil {
+		t.Fatal(err)
+	}
+	sitemap("", 50_000)
+}
+
 func TestADatabaseErrorIsNotAMissingPage(t *testing.T) {
 	mux, _, db, _, _ := newServingEnv(t, true)
 	if w := getFrom(mux, "example.com", "/hello"); w.Code != http.StatusOK {
