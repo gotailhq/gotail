@@ -335,3 +335,25 @@ test("a file does not take the browser away, whatever it is and whoever drops it
   });
   expect(isKeptOut).toEqual([true, true]);
 });
+
+test("Discard draft also takes back an image that is still on its way", async ({ page, cms }) => {
+  const path = await cms.page({ body: "<p>Text</p>" }, "2");
+  await cms.send("POST", `${path}/publish`, {});
+  await page.goto(`.${path}`);
+  await page.getByRole("textbox", { name: "Headline" }).fill("A draft");
+  await saveDraft(page);
+  const release = await holdAnswers(page, "**/admin/api/media/upload");
+  await give(page, "drop", [{ name: "quay.png" }]);
+  await expect(images(page)).toHaveCount(1);
+  await page.getByRole("button", { name: "Publishing actions" }).click();
+  await page.getByRole("menuitem", { name: /^Discard draft/ }).click();
+  await page.getByRole("alertdialog", { name: "Discard the draft?" }).getByRole("button", { name: "Discard draft" }).click();
+  await expect(page.getByText("Draft discarded")).toBeVisible();
+  await expect(images(page)).toHaveCount(0);
+  const arrived = page.waitForResponse("**/admin/api/media/upload");
+  release();
+  await arrived;
+  await expect(page.getByText("Uploading 1 image…")).toHaveCount(0);
+  await expect(images(page)).toHaveCount(0);
+  await expect(page.getByText("Unsaved edits", { exact: true })).toBeHidden();
+});

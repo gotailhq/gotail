@@ -57,6 +57,7 @@ class Store {
   stop?: () => void; // ends the wait of a save for them
   isRefused = false; // one of them, since the save has begun to wait
   isLeft = false; // nothing is sent any more
+  discards = 0;
   private fields = new Map<string, Set<Listener>>();
   private others = new Set<Listener>();
   private isWaiting = false;
@@ -129,7 +130,11 @@ export class FormState {
   }
 
   join(newer: FieldView[]) { this.store.set(load(this.store.state, newer, true)); }
-  discard() { this.store.set({ ...this.store.state, values: this.saved }); }
+  discard() {
+    this.store.discards++;
+    this.store.set({ ...this.store.state, values: this.saved });
+  }
+  get discards() { return this.store.discards; } // for what is not in the values yet: an image on its way
 
   // expect lets a save wait for an image that is on its way into a text, as long as it is in there. A refused one comes as null.
   expect(image: Promise<unknown>, isIn: () => boolean) {

@@ -19,7 +19,7 @@ export const editor: RichTextEditorSpec = {
     const text = new Text(ctx);
     const unmount = ctx.extras.ui.mount(el, <Frame text={text} />);
     return {
-      setValue: (value) => text.show(value),
+      setValue: (value) => text.setValue(value),
       selection: () => text.selection(),
       insert: (piece) => text.insert(piece),
       destroy: () => {

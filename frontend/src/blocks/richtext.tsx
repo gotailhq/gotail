@@ -1,6 +1,6 @@
 // RichTextEditor draws the built-in editor of a rich text, or the one that a script has registered.
 
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { RichTextActions } from "../action-buttons";
 import { PERM } from "../auth";
@@ -17,6 +17,8 @@ export const ReadOnly = createContext(false);
 
 let builtIn: RichTextEditorSpec | undefined;
 export const loadEditor = async () => ownTextEditor() ?? (builtIn ??= (await import("../tiptap/editor")).editor);
+
+const unchanging = () => () => {};
 
 type Asked = { kind: "link" | "image"; now?: string; onClose: (chosen: any) => void };
 
@@ -74,11 +76,14 @@ export function RichTextEditor({ html, onChange, label, name = "", features }: P
     };
   }, [spec, readOnly, label, JSON.stringify(features)]);
 
+  const discards = useSyncExternalStore(form?.observe ?? unchanging, () => form?.discards ?? 0);
+  const discarded = useRef(discards);
   useEffect(() => {
-    if (html === value.current) return;
+    if (html === value.current && discards === discarded.current) return;
     value.current = html;
+    discarded.current = discards;
     guard("rich text editor", () => handle.current?.setValue(html));
-  }, [html]);
+  }, [html, discards]);
 
   // What a registered action is given.
   const build = (): RichText => ({

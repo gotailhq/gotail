@@ -167,6 +167,11 @@ export class Text {
     if (tr.docChanged) this.editor.view.dispatch(tr.setMeta("addToHistory", false));
   }
 
+  // setValue is show for what comes from outside. An image on its way is not in the value yet.
+  setValue(value: string) {
+    if (value !== this.value || this.arriving.size > 0) this.show(value);
+  }
+
   // show replaces the text without telling the form. Undo can take it back.
   show(value: string) {
     this.value = value;
