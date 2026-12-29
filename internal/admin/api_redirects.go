@@ -41,24 +41,24 @@ func (s *Server) apiRedirectsList(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "listing sites", err)
 		return
 	}
-	rows := make([]redirectRow, 0)
-	for _, site := range sites {
-		redirects, err := s.Redirects.List(ctx, site.ID)
-		if err != nil {
-			s.fail(w, r, "listing redirects", err)
-			return
-		}
-		siteRows, err := s.redirectRows(ctx, site, redirects)
-		if err != nil {
-			s.fail(w, r, "loading the destinations", err)
-			return
-		}
-		rows = append(rows, siteRows...)
+	var all []redirect.Redirect // also those of a site that was deleted, or nobody could see them any more
+	if err := s.DB.WithContext(ctx).Order("site_id, id").Find(&all).Error; err != nil {
+		s.fail(w, r, "listing redirects", err)
+		return
+	}
+	rows, err := s.redirectRows(ctx, sites, all)
+	if err != nil {
+		s.fail(w, r, "loading the destinations", err)
+		return
 	}
 	writeJSON(w, http.StatusOK, H{"redirects": rows})
 }
 
-func (s *Server) redirectRows(ctx context.Context, site page.Site, redirects []redirect.Redirect) ([]redirectRow, error) {
+func (s *Server) redirectRows(ctx context.Context, sites []page.Site, redirects []redirect.Redirect) ([]redirectRow, error) {
+	names := make(map[uint]string, len(sites))
+	for _, site := range sites {
+		names[site.ID] = site.Hostname
+	}
 	var ids []uint
 	for _, rd := range redirects {
 		if rd.PageID != nil {
@@ -71,20 +71,20 @@ func (s *Server) redirectRows(ctx context.Context, site page.Site, redirects []r
 	}
 	rows := make([]redirectRow, len(redirects))
 	for i, rd := range redirects {
-		rows[i] = newRedirectRow(site, rd, pages)
+		rows[i] = newRedirectRow(names[rd.SiteID], rd, pages)
 	}
 	return rows, nil
 }
 
-func newRedirectRow(site page.Site, rd redirect.Redirect, pages map[uint]page.BasePage) redirectRow {
+func newRedirectRow(hostname string, rd redirect.Redirect, pages map[uint]page.BasePage) redirectRow {
 	row := redirectRow{
 		ID:        rd.ID,
 		OldPath:   rd.OldPath,
 		PageID:    rd.PageID,
 		URL:       rd.URL,
 		Temporary: rd.Temporary,
-		SiteID:    site.ID,
-		Hostname:  site.Hostname,
+		SiteID:    rd.SiteID,
+		Hostname:  hostname,
 		CreatedAt: fmtTime(&rd.CreatedAt),
 	}
 	if rd.PageID != nil && *rd.PageID != 0 {
@@ -173,7 +173,7 @@ func (s *Server) apiRedirectEditForm(w http.ResponseWriter, r *http.Request) {
 	// A deleted site leaves the hostname empty.
 	var site page.Site
 	_ = lookup.First(s.DB.WithContext(ctx), &site, rd.SiteID)
-	rows, err := s.redirectRows(ctx, site, []redirect.Redirect{*rd})
+	rows, err := s.redirectRows(ctx, []page.Site{site}, []redirect.Redirect{*rd})
 	if err != nil {
 		s.fail(w, r, "loading the destination", err)
 		return

@@ -71,7 +71,7 @@ export function SitesListPage() {
                       title="Delete this site?"
                       body={
                         <>
-                          <strong>{s.hostname}</strong> will stop serving pages. The pages themselves stay.
+                          <strong>{s.hostname}</strong> will stop serving pages and its redirects. The pages themselves stay.
                         </>
                       }
                       action={() => remove(s)}

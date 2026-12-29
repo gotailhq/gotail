@@ -218,6 +218,25 @@ func TestRedirectsListReadsItsPagesAtOnce(t *testing.T) {
 	}
 }
 
+func TestRedirectsOfADeletedSiteStayInTheList(t *testing.T) {
+	env := newEnv(t)
+	_, home := createTestSite(t, env)
+	sea := page.Site{Hostname: "sea.test", Port: 80, RootPageID: mustID(t, home)}
+	if err := env.db.Create(&sea).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := env.db.Create(&redirect.Redirect{SiteID: sea.ID, OldPath: "/old", URL: "/new"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if w := doRaw(t, env, "DELETE", fmt.Sprintf("/admin/api/sites/%d", sea.ID), env.admin); w.Code != http.StatusNoContent {
+		t.Fatal(w.Code, w.Body)
+	}
+	_, out := doJSON(t, env, "GET", "/admin/api/redirects", env.admin, nil)
+	if rows := redirectRows(t, out); len(rows) != 1 || rows[0]["old_path"] != "/old" || rows[0]["hostname"] != nil {
+		t.Errorf("the list has %v", rows)
+	}
+}
+
 func TestRedirectsCleanedUpOnPageDelete(t *testing.T) {
 	env := newEnv(t)
 	siteID, homeID := createTestSite(t, env)
