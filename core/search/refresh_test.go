@@ -16,6 +16,7 @@ import (
 	"gotail.org/core/search"
 	"gotail.org/core/setting"
 	"gotail.org/core/snippet"
+	"gotail.org/internal/migrate"
 	"gotail.org/internal/testutil"
 	"gotail.org/internal/trash"
 )
@@ -416,6 +417,35 @@ func (brokenPage) ContentType() string          { return "idx.BrokenPage" }
 func (brokenPage) AllowedParentTypes() []string { return nil }
 func (brokenPage) AllowedChildTypes() []string  { return nil }
 func (brokenPage) TemplatePath() string         { return "" }
+
+// brokenTerm has no UpdatedAt, so a refresh has to read its texts.
+type brokenTerm struct {
+	ID    uint
+	Name  string
+	Words brokenText `json:"words" gorm:"type:text"`
+}
+
+func (brokenTerm) TableName() string   { return "broken_terms" }
+func (brokenTerm) DisplayName() string { return "Terms" }
+
+func TestAnEntryThatPanicsOnlyKeepsItselfOutOfTheIndex(t *testing.T) {
+	u := newUnheard(t)
+	snippet.RegisterSnippet(&brokenTerm{})
+	u.must(migrate.Tables(u.db, &brokenTerm{}))
+	for i, words := range []brokenText{"fog", "", "rain"} {
+		u.must(u.db.Create(&brokenTerm{Name: fmt.Sprint("Term ", i), Words: words}).Error)
+	}
+	for name, build := range map[string]func(context.Context) error{"a refresh": u.indexer.Refresh, "the first time": u.indexer.Rebuild} {
+		if err := build(t.Context()); err == nil || strings.Count(err.Error(), "no words") != 1 {
+			t.Errorf("%s: the error is %v", name, err)
+		}
+		var indexed []string
+		u.must(u.db.Model(&search.ContentIndex{}).Where("content_type = ?", "snippet:broken_terms").Order("title").Pluck("title", &indexed).Error)
+		if !slices.Equal(indexed, []string{"Term 0", "Term 2"}) {
+			t.Errorf("%s: the index has %q", name, indexed)
+		}
+	}
+}
 
 // The index is also built at the start of a program, which must not end because of one page.
 func TestAPageThatPanicsOnlyKeepsItselfOutOfTheIndex(t *testing.T) {

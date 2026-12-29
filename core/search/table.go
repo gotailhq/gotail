@@ -115,22 +115,38 @@ func (t table) changedAt(db *gorm.DB) (*schema.Field, error) {
 }
 
 // stored lists the rows as the index has them if it is right, but without their texts. When the type does not say when a row
-// was changed, it has to read these.
+// was changed, it has to read these. Then there can be rows and an error, about one that panics.
 func (t table) stored(db *gorm.DB) (rows []ContentIndex, err error) {
 	changed, err := t.changedAt(db)
 	if err != nil {
-		return nil, err
+		return nil, unread{err}
 	}
 	if changed == nil {
-		err = t.read(db, nil, func(entries []Entry) {
-			for _, e := range entries {
-				rows = append(rows, ContentIndex{ContentType: t.key, ObjectID: e.ID, State: e.state})
+		add := func(some []uint) error {
+			var these []ContentIndex
+			err := t.read(db, some, func(entries []Entry) {
+				for _, e := range entries {
+					these = append(these, ContentIndex{ContentType: t.key, ObjectID: e.ID, State: e.state})
+				}
+			})
+			if err != nil {
+				return unread{err}
 			}
-		})
+			rows = append(rows, these...)
+			return nil
+		}
+		err, isPanic := survive(func() error { return add(nil) }) // all of them
+		if isPanic && !t.isSetting {
+			var ids []uint
+			if err := db.Model(t.model).Select("?", clause.PrimaryColumn).Find(&ids).Error; err != nil {
+				return nil, unread{fmt.Errorf("search: listing %s: %w", t.key, err)}
+			}
+			err = inPortions(ids, add)
+		}
 		return rows, err
 	}
 	if err := db.Model(t.model).Select("? AS object_id, ? AS updated_at", clause.PrimaryColumn, clause.Column{Name: changed.DBName}).Find(&rows).Error; err != nil {
-		return nil, fmt.Errorf("search: listing %s: %w", t.key, err)
+		return nil, unread{fmt.Errorf("search: listing %s: %w", t.key, err)}
 	}
 	for i, row := range rows {
 		rows[i].ContentType, rows[i].State = t.key, row.UpdatedAt.UnixMicro()+t.edition

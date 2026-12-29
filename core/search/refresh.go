@@ -62,16 +62,17 @@ func (x *Indexer) catchUp(ctx context.Context, entries []ContentIndex) error {
 	failed := []error{x.removeAll(ctx, gone), x.indexStored(ctx, ids)}
 	for _, t := range tables() {
 		rows, err := t.stored(x.db.WithContext(ctx))
-		if err == nil {
-			ids := changed(rows)
-			for at := range left {
-				if at.contentType == t.key {
-					ids = append(ids, at.id)
-				}
-			}
-			err = x.indexRows(ctx, t, ids...)
-		}
 		failed = append(failed, err)
+		if errors.As(err, new(unread)) {
+			continue
+		}
+		ids := changed(rows)
+		for at := range left {
+			if at.contentType == t.key {
+				ids = append(ids, at.id)
+			}
+		}
+		failed = append(failed, x.indexRows(ctx, t, ids...))
 	}
 	return errors.Join(failed...)
 }
