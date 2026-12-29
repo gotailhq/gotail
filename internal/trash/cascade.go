@@ -2,6 +2,7 @@ package trash
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -12,33 +13,45 @@ import (
 	"gotail.org/internal/stored"
 )
 
-// These find the columns that refer to a table with ON DELETE CASCADE, so that rows go with its rows.
+// These find the columns that refer to a table. With ON DELETE CASCADE their rows go with its rows. With SET NULL and SET DEFAULT they
+// stay, and empty is the SQL of what the database puts into the column.
 const (
-	cascadesPostgres = `SELECT child.relname AS "table", mine.attname AS "column", theirs.attname AS "to"
+	keysPostgres = `SELECT child.relname AS "table", mine.attname AS "column", theirs.attname AS "to",
+			CASE key.confdeltype WHEN 'c' THEN '' WHEN 'n' THEN 'NULL' ELSE coalesce(pg_get_expr(def.adbin, def.adrelid), 'NULL') END AS empty
 		FROM pg_constraint key
 		JOIN pg_class child ON child.oid = key.conrelid
 		JOIN pg_attribute mine ON mine.attrelid = key.conrelid AND mine.attnum = key.conkey[1]
 		JOIN pg_attribute theirs ON theirs.attrelid = key.confrelid AND theirs.attnum = key.confkey[1]
-		WHERE key.confrelid = to_regclass(?) AND key.confdeltype = 'c' AND cardinality(key.conkey) = 1 AND key.conparentid = 0
+		LEFT JOIN pg_attrdef def ON def.adrelid = key.conrelid AND def.adnum = key.conkey[1]
+		WHERE key.confrelid = to_regclass(?) AND key.confdeltype IN ('c', 'n', 'd') AND cardinality(key.conkey) = 1 AND key.conparentid = 0
 		ORDER BY 1, 2`
 	// Unless a project switches foreign keys on, SQLite leaves such rows alone.
-	cascadesSQLite = `SELECT child.name AS "table", key."from" AS "column", coalesce(key."to", 'id') AS "to"
+	keysSQLite = `SELECT child.name AS "table", key."from" AS "column", coalesce(key."to", 'id') AS "to",
+			CASE key.on_delete WHEN 'CASCADE' THEN '' WHEN 'SET NULL' THEN 'NULL'
+				ELSE coalesce((SELECT dflt_value FROM pragma_table_info(child.name) WHERE name = key."from"), 'NULL') END AS empty
 		FROM sqlite_master child, pragma_foreign_key_list(child.name) key, pragma_foreign_keys here
-		WHERE here.foreign_keys AND child.type = 'table' AND key."table" = ? COLLATE NOCASE AND key.on_delete = 'CASCADE'
+		WHERE here.foreign_keys AND child.type = 'table' AND key."table" = ? COLLATE NOCASE AND key.on_delete IN ('CASCADE', 'SET NULL', 'SET DEFAULT')
 		ORDER BY 1, 2`
 )
 
-// cascade reads the rows that the database deletes along with those of t, and with those in turn.
+// Referrers are rows that stay when what they refer to is deleted, with nothing but their primary key and the column that the database
+// empties.
+type Referrers struct {
+	Table
+	Empty string
+}
+
+// cascade reads the rows that the database deletes along with those of t, and with those in turn, and what refers to any of them.
 // seen are the rows that were read already.
-func cascade(db *gorm.DB, t Table, seen map[identity]bool) (all []Table, err error) {
+func (e *Entry) cascade(db *gorm.DB, t Table, seen map[identity]bool) error {
 	db = db.Session(&gorm.Session{NewDB: true})
-	query, name := cascadesSQLite, t.Name
+	query, name := keysSQLite, t.Name
 	if isPostgres(db) {
-		query, name = cascadesPostgres, db.Statement.Quote(t.Name)
+		query, name = keysPostgres, db.Statement.Quote(t.Name)
 	}
-	var keys []struct{ Table, Column, To string }
+	var keys []struct{ Table, Column, To, Empty string }
 	if err := db.Raw(query, name).Scan(&keys).Error; err != nil {
-		return nil, fmt.Errorf("trash: looking for what belongs to %s: %w", t.Name, err)
+		return fmt.Errorf("trash: looking for what belongs to %s: %w", t.Name, err)
 	}
 	for _, row := range t.Rows {
 		seen[identityOf(t.Name, row)] = true
@@ -49,22 +62,29 @@ func cascade(db *gorm.DB, t Table, seen map[identity]bool) (all []Table, err err
 			ids[i] = t.get(i, key.To).Any()
 		}
 		for some := range slices.Chunk(ids, 500) {
-			rows, err := Read(db.Table(key.Table).Where(clause.IN{Column: key.Column, Values: some}))
+			rows, err := read(db.Table(key.Table).Where(clause.IN{Column: key.Column, Values: some}), func(c column) bool {
+				return key.Empty == "" || c.IsKey || c.Name == key.Column
+			})
 			if err != nil {
-				return nil, err
+				return err
+			}
+			if key.Empty != "" {
+				if len(rows.Rows) > 0 {
+					e.Referrers = append(e.Referrers, Referrers{rows, key.Empty})
+				}
+				continue
 			}
 			rows.Rows = slices.DeleteFunc(rows.Rows, func(row []stored.Value) bool { return seen[identityOf(rows.Name, row)] })
 			if len(rows.Rows) == 0 {
 				continue
 			}
-			below, err := cascade(db, rows, seen)
-			if err != nil {
-				return nil, err
+			e.Belongings = append(e.Belongings, rows)
+			if err := e.cascade(db, rows, seen); err != nil {
+				return err
 			}
-			all = append(append(all, rows), below...)
 		}
 	}
-	return all, nil
+	return nil
 }
 
 // identity is short: there may be a hundred thousand rows.
@@ -78,7 +98,7 @@ func identityOf(table string, row []stored.Value) identity {
 	return sha256.Sum256(fmt.Appendf(nil, "%s %#v", table, values))
 }
 
-// WriteBelongings puts back the rows that the database had deleted along with e. One stays away
+// WriteBelongings puts back the rows that the database had deleted along with e, and lets others refer to e again. One stays away
 // when its place is taken, or when something else that it refers to is gone. The log says so.
 func (e *Entry) WriteBelongings(tx *gorm.DB) {
 	left, before := e.Belongings, 0
@@ -100,6 +120,51 @@ func (e *Entry) WriteBelongings(tx *gorm.DB) {
 			delete(lost, t.Name)
 		}
 	}
+	for _, r := range e.Referrers {
+		if err := tx.Transaction(r.write); err != nil {
+			logs.Default().Warn("gotail trash: rows of the project could not refer to it again", "of", e.Title, "table", r.Name, "rows", len(r.Rows), "error", err)
+		}
+	}
+}
+
+// write fills the column again where it is still empty.
+func (r Referrers) write(tx *gorm.DB) error {
+	now, err := columnsOf(tx, r.Name)
+	if err != nil {
+		return err
+	}
+	var keys []string
+	refers := slices.Clone(r.Columns)
+	for _, c := range now {
+		if at := slices.Index(refers, c.Name); at >= 0 && c.IsKey {
+			keys, refers = append(keys, c.Name), slices.Delete(refers, at, at+1)
+		}
+	}
+	if len(keys) == 0 || len(refers) != 1 {
+		return errors.New("the table needs a primary key that does not refer to anything")
+	}
+	same, values := map[string][][]any{}, map[string]any{} // most rows refer to the same thing
+	for i := range r.Rows {
+		value := r.get(i, refers[0]).Any()
+		id, name := make([]any, len(keys)), fmt.Sprintf("%#v", value)
+		for at, key := range keys {
+			id[at] = r.get(i, key).Any()
+		}
+		same[name], values[name] = append(same[name], id), value
+	}
+	columns := make([]clause.Column, len(keys))
+	for i, key := range keys {
+		columns[i].Name = key
+	}
+	for name, ids := range same {
+		for some := range slices.Chunk(ids, 500) {
+			empty := tx.Table(r.Name).Where("? IN ?", columns, some).Where("? IS NOT DISTINCT FROM ("+r.Empty+")", clause.Column{Name: refers[0]})
+			if err := empty.UpdateColumn(refers[0], values[name]).Error; err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func count(tables []Table) (rows int) {

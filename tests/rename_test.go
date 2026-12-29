@@ -514,6 +514,55 @@ func TestARenamedFieldThatAnotherModelRefersTo(t *testing.T) {
 	}
 }
 
+// A play stays when its critic is deleted, and its field gets another name before the critic is back.
+func TestARenamedReferenceToWhatIsInTheTrash(t *testing.T) {
+	type playBefore struct {
+		Play
+		CriticID *uint         `json:"critic_id"`
+		Critic   *criticBefore `json:"-" gorm:"constraint:OnDelete:SET NULL"`
+	}
+	type playNow struct {
+		Play
+		JudgeID *uint      `json:"judge_id" gotail:"was=critic_id"`
+		Judge   *criticNow `json:"-" gorm:"constraint:OnDelete:SET NULL"`
+	}
+	defer snippet.ResetSnippets()
+	t.Chdir(t.TempDir())
+	ctx, db := context.Background(), testutil.NewTestDB(t)
+	keepForeignKeys(t, db)
+	start := func(types ...snippet.SnippetInterface) {
+		snippet.ResetSnippets()
+		for _, s := range types {
+			snippet.RegisterSnippet(s)
+		}
+		startProject(t, gotail.Config{DB: db, SecretKey: testutil.SecretKey}, nil, &reportBefore{}).Close()
+	}
+	start(&playBefore{}, &criticBefore{})
+	ada := &criticBefore{Critic: Critic{Name: "Ada"}}
+	if err := db.Create(ada).Error; err != nil {
+		t.Fatal(err)
+	}
+	e := &trash.Entry{Kind: search.SnippetKey("critics"), ObjectID: ada.ID}
+	if err := errors.Join(db.Create(&playBefore{CriticID: &ada.ID}).Error, trash.Discard(ctx, db, &criticBefore{}, e, true)); err != nil {
+		t.Fatal(err)
+	}
+	start(&playNow{}, &criticNow{})
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		taken, err := trash.Take(tx, e.ID)
+		if err != nil {
+			return err
+		}
+		defer taken.WriteBelongings(tx)
+		return taken.Data[0].Write(tx, &criticNow{}, "critic")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var play playNow
+	if err := db.First(&play).Error; err != nil || play.JudgeID == nil || *play.JudgeID != ada.ID {
+		t.Errorf("the play is %+v, %v", play, err)
+	}
+}
+
 // The image model of a project, in two versions with the same table.
 type (
 	photoBefore struct {

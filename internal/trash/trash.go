@@ -49,8 +49,10 @@ type Entry struct {
 	Data []Table `gorm:"type:text;serializer:json;not null"`
 	// Belongings are rows of the project's tables that the database deletes along with those in Data.
 	Belongings []Table `gorm:"type:text;serializer:json"`
-	DeletedBy  uint
-	DeletedAt  time.Time `gorm:"not null;index"` // in UTC, because SQLite compares it as a text
+	// Referrers are rows of the project that have referred to those in Data and Belongings.
+	Referrers []Referrers `gorm:"type:text;serializer:json"`
+	DeletedBy uint
+	DeletedAt time.Time `gorm:"not null;index"` // in UTC, because SQLite compares it as a text
 }
 
 func (Entry) TableName() string { return "gotail_trash" }
@@ -71,13 +73,14 @@ func Put(ctx context.Context, tx *gorm.DB, e *Entry, hasTrash bool) error {
 	}
 	top, seen := e.Data[0], map[identity]bool{}
 	for some := range slices.Chunk(top.Rows, Portion) {
-		rows, err := cascade(tx, Table{top.Name, top.Columns, some}, seen)
+		var rest Entry
+		err := rest.cascade(tx, Table{top.Name, top.Columns, some}, seen)
 		switch {
 		case err != nil:
 		case len(top.Rows) <= Portion:
-			e.Belongings = rows
-		case len(rows) > 0:
-			err = e.addRest(ctx, tx, &Entry{Belongings: rows})
+			e.Belongings, e.Referrers = rest.Belongings, rest.Referrers
+		case len(rest.Belongings)+len(rest.Referrers) > 0:
+			err = e.addRest(ctx, tx, &rest)
 		}
 		if err != nil {
 			return err
@@ -136,6 +139,7 @@ func (e *Entry) TakeRest(tx *gorm.DB, write func(rows []Table) error) error {
 		for _, t := range rest.Belongings {
 			e.Belongings = append(e.Belongings, t.writeSome(tx)...)
 		}
+		e.Referrers = append(e.Referrers, rest.Referrers...)
 	}
 	return nil
 }

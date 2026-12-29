@@ -151,7 +151,7 @@ func (s *Server) apiTrashList(w http.ResponseWriter, r *http.Request) {
 		q = q.Limit(p.PerPage).Offset((p.Page - 1) * p.PerPage)
 	}
 	if err == nil {
-		err = q.Omit("data", "belongings").Order("deleted_at DESC, id DESC").Find(&entries).Error
+		err = q.Omit("data", "belongings", "referrers").Order("deleted_at DESC, id DESC").Find(&entries).Error
 	}
 	accounts := make([]uint, len(entries))
 	for i, e := range entries {
@@ -188,7 +188,7 @@ func (s *Server) loadTrashed(w http.ResponseWriter, r *http.Request) (*trash.Ent
 		return nil, false
 	}
 	var e trash.Entry
-	err := lookup.First(s.DB.WithContext(r.Context()).Omit("data", "belongings"), &e, id)
+	err := lookup.First(s.DB.WithContext(r.Context()).Omit("data", "belongings", "referrers"), &e, id)
 	kinds := allTrashKinds()
 	i := slices.IndexFunc(kinds, func(k trashKind) bool { return k.Value == e.Kind })
 	if notFound(err) || err == nil && i < 0 {

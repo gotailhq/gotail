@@ -348,6 +348,63 @@ func TestRowsThatGoWithAThingComeBackWithIt(t *testing.T) {
 	}
 }
 
+type maker struct {
+	ID   uint
+	Name string `json:"name"`
+}
+
+func (maker) TableName() string   { return "makers" }
+func (maker) DisplayName() string { return "Makers" }
+
+// The tables are those of a program that had them before it had GoTail.
+func TestWhatHasReferredToADeletedThingRefersToItAgain(t *testing.T) {
+	defer snippet.ResetSnippets()
+	snippet.RegisterSnippet(&maker{})
+	p, env := trashEnv(t, gotail.Config{}, &section{})
+	db := p.DB()
+	keepForeignKeys(t, db)
+	news := p.publish(p.home, "news", &section{})
+	below := p.publish(news.GetBasePage(), "below", &section{})
+	run := func(queries ...string) {
+		t.Helper()
+		for _, sql := range queries {
+			if err := db.Exec(sql).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	run("CREATE TABLE goods (id integer PRIMARY KEY, name text NOT NULL, maker_id integer REFERENCES makers (id) ON DELETE SET NULL, seller_id integer DEFAULT 2 REFERENCES makers (id) ON DELETE SET DEFAULT)",
+		"CREATE TABLE stands (street text, number integer, page_id bigint REFERENCES gotail_pages (id) ON DELETE SET NULL, PRIMARY KEY (street, number))",
+		"INSERT INTO makers (id, name) VALUES (1, 'Ada'), (2, 'Nobody'), (3, 'Yann')",
+		"INSERT INTO goods VALUES (1, 'Rope', 1, 1), (2, 'Hook', 1, 1), (3, 'Sail', 3, 3), (4, 'Oar', 1, 1), (5, 'Net', 1, 1)",
+		fmt.Sprintf("INSERT INTO stands VALUES ('Quay', 1, %d), ('Quay', 2, %d), ('Pier', 1, %d)", news.ID, below.ID, below.ID))
+	stored := func() string {
+		t.Helper()
+		var goods, stands []string
+		if err := errors.Join(
+			db.Raw("SELECT name || ' ' || coalesce(maker_id, 0) || ' ' || coalesce(seller_id, 0) FROM goods ORDER BY id").Scan(&goods).Error,
+			db.Raw("SELECT street || ' ' || number || ' ' || coalesce(page_id, 0) FROM stands ORDER BY street, number").Scan(&stands).Error,
+		); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(append(goods, stands...), ", ")
+	}
+	var entries []any
+	for _, path := range []string{"snippets/makers/1", fmt.Sprintf("pages/%d?cascade=true", news.ID)} {
+		entries = append(entries, env.must(t, "DELETE", path, "")["trashed"])
+	}
+	if got := stored(); got != "Rope 0 2, Hook 0 2, Sail 3 3, Oar 0 2, Net 0 2, Pier 1 0, Quay 1 0, Quay 2 0" {
+		t.Fatalf("after the deletion there are %s", got)
+	}
+	run("UPDATE goods SET maker_id = 3, seller_id = 3 WHERE id = 2", "DELETE FROM goods WHERE id = 4") // by somebody else, meanwhile
+	for _, e := range entries {
+		env.must(t, "POST", fmt.Sprintf("trash/%v/restore", e), "{}")
+	}
+	if got, want := stored(), fmt.Sprintf("Rope 1 1, Hook 3 3, Sail 3 3, Net 1 1, Pier 1 %d, Quay 1 %d, Quay 2 %d", below.ID, news.ID, below.ID); got != want {
+		t.Errorf("after the restore there are %s, want %s", got, want)
+	}
+}
+
 func TestAPageThatAnotherTableNeedsStays(t *testing.T) {
 	p, env := trashEnv(t, gotail.Config{}, &section{})
 	keepForeignKeys(t, p.DB())

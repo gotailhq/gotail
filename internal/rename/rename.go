@@ -154,7 +154,7 @@ func inVersions(db *gorm.DB, contentType string, fields []migrate.Rename) error 
 
 func inTrash(db *gorm.DB, c migrate.Changes, inside func(e *trash.Entry) error) error {
 	var ids []uint
-	old := db.Model(&trash.Entry{}).Where(MayHave(db, "data", c)).Or(MayHave(db, "belongings", c)).
+	old := db.Model(&trash.Entry{}).Where(MayHave(db, "data", c)).Or(MayHave(db, "belongings", c)).Or(MayHave(db, "referrers", c)).
 		Or("kind = ?", trash.Rest) // which may have nothing but drafts, and those have the names in a text inside the JSON
 	if err := old.Order("id").Pluck("id", &ids).Error; err != nil {
 		return err
@@ -164,19 +164,26 @@ func inTrash(db *gorm.DB, c migrate.Changes, inside func(e *trash.Entry) error) 
 		if err != nil {
 			return err
 		}
-		for _, tables := range [][]trash.Table{e.Data, e.Belongings} {
-			for i := range tables {
-				if tables[i].Name == c.Table {
-					tables[i].Change(func(row map[string]stored.Value) { Columns(row, c) })
-				}
+		change := func(t *trash.Table) {
+			if t.Name == c.Table {
+				t.Change(func(row map[string]stored.Value) { Columns(row, c) })
 			}
+		}
+		for i := range e.Data {
+			change(&e.Data[i])
+		}
+		for i := range e.Belongings {
+			change(&e.Belongings[i])
+		}
+		for i := range e.Referrers {
+			change(&e.Referrers[i].Table)
 		}
 		if inside != nil {
 			if err := inside(e); err != nil {
 				return err
 			}
 		}
-		if err := db.Model(e).Select("Data", "Belongings").Updates(e).Error; err != nil {
+		if err := db.Model(e).Select("Data", "Belongings", "Referrers").Updates(e).Error; err != nil {
 			return err
 		}
 	}

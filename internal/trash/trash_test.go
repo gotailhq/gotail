@@ -373,6 +373,50 @@ func TestAValueThatIsTakenHasItsName(t *testing.T) {
 	}
 }
 
+// Many things are deleted in portions, and most of what is about them is in entries of its own.
+func TestManyRowsThatWereReferredTo(t *testing.T) {
+	db, ctx := newDB(t), context.Background()
+	if db.Dialector.Name() == "sqlite" {
+		if pool, err := db.DB(); err == nil {
+			pool.SetMaxOpenConns(1)
+		}
+		db.Exec("PRAGMA foreign_keys = ON")
+	}
+	const many = 2*trash.Portion + 50
+	parcels := make([]parcel, many)
+	for i := range parcels {
+		parcels[i] = parcel{Name: fmt.Sprint(i), Price: "1", Key: fmt.Sprintf("7f1b9f0e-3c43-4b5e-9d1f-%012d", i)}
+	}
+	if err := errors.Join(db.Create(&parcels).Error,
+		db.Exec("CREATE TABLE stamps (id integer PRIMARY KEY, parcel_id integer REFERENCES parcels (id) ON DELETE SET NULL)").Error,
+		db.Exec("INSERT INTO stamps SELECT id, id FROM parcels UNION SELECT id + 1000, id FROM parcels").Error); err != nil {
+		t.Fatal(err)
+	}
+	e := throwAway(t, ctx, db)
+	refer := func(want int64) {
+		t.Helper()
+		var n int64
+		if err := db.Table("stamps").Where("parcel_id = id % 1000").Count(&n).Error; err != nil || n != want {
+			t.Errorf("%d stamps refer to their parcel, want %d, %v", n, want, err)
+		}
+	}
+	refer(0)
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		taken, err := trash.Take(tx, e.ID)
+		if err != nil {
+			return err
+		}
+		if err := errors.Join(taken.Data[0].Write(tx, nil, "parcel"), taken.TakeRest(tx, func([]trash.Table) error { return nil })); err != nil {
+			return err
+		}
+		taken.WriteBelongings(tx)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	refer(2 * many)
+}
+
 func TestTheTrashKnowsWhoDeleted(t *testing.T) {
 	db := newDB(t)
 	ctx := auth.WithSession(context.Background(), &auth.Session{UserID: 7})

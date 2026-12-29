@@ -202,7 +202,7 @@ func (s *Store) FinishDeleting(ctx context.Context) (n int64, err error) {
 	// A copy that is less than an hour old may be one that somebody is making.
 	unsettled := s.db.WithContext(ctx).Where("kind = ? AND deleted_at < ?", trash.File, time.Now().UTC().Add(-time.Hour)).
 		Or("kind IN ? AND file <> ''", []string{trash.Image, trash.Document})
-	if err := unsettled.Omit("belongings").Order("id DESC").Find(&entries).Error; err != nil {
+	if err := unsettled.Omit("belongings", "referrers").Order("id DESC").Find(&entries).Error; err != nil {
 		return 0, err
 	}
 	var failed []error

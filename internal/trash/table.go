@@ -27,7 +27,9 @@ type Table struct {
 }
 
 // Read reads the rows of q, which names its table with Table or Model.
-func Read(q *gorm.DB) (t Table, err error) {
+func Read(q *gorm.DB) (Table, error) { return read(q, func(column) bool { return true }) }
+
+func read(q *gorm.DB, isWanted func(c column) bool) (t Table, err error) {
 	if q.Statement.Model != nil {
 		if err := q.Statement.Parse(q.Statement.Model); err != nil {
 			return t, err
@@ -35,6 +37,7 @@ func Read(q *gorm.DB) (t Table, err error) {
 	}
 	t.Name = q.Statement.Table
 	kinds, err := columnsOf(q, t.Name)
+	kinds = slices.DeleteFunc(kinds, func(c column) bool { return !isWanted(c) })
 	if err != nil || len(kinds) == 0 {
 		return t, err
 	}
@@ -82,14 +85,18 @@ func Read(q *gorm.DB) (t Table, err error) {
 
 func isPostgres(db *gorm.DB) bool { return db.Dialector.Name() == "postgres" }
 
-type column struct{ Name, Type string }
+type column struct {
+	Name, Type string
+	IsKey      bool // a part of the primary key
+}
 
 // columnsOf returns the columns that one can write to, and none for a table that is not there.
 func columnsOf(db *gorm.DB, table string) (columns []column, err error) {
 	db = db.Session(&gorm.Session{NewDB: true})
-	query := "SELECT name, lower(type) AS type FROM pragma_table_xinfo(?) WHERE hidden = 0"
+	query := "SELECT name, lower(type) AS type, pk > 0 AS is_key FROM pragma_table_xinfo(?) WHERE hidden = 0"
 	if isPostgres(db) {
-		query = "SELECT attname AS name, format_type(atttypid, NULL) AS type FROM pg_attribute " +
+		query = "SELECT attname AS name, format_type(atttypid, NULL) AS type, " +
+			"EXISTS (SELECT FROM pg_index WHERE indrelid = attrelid AND indisprimary AND attnum = ANY (indkey)) AS is_key FROM pg_attribute " +
 			"WHERE attrelid = to_regclass(?) AND attnum > 0 AND NOT attisdropped AND attgenerated = '' ORDER BY attnum"
 		table = db.Statement.Quote(table)
 	}
