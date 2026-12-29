@@ -84,7 +84,11 @@ func (s *site) steps() []step {
 		{"search in the admin, a rare word", 3, nil, list("/search?q=quillwort"), limit{700, 55, 3}},
 		{"search in the admin, three words", 3, nil, list("/search?q=harvest+oyster+museum"), limit{1200, 55, 460}},
 		{"uploading a photo of 12 megapixels", 3, nil, func(int) { uploaded = append(uploaded, s.upload(large)) }, limit{500, 17, 48}},
-		{"four sizes of it", 3, nil, func(i int) {
+		{"four sizes of it", 3, func(i int) {
+			if i == len(uploaded) { // it is measured alone
+				uploaded = append(uploaded, s.upload(large))
+			}
+		}, func(i int) {
 			image, err := s.app.Media().GetImage(context.Background(), uploaded[i])
 			must(err)
 			_, err = image.Renditions(context.Background(), "width-400|format-webp", "width-800|format-webp", "width-1600|format-webp", "fill-1200x630")
@@ -108,7 +112,7 @@ func (s *site) steps() []step {
 			}
 		}, remove, limit{3000, 600, 650}},
 		{"restoring that section", 2, func(i int) {
-			if i > 0 {
+			if i > 0 || inTrash == 0 {
 				remove(i)
 			}
 		}, restore, limit{12000, 2500, 3400}},
