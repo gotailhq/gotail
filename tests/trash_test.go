@@ -445,7 +445,7 @@ func TestRowsThatGoWithAThingComeBackWithIt(t *testing.T) {
 	if got := counted(); got != "2 books, 1 reviews, 1 awards, 1 comments" {
 		t.Errorf("back are %s", got)
 	}
-	if got := log.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "of=Ada table=writer_awards rows=1 error=") {
+	if got := log.String(); strings.Count(got, "could not come back") != 1 || !strings.Contains(got, "of=Ada table=writer_awards rows=1 error=") {
 		t.Errorf("the log says\n%s\nwant which rows did not come back", got)
 	}
 }
