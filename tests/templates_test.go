@@ -719,8 +719,111 @@ func TestWhatShowsItselfComesToAnEnd(t *testing.T) {
 	if !strings.Contains(log.String(), "inside itself") {
 		t.Errorf("the log does not say what is missing: %s", &log)
 	}
-	if code, body := project.visit("/three"); code != 200 || !strings.HasPrefix(body, "THREE: AAAA") {
+	if code, body := project.visit("/three"); code != 200 || body != "THREE: A" {
 		t.Errorf("a visitor gets %d %.200s", code, body)
+	}
+	if !strings.Contains(log.String(), "without the others in it") {
+		t.Errorf("the log does not say that a friend is missing: %s", &log)
+	}
+}
+
+type term struct {
+	ID   uint                             `gorm:"primarykey"`
+	Name string                           `json:"name"`
+	Body streamfield.Schema[longreadBody] `json:"body"`
+	Next *snippet.Ref[term]               `json:"next"`
+	Prev *snippet.Ref[term]               `json:"prev"`
+}
+
+func (term) TableName() string   { return "terms" }
+func (term) DisplayName() string { return "Terms" }
+
+// Editors make a glossary where every entry shows those that belong to it, and a series where every part has a next and a previous one.
+func TestEntriesThatShowEachOther(t *testing.T) {
+	snippet.ResetSnippets()
+	defer snippet.ResetSnippets()
+	snippet.RegisterSnippet(&term{})
+	streamfield.ResetBlocks()
+	defer streamfield.ResetBlocks()
+	blocks.RegisterAll()
+	longreadBlocks = []streamfield.Block{blocks.RegisterSnippetChooser("term", &term{}), blocks.RegisterSnippetChooser("link", &term{})}
+	project := newProject(t, gotail.Config{}, map[string]string{
+		"longread.html":       `{{.Body.HTML}}`,
+		"snippets/terms.html": `({{.Name}}{{.Body.HTML}}{{.Next.HTML}}{{.Prev.HTML}})`,
+		"blocks/link.html":    `[{{.Name}}{{.Body.HTML}}]`,
+	}, &longread{})
+	show := func(kind string, id uint) streamfield.TypedBlock {
+		return streamfield.TypedBlock{Type: kind, Value: json.RawMessage(fmt.Sprintf(`{"snippet_type":"terms","snippet_id":%d}`, id))}
+	}
+	// entries makes n of them, change says what each one shows, and a page that shows the first.
+	entries := func(slug string, n int, change func(all []term, i int)) (body, log string) {
+		t.Helper()
+		all := make([]term, n)
+		for i := range all {
+			all[i].Name = string(rune('a' + i))
+		}
+		if err := project.DB().Create(&all).Error; err != nil {
+			t.Fatal(err)
+		}
+		for i := range all {
+			change(all, i)
+		}
+		if err := project.DB().Save(&all).Error; err != nil {
+			t.Fatal(err)
+		}
+		p := &longread{}
+		p.Body.Items = []streamfield.TypedBlock{show("term", all[0].ID)}
+		project.publish(project.home, slug, p)
+		var said bytes.Buffer
+		defer captureDefaultLog(&said)()
+		code, body := project.visit("/" + slug)
+		if code != 200 {
+			t.Fatalf("/%s answers %d", slug, code)
+		}
+		return body, said.String()
+	}
+	others := func(kind string) func(all []term, i int) {
+		return func(all []term, i int) {
+			for j := range all {
+				if j != i {
+					all[i].Body.Items = append(all[i].Body.Items, show(kind, all[j].ID))
+				}
+			}
+		}
+	}
+
+	if body, log := entries("three", 3, others("term")); body != "(a(b(a)(c(a)(b)))(c(a)(b(a)(c))))" || strings.Count(log, "\n") != 1 || !strings.Contains(log, "terms 1 would be shown inside itself") {
+		t.Errorf("three that show each other are\n%s, and the log says\n%s", body, log)
+	}
+	if body, log := entries("links", 3, others("link")); body != "(a[b[a][c[a][b]]][c[a][b[a][c]]])" || strings.Count(log, "\n") != 1 {
+		t.Errorf("with a template of the block they are\n%s, and the log says\n%s", body, log)
+	}
+	if body, log := entries("chain", 7, func(all []term, i int) {
+		if i < len(all)-1 {
+			all[i].Body.Items = append(all[i].Body.Items, show("term", all[i+1].ID))
+		}
+	}); body != "(a(b(c(d(e(f))))))" || !strings.Contains(log, "too deep") {
+		t.Errorf("seven in a row are\n%s, and the log says\n%s", body, log)
+	}
+	if body, log := entries("all", 6, others("term")); strings.Count(body, "(") != 1031 || strings.Count(log, "\n") != 1 {
+		t.Errorf("six that show each other are %d, and the log says\n%s", strings.Count(body, "("), log)
+	}
+	if body, log := entries("series", 7, func(all []term, i int) {
+		if i > 0 {
+			all[i].Prev = new(snippet.Ref[term](all[i-1].ID))
+		}
+		if i < len(all)-1 {
+			all[i].Next = new(snippet.Ref[term](all[i+1].ID))
+		}
+	}); body != "(a)" || strings.Count(log, "\n") != 1 || !strings.Contains(log, "without the others in it") || strings.Contains(log, "_gotail") {
+		t.Errorf("a series is\n%s, and the log says\n%s", body, log)
+	}
+	if body, log := entries("part", 6, func(all []term, i int) {
+		if i < len(all)-1 {
+			all[i].Next = new(snippet.Ref[term](all[i+1].ID))
+		}
+	}); body != "(a(b(c(d(e(f))))))" || log != "" {
+		t.Errorf("one that leads to the next is\n%s, and the log says\n%s", body, log)
 	}
 }
 

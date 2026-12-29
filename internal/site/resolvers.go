@@ -2,6 +2,7 @@ package site
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html/template"
 	"path"
@@ -10,6 +11,7 @@ import (
 	"gotail.org/core/page"
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
+	"gotail.org/internal/inside"
 	"gotail.org/internal/together"
 )
 
@@ -88,11 +90,19 @@ func (h *Handler) imageType(ctx context.Context, id uint) (ext string, err error
 
 // snippet is an entry as its own template has it, or else as its type says.
 func (h *Handler) snippet(ctx context.Context, table string, id uint) (template.HTML, error) {
+	if inside.IsAlone() {
+		return "", nil
+	}
 	row, err := snippet.Find(ctx, table, id)
 	if err != nil {
 		return "", err
 	}
-	if out, found, err := h.RenderSnippet(table, row); found {
+	out, found, err := h.RenderSnippet(table, row)
+	if errors.Is(err, inside.ErrEndless) && !inside.InTemplate() {
+		h.Logger.Error("gotail: a snippet is shown without the others in it", "table", table, "id", id, "error", err)
+		inside.Alone(func() { out, _, err = h.RenderSnippet(table, row) })
+	}
+	if found {
 		return out, err
 	}
 	return snippet.RenderHTML(row), nil

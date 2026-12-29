@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"html/template"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
 
 	"gotail.org/core/streamfield"
+	"gotail.org/internal/inside"
 )
 
 const blockTemplates = "templates/blocks/"
@@ -31,8 +31,8 @@ func (h *Handler) renderPart(path string, data func() (any, error)) (template.HT
 	if h.modTime(path).IsZero() {
 		return "", false, nil
 	}
-	if runtime.Callers(maxFrames, make([]uintptr, 1)) > 0 {
-		return "", true, fmt.Errorf("%s: too much inside each other", path)
+	if inside.TooDeep() {
+		return "", true, fmt.Errorf("%s: %w", path, inside.ErrEndless)
 	}
 	set, err := h.pageTemplate(path)
 	if err != nil {
@@ -42,15 +42,12 @@ func (h *Handler) renderPart(path string, data func() (any, error)) (template.HT
 	if v := reflect.ValueOf(dot); err != nil || !v.IsValid() || v.Kind() == reflect.Uint && v.IsZero() {
 		return "", true, err // nothing is chosen
 	}
-	body, err := set.render(dot)
+	body, err := inside.Template(func() ([]byte, error) { return set.render(dot) })
 	if err != nil {
 		return "", true, err // half of it could leave a tag open
 	}
 	return template.HTML(body), true, nil
 }
-
-// maxFrames ends templates that show each other forever. One takes some 30 frames.
-const maxFrames = 600
 
 type partsState struct {
 	at    time.Time

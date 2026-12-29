@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"gotail.org/core/streamfield"
+	"gotail.org/internal/inside"
 	"gotail.org/internal/logs"
 	"gotail.org/internal/together"
 )
@@ -47,7 +48,7 @@ func Find(ctx context.Context, table string, id uint) (any, error) {
 	if err := together.First(*db, row, id); err != nil {
 		return row, err
 	}
-	streamfield.Bind(logs.About(ctx, "snippet", fmt.Sprint(table, "/", id)), row)
+	streamfield.Bind(inside.Entry(logs.About(ctx, "snippet", fmt.Sprint(table, "/", id)), table, id), row)
 	return row, nil
 }
 
@@ -84,6 +85,7 @@ func (r Ref[T]) HTML() template.HTML {
 	}
 	out, err := renderer(ctx, r.SnippetTable(), uint(r))
 	if err != nil {
+		inside.EndAll(err)
 		logs.Default().Error("gotail: snippet left out", "table", r.SnippetTable(), "id", uint(r), "error", err)
 	}
 	return out

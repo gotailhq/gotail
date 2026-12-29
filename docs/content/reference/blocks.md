@@ -151,6 +151,8 @@ A page of your site. `{{.}}` is that page: `{{.URL}}` and `{{.Title}}` are alway
 
 One entry of a snippet type of yours. `{{.}}` is that entry: `{{.Name}}`. Inside a struct block, `{{if .byline.Name}}` asks whether one was chosen.
 
+The entry can show others in its own blocks, up to five inside each other. No entry is shown inside itself.
+
 ![The chosen author and a button to change it.](pictures/blocks/snippets.webp)
 
 ## Blocks out of blocks

@@ -9,6 +9,7 @@ import (
 
 	"gotail.org/core/seo"
 	"gotail.org/core/streamfield"
+	"gotail.org/internal/inside"
 )
 
 // RootPath is the path of the synthetic root node.
@@ -69,11 +70,7 @@ func (p *BasePage) GetBasePage() *BasePage { return p }
 // In sets the context that blocks get, on p and on the pages that p leads to. These may be p
 // again: the front page also shows {{.Home.Footer.HTML}}.
 func (p *BasePage) In(ctx context.Context) {
-	outer, _ := ctx.Value(showing{}).([]uint)
-	if last := len(outer) - 1; last >= 0 && outer[last] == p.ID {
-		ctx = context.WithValue(ctx, showing{}, outer[:last])
-	}
-	p.ctx = ctx
+	p.ctx = inside.LeavePage(ctx, p.ID)
 }
 
 // URL returns the page's public URL: its path on the site ("/" for the root page), or

@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 
+	"gotail.org/internal/inside"
 	"gotail.org/internal/logs"
 	"gotail.org/internal/together"
 )
@@ -47,6 +48,7 @@ func RenderItems(ctx context.Context, allowed []Block, items []TypedBlock) (temp
 		out, err := Render(ctx, b)
 		sb.WriteString(string(out))
 		if err != nil {
+			inside.EndAll(err)
 			fail(i, err)
 		}
 	}
@@ -125,6 +127,9 @@ func (s Schema[T]) HTML() (out template.HTML) {
 	ctx := s.ctx
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if inside.Ends(ctx, len(s.Items)) {
+		return ""
 	}
 	err := context.Cause(ctx)
 	if err == nil {

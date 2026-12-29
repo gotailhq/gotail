@@ -2,13 +2,13 @@ package page
 
 import (
 	"context"
-	"fmt"
 	"reflect"
 	"slices"
 
 	"gorm.io/gorm"
 
 	"gotail.org/core/streamfield"
+	"gotail.org/internal/inside"
 	"gotail.org/internal/logs"
 	"gotail.org/internal/together"
 )
@@ -130,17 +130,9 @@ func shownPage[Key comparable](ctx context.Context, key Key, others func() []Key
 	return p, nil
 }
 
-type showing struct{} // the key of the pages that are being shown, one inside the other
-
-// Showing is ctx for the blocks on a page. It is done already if the page is inside itself.
+// Showing is ctx for the blocks on a page.
 func Showing(ctx context.Context, id uint) context.Context {
-	outer, _ := ctx.Value(showing{}).([]uint)
-	if slices.Contains(outer, id) {
-		ctx, stop := context.WithCancelCause(ctx)
-		stop(fmt.Errorf("page %d would be shown inside itself", id))
-		return ctx
-	}
-	return context.WithValue(logs.About(ctx, "page", id), showing{}, append(slices.Clone(outer), id))
+	return inside.Page(logs.About(ctx, "page", id), id)
 }
 
 func showOn(ctx context.Context, pages []PageInterface) {
