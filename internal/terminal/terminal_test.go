@@ -5,8 +5,10 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -120,6 +122,50 @@ func TestRequestsHideNothingFromAHandler(t *testing.T) {
 			close(read) // not before the first words have arrived
 		}
 		res.Body.Close()
+	}
+}
+
+// Go puts a large file of a form into the folder for temporary files, and only deletes it for the request that its server has made.
+func TestAFileInAFormLeavesNothingBehind(t *testing.T) {
+	var stored string
+	server := httptest.NewServer(To(io.Discard).Requests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseMultipartForm(1); err != nil {
+			t.Error(err)
+			return
+		}
+		file, err := r.MultipartForm.File["photo"][0].Open()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer file.Close()
+		if onDisk, ok := file.(*os.File); ok {
+			stored = onDisk.Name()
+		}
+	})))
+	defer server.Close()
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	photo, err := form.CreateFormFile("photo", "quay.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := photo.Write(make([]byte, 20<<20)); err != nil {
+		t.Fatal(err)
+	}
+	if err := form.Close(); err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.Post(server.URL, form.FormDataContentType(), &body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if stored == "" {
+		t.Fatal("the file was not on the disk")
+	}
+	if _, err := os.Stat(stored); !os.IsNotExist(err) {
+		t.Errorf("%s is still there: %v", stored, err)
 	}
 }
 

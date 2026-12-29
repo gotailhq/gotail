@@ -21,7 +21,13 @@ func (o Out) Requests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start, heard := time.Now(), &heard{}
 		rec := &httpstatus.Recorder{ResponseWriter: w}
-		next.ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), heard0, heard)))
+		r = r.WithContext(context.WithValue(r.Context(), heard0, heard))
+		defer func() { // the files of a large form: the server only knows of those in its own request
+			if r.MultipartForm != nil {
+				_ = r.MultipartForm.RemoveAll()
+			}
+		}()
+		next.ServeHTTP(rec, r)
 		path := r.URL.Path
 		if strings.ContainsFunc(path, func(c rune) bool { return !unicode.IsPrint(c) }) {
 			path = r.URL.EscapedPath()
