@@ -146,8 +146,12 @@ func (s *Store) Delete(ctx context.Context, id uint) error {
 	return nil
 }
 
-// checkPathFree refuses a path that a live page serves.
+// checkPathFree refuses a path that a live page serves, or GoTail itself.
 func (s *Store) checkPathFree(ctx context.Context, r *Redirect) error {
+	switch path := r.OldPath; {
+	case path == "/sitemap.xml", path == "/robots.txt", path == "/favicon.ico", path == "/admin", strings.HasPrefix(path, "/admin/"):
+		return invalid("old_path", "GoTail itself answers at %s, so visitors would never see the redirect.", path)
+	}
 	live, err := s.livePageAtURL(ctx, r.SiteID, r.OldPath)
 	if err != nil {
 		return err

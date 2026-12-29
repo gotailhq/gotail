@@ -156,7 +156,7 @@ func (s *Server) apiRedirectNewForm(w http.ResponseWriter, r *http.Request) {
 			HelpText: "The site that the old path belongs to."},
 		{Name: "old_path", Label: "Old path", Kind: "text", Required: true,
 			Value:    redirect.NormalizePath(r.URL.Query().Get("path")),
-			HelpText: "Such as /about-us. While a published page has this path, visitors get that page."},
+			HelpText: "Such as /about-us or /media/documents/menu.pdf. While a published page or a file has this path, visitors get that."},
 	}
 	writeJSON(w, http.StatusOK, H{"fields": append(head, fields...)})
 }

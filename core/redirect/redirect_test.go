@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -159,6 +160,19 @@ func TestCreateValidates(t *testing.T) {
 	chain := &redirect.Redirect{SiteID: site.ID, OldPath: "/old-prices", URL: "/prices"}
 	if err := store.Create(ctx, chain); err != nil {
 		t.Errorf("a URL destination naming a redirected path = %v, want accepted", err)
+	}
+}
+
+func TestARedirectWouldNotWorkWhereGoTailAnswersItself(t *testing.T) {
+	store, _, site, _ := newEnv(t)
+	for path, refused := range map[string]bool{
+		"/sitemap.xml": true, "robots.txt/": true, "/favicon.ico": true, "/admin": true, "/admin/pages": true,
+		"/administration": false, "/blog/sitemap.xml": false, "/media/documents/menu.pdf": false, "/static/old.css": false,
+	} {
+		err := store.Create(t.Context(), &redirect.Redirect{SiteID: site.ID, OldPath: path, URL: "/new"})
+		if refused != (err != nil && strings.Contains(err.Error(), "GoTail itself")) || !refused && err != nil {
+			t.Errorf("a redirect for %s: %v", path, err)
+		}
 	}
 }
 

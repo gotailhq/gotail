@@ -149,3 +149,5 @@ func keepAddresses(app *gotail.App) {
 ```
 
 The signal comes once, for the page that somebody has moved, and `GetDescendants` finds the pages below it. `RelativeURL` is the way from one to the other. With [several sites](sites.md), `from` is a whole address, and `SiteForHost` finds the site that the page has left. A redirect leads to its page, wherever that goes next. If a new page gets an old address, visitors see the new page.
+
+A document that is gone can have a redirect as well: its old path is that of the file, such as `/media/documents/menu.pdf`.

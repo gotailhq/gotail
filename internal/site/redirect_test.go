@@ -155,6 +155,21 @@ func TestRedirectServing(t *testing.T) {
 	}
 }
 
+func TestARedirectForAFileThatIsGone(t *testing.T) {
+	mux, store, _, site, _ := newServingEnv(t, true)
+	for old, to := range map[string]string{"/media/documents/menu-2025.pdf": "/media/documents/menu.pdf", "/static/old.css": "/static/style.css"} {
+		if w := getFrom(mux, "example.com", old); w.Code != http.StatusNotFound {
+			t.Errorf("%s = %d, want 404", old, w.Code)
+		}
+		if err := store.Create(t.Context(), &redirect.Redirect{SiteID: site.ID, OldPath: old, URL: to}); err != nil {
+			t.Fatal(err)
+		}
+		if w := getFrom(mux, "example.com", old); w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != to {
+			t.Errorf("%s = %d to %q, want 301 to %s", old, w.Code, w.Header().Get("Location"), to)
+		}
+	}
+}
+
 func TestRedirectsOffServesNothing(t *testing.T) {
 	mux, store, _, site, hello := newServingEnv(t, false)
 	if err := store.Create(context.Background(), &redirect.Redirect{SiteID: site.ID, OldPath: "/hi", PageID: &hello.ID}); err != nil {

@@ -106,6 +106,13 @@ func (h *Handler) serveFavicon(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) serveStatic(w http.ResponseWriter, r *http.Request) {
 	if !h.serveStaticFile(w, r, strings.TrimPrefix(r.PathValue("path"), "/")) {
+		h.noFile(w, r)
+	}
+}
+
+// noFile is for a file that is not there. Somebody may have made a redirect for it.
+func (h *Handler) noFile(w http.ResponseWriter, r *http.Request) {
+	if site, err := h.site(r); err != nil || !h.serveRedirect(w, r, site.ID) {
 		h.notFound(w, r)
 	}
 }
@@ -127,12 +134,12 @@ func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	path := strings.TrimPrefix(r.PathValue("path"), "/")
 	if path == "" || media.InTrash(path) {
-		h.notFound(w, r)
+		h.noFile(w, r)
 		return
 	}
 	rc, err := h.Media.Storage().Get(ctx, path)
 	if err != nil {
-		h.notFound(w, r)
+		h.noFile(w, r)
 		return
 	}
 	defer rc.Close()
