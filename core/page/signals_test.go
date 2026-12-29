@@ -1,8 +1,10 @@
 package page_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -51,6 +53,59 @@ func TestPageSignals(t *testing.T) {
 	s.DB().Model(&page.BasePage{}).Where("slug = ?", "s2").Count(&count)
 	if count != 0 {
 		t.Error("aborted page must not be persisted")
+	}
+}
+
+func TestCodeCannotPublishWhatASignalRefuses(t *testing.T) {
+	s, root := newTestStore(t)
+	defer hooks.Reset()
+	ctx := context.Background()
+	asked := 0
+	hooks.BeforeSave(func(_ context.Context, p *SectionPage) error {
+		asked++
+		if p.Intro == "Too long" {
+			return errors.New("Make it shorter.")
+		}
+		p.MetaTitle = p.Title + ", " + p.Intro
+		return nil
+	})
+	p := &SectionPage{Intro: "Short"}
+	p.Title, p.Slug = "P", "p"
+	if err := s.CreatePage(ctx, root, p); err != nil {
+		t.Fatal(err)
+	}
+	draft := func() *SectionPage {
+		t.Helper()
+		stored, err := s.GetDraft(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stored.(*SectionPage)
+	}
+	for _, step := range []struct {
+		name  string
+		p     *SectionPage
+		intro string
+		asked int
+		err   string
+		title string
+	}{
+		{"right after its creation", p, "Short", 1, "", "P, Short"},
+		{"as it is stored", draft(), "Short", 1, "", "P, Short"},
+		{"with another text", draft(), "New", 2, "", "P, New"},
+		{"with a text that is refused", draft(), "Too long", 3, "Make it shorter.", "P, New"},
+	} {
+		step.p.Intro = step.intro
+		err := s.Publish(ctx, step.p)
+		if got := fmt.Sprint(err); got != cmp.Or(step.err, "<nil>") || asked != step.asked || draft().MetaTitle != step.title {
+			t.Errorf("publishing it %s: %s, the signal was asked %d times, and the title is %q", step.name, got, asked, draft().MetaTitle)
+		}
+	}
+
+	changed := draft()
+	changed.Intro = "Draft"
+	if err := errors.Join(s.SavePage(ctx, changed), s.Publish(ctx, changed)); err != nil || asked != 4 || draft().MetaTitle != "P, Draft" {
+		t.Errorf("saving a draft and publishing it: %v, the signal was asked %d times, and the title is %q", err, asked, draft().MetaTitle)
 	}
 }
 

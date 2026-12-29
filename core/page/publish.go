@@ -59,21 +59,27 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface, when ...Condition
 }
 
 // Publish makes p's content the live version of the page. It replaces any draft, and ends
-// the links to previews.
+// the links to previews. BeforeSave comes first when p has something that is not stored yet.
 func (s *Store) Publish(ctx context.Context, p PageInterface) error { return s.PublishBy(ctx, p, 0) }
 
 // publish calls settle in its transaction. If the draft is still there then, it has something that this program does not know.
 func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, settle func(tx *gorm.DB) error) error {
 	base := p.GetBasePage()
+	before, err := s.GetPage(ctx, base.ID)
+	if err != nil {
+		return err
+	}
+	if err := s.askAboutChanges(ctx, before, p); err != nil {
+		return err
+	}
 	if err := validateBase(base); err != nil {
 		return err
 	}
 
-	oldURL := s.urlOf(ctx, base.ID)
 	renamed := false
 	now := time.Now()
 	first := &now
-	err := s.changePage(ctx, base.ID, when, func(tx *gorm.DB, existing *BasePage) (err error) {
+	err = s.changePage(ctx, base.ID, when, func(tx *gorm.DB, existing *BasePage) (err error) {
 		base.takePlace(existing)
 		first = cmp.Or(existing.FirstPublishedAt, first)
 		updates := map[string]any{
@@ -108,9 +114,26 @@ func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, 
 	s.stampURL(ctx, base)
 	hooks.Fire(s.hookContext(ctx), hooks.HookAfterPublish, p)
 	if renamed {
-		s.reportMove(ctx, p, oldURL)
+		s.reportMove(ctx, p, before.URL())
 	}
 	return nil
+}
+
+// askAboutChanges fires BeforeSave when code has changed p since the page was stored. What is stored has been asked about already.
+func (s *Store) askAboutChanges(ctx context.Context, before *BasePage, p PageInterface) error {
+	stored, err := draftOf(ctx, s.db.WithContext(ctx), before)
+	if errors.Is(err, ErrUnknownType) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	was, errWas := contentOf(ctx, s.db, stored)
+	is, errIs := contentOf(ctx, s.db, p)
+	if err := errors.Join(errWas, errIs); err != nil || is.equal(was) {
+		return err
+	}
+	return hooks.Fire(ctx, hooks.HookBeforeSave, p)
 }
 
 // Unpublish takes the page offline. A draft is what the page has then, in lists and in the search as well.

@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"gotail.org/core/auth"
@@ -56,6 +57,35 @@ func TestBeforeSaveRefusesEveryKindOfSave(t *testing.T) {
 		var n int64
 		if err := env.db.Model(model).Where(column+" = ?", "refuse-me").Count(&n).Error; err != nil || n != 0 {
 			t.Errorf("%T: %d refused rows are stored (%v)", model, n, err)
+		}
+	}
+}
+
+// Its fields are of every kind, so that none of them looks changed by itself.
+func TestPublishingWhatIsSavedAsksBeforeSaveOnlyOnce(t *testing.T) {
+	env := newEnv(t)
+	asked := 0
+	hooks.BeforeSave(func(_ context.Context, p *concertPage) error {
+		if p.Slug == "asked" {
+			asked++
+		}
+		return nil
+	})
+	path := fmt.Sprint("/admin/api/pages/", ask(t, env, "POST", "/admin/api/pages", map[string]string{
+		"parent": fmt.Sprint(homePageID(t, env)), "content_type": "test.ConcertPage", "title": "Concert", "slug": "asked"})["id"])
+	for i, publish := range []func(){
+		func() { ask(t, env, "POST", path+"/publish", nil) },
+		func() {
+			bulk(t, env, env.admin, "publish", []uint{mustID(t, strings.TrimPrefix(path, "/admin/api/pages/"))}, nil)
+		},
+	} {
+		ask(t, env, "PUT", path, map[string]string{
+			"title": "Concert", "slug": "asked", "text": fmt.Sprint("Text ", i), "plan": `{"rows": 4, "aisles": [1, 2]}`, "extra": "", "seats": "7", "price": "12.10", "sold": "1",
+			"starts": "2026-03-14T19:30:00", "day": "2026-03-14", "doors": "18:15", "cover": "3", "maker": "1", "no_index": "1", "og_image_id": "2",
+			"body": streamBodyJSON(map[string]any{"type": "rich_text", "value": "<p>One & two</p>"}, map[string]any{"type": "integer", "value": 5})})
+		publish()
+		if saved := ask(t, env, "GET", path, nil)["page"].(map[string]any); saved["live"] != true || saved["has_unpublished_changes"] == true || asked != i+2 {
+			t.Errorf("after publishing it %d times BeforeSave was asked %d times, and the page is %v", i+1, asked, saved)
 		}
 	}
 }
