@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
+import "./translated";
 import "./index.css";
 import "./tiptap/editor.css";
 import { App } from "./app";
