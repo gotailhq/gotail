@@ -78,7 +78,7 @@ func (s *Server) saveRow(ctx context.Context, item any, what string, isSetting b
 		if err != nil {
 			return err
 		}
-		return saveForm(tx, item, what)
+		return saveForm(tx, item, what, false)
 	}
 	if isSetting {
 		return rowlock.Table(s.DB.WithContext(ctx), stored, save)

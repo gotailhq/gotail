@@ -360,11 +360,16 @@ func parseTime(mode string, v reflect.Value, text string) error {
 
 func ticked(checkbox string) bool { return checkbox == "1" || checkbox == "true" }
 
-func saveForm(db *gorm.DB, item any, what string) error {
+func saveForm(db *gorm.DB, item any, what string, isNew bool) error {
 	if err := unique.Check(db, item, what); err != nil {
 		return err
 	}
-	return keepZeros(db, item, func() error { return db.Save(item).Error })
+	return keepZeros(db, item, func() error {
+		if isNew { // it may have its id already, and Save would look for a row with that
+			return db.Create(item).Error
+		}
+		return db.Save(item).Error
+	})
 }
 
 // keepZeros runs store and then writes the zero values of item again. For a new row GORM

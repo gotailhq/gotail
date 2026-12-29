@@ -52,6 +52,36 @@ func restore(t *testing.T, env *testEnv, cookie, entry string, body any) map[str
 	return out
 }
 
+// A table from before GoTail has no AUTOINCREMENT, and SQLite gives the number of its last row away again.
+func TestANewEntryDoesNotGetTheNumberOfADeletedOne(t *testing.T) {
+	env := newEnv(t)
+	if env.db.Dialector.Name() == "sqlite" {
+		for _, sql := range []string{"DROP TABLE test_authors", "CREATE TABLE test_authors (id INTEGER PRIMARY KEY, name text, bio text, active numeric)"} {
+			if err := env.db.Exec(sql).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	add := func(name string) string {
+		w, out := doJSON(t, env, "POST", "/admin/api/snippets/test_authors", env.admin, map[string]string{"name": name, "bio": "Writer"})
+		if w.Code != http.StatusCreated {
+			t.Fatalf("adding %s: %d %v", name, w.Code, out)
+		}
+		return fmt.Sprint(out["id"])
+	}
+	add("Ada")
+	ben := add("Ben")
+	entry := throwAway(t, env, env.admin, "snippets/test_authors/"+ben)
+	carl := add("Carl")
+	if n := len(revisionsOf(t, env, "/admin/api/snippets/test_authors/"+carl)); carl == ben || n != 1 {
+		t.Errorf("Carl has the number %s with %d versions, and the deleted Ben had %s", carl, n, ben)
+	}
+	restore(t, env, env.admin, entry, nil)
+	if _, out := doJSON(t, env, "GET", "/admin/api/snippets/test_authors/"+ben, env.admin, nil); out["title"] != "Ben" {
+		t.Errorf("%s is %v", ben, out["title"])
+	}
+}
+
 func TestTheTrashTakesEveryKindAndGivesItBack(t *testing.T) {
 	env := newEnv(t)
 	home := homePageID(t, env)

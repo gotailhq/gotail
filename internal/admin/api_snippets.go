@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"reflect"
 	"strings"
@@ -175,8 +176,10 @@ func (s *Server) saveSnippet(r *http.Request, reg *snippet.Registration, inst an
 			if err := unchanged(r, read, snippetFormFields(reg, stored)); err != nil {
 				return err
 			}
+		} else if err := leaveNumbers(tx, reg, inst); err != nil {
+			return err
 		}
-		if err := saveForm(tx, inst, "entry"); err != nil {
+		if err := saveForm(tx, inst, "entry", id == 0); err != nil {
 			return err
 		}
 		return s.recordSnippetRevision(ctx, tx, reg, reg.ID(inst), comment)
@@ -186,6 +189,34 @@ func (s *Server) saveSnippet(r *http.Request, reg *snippet.Registration, inst an
 	}
 	s.searchSnippet(ctx, reg.Proto.TableName(), reg.ID(inst))
 	hooks.Fire(ctx, hooks.HookAfterSave, inst)
+	return nil
+}
+
+// leaveNumbers gives a new entry another number than SQLite would, when that one belongs to an entry in the trash bin. It happens in a
+// table without AUTOINCREMENT, such as one from before GoTail: whatever refers to the deleted entry would show the new one.
+func leaveNumbers(tx *gorm.DB, reg *snippet.Registration, inst any) error {
+	if tx.Dialector.Name() != "sqlite" {
+		return nil
+	}
+	stmt := &gorm.Statement{DB: tx}
+	if err := stmt.Parse(inst); err != nil {
+		return err
+	}
+	key, err := lookup.KeyOf(inst)
+	if err != nil {
+		return err
+	}
+	var used, there uint
+	kind := snippetContentType(reg.Proto.TableName())
+	if err := errors.Join(
+		tx.Raw("SELECT max(coalesce((SELECT max(object_id) FROM gotail_trash WHERE kind = ?), 0), coalesce((SELECT max(object_id) FROM gotail_revisions WHERE content_type = ?), 0))", kind, kind).Scan(&used).Error,
+		tx.Raw("SELECT coalesce(max("+tx.Statement.Quote(stmt.Schema.PrioritizedPrimaryField.DBName)+"), 0) FROM "+tx.Statement.Quote(stmt.Schema.Table)).Scan(&there).Error,
+	); err != nil {
+		return err
+	}
+	if used > there {
+		key.Set(inst, used+1)
+	}
 	return nil
 }
 
