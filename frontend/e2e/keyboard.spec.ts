@@ -78,9 +78,11 @@ test("Ctrl+S saves the alt text that is being typed in the list of images", asyn
   await page.getByLabel("choose files").setInputFiles({ name: "crane.png", mimeType: "image/png", buffer: PNG });
   await expect(page.getByText("1 image uploaded")).toBeVisible();
   await page.getByRole("button", { name: "List" }).click();
-  await page.getByRole("textbox", { name: /alt text/i }).first().fill("A crane");
+  const box = page.getByRole("textbox", { name: /alt text/i }).first();
+  await box.fill("A crane");
   await page.keyboard.press("Control+s");
   await expect(page.getByText("Alt text saved")).toBeVisible();
+  await expect(box).toBeFocused();
   expect((await cms.send("GET", "/media")).images[0].alt_text).toBe("A crane");
 });
 

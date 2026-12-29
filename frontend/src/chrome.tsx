@@ -78,14 +78,16 @@ export function Shell({ children }: { children: ReactNode }) {
   }, [navOpen]);
 
   // Ctrl/Cmd+S must not open the browser's save dialog. A form screen saves with its own
-  // listener; on the list screens a field saves on blur, so the focused one is blurred.
+  // listener; on the list screens a field saves on blur, so the focused one is left for a moment.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "s") return;
       e.preventDefault();
       if (document.querySelector(".action-bar")) return; // a form screen owns it
       const el = document.activeElement as HTMLElement | null;
-      if (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) el.blur();
+      if (!el || !["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
+      el.blur();
+      el.focus({ preventScroll: true });
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
