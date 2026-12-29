@@ -1,20 +1,20 @@
 // The dialogs in which a rich text gets a link or an image.
 
 import { useState } from "react";
-import { Description, Input, Label, TextField, ToggleButton, ToggleButtonGroup } from "@heroui/react";
+import { Description, FieldError, Input, Label, TextField, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { ApiError, uploadMedia } from "../api";
 import { PERM, useCan } from "../auth";
 import { extras, type RichTextContext } from "../extensions";
 import { SVG, titleFromFile } from "../format";
 import { reasonOf } from "../hooks";
 import { answerApi, fetchApiQuery, invalidateApi } from "../query";
+import { complete, REFERENCE, wrongWith } from "../tiptap/address";
 import { toast } from "../toast";
 import { ChooseModal } from "./chooser-modal";
 import { documentItemPath, mediaItemPath, pageItemPath } from "./chooserdata";
 import { pagesToChoose } from "./page-chooser";
 import { useMediaToChoose } from "./media-chooser";
 
-const REFERENCE = /^(page|document|image):(\d+)/;
 const itemPath = { page: pageItemPath, document: documentItemPath, image: mediaItemPath };
 
 export const lookUp: RichTextContext["lookUp"] = async (address) => {
@@ -44,13 +44,6 @@ export const uploadImage: RichTextContext["uploadImage"] = async (file) => {
   }
 };
 
-// complete adds the https:// or mailto: that was not typed.
-function complete(typed: string): string {
-  const url = typed.trim();
-  if (/^[^\s/@]+@[^\s/@]+$/.test(url)) return `mailto:${url}`;
-  return /^[\w-]+(\.[\w-]+)+([/?#:]|$)/.test(url) ? `https://${url}` : url;
-}
-
 type Asked<T> = { now?: string; onClose: (chosen: T | null) => void };
 
 export function LinkDialog({ now = "", onClose }: Asked<{ href: string; title: string }>) {
@@ -59,6 +52,7 @@ export function LinkDialog({ now = "", onClose }: Asked<{ href: string; title: s
   const [, was = now && "address", id] = REFERENCE.exec(now) ?? [];
   const [kind, setKind] = useState(was in kinds ? was : Object.keys(kinds)[0]);
   const [address, setAddress] = useState(was === "address" ? now : "");
+  const [wrong, setWrong] = useState("");
   const documents = useMediaToChoose("document");
   const label = now ? "Change link" : "Insert link";
   return (
@@ -89,13 +83,24 @@ export function LinkDialog({ now = "", onClose }: Asked<{ href: string; title: s
                     e.preventDefault();
                     e.stopPropagation(); // or React also submits the form that the text is in
                     const href = complete(address);
-                    if (href) onClose({ href, title: address.trim() });
+                    const why = wrongWith(href);
+                    if (why) setWrong(why);
+                    else if (href) onClose({ href, title: address.trim() });
                   }}
                 >
-                  <TextField value={address} onChange={setAddress} autoFocus fullWidth>
+                  <TextField
+                    value={address}
+                    onChange={(typed) => {
+                      setAddress(typed);
+                      setWrong("");
+                    }}
+                    isInvalid={!!wrong}
+                    autoFocus
+                    fullWidth
+                  >
                     <Label>Address</Label>
                     <Input placeholder="example.com/tickets" />
-                    <Description>A web address, an email address, or a part of this page such as #prices.</Description>
+                    {wrong ? <FieldError>{wrong}</FieldError> : <Description>A web address, an email address, or a part of this page such as #prices.</Description>}
                   </TextField>
                 </form>
               ),

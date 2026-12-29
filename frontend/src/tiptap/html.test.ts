@@ -48,6 +48,8 @@ it.each([
   [`<p>a<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">b</p>`, `<p>ab</p>`],
   [`<p>a<img src="file:///C:/Temp/image001.png">b</p>`, `<p>ab</p>`],
   [`<p><a href="/x" target="_blank" rel="noopener" class="button">x</a></p>`, `<p><a href="/x">x</a></p>`],
+  // As the site shows it: it leaves the first one out, and the others with a space or half a sign.
+  [`<p><a href="sms:+4930123">Text us</a> or <a href="tel:+49 30 123">call</a>: <a href="https://example.com/50%-off">50% off</a></p>`, `<p>Text us or <a href="tel:+49%2030%20123">call</a>: <a href="https://example.com/50%25-off">50% off</a></p>`],
   [`<ul><li><p>One</p></li></ul><p></p><p></p>`, `<ul><li>One</li></ul>`],
   [`<table><tr><td><p>a</p></td><td></td></tr></table>`, `<table><tbody><tr><td>a</td><td></td></tr></tbody></table>`],
   [`<table><tr><td width="64" align="right">12</td></tr></table>`, `<table><tbody><tr><td>12</td></tr></tbody></table>`],

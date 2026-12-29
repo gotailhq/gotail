@@ -12,8 +12,8 @@ import { StarterKit } from "@tiptap/starter-kit";
 import { DOMSerializer, DOMParser as Parser, Fragment, Slice, type Node as Doc, type Schema } from "@tiptap/pm/model";
 import { find } from "linkifyjs";
 import type { RichTextContext } from "../extensions";
+import { encoded, REFERENCE, wrongWith } from "./address";
 
-const REFERENCE = /^(page|document|image):\d/;
 export const ARRIVING = "arriving:"; // the address of an image that is not on the server yet
 
 export type Allows = (feature: string) => boolean;
@@ -72,12 +72,12 @@ const kit = StarterKit.extend({
 const spans = { addAttributes: () => ({ colspan: { default: 1 }, rowspan: { default: 1 } }) };
 
 const linkOf = () =>
-  Link.extend({ addAttributes: () => ({ href: { default: null }, title: { default: null } }) }).configure({
+  Link.extend({ addAttributes: () => ({ href: { default: null, parseHTML: (a) => encoded(a.getAttribute("href")!) }, title: { default: null } }) }).configure({
     autolink: false,
     openOnClick: false,
     defaultProtocol: "https",
     HTMLAttributes: { target: null, rel: null },
-    isAllowedUri: (url, { defaultValidate }) => REFERENCE.test(url) || !!defaultValidate(url),
+    isAllowedUri: (url, { defaultValidate }) => REFERENCE.test(url) || (!!defaultValidate(url) && !wrongWith(encoded(url))),
   });
 
 // The title of the page is its first heading.
