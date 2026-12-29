@@ -42,7 +42,7 @@ it("what a field refers to opens in a new tab, if it is still there", async () =
   expect(screen.queryByRole("link", { name: /^View document/ })).not.toBeInTheDocument();
 });
 
-it("a field does not ask for what the account may not see", async () => {
+it("a field does not ask for what the account may not see, and offers no other one", async () => {
   const asked = [answer("get", "/media", {}, 403), answer("get", "/documents", {}, 403), answer("get", "/snippets/authors", {}, 403), answer("get", "/snippet-types", {}, 403)];
   answer("get", "/pages", { rows: [{ id: 7, title: "Imprint", type: "models.Page", type_label: "Page", live: true, numchild: 0 }], total: 1 });
   await openPage({ ...superuser, is_superuser: false, permissions: ["admin:access", "page:view", "page:edit"] });
@@ -51,6 +51,11 @@ it("a field does not ask for what the account may not see", async () => {
   expect(screen.getByText("Snippet #7")).toBeInTheDocument();
   expect(asked.flat()).toEqual([]);
   expect(screen.getAllByRole("link", { name: /in a new tab$/ })).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Change page" })).toBeEnabled();
+  for (const what of ["image", "document", "snippet"]) {
+    expect(screen.getByRole("button", { name: `Change ${what}` })).toBeDisabled();
+    expect(screen.getByText(`Your group may not see ${what}s.`)).toBeInTheDocument();
+  }
 });
 
 it("the place to drop a file is in proper English", async () => {

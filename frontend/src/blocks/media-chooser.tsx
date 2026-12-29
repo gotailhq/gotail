@@ -29,7 +29,7 @@ export function MediaChooser({
   const isDoc = kind === "document";
   const noun = kind;
   const [open, setOpen] = useState(false);
-  const { sel, isGone } = useSelected(
+  const { sel, isGone, mayChoose } = useSelected(
     value ? (isDoc ? documentItemPath(value) : mediaItemPath(value)) : "",
     PERM.mediaView,
     (d: { images?: MediaImage[]; documents?: MediaDocument[] }) => d.documents?.[0] ?? d.images?.[0] ?? null
@@ -45,6 +45,7 @@ export function MediaChooser({
         title={sel ? sel.title || `${noun} #${value}` : value ? `${noun[0].toUpperCase()}${noun.slice(1)} #${value}` : `No ${noun} chosen`}
         isChosen={!!value}
         isGone={isGone}
+        mayChoose={mayChoose}
         view={sel ? `/${isDoc ? "documents" : "media"}/${value}` : ""}
         subtitle={image ? `${image.width}×${image.height}` : sel ? `${extOf(sel.file_url)} · ${fileSize(sel.size)}` : undefined}
         onOpen={() => setOpen(true)}

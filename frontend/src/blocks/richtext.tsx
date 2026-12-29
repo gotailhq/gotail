@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { RichTextActions } from "../action-buttons";
+import { PERM } from "../auth";
 import { extras, guard, ownTextEditor, useRegistry, type RichTextEditorSpec, type RichTextHandle } from "../extensions";
 import type { RichText } from "../actions";
 import { useLatest } from "../hooks";
@@ -43,6 +44,10 @@ export function RichTextEditor({ html, onChange, label, name = "", features }: P
     if (!spec) return;
     const ask = (kind: Asked["kind"]) => (now?: string) =>
       new Promise<any>((answer) => {
+        if (kind === "image" && !extras.hasPerm(PERM.mediaView)) {
+          extras.toast("err", "Your group may not see images.");
+          return answer(null);
+        }
         const onClose = (chosen: unknown) => {
           setAsked(null);
           answer(chosen);

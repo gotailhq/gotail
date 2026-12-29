@@ -143,6 +143,24 @@ it("a script's own editor that fails does not take the form with it", async () =
   error.mockRestore();
 });
 
+it("somebody who may not see images is told so, and gets no dialog", async () => {
+  register("registerRichTextEditor", {
+    render(el, ctx) {
+      const { destroy, ...rest } = plain.render(el, ctx);
+      const image = Object.assign(document.createElement("button"), { type: "button", textContent: "Image", onclick: () => void ctx.chooseImage() });
+      el.append(image);
+      return { ...rest, destroy: () => (image.remove(), destroy?.()) };
+    },
+  } satisfies RichTextEditorSpec);
+  answer("get", "/settings/options", { label: "Options", fields: [{ name: "motto", label: "Motto", kind: "rich_text", value: "one" }] });
+  const asked = answer("get", "/media", { error: "permission denied" }, 403);
+  const user = await openAdmin("/settings/options", { ...superuser, is_superuser: false, permissions: ["admin:access", "settings:view", "settings:edit"] });
+  await user.click(await screen.findByRole("button", { name: "Image" }));
+  expect(await screen.findByText("Your group may not see images.")).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(asked).toEqual([]);
+});
+
 it.each([
   ["may not see pages", undefined, { ...superuser, is_superuser: false, permissions: ["admin:access", "settings:view", "settings:edit"] }],
   ["changes an address", "https://example.com", superuser],

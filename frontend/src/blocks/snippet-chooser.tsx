@@ -35,7 +35,7 @@ export function SnippetChooser({
     if (open) setType(wanted);
   }, [open]);
 
-  const { sel, isGone } = useSelected(value.id && value.type ? snippetItemPath(value.type, value.id) : "", PERM.snippetView, snippetChoice);
+  const { sel, isGone, mayChoose } = useSelected(value.id && value.type ? snippetItemPath(value.type, value.id) : "", PERM.snippetView, snippetChoice);
 
   const allTypes = useSnippetTypes();
   const offered = allTypes.filter((t) => !types?.length || types.includes(t.table));
@@ -51,6 +51,7 @@ export function SnippetChooser({
         title={sel?.title ?? (value.id ? `Snippet #${value.id}` : "No snippet chosen")}
         isChosen={!!value.type && !!value.id}
         isGone={isGone}
+        mayChoose={mayChoose}
         view={sel ? `/snippets/${value.type}/${value.id}` : ""}
         subtitle={typeName}
         onOpen={() => setOpen(true)}

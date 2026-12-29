@@ -19,6 +19,7 @@ export function ChooserCard({
   subtitle,
   isChosen,
   isGone,
+  mayChoose,
   view,
   onOpen,
   onClear,
@@ -30,6 +31,7 @@ export function ChooserCard({
   subtitle?: string;
   isChosen: boolean;
   isGone: boolean; // what was chosen is deleted
+  mayChoose: boolean;
   view: string; // where the admin shows what is chosen, or "" if it is gone or this account may not see it
   onOpen: () => void;
   onClear?: () => void;
@@ -58,18 +60,19 @@ export function ChooserCard({
           )}
           {isChosen ? (
             <span className="inline-flex" title="Change">
-              <Button size="sm" variant="secondary" className={ONLY_ICON} aria-label={`Change ${noun}`} aria-describedby={chosen} onPress={onOpen}>
+              <Button size="sm" variant="secondary" className={ONLY_ICON} aria-label={`Change ${noun}`} aria-describedby={chosen} isDisabled={!mayChoose} onPress={onOpen}>
                 <Part icon={<SwapIcon className="size-4" />}>Change</Part>
               </Button>
             </span>
           ) : (
-            <Button size="sm" variant="secondary" aria-describedby={chosen} onPress={onOpen}>
+            <Button size="sm" variant="secondary" aria-describedby={chosen} isDisabled={!mayChoose} onPress={onOpen}>
               Choose {noun}
             </Button>
           )}
           {onClear && <IconAction label="Clear selection" icon={<CloseIcon className="size-4" />} onPress={onClear} />}
         </div>
       </div>
+      {!mayChoose && <p className="mt-2 text-xs text-muted">Your group may not see {noun}s.</p>}
     </div>
   );
 }
@@ -84,13 +87,14 @@ const Part = ({ icon, children }: { icon: ReactNode; children: string }) => (
   </>
 );
 
-export function useSelected<T, R>(path: string, perm: string, pick: (data: T) => R | null): { sel: R | null; isGone: boolean } {
-  const enabled = useCan()(perm) && path !== "";
+export function useSelected<T, R>(path: string, perm: string, pick: (data: T) => R | null): { sel: R | null; isGone: boolean; mayChoose: boolean } {
+  const mayChoose = useCan()(perm);
+  const enabled = mayChoose && path !== "";
   const { data, error } = useApiQuery<T>(path, { enabled, staleTime: 5 * 60_000 });
   // Of a page or an entry that is gone there are no rows, and for an image or a document there is a 404.
   const isMissing = error instanceof ApiError && error.status === 404;
   const sel = enabled && data && !isMissing ? pick(data) : null;
-  return { sel, isGone: enabled && (isMissing || !!data) && !sel };
+  return { sel, isGone: enabled && (isMissing || !!data) && !sel, mayChoose };
 }
 
 export type Choices = Pick<ComponentProps<typeof ChooseModal>, "noun" | "list" | "inlineCreate" | "emptyHint">;

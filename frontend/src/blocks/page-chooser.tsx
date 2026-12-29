@@ -28,7 +28,7 @@ export function PageChooser({
   asParent?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const { sel, isGone } = useSelected(value ? pageItemPath(value) : "", PERM.pageView, (d: { rows: PageRow[] }): PageChoice | null => d.rows[0] ?? null);
+  const { sel, isGone, mayChoose } = useSelected(value ? pageItemPath(value) : "", PERM.pageView, (d: { rows: PageRow[] }): PageChoice | null => d.rows[0] ?? null);
   const topLevel = asParent ? { value: 0, label: "Top level", hint: "Not inside any other page" } : undefined;
   const atTopLevel = !!topLevel && value === topLevel.value;
 
@@ -40,6 +40,7 @@ export function PageChooser({
         title={atTopLevel ? topLevel.label : sel ? sel.title : value ? `Page #${value}` : "No page chosen"}
         isChosen={atTopLevel || !!value}
         isGone={isGone}
+        mayChoose={mayChoose}
         view={sel ? `/pages/${value}` : ""}
         subtitle={atTopLevel ? topLevel.hint : sel?.url}
         onOpen={() => setOpen(true)}
