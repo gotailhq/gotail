@@ -314,12 +314,8 @@ func (s *Store) putBack(ctx context.Context, e *trash.Entry, model interface{ Ta
 			}
 			row := e.Data[0]
 			row.Name = model.TableName()
-			if err := row.Write(tx, model, e.Kind); err != nil {
+			if err := e.PutBack(tx, e.Kind, trash.Own{Table: row, Model: model}); err != nil || e.File == "" {
 				return err
-			}
-			e.WriteBelongings(tx)
-			if e.File == "" {
-				return nil
 			}
 			return tx.Create(&left).Error
 		})

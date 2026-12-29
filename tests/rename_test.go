@@ -530,7 +530,7 @@ func TestARenamedReferenceToWhatIsInTheTrash(t *testing.T) {
 	defer snippet.ResetSnippets()
 	t.Chdir(t.TempDir())
 	ctx, db := context.Background(), testutil.NewTestDB(t)
-	keepForeignKeys(t, db)
+	testutil.KeepForeignKeys(t, db)
 	start := func(types ...snippet.SnippetInterface) {
 		snippet.ResetSnippets()
 		for _, s := range types {
@@ -553,8 +553,7 @@ func TestARenamedReferenceToWhatIsInTheTrash(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		defer taken.WriteBelongings(tx)
-		return taken.Data[0].Write(tx, &criticNow{}, "critic")
+		return taken.PutBack(tx, "critic", trash.Own{Table: taken.Data[0], Model: &criticNow{}})
 	}); err != nil {
 		t.Fatal(err)
 	}

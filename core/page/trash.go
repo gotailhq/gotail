@@ -268,18 +268,18 @@ func writeSection(tx *gorm.DB, e *trash.Entry) error {
 	for contentType, model := range AllExtrasModels() {
 		own[ExtrasTableName(contentType)] = model
 	}
-	var left []trash.Table // rows of the types, which the project may let refer to each other
+	var left []trash.Own // rows of the types, which the project may let refer to each other, and to its other tables
 	write := func(rows []trash.Table) error {
 		for _, t := range rows {
 			var err error
-			if own[t.Name] != nil {
-				if t.Try(tx, own[t.Name]) != nil {
-					left = append(left, t)
+			if model := own[t.Name]; model != nil {
+				if t.Try(tx, model) != nil {
+					left = append(left, trash.Own{Table: t, Model: model})
 				}
 			} else if t.Name == "gotail_redirects" { // another one may have the address by now
 				err = t.WriteFree(tx)
 			} else {
-				err = t.Write(tx, nil, "page")
+				err = t.Try(tx, nil)
 			}
 			if err != nil {
 				return err
@@ -293,23 +293,14 @@ func writeSection(tx *gorm.DB, e *trash.Entry) error {
 	if err := e.TakeRest(tx, write); err != nil {
 		return err
 	}
-	for _, t := range left { // or a thousand pages that lack the same thing would be tried one by one
-		if _, err := t.Prepare(tx, left...); err != nil {
-			return err
+	err := e.PutBack(tx, "page", left...)
+	var refused *trash.Refused
+	if errors.As(err, &refused) {
+		if id := refused.ID(refused.Row, "base_id"); id != e.ObjectID {
+			return belowRefused(e.Data[0], id, refused)
 		}
 	}
-	for _, t := range trash.WriteAll(tx, left, func(table string) any { return own[table] }) {
-		err := t.Write(tx, own[t.Name], "page")
-		var refused *trash.Refused
-		if errors.As(err, &refused) && t.ID(refused.Row, "base_id") != e.ObjectID {
-			return belowRefused(e.Data[0], t.ID(refused.Row, "base_id"), refused)
-		}
-		if err != nil {
-			return err
-		}
-	}
-	e.WriteBelongings(tx)
-	return nil
+	return err
 }
 
 // belowRefused names the page below the restored one that cannot come back, or an editor would have to try them all.

@@ -51,6 +51,11 @@ func dump(t *testing.T, db *gorm.DB) (rows []map[string]any) {
 	return rows
 }
 
+// putBack writes the only row of e, or all rows of its only table, and what goes with them.
+func putBack(tx *gorm.DB, e *trash.Entry, model any, what string) error {
+	return e.PutBack(tx, what, trash.Own{Table: e.Data[0], Model: model})
+}
+
 // throwAway puts all parcels into the trash.
 func throwAway(t *testing.T, ctx context.Context, db *gorm.DB) *trash.Entry {
 	t.Helper()
@@ -89,7 +94,7 @@ func TestRowsComeBackAsTheyWere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := taken.Data[0].Write(db, &parcel{}, "parcel"); err != nil {
+	if err := putBack(db, taken, &parcel{}, "parcel"); err != nil {
 		t.Fatal(err)
 	}
 	after := dump(t, db)
@@ -236,7 +241,7 @@ func TestEveryKindOfValueSurvives(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := taken.Data[0].Write(db, nil, "thing"); err != nil {
+			if err := putBack(db, taken, nil, "thing"); err != nil {
 				t.Fatalf("cannot be restored: %v", err)
 			}
 			if after := read(); after != before {
@@ -255,7 +260,7 @@ func TestAColumnThatIsGoneIsLeftOut(t *testing.T) {
 	if err := db.Exec("ALTER TABLE parcels DROP COLUMN fragile").Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Data[0].Write(db, nil, "parcel"); err != nil {
+	if err := putBack(db, e, nil, "parcel"); err != nil {
 		t.Fatal(err)
 	}
 	if rows := dump(t, db); len(rows) != 1 || fmt.Sprint(rows[0]["order"]) != "5" {
@@ -264,7 +269,7 @@ func TestAColumnThatIsGoneIsLeftOut(t *testing.T) {
 	if err := db.Migrator().DropTable("parcels"); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Data[0].Write(db, nil, "parcel"); err == nil || err.Error() != "The table parcels is not there any more, so this cannot be restored." {
+	if err := putBack(db, e, nil, "parcel"); err == nil || err.Error() != "The table parcels is not there any more, so this cannot be restored." {
 		t.Errorf("without the table: %v", err)
 	}
 }
@@ -313,7 +318,7 @@ func TestAColumnWithAnotherTypeByNow(t *testing.T) {
 			if e, err = trash.Find(db, e.ID); err != nil {
 				t.Fatal(err)
 			}
-			err = e.Data[0].Write(db, modelOf(tc.after), "thing")
+			err = putBack(db, e, modelOf(tc.after), "thing")
 			var got []string
 			if err := db.Raw("SELECT CAST(value AS text) FROM " + things).Scan(&got).Error; err != nil {
 				t.Fatal(err)
@@ -360,7 +365,7 @@ func TestAValueThatIsTakenHasItsName(t *testing.T) {
 		t.Error("a new row has the ID of the deleted one")
 	}
 	err := db.Transaction(func(tx *gorm.DB) error {
-		err := e.Data[0].Write(tx, &parcel{}, "parcel")
+		err := putBack(tx, e, &parcel{}, "parcel")
 		if err == nil || err.Error() != "Full name “a” is already taken by another parcel." {
 			t.Errorf("the error is %v", err)
 		}
@@ -407,11 +412,10 @@ func TestManyRowsThatWereReferredTo(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if err := errors.Join(taken.Data[0].Write(tx, nil, "parcel"), taken.TakeRest(tx, func([]trash.Table) error { return nil })); err != nil {
+		if err := errors.Join(taken.Data[0].Try(tx, nil), taken.TakeRest(tx, func([]trash.Table) error { return nil })); err != nil {
 			return err
 		}
-		taken.WriteBelongings(tx)
-		return nil
+		return taken.PutBack(tx, "parcel")
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -489,7 +493,7 @@ func TestARowThatANewRuleDoesNotAllowSaysSo(t *testing.T) {
 		if err := errors.Join(db.Migrator().DropTable(berths), db.Table(berths).AutoMigrate(now)); err != nil {
 			t.Fatal(err)
 		}
-		if err := rows.Write(db, now, "berth"); err == nil || err.Error() != "This cannot be restored: one of its fields has a new rule, and the old value breaks it." {
+		if err := putBack(db, &trash.Entry{Data: []trash.Table{rows}}, now, "berth"); err == nil || err.Error() != "This cannot be restored: one of its fields has a new rule, and the old value breaks it." {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -554,13 +558,10 @@ func TestAnEntryWaitsForWhatIsInTheTrashBinAsWell(t *testing.T) {
 		restore := func(e *trash.Entry, model any) error {
 			return db.Transaction(func(tx *gorm.DB) error {
 				taken, err := trash.Take(tx, e.ID)
-				if err == nil {
-					err = taken.Data[0].Write(tx, model, "entry")
+				if err != nil {
+					return err
 				}
-				if err == nil {
-					taken.WriteBelongings(tx)
-				}
-				return err
+				return putBack(tx, taken, model, "entry")
 			})
 		}
 		if err := restore(one, &crate{}); err == nil || err.Error() != "This refers to “(untitled)”, which is in the trash bin as well. Restore that first." {
@@ -596,11 +597,10 @@ func TestRowsStillReferToWhatWasThereAllTheTime(t *testing.T) {
 		}
 		err := db.Transaction(func(tx *gorm.DB) error {
 			taken, err := trash.Take(tx, e.ID)
-			if err == nil {
-				err = taken.Data[0].Write(tx, &maker{}, "entry")
-				taken.WriteBelongings(tx)
+			if err != nil {
+				return err
 			}
-			return err
+			return putBack(tx, taken, &maker{}, "entry")
 		})
 		var shelves int64
 		if err := errors.Join(err, db.Table("shelves").Where("hall IS NOT NULL").Count(&shelves).Error); err != nil || shelves != 2 {
@@ -616,12 +616,61 @@ func TestAnEntryComesBackWithoutWhatIsGoneMeanwhile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := errors.Join(db.Exec("DELETE FROM crates").Error, db.Exec("DELETE FROM makers WHERE id = 5").Error, rows.Write(db, &crate{}, "crate")); err != nil {
+	if err := errors.Join(db.Exec("DELETE FROM crates").Error, db.Exec("DELETE FROM makers WHERE id = 5").Error, putBack(db, &trash.Entry{Data: []trash.Table{rows}}, &crate{}, "crate")); err != nil {
 		t.Fatal(err)
 	}
 	var crates []crate
 	if err := db.Order("id").Find(&crates).Error; err != nil || len(crates) != 2 || crates[0].MakerID != nil || crates[1].MakerID == nil || *crates[1].MakerID != 6 {
 		t.Errorf("the crates are %+v, %v", crates, err)
+	}
+}
+
+type team struct {
+	ID        uint
+	CaptainID *uint
+}
+
+// A team refers to its captain, and each player to the team. Its albums go with it as well, and one photo in each of them is the cover.
+func TestRowsThatReferToEachOtherComeBack(t *testing.T) {
+	for _, onDelete := range []string{"", " ON DELETE SET NULL", " ON DELETE CASCADE"} {
+		db := newDB(t)
+		testutil.KeepForeignKeys(t, db)
+		run := func(statements ...string) {
+			t.Helper()
+			for _, sql := range statements {
+				if err := db.Exec(sql).Error; err != nil {
+					t.Fatal(sql, err)
+				}
+			}
+		}
+		run("CREATE TABLE teams (id integer PRIMARY KEY)", "CREATE TABLE players (id integer PRIMARY KEY, team_id integer NOT NULL REFERENCES teams ON DELETE CASCADE)",
+			"CREATE TABLE albums (id integer PRIMARY KEY, team_id integer REFERENCES teams ON DELETE CASCADE)",
+			"CREATE TABLE photos (id integer PRIMARY KEY, file text UNIQUE, album_id integer NOT NULL REFERENCES albums ON DELETE CASCADE)",
+			"ALTER TABLE teams ADD captain_id integer REFERENCES players"+onDelete, "ALTER TABLE albums ADD cover_id integer REFERENCES photos"+onDelete,
+			"INSERT INTO teams (id) VALUES (1)", "INSERT INTO players VALUES (7, 1), (8, 1)", "UPDATE teams SET captain_id = 7",
+			"INSERT INTO albums (id, team_id) VALUES (1, 1), (2, 1), (3, NULL)", "INSERT INTO photos VALUES (4, 'a.jpg', 1), (5, 'b.jpg', 2)", "UPDATE albums SET cover_id = id + 3 WHERE id < 3")
+		e := &trash.Entry{Kind: "snippet:teams", ObjectID: 1}
+		if err := trash.Discard(t.Context(), db, &team{}, e, true); err != nil {
+			t.Fatal(err)
+		}
+		run("INSERT INTO photos VALUES (6, 'b.jpg', 3)") // so the one of the second album cannot come back
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			taken, err := trash.Take(tx, e.ID)
+			if err != nil {
+				return err
+			}
+			return putBack(tx, taken, &team{}, "entry")
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var rows []string
+		if err := db.Raw("SELECT 'team ' || id || ': ' || coalesce(captain_id, 0) FROM teams UNION SELECT 'player ' || id || ': ' || team_id FROM players UNION " +
+			"SELECT 'album ' || id || ': ' || coalesce(cover_id, 0) FROM albums UNION SELECT 'photo ' || id || ': ' || album_id FROM photos ORDER BY 1").Scan(&rows).Error; err != nil {
+			t.Fatal(err)
+		}
+		if got, want := strings.Join(rows, ", "), "album 1: 4, album 2: 0, album 3: 0, photo 4: 1, photo 6: 3, player 7: 1, player 8: 1, team 1: 7"; got != want {
+			t.Errorf("captain and cover%s: came back as %s, want %s", onDelete, got, want)
+		}
 	}
 }
 
@@ -646,7 +695,7 @@ func TestATableInAnotherSchema(t *testing.T) {
 	if err != nil || rows.Name != "shop.docks" || len(rows.Rows) != 1 {
 		t.Fatalf("the trash has %+v, %v", rows, err)
 	}
-	if err := errors.Join(db.Delete(&dock{}, 1).Error, rows.Write(db, &dock{}, "dock")); err != nil {
+	if err := errors.Join(db.Delete(&dock{}, 1).Error, putBack(db, &trash.Entry{Data: []trash.Table{rows}}, &dock{}, "dock")); err != nil {
 		t.Fatal(err)
 	}
 	var back dock

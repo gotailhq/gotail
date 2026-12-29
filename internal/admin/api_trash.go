@@ -312,11 +312,7 @@ func (s *Server) restoreTrashedSnippet(ctx context.Context, reg *snippet.Registr
 		if err != nil {
 			return err
 		}
-		if err := taken.Data[0].Write(tx, reg.New(), "entry"); err != nil {
-			return err
-		}
-		taken.WriteBelongings(tx)
-		return nil
+		return taken.PutBack(tx, "entry", trash.Own{Table: taken.Data[0], Model: reg.New()})
 	})
 	if err != nil {
 		return err

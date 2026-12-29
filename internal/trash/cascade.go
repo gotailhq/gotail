@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -13,7 +12,6 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"gotail.org/internal/logs"
 	"gotail.org/internal/stored"
 )
 
@@ -53,15 +51,15 @@ const (
 		FROM pragma_foreign_key_list(?1) key, pragma_foreign_keys here WHERE here.foreign_keys`
 )
 
-// gone is what some rows refer to in a column, and what is not in the database.
-type gone struct {
+// reference is a column that refers to another table.
+type reference struct {
 	Column, Table, To, Empty string
 
-	ids map[string]bool `gorm:"-"`
+	gone, later map[string]bool // the values whose rows are not there: for good, or only not yet
 }
 
-// whatIsGone looks for all that the rows refer to. What is in toCome is not gone.
-func (t Table) whatIsGone(tx *gorm.DB, toCome ...Table) (all []gone, err error) {
+// lacks looks for what the rows refer to and what is not there. Rows among toCome have their turn later.
+func (t Table) lacks(tx *gorm.DB, toCome []Own) (all []reference, err error) {
 	err = tx.Transaction(func(tx *gorm.DB) error { // PostgreSQL goes on only after a savepoint
 		tx = tx.Session(&gorm.Session{NewDB: true})
 		query, name := refersSQLite, t.Name
@@ -73,16 +71,19 @@ func (t Table) whatIsGone(tx *gorm.DB, toCome ...Table) (all []gone, err error) 
 		}
 		for k := range all {
 			key := &all[k]
-			key.ids = map[string]bool{}
+			key.gone, key.later = map[string]bool{}, map[string]bool{}
 			for i := range t.Rows {
 				if v := t.get(i, key.Column).Any(); v != nil {
-					key.ids[fmt.Sprint(v)] = true
+					key.gone[fmt.Sprint(v)] = true
 				}
 			}
 			for _, other := range toCome {
 				if strings.EqualFold(other.Name, strings.ReplaceAll(key.Table, `"`, "")) {
 					for i := range other.Rows {
-						delete(key.ids, fmt.Sprint(other.get(i, key.To).Any()))
+						if id := fmt.Sprint(other.get(i, key.To).Any()); key.gone[id] {
+							key.later[id] = true
+							delete(key.gone, id)
+						}
 					}
 				}
 			}
@@ -90,43 +91,77 @@ func (t Table) whatIsGone(tx *gorm.DB, toCome ...Table) (all []gone, err error) 
 			if !isPostgres(tx) {
 				table = tx.Statement.Quote(table)
 			}
-			for some := range slices.Chunk(slices.Collect(maps.Keys(key.ids)), 500) {
+			for some := range slices.Chunk(slices.Collect(maps.Keys(key.gone)), 500) {
 				var found []string
 				if err := tx.Raw("SELECT "+to+" FROM "+table+" WHERE "+to+" IN ?", some).Scan(&found).Error; err != nil {
 					return err
 				}
 				for _, id := range found {
-					delete(key.ids, id)
+					delete(key.gone, id)
 				}
 			}
 		}
 		return nil
 	})
-	return slices.DeleteFunc(all, func(key gone) bool { return len(key.ids) == 0 }), err
+	return all, err
 }
 
-// without does with the rows what the database would have done if they had been there when all was deleted. It reports whether it is
-// worth another try.
-func (t Table) without(tx *gorm.DB, all []gone) (isChanged bool) {
+// without does with the rows what the database would have done if they had been there when what they refer to was deleted for good.
+func (t Table) without(tx *gorm.DB, all []reference) {
 	for _, key := range all {
 		var empty stored.Value
-		if key.Empty == "" || tx.Raw("SELECT CAST("+key.Empty+" AS text)").Row().Scan(&empty.Text) != nil {
+		if len(key.gone) == 0 || key.Empty == "" || tx.Raw("SELECT CAST("+key.Empty+" AS text)").Row().Scan(&empty.Text) != nil {
 			continue
 		}
 		at := slices.Index(t.Columns, key.Column)
 		for i := range t.Rows {
-			if v := t.get(i, key.Column).Any(); v != nil && key.ids[fmt.Sprint(v)] {
-				t.Rows[i][at], isChanged = empty, true
+			if v := t.get(i, key.Column).Any(); v != nil && key.gone[fmt.Sprint(v)] {
+				t.Rows[i][at] = empty
 			}
 		}
 	}
-	return isChanged
+}
+
+// waiting empties what refers to rows that have their turn later, where a column can be empty. What it returns fills it in again.
+func (t Table) waiting(tx *gorm.DB, all []reference) (again []Referrers) {
+	columns, err := columnsOf(tx, t.Name)
+	if err != nil {
+		return nil // the next try fails as well
+	}
+	var keys []string
+	for _, c := range columns {
+		if c.IsKey {
+			keys = append(keys, c.Name)
+		}
+	}
+	for _, key := range all {
+		if !slices.ContainsFunc(columns, func(c column) bool { return c.Name == key.Column && !c.IsKey && !c.IsRequired }) {
+			continue
+		}
+		at, rest := slices.Index(t.Columns, key.Column), Table{Name: t.Name, Columns: append(slices.Clone(keys), key.Column)}
+		for i := range t.Rows {
+			if v := t.get(i, key.Column).Any(); v != nil && key.later[fmt.Sprint(v)] {
+				var row []stored.Value
+				for _, name := range rest.Columns {
+					row = append(row, t.get(i, name))
+				}
+				rest.Rows, t.Rows[i][at] = append(rest.Rows, row), stored.Value{}
+			}
+		}
+		if len(rest.Rows) > 0 {
+			again = append(again, Referrers{rest, "NULL"})
+		}
+	}
+	return again
 }
 
 // inTrash returns the title of an entry with something that is gone, but only into the trash bin: by itself, with its section, or along
 // with what it belongs to.
-func inTrash(tx *gorm.DB, all []gone) (title string, err error) {
+func inTrash(tx *gorm.DB, all []reference) (title string, err error) {
 	for _, key := range all {
+		if len(key.gone) == 0 {
+			continue
+		}
 		table := strings.ReplaceAll(key.Table, `"`, "")
 		name, err := json.Marshal(table)
 		if err != nil {
@@ -151,10 +186,10 @@ func inTrash(tx *gorm.DB, all []gone) (title string, err error) {
 	return "", nil
 }
 
-func (e *Entry) has(table string, key gone) bool {
+func (e *Entry) has(table string, key reference) bool {
 	for _, t := range slices.Concat(e.Data, e.Belongings) {
 		for i := range t.Rows {
-			if strings.EqualFold(t.Name, table) && key.ids[fmt.Sprint(t.get(i, key.To).Any())] {
+			if strings.EqualFold(t.Name, table) && key.gone[fmt.Sprint(t.get(i, key.To).Any())] {
 				return true
 			}
 		}
@@ -224,96 +259,4 @@ func identityOf(table string, row []stored.Value) identity {
 		values[i] = v.Any()
 	}
 	return sha256.Sum256(fmt.Appendf(nil, "%s %#v", table, values))
-}
-
-// WriteBelongings puts back the rows that the database had deleted along with e, and lets others refer to e again. One stays away
-// when its place is taken, or when something else that it refers to is gone. The log says so.
-func (e *Entry) WriteBelongings(tx *gorm.DB) {
-	left := slices.DeleteFunc(e.Belongings, func(t Table) bool { return t.Try(tx, nil) == nil }) // nearly always all of them
-	empty := func(t Table, toCome ...Table) bool {
-		all, err := t.whatIsGone(tx, toCome...)
-		return err == nil && t.without(tx, all)
-	}
-	for _, t := range left {
-		empty(t, left...)
-	}
-	for {
-		left = WriteAll(tx, left, func(string) any { return nil })
-		// Some may refer to each other in a circle. They go without that.
-		var refused []Table
-		for _, t := range left {
-			if empty(t) {
-				t = t.writeParts(tx, nil)
-			}
-			if len(t.Rows) > 0 {
-				refused = append(refused, t)
-			}
-		}
-		if count(refused) == count(left) {
-			break
-		}
-		left = refused
-	}
-	lost := map[string]int{}
-	for _, t := range left {
-		lost[t.Name] += len(t.Rows)
-	}
-	for _, t := range left {
-		if n, isNew := lost[t.Name]; isNew {
-			logs.Default().Warn("gotail trash: rows of the project could not come back", "of", e.Title, "table", t.Name, "rows", n, "error", t.Try(tx, nil))
-			delete(lost, t.Name)
-		}
-	}
-	for _, r := range e.Referrers {
-		if err := tx.Transaction(r.write); err != nil {
-			logs.Default().Warn("gotail trash: rows of the project could not refer to it again", "of", e.Title, "table", r.Name, "rows", len(r.Rows), "error", err)
-		}
-	}
-}
-
-// write fills the column again where it is still empty.
-func (r Referrers) write(tx *gorm.DB) error {
-	now, err := columnsOf(tx, r.Name)
-	if err != nil {
-		return err
-	}
-	var keys []string
-	refers := slices.Clone(r.Columns)
-	for _, c := range now {
-		if at := slices.Index(refers, c.Name); at >= 0 && c.IsKey {
-			keys, refers = append(keys, c.Name), slices.Delete(refers, at, at+1)
-		}
-	}
-	if len(keys) == 0 || len(refers) != 1 {
-		return errors.New("the table needs a primary key that does not refer to anything")
-	}
-	same, values := map[string][][]any{}, map[string]any{} // most rows refer to the same thing
-	for i := range r.Rows {
-		value := r.get(i, refers[0]).Any()
-		id, name := make([]any, len(keys)), fmt.Sprintf("%#v", value)
-		for at, key := range keys {
-			id[at] = r.get(i, key).Any()
-		}
-		same[name], values[name] = append(same[name], id), value
-	}
-	columns := make([]clause.Column, len(keys))
-	for i, key := range keys {
-		columns[i].Name = key
-	}
-	for name, ids := range same {
-		for some := range slices.Chunk(ids, 500) {
-			empty := tx.Table(r.Name).Where("? IN ?", columns, some).Where("? IS NOT DISTINCT FROM ("+r.Empty+")", clause.Column{Name: refers[0]})
-			if err := empty.UpdateColumn(refers[0], values[name]).Error; err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func count(tables []Table) (rows int) {
-	for _, t := range tables {
-		rows += len(t.Rows)
-	}
-	return rows
 }

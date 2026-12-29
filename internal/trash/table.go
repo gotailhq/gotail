@@ -13,10 +13,8 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"gotail.org/internal/logs"
 	"gotail.org/internal/refusal"
 	"gotail.org/internal/stored"
-	"gotail.org/internal/unique"
 )
 
 // Table is some rows of a table, without the columns that the database fills in by itself. On
@@ -90,14 +88,15 @@ func isPostgres(db *gorm.DB) bool { return db.Dialector.Name() == "postgres" }
 type column struct {
 	Name, Type string
 	IsKey      bool // a part of the primary key
+	IsRequired bool // NOT NULL
 }
 
 // columnsOf returns the columns that one can write to, and none for a table that is not there.
 func columnsOf(db *gorm.DB, table string) (columns []column, err error) {
 	db = db.Session(&gorm.Session{NewDB: true})
-	query := "SELECT name, lower(type) AS type, pk > 0 AS is_key FROM pragma_table_xinfo(?) WHERE hidden = 0"
+	query := `SELECT name, lower(type) AS type, pk > 0 AS is_key, "notnull" AS is_required FROM pragma_table_xinfo(?) WHERE hidden = 0`
 	if isPostgres(db) {
-		query = "SELECT attname AS name, format_type(atttypid, NULL) AS type, " +
+		query = "SELECT attname AS name, format_type(atttypid, NULL) AS type, attnotnull AS is_required, " +
 			"EXISTS (SELECT FROM pg_index WHERE indrelid = attrelid AND indisprimary AND attnum = ANY (indkey)) AS is_key FROM pg_attribute " +
 			"WHERE attrelid = to_regclass(?) AND attnum > 0 AND NOT attisdropped AND attgenerated = '' ORDER BY attnum"
 		table = db.Statement.Quote(table)
@@ -108,15 +107,6 @@ func columnsOf(db *gorm.DB, table string) (columns []column, err error) {
 	return columns, nil
 }
 
-// Refused is an error that one of the rows is to blame for.
-type Refused struct {
-	Row int
-	Err error
-}
-
-func (r *Refused) Error() string { return r.Err.Error() }
-func (r *Refused) Unwrap() error { return r.Err }
-
 // Try puts the rows back, all or none, without the columns that are gone by now. model is the struct that reads one. It may be nil.
 func (t Table) Try(tx *gorm.DB, model any) error {
 	return tx.Transaction(func(tx *gorm.DB) error { // PostgreSQL goes on only after a savepoint
@@ -125,90 +115,6 @@ func (t Table) Try(tx *gorm.DB, model any) error {
 		}
 		return t.readBack(tx, model)
 	})
-}
-
-// WriteAll puts back rows that may refer to each other, and returns those that the database refuses. model gives the struct for a table.
-func WriteAll(tx *gorm.DB, left []Table, model func(table string) any) []Table {
-	for _, inParts := range []bool{false, true} { // which takes a statement for each row, so only when whole tables get no further
-		for before := -1; count(left) != before; {
-			before = count(left)
-			var refused []Table
-			for _, t := range left {
-				if inParts {
-					t = t.writeParts(tx, model(t.Name))
-				} else if t.Try(tx, model(t.Name)) == nil {
-					continue
-				}
-				if len(t.Rows) > 0 {
-					refused = append(refused, t)
-				}
-			}
-			left = refused
-		}
-	}
-	return left
-}
-
-// writeParts returns t with the rows that the database refuses.
-func (t Table) writeParts(tx *gorm.DB, model any) Table {
-	if len(t.Rows) == 0 || t.Try(tx, model) == nil {
-		t.Rows = nil
-	} else if half := len(t.Rows) / 2; half > 0 {
-		first, second := t, t
-		first.Rows, second.Rows = t.Rows[:half], t.Rows[half:]
-		first, second = first.writeParts(tx, model), second.writeParts(tx, model)
-		if len(second.Rows) < len(t.Rows)-half { // the first may have waited for these
-			first = first.writeParts(tx, model)
-		}
-		t.Rows = slices.Concat(first.Rows, second.Rows)
-	}
-	return t
-}
-
-// Write puts the rows back when all that they refer to is there, or was deleted meanwhile. A row is called what, such as "page". An
-// error says whether a value is taken, or no longer fits its field.
-func (t Table) Write(tx *gorm.DB, model any, what string) error {
-	err := t.Try(tx, model)
-	if err == nil || model == nil {
-		return err
-	}
-	if isChanged, notYet := t.Prepare(tx, t); notYet != nil {
-		return notYet
-	} else if isChanged {
-		if err = t.Try(tx, model); err == nil {
-			return nil
-		}
-	}
-	for i := range t.Rows {
-		value := func(column string) any { return t.get(i, column).Any() }
-		if taken := unique.CheckStored(tx.Table(t.Name), model, value, what); taken != nil {
-			return &Refused{i, taken}
-		}
-	}
-	var refused interface{ SQLState() string }
-	if errors.Is(err, errUnreadable) || errors.As(err, &refused) && strings.HasPrefix(refused.SQLState(), "22") {
-		logs.Default().Warn("gotail trash: a value no longer fits its field", "table", t.Name, "error", err)
-		return refusal.New("This cannot be restored: one of its fields has another type now, and the old value does not fit.")
-	}
-	if refused != nil && (refused.SQLState() == "23502" || refused.SQLState() == "23514") || strings.Contains(err.Error(), "NOT NULL constraint failed") || strings.Contains(err.Error(), "CHECK constraint failed") {
-		logs.Default().Warn("gotail trash: a field has a rule that it did not have before", "table", t.Name, "error", err)
-		return refusal.New("This cannot be restored: one of its fields has a new rule, and the old value breaks it.")
-	}
-	return err
-}
-
-// Prepare is for rows that the database has refused. It takes out what is gone for good, except for what is in toCome, and reports whether
-// there was anything like that. An error names what is only in the trash bin.
-func (t Table) Prepare(tx *gorm.DB, toCome ...Table) (isChanged bool, err error) {
-	all, err := t.whatIsGone(tx, toCome...)
-	if err != nil {
-		return false, nil // the database has said why it refuses the rows
-	}
-	title, err := inTrash(tx, all)
-	if title != "" {
-		err = refusal.New("This refers to “%s”, which is in the trash bin as well. Restore that first.", title)
-	}
-	return err == nil && t.without(tx, all), err
 }
 
 var errUnreadable = errors.New("trash: nothing can read this row any more")

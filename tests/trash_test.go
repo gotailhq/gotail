@@ -349,21 +349,6 @@ func trashEnv(t *testing.T, cfg gotail.Config, types ...page.PageInterface) (*pr
 	return p, &testEnv{app: p.App, cookie: signIn(t, p.App, "admin@test.dev", "pw-admin")}
 }
 
-// keepForeignKeys does for SQLite what PostgreSQL always does.
-func keepForeignKeys(t *testing.T, db *gorm.DB) {
-	t.Helper()
-	pool, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if db.Dialector.Name() == "sqlite" {
-		pool.SetMaxOpenConns(1) // it is a matter of the connection
-		if err := db.Exec("PRAGMA foreign_keys = ON").Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
 type book struct {
 	ID       uint
 	Title    string
@@ -404,7 +389,7 @@ func TestRowsThatGoWithAThingComeBackWithIt(t *testing.T) {
 	snippet.RegisterSnippet(&writer{})
 	p, env := trashEnv(t, gotail.Config{}, &section{})
 	db := p.DB()
-	keepForeignKeys(t, db)
+	testutil.KeepForeignKeys(t, db)
 	if err := db.AutoMigrate(&award{}, &writer{}, &book{}, &bookReview{}, &comment{}); err != nil {
 		t.Fatal(err)
 	}
@@ -464,7 +449,7 @@ func TestWhatHasReferredToADeletedThingRefersToItAgain(t *testing.T) {
 	snippet.RegisterSnippet(&maker{})
 	p, env := trashEnv(t, gotail.Config{}, &section{})
 	db := p.DB()
-	keepForeignKeys(t, db)
+	testutil.KeepForeignKeys(t, db)
 	news := p.publish(p.home, "news", &section{})
 	below := p.publish(news.GetBasePage(), "below", &section{})
 	run := func(queries ...string) {
@@ -509,7 +494,7 @@ func TestWhatHasReferredToADeletedThingRefersToItAgain(t *testing.T) {
 
 func TestAPageThatAnotherTableNeedsStays(t *testing.T) {
 	p, env := trashEnv(t, gotail.Config{}, &section{})
-	keepForeignKeys(t, p.DB())
+	testutil.KeepForeignKeys(t, p.DB())
 	news := p.publish(p.home, "news", &section{Intro: "Fish"})
 	for _, sql := range []string{"CREATE TABLE bookings (page_id bigint REFERENCES gotail_pages (id))", fmt.Sprintf("INSERT INTO bookings VALUES (%d)", news.ID)} {
 		if err := p.DB().Exec(sql).Error; err != nil {

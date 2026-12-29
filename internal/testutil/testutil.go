@@ -118,6 +118,21 @@ func templateDB(models []any) ([]byte, error) {
 	return data, nil
 }
 
+// KeepForeignKeys does for SQLite what PostgreSQL always does.
+func KeepForeignKeys(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if db.Dialector.Name() == "sqlite" {
+		pool.SetMaxOpenConns(1) // it is a matter of the connection
+		if err := db.Exec("PRAGMA foreign_keys = ON").Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func closeDB(db *gorm.DB) error {
 	sqlDB, err := db.DB()
 	if err != nil {

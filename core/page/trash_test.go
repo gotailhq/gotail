@@ -19,6 +19,7 @@ import (
 	"gotail.org/core/redirect"
 	"gotail.org/core/versioning"
 	"gotail.org/internal/refusal"
+	"gotail.org/internal/testutil"
 	"gotail.org/internal/trash"
 )
 
@@ -166,7 +167,7 @@ func refusesAsBefore(t *testing.T, db *gorm.DB, e trash.Entry) {
 	t.Helper()
 	err := db.Transaction(func(tx *gorm.DB) error {
 		for _, table := range e.Data {
-			if err := table.Write(tx, nil, "page"); err != nil {
+			if err := table.Try(tx, nil); err != nil {
 				return err
 			}
 		}
@@ -408,6 +409,61 @@ func TestRepliesToSomebodyWhoIsGoneComeBack(t *testing.T) {
 			}
 			if got, want := strings.Join(rows, " "), "2:2,3 3:2,9 4:0,2 9:0,0"; got != want {
 				t.Errorf("came back: %s, want %s", got, want)
+			}
+		})
+	}
+}
+
+type gallery struct {
+	page.BasePage
+	Cover *uint `json:"cover"`
+}
+
+func (gallery) ContentType() string          { return "boats.Gallery" }
+func (gallery) AllowedParentTypes() []string { return nil }
+func (gallery) AllowedChildTypes() []string  { return nil }
+func (gallery) TemplatePath() string         { return "" }
+
+// The photos go with their page, and one of them is its cover. A photo refers to the page, or to the row of its type.
+func TestAGalleryComesBackWithItsCover(t *testing.T) {
+	for _, tc := range []struct{ of, cover string }{
+		{"gotail_pages", "REFERENCES photos"}, {"gotail_pages", "REFERENCES photos ON DELETE SET NULL"}, {"gotail_pages", "NOT NULL REFERENCES photos"},
+		{"boats_gallery", "REFERENCES photos"}, {"boats_gallery", "REFERENCES photos ON DELETE SET NULL"},
+	} {
+		t.Run(tc.of+" "+tc.cover, func(t *testing.T) {
+			s, root := newTestStore(t)
+			ctx, db, key := context.Background(), s.DB(), "bigint"
+			testutil.KeepForeignKeys(t, db)
+			if db.Dialector.Name() == "sqlite" {
+				key = "integer" // GORM would change another type, and the column would lose its foreign key
+			}
+			page.RegisterPageType(&gallery{})
+			run := func(statements ...string) {
+				t.Helper()
+				for _, sql := range statements {
+					if err := db.Exec(strings.ReplaceAll(sql, "KEY_TYPE", key)).Error; err != nil {
+						t.Fatal(sql, err)
+					}
+				}
+			}
+			run("CREATE TABLE photos (id KEY_TYPE PRIMARY KEY)", "INSERT INTO photos VALUES (7), (8)",
+				"CREATE TABLE boats_gallery (base_id KEY_TYPE PRIMARY KEY, cover KEY_TYPE "+tc.cover+")")
+			if err := page.MigrateExtras(db); err != nil {
+				t.Fatal(err)
+			}
+			boats := &gallery{BasePage: page.BasePage{Title: "Boats", Slug: "boats"}, Cover: new(uint(7))}
+			if err := s.CreatePage(ctx, root, boats); err != nil {
+				t.Fatal(err)
+			}
+			run("ALTER TABLE photos ADD page_id KEY_TYPE REFERENCES "+tc.of+" ON DELETE CASCADE", fmt.Sprint("UPDATE photos SET page_id = ", boats.ID))
+			for range 2 {
+				if _, err := s.RestorePage(ctx, deletePage(t, s, boats).ID, nil, true); err != nil {
+					t.Fatal(err)
+				}
+				var photos, covers int
+				if err := db.Raw("SELECT (SELECT count(*) FROM photos), (SELECT count(*) FROM boats_gallery WHERE cover = 7)").Row().Scan(&photos, &covers); err != nil || photos != 2 || covers != 1 {
+					t.Errorf("%d of 2 photos came back, and %d of 1 cover, %v", photos, covers, err)
+				}
 			}
 		})
 	}

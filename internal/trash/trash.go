@@ -137,7 +137,7 @@ func (e *Entry) addRest(ctx context.Context, tx *gorm.DB, rest *Entry) error {
 }
 
 // TakeRest hands over the rows that are in entries of their own, one after the other, for the caller of Take. It writes what belongs
-// to them, and leaves what the database refuses to WriteBelongings.
+// to them, and leaves what the database refuses to PutBack.
 func (e *Entry) TakeRest(tx *gorm.DB, write func(rows []Table) error) error {
 	var ids []uint
 	if err := tx.Model(&Entry{}).Where("kind = ? AND object_id = ?", Rest, e.ID).Order("id").Pluck("id", &ids).Error; err != nil {
