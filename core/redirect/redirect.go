@@ -148,12 +148,7 @@ func (s *Store) Delete(ctx context.Context, id uint) error {
 
 // checkPathFree refuses a path that a live page serves.
 func (s *Store) checkPathFree(ctx context.Context, r *Redirect) error {
-	// OldPath is relative to the site's root page, not to the top of the tree.
-	root, err := s.rootPath(ctx, r.SiteID)
-	if err != nil {
-		return err
-	}
-	live, err := s.livePageAtURL(ctx, root, r.OldPath)
+	live, err := s.livePageAtURL(ctx, r.SiteID, r.OldPath)
 	if err != nil {
 		return err
 	}
@@ -182,11 +177,15 @@ func (s *Store) checkDestination(ctx context.Context, r *Redirect) error {
 	return nil
 }
 
-// livePageAtURL reports whether a live page is served at url, relative to rootPath.
-func (s *Store) livePageAtURL(ctx context.Context, rootPath page.Path, url string) (bool, error) {
+// livePageAtURL reports whether a site has a live page at url.
+func (s *Store) livePageAtURL(ctx context.Context, siteID uint, url string) (bool, error) {
+	root, err := s.rootPath(ctx, siteID)
+	if err != nil {
+		return false, err
+	}
 	var n int64
 	if err := s.db.WithContext(ctx).Model(&page.BasePage{}).
-		Where("path = ? AND live = ?", string(rootPath.PathForURL(url)), true).
+		Where("path = ? AND live = ?", string(root.PathForURL(url)), true).
 		Count(&n).Error; err != nil {
 		return false, fmt.Errorf("redirect: looking up the page at %s: %w", url, err)
 	}

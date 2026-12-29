@@ -239,6 +239,24 @@ func TestAChainIsPermanentOnlyIfAllOfItIs(t *testing.T) {
 	}
 }
 
+func TestAChainEndsAtAPageThatIsOnline(t *testing.T) {
+	store, pages, site, home := newEnv(t)
+	for _, r := range []redirect.Redirect{{OldPath: "/old-shop", URL: "/shop"}, {OldPath: "/shop", URL: "/store"}} {
+		r.SiteID = site.ID
+		if err := store.Create(t.Context(), &r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, want := range []string{"/store", "/shop"} {
+		if got, ok := store.Resolve(t.Context(), site.ID, "/old-shop"); !ok || got.Target() != want {
+			t.Errorf("/old-shop leads to %+v (%v), want %s", got, ok, want)
+		}
+		if want == "/store" {
+			mkPage(t, pages, home, "shop")
+		}
+	}
+}
+
 func TestResolve(t *testing.T) {
 	store, pages, site, home := newEnv(t)
 	ctx := context.Background()

@@ -57,14 +57,16 @@ func (s *Store) Resolve(ctx context.Context, siteID uint, path string) (Resoluti
 		temporary = temporary || r.Temporary
 
 		if url := strings.TrimSpace(r.URL); url != "" {
-			// A path on this site may have a redirect of its own.
+			// A path on this site may have a redirect of its own, which counts as long as no page is there.
 			if next, ok := relativePath(url); ok {
 				if seen[next] {
 					return Resolution{}, false
 				}
 				if following, err := s.byPath(ctx, siteID, next); err == nil && following != nil {
-					current = next
-					continue
+					if isPage, err := s.livePageAtURL(ctx, siteID, next); err == nil && !isPage {
+						current = next
+						continue
+					}
 				}
 			}
 			return Resolution{URL: url, Temporary: temporary}, true
