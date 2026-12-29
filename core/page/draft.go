@@ -247,15 +247,40 @@ func publishUnknown(ctx context.Context, tx *gorm.DB, p PageInterface) error {
 	if err != nil {
 		return err
 	}
+	unknown := map[string]any{}
 	for _, name := range columns {
 		value, isDrafted := draft.Fields[name]
 		if _, isKnown := known.Fields[name]; isKnown || !isDrafted {
 			continue
 		}
-		err := tx.Transaction(func(tx *gorm.DB) error { // PostgreSQL goes on only after a savepoint
-			return tx.Table(table).Where("base_id = ?", id).UpdateColumn(name, value.Any()).Error
-		})
-		if err != nil {
+		unknown[name] = value.Any()
+		if value.JSON != nil && tx.Dialector.Name() == "sqlite" {
+			unknown[name] = []byte(*value.JSON) // a json.RawMessage can be read from nothing else there
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	store := func(change func(tx *gorm.DB) *gorm.DB) error { // PostgreSQL goes on only after a savepoint
+		return tx.Transaction(func(tx *gorm.DB) error { return change(tx.Table(table)).Error })
+	}
+	var rows int64
+	if err := tx.Table(table).Where("base_id = ?", id).Count(&rows).Error; err != nil {
+		return err
+	}
+	if rows == 0 { // the type has no fields of its own yet in this program, which has made the page
+		all := maps.Clone(unknown)
+		all["base_id"] = id
+		if store(func(tx *gorm.DB) *gorm.DB { return tx.Create(all) }) == nil {
+			return nil
+		}
+		if err := store(func(tx *gorm.DB) *gorm.DB { return tx.Create(map[string]any{"base_id": id}) }); err != nil {
+			logs.For(ctx).Warn("gotail page: the fields that only another version of the program knows could not be published", "page", id, "error", err)
+			return nil
+		}
+	}
+	for name, value := range unknown {
+		if err := store(func(tx *gorm.DB) *gorm.DB { return tx.Where("base_id = ?", id).UpdateColumn(name, value) }); err != nil {
 			logs.For(ctx).Warn("gotail page: a draft value no longer fits its column", "page", id, "column", name, "error", err)
 		}
 	}

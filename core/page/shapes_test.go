@@ -417,6 +417,67 @@ func TestAPlannedPageGoesOnlineWithWhatOnlyTheNewerVersionKnows(t *testing.T) {
 	}
 }
 
+type (
+	shapeBare  struct{ page.BasePage }
+	shapeFirst struct {
+		page.BasePage
+		Intro string `gorm:"not null"`
+		Data  json.RawMessage
+	}
+)
+
+func (shapeBare) ContentType() string           { return "shape.First" }
+func (shapeBare) AllowedParentTypes() []string  { return nil }
+func (shapeBare) AllowedChildTypes() []string   { return nil }
+func (shapeBare) TemplatePath() string          { return "" }
+func (shapeFirst) ContentType() string          { return "shape.First" }
+func (shapeFirst) AllowedParentTypes() []string { return nil }
+func (shapeFirst) AllowedChildTypes() []string  { return nil }
+func (shapeFirst) TemplatePath() string         { return "" }
+
+// The same with the first fields that a type gets: the page has no row for them while only the old program has seen it.
+func TestAPlannedPageGoesOnlineWithTheFirstFieldsOfItsType(t *testing.T) {
+	s, root, start := newVersions(t)
+	ctx := context.Background()
+	use := func(p page.PageInterface) { page.ResetPageTypes(); page.RegisterPageType(p) } // a program that runs already
+	start(&shapeBare{})
+	start(&shapeFirst{})
+	use(&shapeBare{})
+	p := &shapeBare{}
+	p.Title, p.Slug = "Tide", "tide"
+	if err := errors.Join(s.CreatePage(ctx, root, p), s.Publish(ctx, p)); err != nil {
+		t.Fatal(err)
+	}
+	use(&shapeFirst{})
+	draft, err := s.GetDraft(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newer := draft.(*shapeFirst)
+	newer.Intro, newer.Data = "planned", json.RawMessage(`{"tide":[1,2]}`)
+	if err := errors.Join(s.SavePage(ctx, newer), s.SchedulePublish(ctx, newer, time.Now().Add(time.Hour), 0)); err != nil {
+		t.Fatal(err)
+	}
+	use(&shapeBare{})
+	older, err := s.GetDraft(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, due := range comeDue(t, s) {
+		if err := s.PublishScheduled(ctx, older, due); err != nil {
+			t.Fatal(err)
+		}
+	}
+	use(&shapeFirst{})
+	live, err := s.GetMaterialized(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if now := live.(*shapeFirst); now.Intro != "planned" || string(now.Data) != `{"tide":[1,2]}` && string(now.Data) != `{"tide": [1, 2]}` {
+		t.Errorf("online are %q and %s", now.Intro, now.Data)
+	}
+}
+
 type shapeHidden struct {
 	page.BasePage
 	hiddenGroup
