@@ -98,6 +98,9 @@ func TestALargePictureInATextIsSmaller(t *testing.T) {
 	}{
 		{"photo", makeJPEG(t, 2000, 1000), `<img src="/media/images/renditions/photo.max-1600x1600.format-webp.webp" alt="" width="1600" height="800">`},
 		{"small", makeJPEG(t, 1600, 20), `<img src="/media/images/original/small.jpg" alt="" width="1600" height="20">`},
+		{"portrait", makeJPEG(t, 1700, 1800), `<img src="/media/images/renditions/portrait.max-1600x16383.format-webp.webp" alt="" width="1600" height="1694">`},
+		{"chat", makeJPEG(t, 200, 3000), `<img src="/media/images/renditions/chat.max-1600x16383.format-webp.webp" alt="" width="200" height="3000">`},
+		{"longest", makeJPEG(t, 10, 16384), `<img src="/media/images/renditions/longest.max-1600x16383.format-webp.webp" alt="" width="10" height="16383">`},
 		{"moves", moves.Bytes(), `<img src="/media/images/original/moves.gif" alt="" width="1800" height="2">`},
 	} {
 		img, err := store.UploadImage(ctx, media.Image{Title: c.title}, bytes.NewReader(c.data))

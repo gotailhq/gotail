@@ -32,16 +32,20 @@ func (h *Handler) Resolvers() streamfield.Resolvers {
 // photo of a phone would be several megabytes. A GIF may move, which its copy does not.
 func (h *Handler) picture(ctx context.Context, id uint, filter string) (streamfield.Rendition, error) {
 	p, err := h.Media.Rendition(ctx, id, filter)
-	if err != nil || filter != "" || max(p.Width, p.Height) <= largest {
+	if err != nil || filter != "" || max(p.Width, p.Height) <= widest {
 		return p, err
 	}
 	if ext, err := h.imageType(ctx, id); err != nil || ext == ".gif" {
 		return p, err
 	}
-	return h.Media.Rendition(ctx, id, fmt.Sprintf("max-%[1]dx%[1]d|format-webp", largest))
+	highest := widest
+	if p.Height > p.Width { // a long screenshot would become a narrow strip
+		highest = 16383 // where WebP ends
+	}
+	return h.Media.Rendition(ctx, id, fmt.Sprintf("max-%dx%d|format-webp", widest, highest))
 }
 
-const largest = 1600 // in pixels, twice as wide as most texts are
+const widest = 1600 // in pixels, twice as wide as most texts are
 
 func (h *Handler) livePage(ctx context.Context, id uint) (url, title string, err error) {
 	var base page.BasePage
