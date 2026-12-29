@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { openAdmin } from "../test/admin";
 import { answer } from "../test/server";
 import { router } from "./router";
@@ -153,3 +153,18 @@ for (const [kind, role, name] of [["number", "textbox", "Rating"], ["datetime", 
     expect(control.closest(kind === "image" ? "[role=group]" : "[aria-describedby]")).toHaveAccessibleDescription(/Rating is required\. ?Where it counts\./);
   });
 }
+
+it("a refused text gets the focus, also when there are so many that it has no editor yet", async () => {
+  vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} }); // nothing comes near the window
+  onTestFinished(() => void vi.unstubAllGlobals());
+  const text = (name: string) => ({ name, label: name, kind: "rich_text", value: "<p>Fog</p>" });
+  answer("get", "/pages/5", article([{ name: "title", label: "Title", kind: "text", value: "News" }, ...Array.from({ length: 5 }, (_, i) => text(`Part ${i}`)), text("Last")]));
+  answer("put", "/pages/5", { error: "Last is required.", fields: ["Last"] }, 400);
+  const user = await openAdmin("/pages/5");
+  await waitFor(() => expect(document.querySelectorAll(".ProseMirror")).toHaveLength(4));
+  expect(screen.getByRole("textbox", { name: "Last" })).not.toHaveAttribute("contenteditable");
+  await user.type(screen.getByRole("textbox", { name: "Title" }), "s");
+  await user.keyboard("{Control>}s{/Control}");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Last" })).toHaveFocus());
+  expect(screen.getByRole("textbox", { name: "Last" })).toHaveAttribute("contenteditable", "true");
+});

@@ -247,6 +247,34 @@ test("a new text can be written in at once, also when its editor is still loadin
   await expect(cards(page)).toHaveCount(1);
 });
 
+test("on a page with very many texts they get their editors when one comes near them", async ({ page, cms }) => {
+  const all = Array.from({ length: 60 }, (_, i) => ({ type: "rich_text", value: `<p>Text ${i + 1}</p>` }));
+  all[59].value += "<p>One more line</p>".repeat(60); // so that its copy begins far below the window
+  const path = await cms.page({ parts: parts(...all) });
+  await openBlocks(page, path, 60);
+  const editors = page.locator("[data-block-card] .ProseMirror");
+  const text = (i: number) => cards(page).nth(i - 1).getByRole("textbox", { name: "Text", exact: true });
+  await expect(editors.first()).toBeVisible();
+  expect(await editors.count()).toBeLessThan(40);
+  await expect(text(60)).toContainText("Text 60");
+
+  await text(45).focus(); // as with the keyboard, or by a refusal
+  await expect(text(45)).toBeFocused();
+  await expect(cards(page).nth(44).locator(".ProseMirror")).toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" and more");
+  const last = page.getByRole("button", { name: "Duplicate: Text" }).last();
+  await last.evaluate((button) => button.scrollIntoView());
+  await expect(cards(page).nth(59).locator(".ProseMirror")).toBeVisible();
+  await last.click();
+  await expect(cards(page)).toHaveCount(61);
+  await expect(cards(page).nth(60).locator(".ProseMirror")).toBeFocused();
+  await saveDraft(page);
+  const want = all.map((b) => b.value);
+  want[44] = "<p>Text 45 and more</p>";
+  expect(await values(cms, path)).toEqual([...want, want[59]]);
+});
+
 test("a new block comes where one asks for it: between two others, at the top, or at the end", async ({ page, cms }) => {
   const path = await cms.page({ parts: parts(char("one"), char("two")) });
   await openBlocks(page, path, 2);

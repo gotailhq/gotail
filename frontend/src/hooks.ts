@@ -77,7 +77,7 @@ export type Failure = {
 // enter puts the keyboard into a field, or the first of a form: where one types, or else on the button that opens something. The
 // buttons of a text editor come before its text, and those that fold and move a block before what is in it.
 export function enter(field?: Element | null) {
-  const typed = "input:not([type=hidden]), textarea, [contenteditable=true], [role=spinbutton]";
+  const typed = "input:not([type=hidden]), textarea, [role=textbox], [role=spinbutton]"; // a text on a long page has no editor yet
   const button = "button:not([tabindex='-1'])";
   for (const what of [typed, `.ring-room ${button}`, button]) {
     const found = [...(field?.querySelectorAll<HTMLElement>(what) ?? [])].find(isReachable);

@@ -1,5 +1,5 @@
 import { act, screen, waitFor } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { openAdmin } from "../../test/admin";
 import { answer, superuser } from "../../test/server";
 import type { RichText } from "../actions";
@@ -55,6 +55,37 @@ it("a script's own editor gets the text, and what it reports is saved", async ()
   expect(area).toHaveValue("one two");
   await user.type(area, "!");
   expect(await save()).toBe("one two!");
+});
+
+// openMany shows five texts. The last one has html and no editor yet, and nothing comes near the window.
+async function openMany(html: string) {
+  vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} });
+  onTestFinished(() => void vi.unstubAllGlobals());
+  const text = (label: string, value: string) => ({ name: label, label, kind: "rich_text", value });
+  answer("get", "/pages/7", {
+    page: { id: 7, title: "About", type: "models.Page", live: false, numchild: 0 },
+    crumbs: [],
+    fields: [...Array.from({ length: 4 }, (_, i) => text(`Text ${i}`, "<p>Fog</p>")), text("Last", html)],
+  });
+  const user = await openAdmin("/pages/7");
+  const last = () => screen.getByRole("textbox", { name: "Last" });
+  await screen.findByRole("textbox", { name: "Last" });
+  return { user, last };
+}
+
+it("a text that has no editor yet shows its words in their form, and nothing else of its HTML", async () => {
+  const { last } = await openMany(`<h2 onclick="x()">Fog</h2><p></p><ul><li>By <a href="/x">train</a></li></ul><p><img src="/x.png" onerror="x()"></p><div style="color:red">In a <span>box</span></div>`);
+  expect(last().firstElementChild!.innerHTML).toBe("<h2>Fog</h2><p><br></p><ul><li>By <a>train</a></li></ul><p><img></p>In a box");
+});
+
+it("the keyboard goes on into a script's own editor that comes only then", async () => {
+  register("registerRichTextEditor", plain);
+  const { user, last } = await openMany("one");
+  expect(last()).not.toHaveValue("one");
+  act(() => last().focus());
+  await waitFor(() => expect(last()).toHaveFocus());
+  await user.keyboard("!");
+  expect(last()).toHaveValue("one!");
 });
 
 it("an editor finds the pages of a front end where visitors see them", async () => {

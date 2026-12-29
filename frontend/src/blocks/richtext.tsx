@@ -1,6 +1,6 @@
 // RichTextEditor draws the built-in editor of a rich text, or the one that a script has registered.
 
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, createElement, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { RichTextActions } from "../action-buttons";
 import { PERM } from "../auth";
@@ -20,6 +20,47 @@ export const loadEditor = async () => ownTextEditor() ?? (builtIn ??= (await imp
 
 const unchanging = () => () => {};
 
+const AT_ONCE = 4;
+let open = 0; // editors on the screen
+let near: IntersectionObserver | undefined;
+const waiting = new Map<Element, () => void>();
+
+// useTurn lets the first texts of a screen have their editor at once, and the others when they come near the window: each editor takes a
+// while, and a page can have a thousand.
+function useTurn(host: RefObject<HTMLElement | null>): [isUp: boolean, begin: () => void] {
+  const [isUp, setUp] = useState(false);
+  useLayoutEffect(() => {
+    if (isUp || open < AT_ONCE) {
+      open++;
+      setUp(true);
+      return () => void open--;
+    }
+    near ??= new IntersectionObserver((seen) => seen.forEach((e) => e.isIntersecting && waiting.get(e.target)?.()), { rootMargin: "1000px" });
+    const el = host.current!;
+    waiting.set(el, () => setUp(true));
+    near.observe(el);
+    return () => {
+      waiting.delete(el);
+      near!.unobserve(el);
+    };
+  }, [isUp]);
+  return [isUp, () => setUp(true)];
+}
+
+const DRAWN = "p h2 h3 h4 ul ol li blockquote pre code table tbody tr th td strong em u s a img hr br".split(" ");
+const EMPTY = ["img", "hr", "br"];
+
+// drawn is a part of a text that has no editor yet, in the form that it will have there, so that nothing jumps when the editor comes.
+// It has the words and these tags, and nothing else of the HTML.
+function drawn(node: Node, key: number): ReactNode {
+  const tag = node.nodeName.toLowerCase();
+  if (tag === "#text") return node.nodeValue;
+  if (EMPTY.includes(tag)) return createElement(tag, { key });
+  const inside = [...node.childNodes].map(drawn);
+  if (!DRAWN.includes(tag)) return <Fragment key={key}>{inside}</Fragment>;
+  return createElement(tag, { key }, inside.length ? inside : <br />); // the editor gives an empty line its height as well
+}
+
 type Asked = { kind: "link" | "image"; now?: string; onClose: (chosen: any) => void };
 
 type Props = { html: string; onChange: (html: string) => void; label: string; name?: string; features?: Features };
@@ -32,6 +73,10 @@ export function RichTextEditor({ html, onChange, label, name = "", features }: P
   const { part, failed } = useLoaded("text editor", own ?? builtIn, loadEditor);
   const spec = own ?? part;
   const host = useRef<HTMLDivElement>(null);
+  const [isUp, begin] = useTurn(host);
+  const isThere = isUp && !!spec;
+  const sketch = useMemo(() => !isThere && [...new DOMParser().parseFromString(html, "text/html").body.childNodes].map(drawn), [isThere, html]);
+  const wantsKeyboard = useRef(false);
   const handle = useRef<RichTextHandle>(undefined);
   const value = useRef(html); // what the editor has
   const change = useLatest(onChange);
@@ -44,7 +89,7 @@ export function RichTextEditor({ html, onChange, label, name = "", features }: P
   };
 
   useLayoutEffect(() => {
-    if (!spec) return;
+    if (!spec || !isUp) return;
     const ask = (kind: Asked["kind"]) => (now?: string) =>
       new Promise<any>((answer) => {
         if (kind === "image" && !extras.hasPerm(PERM.mediaView)) {
@@ -74,7 +119,22 @@ export function RichTextEditor({ html, onChange, label, name = "", features }: P
       handle.current = undefined;
       el.remove();
     };
-  }, [spec, readOnly, label, JSON.stringify(features)]);
+  }, [spec, isUp, readOnly, label, JSON.stringify(features)]);
+
+  // The keyboard waits in the box until the editor is in it.
+  useEffect(() => {
+    if (!spec || !isUp || !wantsKeyboard.current) return;
+    wantsKeyboard.current = false;
+    const look = () => {
+      const text = host.current!.querySelector<HTMLElement>("[contenteditable=true], textarea"); // which an editor of a script may have
+      if (text && document.activeElement === host.current) text.focus();
+      if (text) waits.disconnect();
+    };
+    const waits = new MutationObserver(look);
+    waits.observe(host.current!, { childList: true, subtree: true });
+    look(); // that one may be there at once
+    return () => waits.disconnect();
+  }, [spec, isUp]);
 
   const discards = useSyncExternalStore(form?.observe ?? unchanging, () => form?.discards ?? 0);
   const discarded = useRef(discards);
@@ -100,8 +160,27 @@ export function RichTextEditor({ html, onChange, label, name = "", features }: P
   if (failed) return <ErrorBanner>The editor could not be loaded. Reload the page to try again.</ErrorBanner>;
   return (
     <>
-      <div ref={host} className="mt-1">
-        {!spec && <div className="late h-48 animate-pulse rounded-2xl bg-surface-secondary" />}
+      <div ref={host} className="mt-1 outline-none">
+        {!isThere && (
+          <div
+            data-loading
+            {...(spec && {
+              role: "textbox",
+              "aria-multiline": true,
+              "aria-label": label,
+              tabIndex: 0,
+              onFocus: () => {
+                wantsKeyboard.current = true;
+                host.current!.tabIndex = -1;
+                host.current!.focus({ preventScroll: true });
+                begin();
+              },
+            })}
+            className={`rich-text-frame overflow-hidden rounded-2xl border bg-field pt-12 pb-9 max-sm:pt-13 ${spec ? "" : "opacity-60"}`} // still loading
+          >
+            <div className="rich-text">{sketch}</div>
+          </div>
+        )}
       </div>
       {createPortal(<RichTextActions build={build} allows={allows} />, actions)}
       {asked?.kind === "link" && <LinkDialog {...asked} />}

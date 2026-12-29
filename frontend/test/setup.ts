@@ -19,6 +19,18 @@ window.matchMedia = (query) =>
 Element.prototype.scrollIntoView ??= () => {};
 window.scrollTo = () => {};
 Element.prototype.getAnimations ??= () => [];
+// Everything is near the window.
+globalThis.IntersectionObserver ??= class {
+  constructor(private tell: (seen: object[]) => void) {}
+  observe(target: Element) {
+    this.tell([{ target, isIntersecting: true }]);
+  }
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof IntersectionObserver;
+// ProseMirror asks where a caret is, to scroll there.
+Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
+Range.prototype.getBoundingClientRect ??= () => document.body.getBoundingClientRect();
 
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
 afterEach(() => {

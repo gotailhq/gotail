@@ -158,9 +158,9 @@ export function StreamEditor({
     const focus = () => {
       const card = sorting.items.get(uid);
       if (!card || (head && document.activeElement !== head)) return;
-      const field = card.querySelector<HTMLElement>("input, textarea, [contenteditable='true'], select");
+      const field = card.querySelector<HTMLElement>("input, textarea, [role=textbox], select");
       if (field) field.focus();
-      else if (!card.querySelector(".animate-pulse")) card.querySelector<HTMLElement>(".ring-room :is(button, [role=listbox])")?.focus(); // to choose something with
+      else if (!card.querySelector("[data-loading]")) card.querySelector<HTMLElement>(".ring-room :is(button, [role=listbox])")?.focus(); // to choose something with
       else {
         if (!head) (head = headOf(uid)!).focus({ preventScroll: true });
         requestAnimationFrame(focus);
