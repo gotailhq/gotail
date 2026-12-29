@@ -68,32 +68,35 @@ function PermissionSection({
   );
 }
 
-function samePermissions(a: string[], b: string[]): boolean {
-  if (a.length !== b.length) return false;
-  const have = new Set(a);
-  return b.every((k) => have.has(k));
-}
+type Ticked = Record<string, boolean>; // what was ticked or unticked, by the key of the permission
+
+const withTicked = (stored: string[], ticked: Ticked) => [...stored.filter((key) => !(key in ticked)), ...Object.keys(ticked).filter((key) => ticked[key])];
+
+// editsOf leaves out the boxes that are back where they were.
+const editsOf = (stored: string[], ticked: Ticked): Ticked => Object.fromEntries(Object.entries(ticked).filter(([key, isOn]) => isOn !== stored.includes(key)));
 
 export function GroupFormPage() {
   const { name } = useParams();
-  // The ticked boxes, or null until one is changed.
-  const [ticked, setTicked] = useState<string[] | null>(null);
+  const [ticked, setTicked] = useState<Ticked>({});
   const record = useRecordForm<RoleForm, RoleForm>({
     base: "/roles",
     id: name,
     noun: "group",
     perm: PERM.settingsEdit,
-    isEdited: (group) => ticked !== null && !samePermissions(ticked, group.permissions.selected),
+    editsOnly: true,
+    isEdited: ({ permissions }) => Object.keys(editsOf(permissions.selected, ticked)).length > 0,
     needs: ["display_name", "name"],
-    body: (typed, group) => ({ ...typed, name: typed["name"].trim(), permissions: ticked ?? group.permissions.selected }),
-    saved: (group) => (name ? "Group saved" : `Group “${group.label || group.name}” created`),
+    body: (sent, { permissions: { selected } }) => (name ? { ...sent, ticked: editsOf(selected, ticked) } : { ...sent, permissions: withTicked(selected, ticked) }),
+    saved: (group) => {
+      setTicked((now) => editsOf(group.permissions.selected, now)); // what is saved is no edit any more
+      return name ? "Group saved" : `Group “${group.label || group.name}” created`;
+    },
     invalidates: ["/roles", "/users"],
     next: (group) => `/settings/groups/${group.name}`,
     moves: (typed) => !name || typed["name"].trim() !== name,
   });
   const { data, form, readOnly } = record;
-  const stored = data?.permissions.selected ?? [];
-  const selected = ticked ?? stored;
+  const selected = withTicked(data?.permissions.selected ?? [], ticked);
   const groups = data?.permissions.groups ?? [];
   const shown = groups.flatMap((g) => g.permissions);
 
@@ -102,7 +105,7 @@ export function GroupFormPage() {
     const all = shown.map((p) => p.key);
     const viewOf = (key: string) => key.replace(/:.*/, ":view");
     const changed = on ? all.filter((k) => keys.includes(k) || keys.some((key) => viewOf(key) === k)) : all.filter((k) => keys.includes(k) || keys.includes(viewOf(k)));
-    setTicked((now) => [...(now ?? stored).filter((k) => !changed.includes(k)), ...(on ? changed : [])]);
+    setTicked((now) => ({ ...now, ...Object.fromEntries(changed.map((key) => [key, on])) }));
   }
 
   const identifierEdited = useRef(false);

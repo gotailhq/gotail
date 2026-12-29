@@ -99,7 +99,7 @@ describe("the group form", () => {
     let selected = ["page:view"];
     const stored = () => form({ permissions: { ...form().permissions, selected } });
     answer("get", "/roles/writers", stored);
-    const sent = answer("put", "/roles/writers", ({ body }) => ((selected = body.permissions), stored()));
+    const sent = answer("put", "/roles/writers", () => ((selected = ["page:view", "page:approve"]), stored()));
     const user = await openAdmin("/settings/groups/writers");
 
     expect(await screen.findByLabelText(/^Name/)).toHaveValue("Writers");
@@ -120,7 +120,24 @@ describe("the group form", () => {
     expect(await screen.findByText("Group saved")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText("Unsaved edits")).not.toBeVisible());
     expect(box("Approve pages.")).toBeChecked();
-    expect(sent.map((r) => r.body)).toEqual([{ name: "writers", display_name: "Writers", permissions: ["page:view", "page:approve"] }]);
+    expect(sent.map((r) => r.body)).toEqual([{ ticked: { "page:approve": true } }]);
+  });
+
+  it("leaves a box alone that somebody else has unticked since the last save", async () => {
+    let selected = ["page:view", "page:approve"];
+    const stored = () => form({ permissions: { ...form().permissions, selected } });
+    answer("get", "/roles/writers", form());
+    answer("put", "/roles/writers", stored);
+    const user = await openAdmin("/settings/groups/writers");
+    await user.click(await screen.findByRole("checkbox", { name: "Approve pages." }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Group saved");
+    answer("get", "/roles/writers", stored);
+    selected = ["page:view"];
+    await user.type(screen.getByLabelText(/^Name/), "!");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(box("Approve pages.")).not.toBeChecked());
+    expect(screen.getByText("Unsaved edits")).not.toBeVisible();
   });
 
   it("ticks what a permission needs, and unticks what needs it", async () => {
@@ -168,7 +185,7 @@ it("a save that changes the address of a group locks the form, and any other doe
   answer("get", "/roles/writers", form());
   answer("get", "/roles/authors", form({ name: "authors" }));
   let go = () => {};
-  answer("put", "/roles/writers", async ({ body }) => (await new Promise<void>((open) => (go = open)), Response.json(form({ name: body.name }))));
+  answer("put", "/roles/writers", async ({ body }) => (await new Promise<void>((open) => (go = open)), Response.json(form(body))));
   const user = await openAdmin("/settings/groups/writers");
   await user.type(await screen.findByLabelText(/^Name/), "!");
   await user.click(screen.getByRole("button", { name: "Save" }));

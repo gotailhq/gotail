@@ -35,7 +35,7 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
   isEdited,
   needs = [],
   editsOnly,
-  body = (typed) => typed,
+  body = (sent) => sent,
   saved,
   invalidates,
   next,
@@ -51,7 +51,7 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
   needs?: string[]; // fields that must not be empty
   // The server keeps what it is not sent. So nobody undoes what somebody else has saved meanwhile.
   editsOnly?: boolean;
-  body?: (typed: Body, data: D) => unknown;
+  body?: (sent: Body, data: D, typed: Body) => unknown;
   saved: (answer: A, typed: Body) => string;
   invalidates: string[];
   // The address of the saved record, for a new one and for one that got another name.
@@ -89,7 +89,7 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
     try {
       refuseEmpty(data.fields, typed, needs);
       const answer = await submit((all, version) => {
-        const sent = body(editsOnly ? Object.fromEntries(Object.entries(all).filter(isSent)) : all, data);
+        const sent = body(editsOnly && id ? Object.fromEntries(Object.entries(all).filter(isSent)) : all, data, all);
         return id ? api.put<A>(path + version, sent) : api.post<A>(base, sent);
       });
       toast("ok", saved(answer, typed));

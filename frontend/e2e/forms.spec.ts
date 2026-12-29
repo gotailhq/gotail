@@ -122,6 +122,33 @@ test("two people at one setting do not undo what the other one has saved", async
   expect(await cms.field("/settings/options", "Notes")).toBe("Theirs");
 });
 
+test("two windows with one group, site or redirect do not undo what the other one has saved", async ({ page, context, cms }) => {
+  const redirect = `/redirects/${(await cms.send("POST", "/redirects", { site: "1", old_path: "/gone", url: "https://example.com" })).id}`;
+  const other = await context.newPage();
+  const both = async (path: string, theirs: (at: Page) => Promise<void>, mine: (at: Page) => Promise<void>) => {
+    await page.goto(`./settings${path}`);
+    await other.goto(`./settings${path}`);
+    for (const [at, change] of [[other, theirs], [page, mine]] as const) {
+      await change(at);
+      await stored(at, () => save(at).click());
+      await expect(unsaved(at)).toBeHidden();
+    }
+  };
+  const mayDelete = (at: Page) => at.getByRole("checkbox", { name: "Delete pages." });
+  await both("/groups/editor", (at) => mayDelete(at).uncheck({ force: true }), (at) => at.getByRole("textbox", { name: "Description" }).fill("Mine"));
+  await expect(mayDelete(page)).not.toBeChecked();
+  expect((await cms.send("GET", "/roles/editor")).permissions.selected).not.toContain("page:delete");
+  expect(await cms.field("/roles/editor", "description")).toBe("Mine");
+
+  await both("/sites/1", (at) => at.getByLabel("Hostname").fill("theirs.example"), (at) => at.getByLabel("Site name").fill("Mine"));
+  await expect(page.getByLabel("Hostname")).toHaveValue("theirs.example");
+  expect(await cms.field("/sites/1", "site_name")).toBe("Mine");
+
+  await both(redirect, (at) => at.getByLabel("…or to an address").fill("https://example.com/theirs"), (at) => at.getByText("Temporary redirect").click());
+  await expect(page.getByLabel("…or to an address")).toHaveValue("https://example.com/theirs");
+  expect((await cms.send("GET", redirect)).redirect.temporary).toBe(true);
+});
+
 test("every kind of record can be changed", async ({ page, cms, request }) => {
   const upload = async (kind: string, file: { name: string; mimeType: string; buffer: Buffer }) => (await request.post(`api/${kind}/upload`, { multipart: { file } })).json();
   const { image } = await upload("media", { name: "dot.png", mimeType: "image/png", buffer: PNG });

@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
@@ -177,11 +178,13 @@ type roleInput struct {
 	DisplayName string   `json:"display_name"`
 	Description string   `json:"description"`
 	Permissions []string `json:"permissions"`
+	// Ticked are the permissions that were ticked (true) or unticked. The others stay.
+	Ticked map[string]bool `json:"ticked"`
 }
 
 func (s *Server) apiRoleCreate(w http.ResponseWriter, r *http.Request) {
-	in, ok := s.bindRoleInput(w, r)
-	if !ok {
+	var in roleInput
+	if !s.readJSON(w, r, &in) {
 		return
 	}
 	perms, ok := s.allowedRolePermissions(w, r, rbac.Role{}, in)
@@ -205,17 +208,22 @@ func (s *Server) apiRoleCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 // apiRoleUpdate saves a group. The permissions apply from the next request, and a rename
-// moves the accounts that hold the group along.
+// moves the accounts that hold the group along. What is not sent stays as it is.
 func (s *Server) apiRoleUpdate(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	in, ok := s.bindRoleInput(w, r)
-	if !ok {
+	var sent json.RawMessage
+	if !s.readJSON(w, r, &sent) {
 		return
 	}
 	// Read the group after the body: another manager may have changed it while the request
 	// was still arriving. Permissions that it no longer has must not be kept "as before".
 	role, ok := s.loadRole(w, r)
 	if !ok {
+		return
+	}
+	in := roleInput{Name: role.Name, DisplayName: role.DisplayName, Description: role.Description, Permissions: rbac.Keys(role.Permissions)}
+	if json.Unmarshal(sent, &in) != nil {
+		apiError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
 	perms, ok := s.allowedRolePermissions(w, r, *role, in)
@@ -242,7 +250,18 @@ func (s *Server) apiRoleUpdate(w http.ResponseWriter, r *http.Request) {
 // before its object's view permission is added: otherwise an invented key could ask for a
 // view the caller may not grant.
 func (s *Server) allowedRolePermissions(w http.ResponseWriter, r *http.Request, role rbac.Role, in roleInput) ([]rbac.Perm, bool) {
-	perms := s.rolePermissions(r, role, in.Permissions)
+	keys := slices.DeleteFunc(in.Permissions, func(key string) bool {
+		object, _ := rbac.SplitPerm(key)
+		_, isSent := in.Ticked[key]
+		maySee, isSeeSent := in.Ticked[object+":view"]
+		return isSent || isSeeSent && !maySee // or the right to see it would come back with what somebody else has ticked meanwhile
+	})
+	for key, isOn := range in.Ticked {
+		if isOn {
+			keys = append(keys, key)
+		}
+	}
+	perms := s.rolePermissions(r, role, keys)
 	var labels []string
 	for _, p := range s.beyondCaller(r, perms) {
 		if !slices.Contains(role.Permissions, p) {
@@ -310,17 +329,6 @@ func (s *Server) loadRole(w http.ResponseWriter, r *http.Request) (*rbac.Role, b
 	}
 	auditObject(r, "group", 0, role.Label())
 	return role, true
-}
-
-func (s *Server) bindRoleInput(w http.ResponseWriter, r *http.Request) (roleInput, bool) {
-	var in roleInput
-	if !s.readJSON(w, r, &in) {
-		return in, false
-	}
-	in.Name = rbac.NormalizeRoleName(in.Name)
-	in.DisplayName = strings.TrimSpace(in.DisplayName)
-	in.Description = strings.TrimSpace(in.Description)
-	return in, true
 }
 
 // rolePermissions keeps the known permissions and adds what is needed to get to the rest:

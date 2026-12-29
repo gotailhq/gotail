@@ -101,8 +101,12 @@ func (s *Server) apiSiteGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiSiteNew(w http.ResponseWriter, r *http.Request) {
-	site, ok := s.siteFromBody(w, r, page.Site{})
-	if !ok {
+	var in map[string]string
+	if !s.readJSON(w, r, &in) {
+		return
+	}
+	var site page.Site
+	if !s.setSite(w, r, &site, in) {
 		return
 	}
 	sites, err := s.Pages.ListSites(r.Context())
@@ -124,15 +128,15 @@ func (s *Server) apiSiteNew(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiSiteUpdate(w http.ResponseWriter, r *http.Request) {
-	existing, ok := s.loadSite(w, r)
-	if !ok {
+	var in map[string]string
+	if !s.readJSON(w, r, &in) {
 		return
 	}
-	site, ok := s.siteFromBody(w, r, *existing)
-	if !ok {
+	site, ok := s.loadSite(w, r) // after the form, which can take long to arrive
+	if !ok || !s.setSite(w, r, site, in) {
 		return
 	}
-	if err := s.Pages.UpdateSite(r.Context(), site); err != nil {
+	if err := s.Pages.UpdateSite(r.Context(), *site); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -155,39 +159,36 @@ func (s *Server) apiSiteDelete(w http.ResponseWriter, r *http.Request) {
 
 var hostname = regexp.MustCompile(`(?i)^[a-z0-9]([a-z0-9_.-]{0,251}[a-z0-9])?$`)
 
-// siteFromBody reads a site. One that is not sent as the default or not stays as it is.
-func (s *Server) siteFromBody(w http.ResponseWriter, r *http.Request, stored page.Site) (page.Site, bool) {
-	refuse := func(field, reason string) (page.Site, bool) {
+// setSite puts what was sent into a site, or answers with an error. The rest stays as it is.
+func (s *Server) setSite(w http.ResponseWriter, r *http.Request, site *page.Site, in map[string]string) bool {
+	refuse := func(field, reason string) bool {
 		apiFieldError(w, http.StatusBadRequest, reason, field)
-		return page.Site{}, false
+		return false
 	}
-	var in struct {
-		Hostname      string  `json:"hostname"`
-		SiteName      string  `json:"site_name"`
-		RootPage      string  `json:"root_page"`
-		IsDefaultSite *string `json:"is_default_site"`
+	if text, sent := in["hostname"]; sent {
+		site.Hostname = strings.TrimSpace(text)
 	}
-	if !s.readJSON(w, r, &in) {
-		return page.Site{}, false
+	if text, sent := in["site_name"]; sent {
+		site.SiteName = strings.TrimSpace(text)
 	}
-	host := strings.TrimSpace(in.Hostname)
-	if !hostname.MatchString(host) && net.ParseIP(host) == nil {
+	if id, sent := in["root_page"]; sent {
+		site.RootPageID = parseID(id)
+	}
+	if box, sent := in["is_default_site"]; sent {
+		site.IsDefaultSite = ticked(box)
+	}
+	if !hostname.MatchString(site.Hostname) && net.ParseIP(site.Hostname) == nil {
 		return refuse("hostname", "Hostname must be a name such as example.com, without https:// or a path.")
 	}
-	rootID := parseID(in.RootPage)
-	if rootID == 0 {
+	if site.RootPageID == 0 {
 		return refuse("root_page", "Root page is required.")
 	}
 	var root page.BasePage
-	if err := lookup.First(s.DB.WithContext(r.Context()), &root, rootID); err != nil {
+	if err := lookup.First(s.DB.WithContext(r.Context()), &root, site.RootPageID); err != nil {
 		return refuse("root_page", "Unknown root page.")
 	}
 	if page.IsRoot(&root) {
 		return refuse("root_page", "The root page cannot be a site root.")
 	}
-	stored.Hostname, stored.SiteName, stored.RootPageID = host, strings.TrimSpace(in.SiteName), rootID
-	if in.IsDefaultSite != nil {
-		stored.IsDefaultSite = ticked(*in.IsDefaultSite)
-	}
-	return stored, true
+	return true
 }

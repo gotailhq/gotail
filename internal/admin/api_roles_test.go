@@ -2,7 +2,10 @@ package admin_test
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -402,6 +405,43 @@ func TestNonManageRoleCannotChangeOwnAccess(t *testing.T) {
 	}
 	if !auth.CheckPassword(u.PasswordHash, "pw-reader-2") {
 		t.Error("profile edit did not save the password")
+	}
+}
+
+// Two people may have the same form open.
+func TestGroupsSitesAndRedirectsKeepWhatIsNotSent(t *testing.T) {
+	env := newEnv(t)
+	site, _ := createTestSite(t, env)
+	_, redirect := doJSON(t, env, "POST", "/admin/api/redirects", env.admin, map[string]string{"site": site, "old_path": "/old", "url": "/new"})
+	for path, field := range map[string]string{"roles/editor": "description", "sites/" + site: "site_name", fmt.Sprint("redirects/", redirect["id"]): "temporary"} {
+		path = "/admin/api/" + path
+		_, before := doJSON(t, env, "GET", path, env.admin, nil)
+		if w, out := doJSON(t, env, "PUT", path, env.admin, map[string]string{field: "1"}); w.Code != http.StatusOK {
+			t.Errorf("%s: %d %v", path, w.Code, out)
+		}
+		_, after := doJSON(t, env, "GET", path, env.admin, nil)
+		want := formValues(before)
+		want[field] = "1"
+		if got := formValues(after); !maps.Equal(got, want) || !reflect.DeepEqual(after["permissions"], before["permissions"]) {
+			t.Errorf("%s has %v\nwant %v", path, after, want)
+		}
+	}
+
+	path := "/admin/api/roles/editor"
+	_, out := doJSON(t, env, "GET", path, env.admin, nil)
+	before := checkedPerms(t, out)
+	_, out = doJSON(t, env, "PUT", path, env.admin, map[string]any{"ticked": map[string]bool{"page:approve": true, "page:delete": false}})
+	if after := checkedPerms(t, out); len(after) != len(before) || !slices.Contains(after, "page:approve") || slices.Contains(after, "page:delete") {
+		t.Errorf("two boxes made %v out of %v", after, before)
+	}
+	// Whoever takes the right to see pages away has not seen that somebody else has ticked page:approve since.
+	_, out = doJSON(t, env, "PUT", path, env.admin, map[string]any{"ticked": map[string]bool{"page:view": false}})
+	if after := checkedPerms(t, out); slices.ContainsFunc(after, func(key string) bool { return strings.HasPrefix(key, "page:") }) || !slices.Contains(after, "media:view") {
+		t.Errorf("without page:view the group has %v", after)
+	}
+	setGroup(t, env, "editor@test.dev", rbac.PermAdminAccess, rbac.PermSettingsView, rbac.PermSettingsEdit)
+	if w, _ := doJSON(t, env, "PUT", path, env.editor, map[string]any{"ticked": map[string]bool{"page:publish": true}}); w.Code != http.StatusForbidden {
+		t.Errorf("ticking what one does not hold: %d, want 403", w.Code)
 	}
 }
 

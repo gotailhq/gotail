@@ -22,6 +22,9 @@ export function RedirectFormPage() {
     query: oldPath ? `?path=${encodeURIComponent(oldPath)}` : "",
     noun: "redirect",
     perm: PERM.settingsEdit,
+    editsOnly: true,
+    // A page and an address are one destination.
+    body: (sent, _, { page, url }) => ("page" in sent || "url" in sent ? { ...sent, page, url } : sent),
     saved: () => (id ? "Redirect saved" : "Redirect added"),
     invalidates: ["/redirects"],
     next: id ? undefined : (made) => `/settings/redirects/${made.id}`,

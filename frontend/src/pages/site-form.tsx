@@ -10,6 +10,7 @@ export function SiteFormPage() {
     id,
     noun: "site",
     perm: PERM.settingsEdit,
+    editsOnly: true,
     saved: () => "Site saved",
     invalidates: ["/sites", "/pages", "/me"],
     next: id ? undefined : (made) => `/settings/sites/${made.id}`,

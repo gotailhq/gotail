@@ -196,11 +196,10 @@ func (s *Server) apiRedirectCreate(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "A site is required.")
 		return
 	}
-	rd, ok := redirectFromValues(w, vals)
-	if !ok {
+	rd := &redirect.Redirect{SiteID: siteID, OldPath: vals["old_path"]}
+	if !setDestination(w, rd, vals) {
 		return
 	}
-	rd.SiteID = siteID
 	if err := s.Redirects.Create(r.Context(), rd); err != nil {
 		s.saveError(w, r, err)
 		return
@@ -211,19 +210,14 @@ func (s *Server) apiRedirectCreate(w http.ResponseWriter, r *http.Request) {
 
 // apiRedirectUpdate changes where a redirect goes.
 func (s *Server) apiRedirectUpdate(w http.ResponseWriter, r *http.Request) {
-	existing, ok := s.loadRedirect(w, r)
-	if !ok {
-		return
-	}
 	var vals map[string]string
 	if !s.readJSON(w, r, &vals) {
 		return
 	}
-	rd, ok := redirectFromValues(w, vals)
-	if !ok {
+	rd, ok := s.loadRedirect(w, r) // after the form, which can take long to arrive
+	if !ok || !setDestination(w, rd, vals) {
 		return
 	}
-	rd.ID = existing.ID
 	if err := s.Redirects.Update(r.Context(), rd); err != nil {
 		s.saveError(w, r, err)
 		return
@@ -243,18 +237,19 @@ func (s *Server) apiRedirectDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// redirectFromValues reads a redirect from form values, or answers with an error.
-func redirectFromValues(w http.ResponseWriter, vals map[string]string) (*redirect.Redirect, bool) {
-	rd := redirect.Redirect{
-		OldPath:   vals["old_path"],
-		URL:       strings.TrimSpace(vals["url"]),
-		Temporary: ticked(vals["temporary"]),
-	}
-	if raw := strings.TrimSpace(vals["page"]); raw != "" {
-		if rd.PageID = optionalID(raw); rd.PageID == nil {
+// setDestination puts what was sent into a redirect, or answers with an error. The rest stays as it is.
+func setDestination(w http.ResponseWriter, rd *redirect.Redirect, vals map[string]string) bool {
+	if id, sent := vals["page"]; sent {
+		if rd.PageID = optionalID(id); rd.PageID == nil && strings.TrimSpace(id) != "" {
 			apiError(w, http.StatusBadRequest, "invalid page")
-			return nil, false
+			return false
 		}
 	}
-	return &rd, true
+	if url, sent := vals["url"]; sent {
+		rd.URL = strings.TrimSpace(url)
+	}
+	if box, sent := vals["temporary"]; sent {
+		rd.Temporary = ticked(box)
+	}
+	return true
 }
