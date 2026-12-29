@@ -778,7 +778,8 @@ func TestAPageAnswersItsForm(t *testing.T) {
 		{"POST", "/contact", "message=vcard", "same-origin", 200, "BEGIN:VCARD"},
 		{"PUT", "/contact", "message=Ahoy", "same-origin", 405, "Method Not Allowed\n"},
 		{"POST", "/news", "message=Ahoy", "same-origin", 405, "Method Not Allowed\n"},
-		{"HEAD", "/news", "", "", 200, "NEWS"},
+		{"HEAD", "/news", "", "", 200, "NEWS"}, // from now on it is kept
+		{"DELETE", "/news", "", "same-origin", 405, "Method Not Allowed\n"},
 		{"GET", "/search", "", "", 200, "3 found"},
 	} {
 		r := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))

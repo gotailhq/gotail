@@ -104,7 +104,7 @@ func (h *Handler) ServePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := ""
-	if h.Cache != nil && r.Method != http.MethodPost {
+	if h.Cache != nil && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 		key = h.pageKey(base, site, stamp)
 		if body, who, ok := h.cachedPage(asked, key); ok {
 			writePage(w, http.StatusOK, body, who)
