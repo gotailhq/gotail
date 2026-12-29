@@ -129,10 +129,21 @@ function paragraphs(text: string): string {
   return `<p>${html}</p>`;
 }
 
-// read drops the line breaks at the end of blocks. A browser does not show them, the editor would.
+// read drops the line breaks at the end of blocks. A browser does not show them, the editor would. One in the source is a space on
+// the site, also between two tags, where Tiptap would throw it away. In code it stays one.
 export function read(html: string, allows: Allows): string {
   const body = parse(paragraphs(html), allows);
   for (const br of body.querySelectorAll("br")) if (!br.nextSibling && br.parentElement!.matches("body, p, li, td, th, h1, h2, h3, h4, h5, h6")) br.remove();
+  if (allows("code-block"))
+    for (const code of body.querySelectorAll("pre")) {
+      for (const br of code.querySelectorAll("br")) br.replaceWith("\n");
+      code.replaceChildren(`\n${code.textContent}`); // a browser leaves out the first one
+    }
+  const texts = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const text = texts.currentNode as CharacterData;
+    if (!text.parentElement!.closest("pre")) text.data = text.data.replace(/[ \t\r\n\f]+/g, " ");
+  }
   return body.innerHTML;
 }
 

@@ -24,6 +24,7 @@ it.each([
   `<ul><li><p>One</p><p>More of one</p></li><li>Two</li></ul>`,
   `<blockquote><p>First.</p><p>Second.</p></blockquote><hr><p>End</p>`,
   `<pre><code>if x &lt; 1 {\n\treturn\n}</code></pre>`,
+  `<pre><code>\n\nfunc main() {}</code></pre>`,
   `<table><thead><tr><th>Day</th><th>Hours</th></tr></thead><tbody><tr><td>Monday</td><td><strong>9–17</strong></td></tr><tr><td colspan="2">closed</td></tr></tbody></table>`,
   `<p>One</p><p><br></p><p>Two</p>`,
   `<ol><li><h3>One</h3><p>More</p></li><li><ul><li>Two</li></ul></li><li><table><tbody><tr><td>Three</td></tr></tbody></table></li></ol>`,
@@ -52,6 +53,11 @@ it.each([
   [`<table><tr><td width="64" align="right">12</td></tr></table>`, `<table><tbody><tr><td>12</td></tr></tbody></table>`],
   [`<ol><li> <a href="/x"><div><h3>One</h3></div></a></li><li>Two</li></ol>`, `<ol><li><h3><a href="/x">One</a></h3></li><li>Two</li></ol>`],
   [`<pre>two\n  lines</pre>`, `<pre><code>two\n  lines</code></pre>`],
+  // As a browser shows it: a line break between two words is a space, whatever tags are around it.
+  [`<p>\n  <strong>Monday</strong>\n  <em>nine to five</em>\n</p>`, `<p><strong>Monday</strong> <em>nine to five</em></p>`],
+  [`<p><a href="/a">A</a>\n<a href="/b">B</a></p>`, `<p><a href="/a">A</a> <a href="/b">B</a></p>`],
+  [`<ul>\n  <li>One\n    <b>two</b>\n<i>three</i></li>\n</ul>`, `<ul><li>One <strong>two</strong> <em>three</em></li></ul>`],
+  [`<pre><span>a</span>\n<span>  b</span><br>c</pre>`, `<pre><code>a\n  b\nc</code></pre>`],
 ])("turns %s into %s", (html, want) => {
   expect(through(html)).toBe(want);
 });
