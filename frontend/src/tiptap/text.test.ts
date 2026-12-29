@@ -48,9 +48,12 @@ it.each([
 });
 
 it("a picture is as wide as the text says, and an SVG without a word about it as wide as it is", async () => {
-  const { text } = open(`<p><img src="image:5"><img src="image:5" width="60"><img src="image:90"><img src="image:90" width="30"></p>`);
+  const { text } = open(`<p><img src="image:5"><img src="image:5" width="60"><img src="image:90"><img src="image:90" width="30"><img src="image:5" width="50%"></p>`);
   await new Promise((done) => setTimeout(done));
-  expect([...text.element.querySelectorAll("img[src]")].map((img) => img.getAttribute("width"))).toEqual([null, "60", "90", "30"]);
+  const widths = () => [...text.element.querySelectorAll("img[src]")].map((img) => img.getAttribute("width"));
+  expect(widths()).toEqual([null, "60", "90", "30", "50%"]);
+  text.editor.commands.command(({ tr }) => !!tr.setNodeAttribute(1, "width", "20").setNodeAttribute(4, "width", null));
+  expect(widths()).toEqual(["20", "60", "90", "90", "50%"]);
 });
 
 it("a script replaces what is selected, in the text and in its source", () => {

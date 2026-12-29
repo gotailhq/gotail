@@ -78,8 +78,11 @@ const imageOf = (lookUp: RichTextContext["lookUp"]) =>
       const dom = document.createElement("img");
       dom.onerror = () => dom.removeAttribute("src"); // or one of another website cannot be seen here at all
       let shown = "";
+      let own: number | undefined; // the width of an SVG
       const show = ({ src, alt, width }: Doc["attrs"]) => {
         dom.alt = alt ?? "";
+        const widen = () => (width || own ? dom.setAttribute("width", width || own) : dom.removeAttribute("width")); // as on the site, also 50%
+        widen();
         if (src === shown) return;
         shown = src;
         void lookUp(src).then((found) => {
@@ -87,9 +90,8 @@ const imageOf = (lookUp: RichTextContext["lookUp"]) =>
           dom.classList.toggle("is-gone", !found);
           dom.title = found ? found.title : "This image was deleted";
           dom.classList.toggle("is-drawing", !!found?.width);
-          const wide = width ?? found?.width; // as on the site
-          if (wide) dom.width = wide;
-          else dom.removeAttribute("width");
+          own = found?.width;
+          widen();
           if (found?.url) dom.src = found.url;
           else dom.removeAttribute("src");
         });
