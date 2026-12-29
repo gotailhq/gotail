@@ -2,6 +2,53 @@
 
 What is new in each version of GoTail, and what you have to change in your code for it.
 
+## v0.1.3
+
+This version is faster, makes things easier to find, and improves stability.
+
+New in the admin:
+
+- Reworked search: Ctrl+K shows images as pictures, tells you where a page is, and puts the best match first.
+- The list of pages says when each page was changed, and by whom. You can also show only drafts, pages that wait for a review, or planned ones.
+- Images are chosen from a grid. Type to search, or double-click an image to take it.
+- You can upload SVGs, also animated ones.
+- A new page suggests the type that most pages in its section have.
+
+New for developers:
+
+- An image field or block offers SVGs when you ask for them: `gotail:"formats=svg|png"` or `blocks.RegisterImageChooser("logo", "svg", "png")`.
+- When your program starts, it shows at a glance where the site and the admin are. With `Debug`, every request is one line that is easy to read.
+
+Faster:
+
+- On SQLite, lists of pages are several times faster when many people visit your site at once.
+- The menu of a large site is ready sooner, because GoTail only reads the pages in it.
+- The images of a new page are made right after you publish it, so the first visitor doesn't have to wait for them.
+- New projects save about twice as fast on SQLite. [Here is how to speed up yours](https://gotail.org/reference/configuration/#db).
+
+Fixes:
+
+- A page no longer breaks when one of its optional fields is empty.
+- On an iPhone or iPad, a date is no longer emptied when you touch its field.
+- A date that doesn't exist, such as 31 April, is refused instead of being saved as another day.
+- Numbers are stored the way you typed them, also very long ones and those with a thousands separator.
+- Two people can edit different fields of the same image, setting, account, group or site at once, and both keep their changes.
+- An alt text in the list of images is saved when you leave, and saving a page waits for images that are still being uploaded.
+- When you undo a deletion, everything that used the deleted thing uses it again.
+- Redirects lead to the page that is there now, also after it has moved several times, and they work for deleted files as well.
+- When the smaller copies of your images are missing, for example after restoring a backup, GoTail makes them again.
+- Long screenshots in a text stay wide enough to read.
+- The sitemap works for sites with more than 50,000 pages.
+- With several servers, a new address of the front page no longer causes a 404 for a few seconds.
+
+What to change in your code:
+
+- Your program now stops at the start if a signal takes a model by value, such as `media.Image` instead of `*media.Image`, or if a method such as `GetContext` has the wrong form. Before, GoTail never called them and said nothing. The message tells you what to write.
+- On SQLite, a transaction now waits for its turn right at the beginning. Inside of it, save only through `tx`, because a save through `db` would wait for the transaction itself. Open one that only reads with `&sql.TxOptions{ReadOnly: true}`, so that nobody has to wait for it.
+- `app.Media().Storage().Save` no longer replaces a file on your disk. Delete the old file first.
+- SVGs belong to Images now. The ones you already have under Documents stay there. If a document field or block of yours is for SVGs, make it one for images with `formats=svg`, and upload the file again under Images.
+- A text of several lines now keeps to the size in its tag, as in `gorm:"type:text;size:200"`. One that is longer already has to be shortened before you can save it again.
+
 ## v0.1.2
 
 This version makes blocks easier to work with, and improves stability.
