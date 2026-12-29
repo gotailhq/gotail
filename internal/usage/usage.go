@@ -37,11 +37,13 @@ type Use struct {
 	IsDraft bool
 }
 
-// wanted is what is looked for. An image and a document also have a file, whose address somebody may have typed.
+// wanted is what is looked for. An image and a document also have a file, whose address somebody may have typed. An image has
+// copies as well, whose addresses come along when somebody copies a passage from the site.
 type wanted struct {
 	kind  string
 	ids   []uint
 	files []string
+	parts []string    // of these addresses, fewer than there are files
 	paths []page.Path // of pages
 }
 
@@ -55,9 +57,11 @@ func Of(ctx context.Context, db *gorm.DB, kind string, ids ...uint) ([]Use, erro
 	db = db.WithContext(ctx)
 	w := wanted{kind: kind, ids: ids}
 	var err error
+	var copies []string
 	switch kind {
 	case "image":
-		err = db.Table(media.ImageTable()).Where("id IN ?", ids).Pluck("file", &w.files).Error
+		err = errors.Join(db.Table(media.ImageTable()).Where("id IN ?", ids).Pluck("file", &w.files).Error,
+			db.Model(&media.StoredRendition{}).Where("image_id IN ?", ids).Pluck("file", &copies).Error)
 	case "document":
 		err = db.Table(media.DocumentTable()).Where("id IN ?", ids).Pluck("file", &w.files).Error
 	case "page":
@@ -65,6 +69,13 @@ func Of(ctx context.Context, db *gorm.DB, kind string, ids ...uint) ([]Use, erro
 	}
 	if err != nil {
 		return nil, fmt.Errorf("usage: reading %s %v: %w", kind, ids, err)
+	}
+	w.parts = slices.Clone(w.files)
+	for _, file := range copies {
+		w.files = append(w.files, file)
+		if name, _, _ := strings.Cut(file, "."); !slices.Contains(w.parts, name+".") { // the size comes behind the point
+			w.parts = append(w.parts, name+".")
+		}
 	}
 	var found []Use
 	for _, c := range contents() {
@@ -188,7 +199,7 @@ func (c content) columns(db *gorm.DB, w wanted) (exact, rough []clause.Expressio
 		case mayHold:
 			rough = append(rough, w.mentionedIn(db, f.DBName, t))
 		case len(w.files) > 0 && (t.Kind() == reflect.String || f.Serializer != nil || t.Implements(stream)):
-			rough = append(rough, contains(f.DBName, w.files...))
+			rough = append(rough, contains(f.DBName, w.parts...))
 		}
 	}
 	return exact, rough, nil
@@ -203,13 +214,13 @@ func (w wanted) mentionedIn(db *gorm.DB, column string, t reflect.Type) clause.E
 		if len(w.files) == 0 {
 			return number
 		}
-		return clause.Or(number, contains(column, w.files...))
+		return clause.Or(number, contains(column, w.parts...))
 	}
 	before := []string{":", "[", ","}
 	if t == reflect.TypeFor[richtext.RichText]() {
 		before = before[:1]
 	}
-	texts := slices.Clone(w.files)
+	texts := slices.Clone(w.parts)
 	for _, id := range w.ids {
 		for _, b := range before {
 			texts = append(texts, fmt.Sprint(b, id))
@@ -297,7 +308,7 @@ func editedReferences(v streamfield.BlockView, stored json.RawMessage, add func(
 		if json.Unmarshal(stored, &ref) == nil {
 			add(ref.Table, ref.ID)
 		}
-	case "rich_text":
+	case "rich_text", "raw_html":
 		var text string
 		if json.Unmarshal(stored, &text) == nil {
 			richtext.References(text, add)
@@ -355,7 +366,7 @@ func takes(v streamfield.BlockView, kind string, own bool) bool {
 	switch v.Kind {
 	case "image_chooser", "document_chooser", "page_chooser":
 		return v.Kind == kind+"_chooser"
-	case "rich_text":
+	case "rich_text", "raw_html":
 		return kind == "image" || kind == "document" || kind == "page"
 	case "snippet_chooser":
 		return slices.Contains(v.SnippetTypes, kind)

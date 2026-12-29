@@ -56,7 +56,15 @@ func Reference(address string) (kind string, id uint, rest string, ok bool) {
 
 func References(text string, add func(kind string, id uint)) {
 	for _, kind := range []string{"page", "document", "image"} {
-		for _, rest := range strings.Split(text, `="`+kind+":")[1:] {
+		pieces := strings.Split(text, kind+":")
+		for i, rest := range pieces[1:] {
+			before := pieces[i]
+			if strings.HasSuffix(before, `"`) || strings.HasSuffix(before, "'") {
+				before = before[:len(before)-1]
+			}
+			if !strings.HasSuffix(strings.TrimRight(before, " "), "=") {
+				continue // it is a word, and no address
+			}
 			digits := rest[:len(rest)-len(strings.TrimLeft(rest, "0123456789"))]
 			if id, err := strconv.ParseUint(digits, 10, lookup.IDBits); err == nil {
 				add(kind, uint(id))

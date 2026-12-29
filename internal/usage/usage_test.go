@@ -146,7 +146,7 @@ func (film) TableName() string   { return "films" }
 func (film) DisplayName() string { return "Films" }
 
 func (body) Blocks() []streamfield.Block {
-	return []streamfield.Block{blocks.RichTextBlock{}, blocks.ImageChooserBlock{}, blocks.DocumentChooserBlock{}, blocks.PageChooserBlock{}, blocks.IntegerBlock{}, blocks.URLBlock{}, writer, figures, own{}, owns, silent{}}
+	return []streamfield.Block{blocks.RichTextBlock{}, blocks.ImageChooserBlock{}, blocks.DocumentChooserBlock{}, blocks.PageChooserBlock{}, blocks.IntegerBlock{}, blocks.URLBlock{}, blocks.RawHTMLBlock{}, writer, figures, own{}, owns, silent{}}
 }
 
 func items(t *testing.T, typesAndValues ...string) (s streamfield.Schema[body]) {
@@ -173,7 +173,7 @@ func newSite(t *testing.T) (*gorm.DB, *page.Store) {
 	setting.RegisterSetting(&footer{})
 	media.RegisterImageModel(&photo{})
 	t.Cleanup(func() { media.RegisterImageModel(nil) })
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &author{}, &hours{}, &film{}, &footer{}, &photo{}, &media.Document{}, &auth.User{}, &redirect.Redirect{}, &versioning.Revision{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &author{}, &hours{}, &film{}, &footer{}, &photo{}, &media.StoredRendition{}, &media.Document{}, &auth.User{}, &redirect.Redirect{}, &versioning.Revision{})
 	if err := errors.Join(page.MigrateExtras(db), page.CreateViews(db), page.ReadTypes(db)); err != nil {
 		t.Fatal(err)
 	}
@@ -238,8 +238,14 @@ func TestARecordIsFoundWhereverItIsUsed(t *testing.T) {
 	create("own", &story{Body: items(t, "usage_own", `{"picture":12,"by":{"snippet_type":"authors","snippet_id":3}}`)})
 	create("own-inside", &story{Body: items(t, "usage_owns", `{"one":{"picture":12,"by":{"snippet_type":"authors","snippet_id":3}}}`)})
 	create("silent", &story{Body: items(t, "usage_silent", `{"films":[4,12]}`)})
+	create("quotes", &story{Intro: `<img src='image:12'>`})
+	create("no-quotes", &story{Intro: `<img alt="" src=image:12>`})
+	create("html", &story{Body: items(t, "raw_html", `"<img src=\"image:12\"> <a href='page:12'>There</a>"`)})
+	create("copied", &story{Intro: `<img src="https://harbour.example/media/images/renditions/pier.max-1600x1600.format-webp.webp" alt="The pier">`})
+	create("copied-block", &story{Body: items(t, "rich_text", `"<img src=\"/media/images/renditions/pier.width-400.webp\">"`)})
 	// None of these is picture 12.
-	create("other", &story{Cover: pic(112), Gallery: []media.ImageRef{120, 1}, Price: 12, Intro: `12 <img src="image:121"> image:12`, Body: items(t, "integer", "12", "usage_figures", `{"items":[{"type":"usage_figure","value":{"picture":1,"width":12}}]}`)})
+	create("other", &story{Cover: pic(112), Gallery: []media.ImageRef{120, 1}, Price: 12, More: "/media/images/renditions/pier.width-400_k3j2h1a.webp",
+		Intro: `12 <img src="image:121"> image:12 "image:12" <img src="/media/images/renditions/pier-2.width-400.webp">`, Body: items(t, "integer", "12", "usage_figures", `{"items":[{"type":"usage_figure","value":{"picture":1,"width":12}}]}`)})
 
 	online := create("online", &story{Cover: pic(12)}).(*story)
 	if err := store.Publish(ctx, online); err != nil {
@@ -250,7 +256,9 @@ func TestARecordIsFoundWhereverItIsUsed(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, row := range []any{&author{ID: 5, Name: "Ada", Portrait: pic(12)}, &author{ID: 6, Name: "Ines"}, &footer{ID: 1, Note: `<img src="image:12">`}, &photo{Image: media.Image{ID: 7, Title: "By Ada"}, By: &by},
-		&photo{Image: media.Image{ID: 12, File: "images/original/pier.jpg"}}, &media.Document{ID: 12, File: "documents/menu.pdf"}, &redirect.Redirect{ID: 2, SiteID: 1, OldPath: "/menu", URL: "/media/documents/menu.pdf"}} {
+		&photo{Image: media.Image{ID: 12, File: "images/original/pier.jpg"}},
+		&media.StoredRendition{ImageID: 12, FilterSpec: "a", File: "images/renditions/pier.max-1600x1600.format-webp.webp"}, &media.StoredRendition{ImageID: 12, FilterSpec: "b", File: "images/renditions/pier.width-400.webp"},
+		&media.StoredRendition{ImageID: 13, FilterSpec: "b", File: "images/renditions/pier.width-400_k3j2h1a.webp"}, &media.Document{ID: 12, File: "documents/menu.pdf"}, &redirect.Redirect{ID: 2, SiteID: 1, OldPath: "/menu", URL: "/media/documents/menu.pdf"}} {
 		if err := db.Create(row).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -261,12 +269,12 @@ func TestARecordIsFoundWhereverItIsUsed(t *testing.T) {
 		id   uint
 		want string
 	}{
-		{"image", 12, "authors 5, block, cover, footers 1, gallery, intro, nested, online, own, own-inside, shared, text-block"},
-		{"image", 13, "online (draft)"},
+		{"image", 12, "authors 5, block, copied, copied-block, cover, footers 1, gallery, html, intro, nested, no-quotes, online, own, own-inside, quotes, shared, text-block"},
+		{"image", 13, "online (draft), other"},
 		{"image", 1, "other"},
 		{"image", 2, ""},
 		{"document", 12, "document, redirect 2, typed, typed-block, typed-text"},
-		{"page", 12, "link"},
+		{"page", 12, "html, link"},
 		{"authors", 3, "by, image 7, own, own-inside"},
 		{"films", 12, "silent"},
 	} {
@@ -277,7 +285,7 @@ func TestARecordIsFoundWhereverItIsUsed(t *testing.T) {
 	if err := store.DeletePage(ctx, online.GetBasePage(), true); err != nil {
 		t.Fatal(err)
 	}
-	if got := uses(t, db, "image", 13); got != "" {
+	if got := uses(t, db, "image", 13); got != "other" {
 		t.Errorf("a page that is gone still uses a picture: %q", got)
 	}
 }
