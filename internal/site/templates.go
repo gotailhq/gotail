@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -24,7 +25,12 @@ type pageSet struct {
 	stamp string // changes with the content of the files
 }
 
-func (s *pageSet) render(data any) ([]byte, error) {
+func (s *pageSet) render(data any) (page []byte, err error) {
+	defer func() {
+		if v := recover(); v != nil { // Go's templates only catch those of the functions and methods that they call
+			err = fmt.Errorf("template: %s: panic: %v\n%s", s.tmpl.Name(), v, debug.Stack())
+		}
+	}()
 	var buf bytes.Buffer
 	if err := s.tmpl.Execute(&buf, data); err != nil {
 		return nil, asWritten{err}
@@ -53,14 +59,14 @@ func (h *Handler) pageTemplate(path string) (*pageSet, error) {
 	}
 	empty := empties{project: h.Funcs, isBlock: strings.HasPrefix(path, blockTemplates)}
 	set := template.New("").Funcs(h.Funcs).Funcs(empty.funcs()) // the first Funcs panics if one of the project is no function for templates
-	l := loader{h: h, set: set, paths: map[string]string{}, open: map[string]bool{}, files: map[string]time.Time{}, content: sha256.New()}
+	l := loader{h: h, set: set, paths: map[string]string{}, texts: map[string]string{}, open: map[string]bool{}, files: map[string]time.Time{}, content: sha256.New()}
 	name := filepath.Base(path)
 	if err := l.load(name, path); err != nil {
 		return nil, err
 	}
 	for _, t := range l.set.Templates() {
 		if t.Tree != nil {
-			empty.change(t.Tree.Root)
+			empty.in(t.Tree.ParseName, l.texts[t.Tree.ParseName]).change(t.Tree.Root)
 		}
 	}
 	parsed := &pageSet{tmpl: l.set.Lookup(name), files: l.files, stamp: fmt.Sprintf("%x", l.content.Sum(nil)[:8])}
@@ -73,6 +79,7 @@ type loader struct {
 	h       *Handler
 	set     *template.Template
 	paths   map[string]string // template name -> its file
+	texts   map[string]string // template name -> what is in it
 	open    map[string]bool   // the files whose own templates are being loaded
 	files   map[string]time.Time
 	content hash.Hash
@@ -89,6 +96,7 @@ func (l *loader) load(name, path string) error {
 	if err != nil {
 		return err
 	}
+	l.texts[name] = string(body)
 	fmt.Fprintln(l.content, path, len(body))
 	l.content.Write(body)
 	own, err := template.New(name).Funcs(l.h.Funcs).Parse(string(body))

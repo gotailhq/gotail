@@ -212,7 +212,7 @@ func TestAnOptionalFieldThatIsEmptyPrintsNothing(t *testing.T) {
 // In Go the pointer is nil, so a wrong name could be taken for a field that is empty.
 func TestAWrongNameIsAnErrorAlsoOfAnEmptyField(t *testing.T) {
 	for name, want := range map[string]string{
-		`{{.Cover.Htlm}}`:                       "at <.Cover.Htlm>: can't evaluate field Htlm in type media.ImageRef",
+		`{{.Cover.Htlm}}`:                       "at <.Cover.Htlm>: can't evaluate field Htlm in type *media.ImageRef",
 		`{{.Ends.Fromat "15:04"}}`:              "Fromat",
 		`{{.Author.Get.Nmae}}`:                  "at <.Author.Get.Nmae>: can't evaluate field Nmae in type tests.author",
 		`{{range .Children}}{{end}}{{.Coverr}}`: "can't evaluate field Coverr in type *tests.optional",

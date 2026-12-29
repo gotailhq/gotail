@@ -33,6 +33,27 @@ const (
 type empties struct {
 	project template.FuncMap
 	isBlock bool
+	tree    *parse.Tree      // see in
+	chain   *parse.ChainNode // {{(.).X}} in tree
+}
+
+// in is e for the templates in file. When something goes wrong at a node that change has made, Go looks up the line in the text of the
+// node's tree, and would panic without one. Only the parser can give it to a node, so ours are copies out of a text with the same lines.
+func (e empties) in(file, text string) empties {
+	blank := []byte(text)
+	for i, b := range blank {
+		if b != '\n' {
+			blank[i] = ' '
+		}
+	}
+	trees, err := parse.Parse(file, string(blank)+"{{(.).X}}", "", "")
+	if err != nil {
+		panic(err) // nothing in it can be wrong
+	}
+	e.tree = trees[file]
+	action := e.tree.Root.Nodes[len(e.tree.Root.Nodes)-1].(*parse.ActionNode)
+	e.chain = action.Pipe.Cmds[0].Args[0].(*parse.ChainNode)
+	return e
 }
 
 // funcs are the functions of the project, and those of Go that would not take nil.
@@ -70,27 +91,27 @@ func (e empties) change(node parse.Node) {
 	case *parse.TemplateNode:
 		e.changePipe(n.Pipe)
 		if n.Pipe != nil {
-			n.Pipe.Cmds = append(n.Pipe.Cmds, call(n.Pos, handed))
+			n.Pipe.Cmds = append(n.Pipe.Cmds, e.call(n.Pos, handed))
 		}
 	case *parse.ActionNode:
 		e.changePipe(n.Pipe)
 		if len(n.Pipe.Decl) == 0 {
-			n.Pipe.Cmds = printed(n.Pipe.Cmds)
+			n.Pipe.Cmds = e.printed(n.Pipe.Cmds)
 		}
 	}
 }
 
 // printed adds shown to the steps of {{...}}, before html and urlquery, which html/template wants to be the last.
-func printed(cmds []*parse.CommandNode) []*parse.CommandNode {
+func (e empties) printed(cmds []*parse.CommandNode) []*parse.CommandNode {
 	last := len(cmds) - 1
 	if name := function(cmds[last]); name != "html" && name != "urlquery" {
-		return append(cmds, call(cmds[last].Pos, shown))
+		return append(cmds, e.call(cmds[last].Pos, shown))
 	}
 	for i, arg := range cmds[last].Args[1:] {
-		cmds[last].Args[i+1] = pipeOf(call(arg.Position(), shown, arg))
+		cmds[last].Args[i+1] = e.pipeOf(e.call(arg.Position(), shown, arg))
 	}
 	if last > 0 {
-		cmds = slices.Insert(cmds, last, call(cmds[last].Pos, shown))
+		cmds = slices.Insert(cmds, last, e.call(cmds[last].Pos, shown))
 	}
 	return cmds
 }
@@ -103,7 +124,7 @@ func (e empties) changePipe(pipe *parse.PipeNode) {
 		_, isOwn := e.project[function(cmd)]
 		for i, arg := range cmd.Args {
 			if constant, ok := arg.(*parse.StringNode); ok && isOwn {
-				cmd.Args[i] = pipeOf(call(constant.Pos, literal, constant))
+				cmd.Args[i] = e.pipeOf(e.call(constant.Pos, literal, constant))
 			} else {
 				cmd.Args[i] = e.changeArg(arg)
 			}
@@ -119,12 +140,16 @@ func (e empties) changeArg(arg parse.Node) parse.Node {
 	case *parse.PipeNode:
 		e.changePipe(n)
 	case *parse.FieldNode:
-		on, names = &parse.FieldNode{NodeType: n.NodeType, Pos: n.Pos, Ident: n.Ident[:1]}, n.Ident[1:]
+		first := n.Copy().(*parse.FieldNode)
+		first.Ident = first.Ident[:1]
+		on, names = first, n.Ident[1:]
 		if e.isBlock {
 			on, names = &parse.DotNode{NodeType: parse.NodeDot, Pos: n.Pos}, n.Ident
 		}
 	case *parse.VariableNode:
-		on, names = &parse.VariableNode{NodeType: n.NodeType, Pos: n.Pos, Ident: n.Ident[:1]}, n.Ident[1:]
+		first := n.Copy().(*parse.VariableNode)
+		first.Ident = first.Ident[:1]
+		on, names = first, n.Ident[1:]
 	case *parse.ChainNode:
 		on, names = e.changeArg(n.Node), n.Field
 	}
@@ -132,8 +157,9 @@ func (e empties) changeArg(arg parse.Node) parse.Node {
 		return arg
 	}
 	for _, name := range names {
-		pos := on.Position()
-		on = &parse.ChainNode{NodeType: parse.NodeChain, Pos: pos, Node: pipeOf(call(pos, asked, text(pos, name), on)), Field: []string{name}}
+		pos, chain := on.Position(), e.chain.Copy().(*parse.ChainNode)
+		chain.Pos, chain.Node, chain.Field = pos, e.pipeOf(e.call(pos, asked, text(pos, name), on)), []string{name}
+		on = chain
 	}
 	return on
 }
@@ -145,12 +171,16 @@ func function(cmd *parse.CommandNode) string {
 	return ""
 }
 
-func call(pos parse.Pos, name string, args ...parse.Node) *parse.CommandNode {
-	return &parse.CommandNode{NodeType: parse.NodeCommand, Pos: pos, Args: append([]parse.Node{parse.NewIdentifier(name).SetPos(pos)}, args...)}
+func (e empties) call(pos parse.Pos, name string, args ...parse.Node) *parse.CommandNode {
+	cmd := e.chain.Node.(*parse.PipeNode).Cmds[0].Copy().(*parse.CommandNode)
+	cmd.Pos, cmd.Args = pos, append([]parse.Node{parse.NewIdentifier(name).SetPos(pos).SetTree(e.tree)}, args...)
+	return cmd
 }
 
-func pipeOf(cmd *parse.CommandNode) *parse.PipeNode {
-	return &parse.PipeNode{NodeType: parse.NodePipe, Pos: cmd.Pos, Cmds: []*parse.CommandNode{cmd}}
+func (e empties) pipeOf(cmd *parse.CommandNode) *parse.PipeNode {
+	pipe := e.chain.Node.(*parse.PipeNode).CopyPipe()
+	pipe.Pos, pipe.Cmds = cmd.Pos, []*parse.CommandNode{cmd}
+	return pipe
 }
 
 func text(pos parse.Pos, s string) parse.Node {
@@ -223,7 +253,7 @@ func (e empties) asked(name string, v reflect.Value) (reflect.Value, error) {
 	}
 	switch {
 	case !has(t, name) && !has(reflect.PointerTo(t), name):
-		return v, fmt.Errorf("can't evaluate field %s in type %s", name, t)
+		return v, fmt.Errorf("can't evaluate field %s in type %s", name, at.Type())
 	case at.Kind() != reflect.Pointer || !at.IsNil() || !has(t, name): // a method of the pointer may know what to do
 		return v, nil
 	case t.Kind() == reflect.Uint || has(t, "HTML"): // a picture, a document, an entry, a text, blocks: they can be empty themselves
@@ -362,11 +392,14 @@ var ours = []struct {
 	{regexp.MustCompile(`error calling ` + asked + `: `), ""},
 }
 
+// Go makes a copy of a template for each place where one stands, such as inside of <title>, and adds this to its name.
+var place = regexp.MustCompile(`\$htmltemplate_\w+`)
+
 // asWritten is an error of a template that names what stands in the file.
 type asWritten struct{ error }
 
 func (e asWritten) Error() string {
-	text := e.error.Error()
+	text := place.ReplaceAllString(e.error.Error(), "")
 	for strings.Contains(text, "_gotail_") {
 		before := text
 		for _, name := range ours {
