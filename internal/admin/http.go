@@ -83,7 +83,11 @@ func (s *Server) uploadedFile(w http.ResponseWriter, r *http.Request) (file mult
 	var tooLarge *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooLarge):
-		apiError(w, http.StatusRequestEntityTooLarge, tooLargeMessage(tooLarge.Limit))
+		limit := tooLarge.Limit
+		if own := s.Media.MaxUploadSize(); own > 0 {
+			limit = min(limit, own) // without what the form may add
+		}
+		apiError(w, http.StatusRequestEntityTooLarge, tooLargeMessage(limit))
 		return nil, "", "", false
 	case err != nil:
 		apiError(w, http.StatusBadRequest, "No file uploaded.")

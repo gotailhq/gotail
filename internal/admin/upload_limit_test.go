@@ -75,6 +75,17 @@ func TestDocumentUploadOverTheCeilingIsRefusedWith413(t *testing.T) {
 	}
 }
 
+func TestTheMessageNamesTheLimitThatIsSet(t *testing.T) {
+	env := newEnv(t)
+	env.setMaxUploadSize(1 << 20)
+	for _, size := range []int{1<<20 + 1, 3 << 20} { // the form around it has a limit, too
+		w := uploadStatus(t, env, "/admin/api/documents/upload", "film.zip", make([]byte, size))
+		if w.Code != http.StatusRequestEntityTooLarge || !strings.Contains(w.Body.String(), "The limit is 1 MB.") {
+			t.Errorf("a file of %d bytes: %d %s", size, w.Code, w.Body)
+		}
+	}
+}
+
 // The store reads one byte past the limit, to refuse a larger file instead of cutting it.
 func TestFileOfExactlyTheLimitIsAccepted(t *testing.T) {
 	env := newEnv(t)
