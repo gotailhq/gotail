@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { expect, it } from "vitest";
-import { currentPath, currentSearch, openAdmin } from "../../test/admin";
+import { currentPath, currentSearch, openAdmin, seen } from "../../test/admin";
 import { answer, superuser } from "../../test/server";
 
 const row = (id: number, title: string, more = {}) => ({ id, title, type: "models.Article", type_label: "Article", live: true, numchild: 0, ...more });
@@ -44,7 +44,7 @@ it("a section shows its pages, and a search finds pages everywhere and says wher
   const user = await openAdmin("/pages");
   await user.click(await screen.findByRole("link", { name: "2 pages" }));
   expect(await screen.findByRole("heading", { name: "Stories" })).toBeInTheDocument();
-  const cells = (title: string) => within(screen.getByRole("link", { name: title }).closest("tr")!).getAllByRole("cell").map((c) => c.textContent);
+  const cells = (title: string) => within(screen.getByRole("link", { name: title }).closest("tr")!).getAllByRole("cell").map(seen);
   await screen.findByRole("link", { name: "Contact" });
   expect(cells("Contact")).toEqual(["", "Contact page", "yesterday", "Draft", ""]);
   expect(screen.getByRole("rowheader", { name: /^Contact/ })).toHaveTextContent("ContactNot on any site");

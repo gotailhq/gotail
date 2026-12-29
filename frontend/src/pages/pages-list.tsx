@@ -8,7 +8,7 @@ import { ChooseModal } from "../blocks/chooser-modal";
 import { pageChoices, pagesBrowsePath, pagesPath } from "../blocks/chooserdata";
 import { ActionControls, RowActions, useActionItems } from "../action-buttons";
 import { actionContext, useActions, type ActionQuery, type ActionTarget } from "../actions";
-import { andList, count, formatDateTime, relativeTime } from "../format";
+import { andList, count } from "../format";
 import { reasonOf, useDocumentTitle, useFailure } from "../hooks";
 import { useListSearch } from "../list-address";
 import { ChevronRightIcon, ChevronsUpDownIcon, ExternalLinkIcon, EyeIcon, MoveIcon, PagesIcon, PencilIcon, PlusIcon, TrashIcon, UploadIcon } from "../icons";
@@ -19,7 +19,7 @@ import { toast } from "../toast";
 import type { Crumb, PageRow } from "../types";
 import { BarButton, ButtonLink, ExternalLink, IconLink, TextLink } from "../buttons";
 import { ConfirmDialog } from "../confirm";
-import { EmptyState, FailureBanner, MutedText, PageHeader, PageStatus, Part } from "../ui";
+import { EmptyState, FailureBanner, MutedText, PageHeader, PageStatus, Part, When } from "../ui";
 import { SelectList, Tick } from "../form-layout";
 import { toastDeleted, TrashLink, WhatHappens } from "../trash";
 import { lossOf } from "../uses";
@@ -388,7 +388,7 @@ const PagesTable = memo(function PagesTable({ rows: loaded, error, nothing }: { 
           {
             title: "Changed",
             className: "whitespace-nowrap text-muted",
-            cell: ({ changed }) => changed && <span title={formatDateTime(changed.at) + (changed.by && `, by ${changed.by}`)}>{relativeTime(changed.at)}</span>,
+            cell: ({ changed }) => changed && <When {...changed} />,
           },
           { title: "Status", cell: (r) => <PageStatus live={r.live} changed={r.has_unpublished_changes} review={r.review} schedule={r.schedule} /> },
         ]}
