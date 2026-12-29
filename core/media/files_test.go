@@ -9,7 +9,10 @@ import (
 	"image/gif"
 	"image/png"
 	"io"
+	"io/fs"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -454,6 +457,40 @@ func TestTwoProgramsNeverWriteOverAFileOfEachOther(t *testing.T) {
 		if got := readStored(t, storage, doc.File); got != doc.Title {
 			t.Errorf("%s has %q, want %q", doc.File, got, doc.Title)
 		}
+	}
+}
+
+// takenStorage has a file at every path.
+type takenStorage struct {
+	media.StorageBackend
+	knows bool // before Save
+	saves int
+}
+
+func (s *takenStorage) Exists(context.Context, string) (bool, error) { return s.knows, nil }
+func (s *takenStorage) Save(context.Context, string, io.Reader) error {
+	s.saves++
+	return fmt.Errorf("saving: %w", fs.ErrExist)
+}
+
+func TestAnUploadGivesUpWhenThereIsNoPlaceForIt(t *testing.T) {
+	disk := t.TempDir()
+	taken := &takenStorage{StorageBackend: media.NewLocalBackend(disk)}
+	storages := map[string]media.StorageBackend{
+		"every name is taken":           &takenStorage{StorageBackend: media.NewLocalBackend(disk), knows: true},
+		"somebody else is always there": taken,
+	}
+	if err := os.Symlink(filepath.Join(disk, "not mounted"), filepath.Join(disk, "media")); err == nil { // Windows may refuse it
+		storages["the folder is a link to a disk that is gone"] = media.NewLocalBackend(filepath.Join(disk, "media"))
+	}
+	for name, storage := range storages {
+		store := media.NewStore(testutil.NewTestDB(t, &media.Image{}, &media.Document{}), storage)
+		if _, err := store.UploadDocument(t.Context(), media.Document{Title: "Menu", DownloadFilename: "menu.pdf"}, strings.NewReader("Fish")); err == nil {
+			t.Errorf("%s, and there is no error", name)
+		}
+	}
+	if taken.saves != 10 {
+		t.Errorf("it was tried %d times", taken.saves)
 	}
 }
 

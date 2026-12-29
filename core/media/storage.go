@@ -64,7 +64,7 @@ func (s *LocalBackend) Save(_ context.Context, path string, reader io.Reader) er
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-		return fmt.Errorf("media: creating directory: %w", err)
+		return fmt.Errorf("media: creating directory: %v", err) // no %w: it can be fs.ErrExist, when the folder is a link to a disk that is gone
 	}
 	unfinished := filepath.Join(filepath.Dir(full), "."+rand.Text())
 	defer os.Remove(unfinished)

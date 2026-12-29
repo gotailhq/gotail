@@ -173,11 +173,13 @@ const maxStoredName = 255
 func (s *Store) freeName(ctx context.Context, db *gorm.DB, dir, name string, trashed uint) (path string, release func(), err error) {
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
-	for candidate := name; ; candidate = stem + "_" + strings.ToLower(rand.Text()[:7]) + ext {
+	candidate := name
+	for range 100 { // the second one is free, unless the storage says so of every name
 		if len(candidate) > maxStoredName {
-			return "", nil, errors.New("media: no free name is left for this file")
+			break
 		}
 		path = dir + "/" + candidate
+		candidate = stem + "_" + strings.ToLower(rand.Text()[:7]) + ext
 		release, _ = s.busy.take(path)
 		if release == nil {
 			continue
@@ -198,22 +200,25 @@ func (s *Store) freeName(ctx context.Context, db *gorm.DB, dir, name string, tra
 		}
 		release()
 	}
+	return "", nil, errors.New("media: no free name is left for this file")
 }
 
 // saveNew stores data as a new file, whose path freeName finds.
 func (s *Store) saveNew(ctx context.Context, dir, name string, data []byte) (path string, release func(), err error) {
-	path, release, err = s.freeName(ctx, s.db.WithContext(ctx), dir, name, 0)
-	if err != nil {
-		return "", nil, err
+	for range 10 {
+		path, release, err = s.freeName(ctx, s.db.WithContext(ctx), dir, name, 0)
+		if err != nil {
+			return "", nil, err
+		}
+		if err = s.storage.Save(ctx, path, bytes.NewReader(data)); err == nil {
+			return path, release, nil
+		}
+		defer release() // not before the end, or the next turn would try this name again
+		if !errors.Is(err, fs.ErrExist) {
+			s.deleteFile(ctx, dir, path)
+			break
+		} // else another program was faster
 	}
-	if err = s.storage.Save(ctx, path, bytes.NewReader(data)); err == nil {
-		return path, release, nil
-	}
-	defer release()
-	if errors.Is(err, fs.ErrExist) { // another program was faster
-		return s.saveNew(ctx, dir, name, data)
-	}
-	s.deleteFile(ctx, dir, path)
 	return "", nil, fmt.Errorf("media: storing upload: %w", err)
 }
 
