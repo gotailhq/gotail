@@ -17,6 +17,7 @@ import (
 	"gotail.org/core/versioning"
 	"gotail.org/internal/formfield"
 	"gotail.org/internal/lookup"
+	"gotail.org/internal/rowlock"
 	"gotail.org/internal/samejson"
 	"gotail.org/internal/sectionctx"
 	"gotail.org/internal/txctx"
@@ -135,11 +136,28 @@ func (s *Server) Watch(ctx context.Context) {
 			return nil // the hooks outlive the app, and what comes back from the trash bin has its history already
 		}
 		db := txctx.From(of, s.DB)
-		online, err := page.MaterializePage(of, db, p)
+		newest, err := versioning.NewStore(db).LatestRevision(of, p.ContentType, p.ID)
+		if errors.Is(err, gorm.ErrRecordNotFound) || err == nil && newest.Status == "published" {
+			return nil // nobody has edited it in the admin, or it was published there
+		}
 		if err != nil {
 			return err
 		}
-		return s.recordPublished(of, db, online, true)
+		// Other handlers may have taken long, and somebody has taken it offline or deleted it since.
+		return rowlock.ByID(db, &page.BasePage{}, p.ID, func(tx *gorm.DB) error {
+			stored, err := page.NewStore(tx).GetPage(of, p.ID)
+			if errors.Is(err, page.ErrNotFound) || err == nil && !stored.Live {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			online, err := page.MaterializePage(of, tx, stored)
+			if err != nil {
+				return err
+			}
+			return s.recordPublished(of, tx, online, true)
+		})
 	})
 }
 

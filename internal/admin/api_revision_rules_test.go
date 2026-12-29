@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"gotail.org/core/hooks"
@@ -112,6 +113,35 @@ func TestPublishingWhatCodeHasChanged(t *testing.T) {
 	}
 	if got := changesOf(t, env, path, "current", rows[0]["id"]); got != "" {
 		t.Errorf("the newest version differs from the live page:\n%s", got)
+	}
+}
+
+// The handlers of a project may take long, and are done before the history looks at the page.
+func TestAPageThatIsOfflineByThenIsNotCalledPublished(t *testing.T) {
+	env := newEnv(t)
+	path := newsPage(t, env)
+	save := func(headline string) {
+		ask(t, env, "PUT", path, map[string]string{"title": "News", "slug": "news", "headline": headline})
+	}
+	hooks.AfterPublish(func(_ context.Context, p *reqPage) error {
+		if strings.HasPrefix(p.Headline, "Offline meanwhile") {
+			ask(t, env, "POST", path+"/unpublish", nil)
+		}
+		if p.Headline == "Offline meanwhile, and saved again" {
+			save(p.Headline)
+		}
+		return nil
+	})
+	env.server.Watch(t.Context())
+	for headline, want := range map[string]string{
+		"Offline meanwhile":                  "Unpublished (unpublished), Draft saved (published)",
+		"Offline meanwhile, and saved again": "Draft saved (draft), Unpublished (unpublished), Draft saved (published)",
+	} {
+		save(headline)
+		ask(t, env, "POST", path+"/publish", nil)
+		if got := statuses(revisionsOf(t, env, path)); !strings.HasPrefix(got, want) {
+			t.Errorf("%s: the history has %s, want %s", headline, got, want)
+		}
 	}
 }
 
