@@ -192,7 +192,7 @@ func (a *App) intoOneFile(ctx context.Context, how string) {
 }
 
 func (a *App) finishDeleting(ctx context.Context) {
-	n, err := survive(func() (int64, error) { return a.mediaStore.FinishDeleting(ctx) })
+	n, err := a.mediaStore.FinishDeleting(ctx)
 	if err != nil && ctx.Err() == nil {
 		a.logger.Error("gotail: taking the files of deleted pictures and documents offline", "error", err)
 	}
@@ -234,8 +234,8 @@ func (a *App) repeat(ctx context.Context, every time.Duration, job func(context.
 	}
 }
 
-// safely runs a job in which nobody else would catch a panic, because no request is around it: the program would end. What is known to
-// call the code of the project has survive around it, so this is for the rest, such as a log of the project that panics itself.
+// safely runs a job in which nobody else would catch a panic, because no request is around it: the program would end. A log of the project
+// may panic itself.
 func (a *App) safely(job func()) {
 	defer func() {
 		if v := recover(); v != nil {
@@ -245,16 +245,6 @@ func (a *App) safely(job func()) {
 		}
 	}()
 	job()
-}
-
-// survive makes an error of a panic in job. A storage of the project may have a mistake, and it would panic at every start again.
-func survive[T any](job func() (T, error)) (out T, err error) {
-	defer func() {
-		if v := recover(); v != nil {
-			err = fmt.Errorf("panic: %v\n%s", v, debug.Stack())
-		}
-	}()
-	return job()
 }
 
 // cleanUp removes what the database can remove alone.
@@ -285,7 +275,7 @@ func (a *App) emptyTrash(ctx context.Context) {
 func (a *App) remove(ctx context.Context, patience time.Duration, what string, old func(context.Context) (int64, error)) {
 	inTime, cancel := context.WithTimeout(ctx, patience)
 	defer cancel()
-	n, err := survive(func() (int64, error) { return old(inTime) })
+	n, err := old(inTime)
 	if err != nil && ctx.Err() == nil {
 		a.logger.Error("gotail: removing "+what, "error", err)
 	} else if n > 0 {

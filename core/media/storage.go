@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 )
 
@@ -22,6 +23,35 @@ type StorageBackend interface {
 	Delete(ctx context.Context, path string) error // a file that is not there is no error
 	URL(path string) string
 	Exists(ctx context.Context, path string) (bool, error) // an error means that the storage does not answer
+}
+
+// careful makes an error of a panic in the storage of a project, or one file could keep everything after it from its turn.
+type careful struct{ StorageBackend }
+
+func (c careful) Save(ctx context.Context, path string, reader io.Reader) (err error) {
+	defer caught(&err)
+	return c.StorageBackend.Save(ctx, path, reader)
+}
+
+func (c careful) Get(ctx context.Context, path string) (file io.ReadCloser, err error) {
+	defer caught(&err)
+	return c.StorageBackend.Get(ctx, path)
+}
+
+func (c careful) Delete(ctx context.Context, path string) (err error) {
+	defer caught(&err)
+	return c.StorageBackend.Delete(ctx, path)
+}
+
+func (c careful) Exists(ctx context.Context, path string) (there bool, err error) {
+	defer caught(&err)
+	return c.StorageBackend.Exists(ctx, path)
+}
+
+func caught(err *error) {
+	if v := recover(); v != nil {
+		*err = fmt.Errorf("media: the storage has panicked: %v\n%s", v, debug.Stack())
+	}
 }
 
 // LocalBackend stores files under a local root directory. Paths are relative

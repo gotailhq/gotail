@@ -11,7 +11,6 @@ import (
 	"io"
 	"io/fs"
 	"path"
-	"runtime/debug"
 	"strings"
 	"time"
 
@@ -367,12 +366,8 @@ func (s *Store) readFile(ctx context.Context, file string) ([]byte, error) {
 	came := make(chan answer, 1)
 	go func() {
 		var a answer
-		defer func() {
-			if v := recover(); v != nil { // in a storage of the project
-				a.err = fmt.Errorf("media: reading %s: panic: %v\n%s", file, v, debug.Stack())
-			}
-			came <- a
-		}()
+		defer func() { came <- a }()
+		defer caught(&a.err) // in what the storage gives to read
 		a.data, a.err = s.readAll(ctx, file)
 	}()
 	select {

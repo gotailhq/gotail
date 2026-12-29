@@ -169,7 +169,12 @@ func (e errorsOnly) Handle(_ context.Context, r slog.Record) error {
 // brokenStorage is one of a project, with a mistake in it.
 type brokenStorage struct{ media.StorageBackend }
 
-func (brokenStorage) Delete(context.Context, string) error { panic("no bucket") }
+func (s brokenStorage) Delete(ctx context.Context, path string) error {
+	if strings.Contains(path, "fine") {
+		return s.StorageBackend.Delete(ctx, path)
+	}
+	panic("no bucket")
+}
 
 func TestAStorageThatPanicsDoesNotEndTheProgram(t *testing.T) {
 	log := make(errorsOnly, 100)
@@ -180,18 +185,20 @@ func TestAStorageThatPanicsDoesNotEndTheProgram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	func() {
-		defer func() { _ = recover() }() // as the server does for a request
-		_ = project.Media().DeleteDocument(ctx, doc.ID)
-	}()
-	old := trash.Entry{Kind: trash.Document, Title: "old", File: "trash/old", DeletedAt: time.Now().UTC().AddDate(0, 0, -40),
-		Data: []trash.Table{{Columns: []string{"file"}, Rows: [][]stored.Value{{{Text: new("documents/old")}}}}}}
+	if err := project.Media().DeleteDocument(ctx, doc.ID); err != nil {
+		t.Errorf("the document is not in the trash bin because its file is still there: %v", err)
+	}
+	var old []trash.Entry
+	for _, name := range []string{"old", "fine"} {
+		old = append(old, trash.Entry{Kind: trash.Document, Title: name, File: "trash/" + name, DeletedAt: time.Now().UTC().AddDate(0, 0, -40),
+			Data: []trash.Table{{Columns: []string{"file"}, Rows: [][]stored.Value{{{Text: new("documents/" + name)}}}}}})
+	}
 	ended := map[string]any{"token_hash": "ended", "user_id": 1, "expires_at": time.Now().UTC().Add(-time.Hour)}
 	if err := errors.Join(project.DB().Create(&old).Error, project.DB().Table("gotail_sessions").Create(ended).Error); err != nil {
 		t.Fatal(err)
 	}
 	project.StartJobs()
-	missing := map[string]bool{"removing what was in the trash bin for too long: panic: no bucket": true, "taking the files of deleted pictures and documents offline: panic: no bucket": true}
+	missing := map[string]bool{"removing what was in the trash bin for too long: media: the storage has panicked: no bucket": true, "taking the files of deleted pictures and documents offline: media: the storage has panicked: no bucket": true}
 	for end := time.After(10 * time.Second); len(missing) > 0; {
 		select {
 		case got := <-log: // what other tests have left running is in there, too
@@ -203,6 +210,10 @@ func TestAStorageThatPanicsDoesNotEndTheProgram(t *testing.T) {
 	var left int64
 	if err := project.DB().Table("gotail_sessions").Count(&left).Error; err != nil || left != 0 {
 		t.Errorf("the rest of the work is not done: %d sessions are left, %v", left, err)
+	}
+	var stay []string
+	if err := project.DB().Model(&trash.Entry{}).Order("title").Pluck("title", &stay).Error; err != nil || !slices.Equal(stay, []string{"Menu", "old"}) {
+		t.Errorf("in the trash bin are still %q, %v", stay, err)
 	}
 }
 

@@ -68,6 +68,9 @@ type Store struct {
 }
 
 func NewStore(db *gorm.DB, storage StorageBackend) *Store {
+	if _, isLocal := storage.(*LocalBackend); !isLocal && storage != nil {
+		storage = careful{storage}
+	}
 	return &Store{
 		db: db, storage: storage, maxUploadSize: DefaultMaxUploadSize, hasTrash: trash.On(),
 		atWork: make(chan struct{}, megapixelsAtWork), entering: make(chan struct{}, 1), originals: make(chan struct{}, 2),
@@ -121,8 +124,14 @@ func (s *Store) SetMaxUploadSize(n int64) {
 }
 
 func (s *Store) MaxUploadSize() int64       { return s.maxUploadSize }
-func (s *Store) Storage() StorageBackend    { return s.storage }
 func (s *Store) FileURL(path string) string { return s.storage.URL(path) }
+
+func (s *Store) Storage() StorageBackend {
+	if c, ok := s.storage.(careful); ok {
+		return c.StorageBackend
+	}
+	return s.storage
+}
 
 // DownloadNameForFile returns the name a download of the file at path should be saved
 // under: a document's DownloadFilename, or else the record's title. A rendition has none.
