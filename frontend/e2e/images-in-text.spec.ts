@@ -174,10 +174,8 @@ test("a screenshot is pasted where the caret is, and Undo takes it out again", a
   const path = await cms.page({ body: "<p>Before after</p>" });
   await page.goto(`.${path}`);
   await editor(page).getByText("Before after").click();
-  await expect(async () => {
-    await page.keyboard.press("Home"); // the editor puts the caret back during the first moments after a click
-    expect(await page.evaluate(() => getSelection()!.anchorOffset)).toBe(0);
-  }).toPass();
+  await page.waitForTimeout(250); // for 200 ms after it got the focus, ProseMirror undoes a jump to the start as a mistake of Chrome
+  await page.keyboard.press("Home");
   for (let i = 0; i < "Before".length; i++) await page.keyboard.press("ArrowRight");
   await give(page, "paste", [{ name: "image.png" }]);
   await expect(images(page)).toHaveAttribute("src", /^\/media\//);

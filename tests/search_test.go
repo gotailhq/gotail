@@ -319,6 +319,7 @@ func TestAnUnfinishedIndexIsBuiltAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer app.Close() // or it listens to the signals of the tests that come next
 	app.Setup()
 	if !fake.rebuilt || fake.indexedCount() != 1 {
 		t.Errorf("another backend starts with %v", fake.indexed)
@@ -545,6 +546,7 @@ func TestFullTextSearchInTheAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer app.Close()
 	app.RegisterPageType(&e2ePage{})
 	app.Setup()
 	if _, err := app.CreateSuperuser("ada@example.com", "secret123", "Ada", ""); err != nil {
