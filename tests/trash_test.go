@@ -154,6 +154,58 @@ func TestNobodySeesWhatACrashHasLeftOfTheThingsInTheTrash(t *testing.T) {
 	online(false)
 }
 
+// errorsOnly passes on the errors that are logged.
+type errorsOnly chan string
+
+func (errorsOnly) Enabled(_ context.Context, level slog.Level) bool { return level >= slog.LevelError }
+func (e errorsOnly) WithAttrs([]slog.Attr) slog.Handler             { return e }
+func (e errorsOnly) WithGroup(string) slog.Handler                  { return e }
+func (e errorsOnly) Handle(_ context.Context, r slog.Record) error {
+	r.Attrs(func(a slog.Attr) bool { e <- r.Message + ": " + a.Value.String(); return true })
+	return nil
+}
+
+// brokenStorage is one of a project, with a mistake in it.
+type brokenStorage struct{ media.StorageBackend }
+
+func (brokenStorage) Delete(context.Context, string) error { panic("no bucket") }
+
+func TestAStorageThatPanicsDoesNotEndTheProgram(t *testing.T) {
+	log := make(errorsOnly, 100)
+	project := newProject(t, gotail.Config{Storage: brokenStorage{media.NewLocalBackend(t.TempDir())}, Logger: slog.New(log)}, map[string]string{"section.html": ``}, &section{})
+	defer logs.UseDefault(nil)
+	ctx := t.Context()
+	doc, err := project.Media().UploadDocument(ctx, media.Document{Title: "Menu", DownloadFilename: "menu.txt"}, strings.NewReader("Fish"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	func() {
+		defer func() { _ = recover() }() // as the server does for a request
+		_ = project.Media().DeleteDocument(ctx, doc.ID)
+	}()
+	old := trash.Entry{Kind: trash.Document, Title: "old", File: "trash/old", DeletedAt: time.Now().UTC().AddDate(0, 0, -40),
+		Data: []trash.Table{{Columns: []string{"file"}, Rows: [][]stored.Value{{{Text: new("documents/old")}}}}}}
+	ended := map[string]any{"token_hash": "ended", "user_id": 1, "expires_at": time.Now().UTC().Add(-time.Hour)}
+	if err := errors.Join(project.DB().Create(&old).Error, project.DB().Table("gotail_sessions").Create(ended).Error); err != nil {
+		t.Fatal(err)
+	}
+	project.StartJobs()
+	for _, want := range []string{"removing what was in the trash bin for too long: panic: no bucket", "taking the files of deleted pictures and documents offline: panic: no bucket"} {
+		select {
+		case got := <-log:
+			if !strings.Contains(got, want) {
+				t.Errorf("the log says %q, want %q", got, want)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("the log does not say %q", want)
+		}
+	}
+	var left int64
+	if err := project.DB().Table("gotail_sessions").Count(&left).Error; err != nil || left != 0 {
+		t.Errorf("the rest of the work is not done: %d sessions are left, %v", left, err)
+	}
+}
+
 func TestTheTrashIsEmptiedWhenTheTimeIsOver(t *testing.T) {
 	for name, c := range map[string]struct {
 		cfg  gotail.Config

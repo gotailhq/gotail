@@ -5,10 +5,12 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall"
@@ -179,7 +181,7 @@ func (a *App) intoOneFile(ctx context.Context, how string) {
 }
 
 func (a *App) finishDeleting(ctx context.Context) {
-	n, err := a.mediaStore.FinishDeleting(ctx)
+	n, err := survive(func() (int64, error) { return a.mediaStore.FinishDeleting(ctx) })
 	if err != nil && ctx.Err() == nil {
 		a.logger.Error("gotail: taking the files of deleted pictures and documents offline", "error", err)
 	}
@@ -221,12 +223,23 @@ func repeat(ctx context.Context, every time.Duration, job func(context.Context))
 	}
 }
 
+// survive makes an error of a panic in job. A storage of the project may have a mistake, and nobody else would catch it, because no
+// request is around a job. The program would end, and at every start again.
+func survive[T any](job func() (T, error)) (out T, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			err = fmt.Errorf("panic: %v\n%s", v, debug.Stack())
+		}
+	}()
+	return job()
+}
+
 func (a *App) cleanUp(ctx context.Context) {
 	defer a.countRows(ctx)
 	remove := func(what string, old func(context.Context) (int64, error)) {
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
-		n, err := old(ctx)
+		n, err := survive(func() (int64, error) { return old(ctx) })
 		if err != nil {
 			a.logger.Error("gotail: removing "+what, "error", err)
 		} else if n > 0 {
