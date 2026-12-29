@@ -14,6 +14,7 @@ import (
 
 // StorageBackend abstracts where media files live.
 type StorageBackend interface {
+	// Save may refuse to write over a file that is there, with an error that is fs.ErrExist. GoTail then takes another path.
 	Save(ctx context.Context, path string, reader io.Reader) error
 	Get(ctx context.Context, path string) (io.ReadCloser, error)
 	Delete(ctx context.Context, path string) error // a file that is not there is no error
@@ -53,7 +54,7 @@ func (s *LocalBackend) safePath(path string) (string, error) {
 	return full, nil
 }
 
-// Save writes reader to root/path, creating parent directories.
+// Save writes reader to a new file at root/path, creating parent directories. The error is fs.ErrExist if there is one already.
 func (s *LocalBackend) Save(_ context.Context, path string, reader io.Reader) error {
 	full, err := s.safePath(path)
 	if err != nil {
@@ -62,7 +63,7 @@ func (s *LocalBackend) Save(_ context.Context, path string, reader io.Reader) er
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return fmt.Errorf("media: creating directory: %w", err)
 	}
-	f, err := os.Create(full)
+	f, err := os.OpenFile(full, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
 	if err != nil {
 		return fmt.Errorf("media: creating file: %w", err)
 	}

@@ -421,6 +421,42 @@ func TestAnUploadNeverTakesTheNameOfAFileAlreadyStored(t *testing.T) {
 	}
 }
 
+// slowStorage lets something happen right after it has said whether there is a file.
+type slowStorage struct {
+	media.StorageBackend
+	meanwhile func()
+}
+
+func (s *slowStorage) Exists(ctx context.Context, path string) (bool, error) {
+	there, err := s.StorageBackend.Exists(ctx, path)
+	if do := s.meanwhile; do != nil {
+		s.meanwhile = nil
+		do()
+	}
+	return there, err
+}
+
+func TestTwoProgramsNeverWriteOverAFileOfEachOther(t *testing.T) {
+	db, storage := testutil.NewTestDB(t, &media.Image{}, &media.Document{}), media.NewLocalBackend(t.TempDir())
+	slow := &slowStorage{StorageBackend: storage}
+	mine, theirs := media.NewStore(db, slow), media.NewStore(db, storage)
+	upload := func(store *media.Store, text string) *media.Document {
+		t.Helper()
+		doc, err := store.UploadDocument(t.Context(), media.Document{Title: text, DownloadFilename: "report.pdf"}, strings.NewReader(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return doc
+	}
+	var second *media.Document
+	slow.meanwhile = func() { second = upload(theirs, "Theirs") }
+	for _, doc := range []*media.Document{upload(mine, "Mine"), second} {
+		if got := readStored(t, storage, doc.File); got != doc.Title {
+			t.Errorf("%s has %q, want %q", doc.File, got, doc.Title)
+		}
+	}
+}
+
 func TestConcurrentUploadsOfOneNameKeepTheirOwnBytes(t *testing.T) {
 	store, storage := newURLStore(t)
 	ctx := context.Background()

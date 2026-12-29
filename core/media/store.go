@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"path/filepath"
 	"runtime"
@@ -205,12 +206,15 @@ func (s *Store) saveNew(ctx context.Context, dir, name string, data []byte) (pat
 	if err != nil {
 		return "", nil, err
 	}
-	if err := s.storage.Save(ctx, path, bytes.NewReader(data)); err != nil {
-		s.deleteFile(ctx, dir, path)
-		release()
-		return "", nil, fmt.Errorf("media: storing upload: %w", err)
+	if err = s.storage.Save(ctx, path, bytes.NewReader(data)); err == nil {
+		return path, release, nil
 	}
-	return path, release, nil
+	defer release()
+	if errors.Is(err, fs.ErrExist) { // another program was faster
+		return s.saveNew(ctx, dir, name, data)
+	}
+	s.deleteFile(ctx, dir, path)
+	return "", nil, fmt.Errorf("media: storing upload: %w", err)
 }
 
 // isNamed reports whether a row names the file at path, which lies in dir.
