@@ -268,7 +268,8 @@ func (dispatch) AllowedChildTypes() []string  { return nil }
 
 type counter struct{ newest }
 
-func (counter) Type() string { return "counter" }
+func (counter) Type() string         { return "counter" }
+func (counter) TemplatePath() string { return "templates/blocks/counter.html" }
 func (counter) GetContext(request *gotail.Request) (any, error) {
 	return map[bool]string{false: "counted", true: "not counted"}[request.IsPreview()], nil
 }

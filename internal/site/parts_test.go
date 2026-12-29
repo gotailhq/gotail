@@ -7,11 +7,15 @@ import (
 	"time"
 )
 
+type nameOnly string
+
+func (nameOnly) TemplatePath() string { return "templates/author.html" }
+
 func TestAnEditedSnippetTemplateRendersPagesAnew(t *testing.T) {
 	defer func(age time.Duration) { maxPartsAge = age }(maxPartsAge)
 	maxPartsAge = 0
 	t.Chdir(t.TempDir())
-	h, file := &Handler{}, filepath.Join("templates", "snippets", "authors.html")
+	h, file := &Handler{}, filepath.Join("templates", "author.html")
 	stamps, minute := map[string]bool{}, 0
 	for _, step := range []struct {
 		template, want string
@@ -35,7 +39,7 @@ func TestAnEditedSnippetTemplateRendersPagesAnew(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		out, found, err := h.RenderSnippet("authors", "A&B")
+		out, found, err := h.RenderSnippet(nameOnly("A&B"))
 		if string(out) != step.want || found != step.found || (err != nil) != step.fails {
 			t.Errorf("%q gives %q, %v, %v", step.template, out, found, err)
 		}

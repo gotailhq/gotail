@@ -287,8 +287,9 @@ type author struct {
 	Name string `json:"name"`
 }
 
-func (author) TableName() string   { return "authors" }
-func (author) DisplayName() string { return "Authors" }
+func (author) TableName() string    { return "authors" }
+func (author) TemplatePath() string { return "templates/snippets/authors.html" }
+func (author) DisplayName() string  { return "Authors" }
 
 type article struct {
 	page.BasePage `gorm:"embedded"`
@@ -325,8 +326,9 @@ type editor struct {
 	Name string `json:"name"`
 }
 
-func (*editor) TableName() string   { return "editors" }
-func (*editor) DisplayName() string { return "Editors" }
+func (*editor) TableName() string    { return "editors" }
+func (*editor) TemplatePath() string { return "templates/snippets/editors.html" }
+func (*editor) DisplayName() string  { return "Editors" }
 
 type edited struct {
 	page.BasePage `gorm:"embedded"`
@@ -586,6 +588,79 @@ func TestBlocksWithTemplates(t *testing.T) {
 	}
 }
 
+// wave is a block of a project, and has forgotten to say how it looks. The others have not.
+type (
+	wave struct {
+		Height int `json:"height"`
+	}
+	namedWave   struct{ wave }
+	drawnWave   struct{ wave }
+	lostWave    struct{ wave }
+	shippedWave struct{ drawnWave }
+)
+
+func (wave) Type() string                { return "wave" }
+func (wave) Meta() streamfield.BlockMeta { return streamfield.BlockMeta{Label: "Wave"} }
+func (wave) Validate() error             { return nil }
+func (w wave) IsHigh() bool              { return w.Height > 2 }
+
+func (namedWave) Type() string { return "named" }
+func (w namedWave) TemplatePath() string {
+	if w.IsHigh() {
+		return "templates/high.html"
+	}
+	return "templates/low.html"
+}
+
+func (drawnWave) Type() string { return "drawn" }
+func (w drawnWave) RenderPublic(context.Context) (template.HTML, error) {
+	return template.HTML(fmt.Sprintf("<hr width=%d>", w.Height)), nil
+}
+
+func (lostWave) Type() string         { return "lost" }
+func (lostWave) TemplatePath() string { return "templates/typo.html" }
+
+// shippedWave is of another package, and the project may put a template there.
+func (shippedWave) TemplatePath() string { return "templates/blocks/shipped.html" }
+func (shippedWave) Type() string         { return "shipped" }
+
+func TestABlockNamesItsTemplate(t *testing.T) {
+	streamfield.ResetBlocks()
+	defer streamfield.ResetBlocks()
+	blocks.RegisterAll()
+	longreadBlocks = []streamfield.Block{wave{}, namedWave{}, drawnWave{}, lostWave{}, shippedWave{}}
+	for _, b := range longreadBlocks {
+		streamfield.RegisterBlock(b)
+	}
+	var log bytes.Buffer
+	defer captureDefaultLog(&log)()
+	project := newProject(t, gotail.Config{}, map[string]string{
+		"longread.html":    `{{.Body.HTML}}`,
+		"high.html":        `<b>{{.Height}}{{if .IsHigh}}!{{end}}</b>`,
+		"low.html":         `<i>{{.Height}}</i>`,
+		"blocks/wave.html": `Nobody has named this.`,
+	}, &longread{})
+	if want := `level=WARN msg="gotail: a block is not on the site, because it has neither a method TemplatePath nor RenderPublic" block=wave`; !strings.Contains(log.String(), want) || strings.Count(log.String(), "gotail: a block") != 1 {
+		t.Errorf("the start does not say %s, and nothing else:\n%s", want, &log)
+	}
+	story := &longread{}
+	if err := json.Unmarshal([]byte(`{"items":[{"type":"named","value":{"height":4}},{"type":"named","value":{"height":1}},{"type":"drawn","value":{"height":2}},
+		{"type":"shipped","value":{"height":3}},{"type":"lost","value":{}},{"type":"wave","value":{}}]}`), &story.Body); err != nil {
+		t.Fatal(err)
+	}
+	project.publish(project.home, "waves", story)
+	log.Reset()
+	const want = `<b>4!</b><i>1</i><hr width=2><hr width=3>`
+	if code, body := project.visit("/waves"); code != 200 || body != want {
+		t.Errorf("a visitor gets %d %s, want %s", code, body, want)
+	}
+	for _, says := range []string{"block 5 (lost): its template templates/typo.html is not there", "block 6 (wave): it has neither a method TemplatePath nor RenderPublic"} {
+		if !strings.Contains(log.String(), says) {
+			t.Errorf("the log does not say %s:\n%s", says, &log)
+		}
+	}
+}
+
 func TestABlockThatFailsLeavesThePageWhole(t *testing.T) {
 	streamfield.ResetBlocks()
 	defer streamfield.ResetBlocks()
@@ -666,8 +741,9 @@ type friend struct {
 	Friend snippet.Ref[friend] `json:"friend"`
 }
 
-func (friend) TableName() string   { return "friends" }
-func (friend) DisplayName() string { return "Friends" }
+func (friend) TableName() string    { return "friends" }
+func (friend) TemplatePath() string { return "templates/snippets/friends.html" }
+func (friend) DisplayName() string  { return "Friends" }
 
 func TestWhatShowsItselfComesToAnEnd(t *testing.T) {
 	snippet.ResetSnippets()
@@ -735,8 +811,9 @@ type term struct {
 	Prev *snippet.Ref[term]               `json:"prev"`
 }
 
-func (term) TableName() string   { return "terms" }
-func (term) DisplayName() string { return "Terms" }
+func (term) TableName() string    { return "terms" }
+func (term) TemplatePath() string { return "templates/snippets/terms.html" }
+func (term) DisplayName() string  { return "Terms" }
 
 // Editors make a glossary where every entry shows those that belong to it, and a series where every part has a next and a previous one.
 func TestEntriesThatShowEachOther(t *testing.T) {

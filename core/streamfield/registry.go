@@ -2,7 +2,9 @@ package streamfield
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"sync"
 )
 
@@ -20,13 +22,18 @@ func RegisterBlock(b Block) Block {
 	if typeID == "" {
 		panic("streamfield: block has empty Type()")
 	}
-	const wanted = "func(*gotail.Request) (interface {}, error)" // by its name, because that package imports this one
 	v := reflect.ValueOf(b)
 	if v.Kind() != reflect.Pointer {
 		v = reflect.New(v.Type()) // which is what a page works with, see cloneBlock
 	}
-	if m := v.MethodByName("GetContext"); m.IsValid() && m.Type().String() != wanted {
-		panic(fmt.Sprintf("streamfield: %T: the method GetContext has to be %s", b, wanted))
+	for name, wanted := range map[string]string{ // by their names, because the package of the first one imports this one
+		"GetContext":   "func(*gotail.Request) (interface {}, error)",
+		"RenderPublic": "func(context.Context) (template.HTML, error)",
+		"TemplatePath": "func() string",
+	} {
+		if m := v.MethodByName(name); m.IsValid() && m.Type().String() != wanted {
+			panic(fmt.Sprintf("streamfield: %T: the method %s has to be %s", b, name, wanted))
+		}
 	}
 	regMu.Lock()
 	defer regMu.Unlock()
@@ -46,6 +53,17 @@ func LookupBlock(blockType string) (Block, bool) {
 		return nil, false
 	}
 	return cloneBlock(b), true
+}
+
+// RegisteredBlocks returns copies of all of them, by their Type().
+func RegisteredBlocks() []Block {
+	regMu.RLock()
+	defer regMu.RUnlock()
+	all := make([]Block, 0, len(blockReg))
+	for _, typeID := range slices.Sorted(maps.Keys(blockReg)) {
+		all = append(all, cloneBlock(blockReg[typeID]))
+	}
+	return all
 }
 
 // ResetBlocks clears the registry. Intended for tests.

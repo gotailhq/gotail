@@ -74,7 +74,7 @@ A document from the library. `{{.Menu.HTML}}` is a link to it, and `{{.Menu.Get.
 
 ### snippet.Ref[Author]
 
-One entry of a snippet type of yours. `{{.Author.Get.Name}}` prints one of its fields.
+One entry of a snippet type of yours. `{{.Author.Get.Name}}` prints one of its fields. `{{.Author.HTML}}` prints the whole entry, with the template that a method `TemplatePath() string` of `Author` names. There `{{.}}` is the entry.
 
 ![The chosen author and a button to change it.](pictures/fields/snippet.webp)
 

@@ -81,6 +81,8 @@ type Optional interface {
 	Meta() SnippetMeta
 	// Defaults pre-fills the form of a new snippet, keyed by Go field name or json tag.
 	Defaults() map[string]any
+	// TemplatePath names the template of {{.Author.HTML}}, where {{.}} is the snippet. By default that shows its texts.
+	TemplatePath() string
 }
 
 // Registration is a registered snippet type. DisplayName falls back to the table name.

@@ -76,14 +76,20 @@ func (s Schema[T]) References(add func(kind string, id uint)) {
 	ItemReferences(s.AllowedBlocks(), s.Items, add)
 }
 
-// Render is the HTML of a block: from the project's template for its type, or else its own.
+// Render is the HTML of a block: from its template, or else its own.
 func Render(ctx context.Context, b Block) (template.HTML, error) {
 	if own := ResolversFrom(ctx).Block; own != nil {
 		if out, found, err := own(ctx, b); found {
 			return out, err
 		}
 	}
-	return b.RenderPublic(ctx)
+	if own, ok := b.(WithHTML); ok {
+		return own.RenderPublic(ctx)
+	}
+	if path := TemplateOf(b); path != "" {
+		return "", fmt.Errorf("its template %s is not there", path)
+	}
+	return "", errors.New("it has neither a method TemplatePath nor RenderPublic")
 }
 
 // Data is {{.}} in that template: the block, or what a method of it returns.

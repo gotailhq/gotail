@@ -97,10 +97,10 @@ func (h *Handler) snippet(ctx context.Context, table string, id uint) (template.
 	if err != nil {
 		return "", err
 	}
-	out, found, err := h.RenderSnippet(table, row)
+	out, found, err := h.RenderSnippet(row)
 	if errors.Is(err, inside.ErrEndless) && !inside.InTemplate() {
 		h.Logger.Error("gotail: a snippet is shown without the others in it", "table", table, "id", id, "error", err)
-		inside.Alone(func() { out, _, err = h.RenderSnippet(table, row) })
+		inside.Alone(func() { out, _, err = h.RenderSnippet(row) })
 	}
 	if found {
 		return out, err

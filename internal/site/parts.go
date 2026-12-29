@@ -14,27 +14,47 @@ import (
 	"gotail.org/internal/inside"
 )
 
-const blockTemplates = "templates/blocks/"
-
-// RenderBlock renders a block with templates/blocks/TYPE.html, and reports whether it is there.
+// RenderBlock renders a block with its template, and reports whether that is there.
 func (h *Handler) RenderBlock(ctx context.Context, b streamfield.Block) (template.HTML, bool, error) {
-	return h.renderPart(blockTemplates+b.Type()+".html", func() (any, error) { return streamfield.Data(ctx, b) })
+	return h.renderPart(templateFile{streamfield.TemplateOf(b), true}, func() (any, error) { return streamfield.Data(ctx, b) })
 }
 
-// RenderSnippet does the same with templates/snippets/TABLE.html.
-func (h *Handler) RenderSnippet(table string, row any) (template.HTML, bool, error) {
-	return h.renderPart("templates/snippets/"+table+".html", func() (any, error) { return row, nil })
+// RenderSnippet does the same with a snippet.
+func (h *Handler) RenderSnippet(row any) (template.HTML, bool, error) {
+	return h.renderPart(templateFile{pathOf(row), false}, func() (any, error) { return row, nil })
 }
 
-func (h *Handler) renderPart(path string, data func() (any, error)) (template.HTML, bool, error) {
-	h.parts.Store(path, nil)
-	if h.modTime(path).IsZero() {
+// pathOf is the template that a page or a snippet names.
+func pathOf(row any) string {
+	if named, ok := row.(interface{ TemplatePath() string }); ok {
+		return strings.TrimSpace(named.TemplatePath())
+	}
+	return ""
+}
+
+// warnOfBlocks names the blocks that visitors would not see. Whether a template is there can depend on what is in the block.
+func (h *Handler) warnOfBlocks() {
+	for _, b := range streamfield.RegisteredBlocks() {
+		_, hasTemplate := b.(streamfield.WithTemplate)
+		_, hasHTML := b.(streamfield.WithHTML)
+		if !hasTemplate && !hasHTML {
+			h.Logger.Warn("gotail: a block is not on the site, because it has neither a method TemplatePath nor RenderPublic", "block", b.Type())
+		}
+	}
+}
+
+func (h *Handler) renderPart(file templateFile, data func() (any, error)) (template.HTML, bool, error) {
+	if file.path == "" {
+		return "", false, nil
+	}
+	h.parts.Store(file, nil)
+	if h.modTime(file.path).IsZero() {
 		return "", false, nil
 	}
 	if inside.TooDeep() {
-		return "", true, fmt.Errorf("%s: %w", path, inside.ErrEndless)
+		return "", true, fmt.Errorf("%s: %w", file.path, inside.ErrEndless)
 	}
-	set, err := h.pageTemplate(path)
+	set, err := h.template(file)
 	if err != nil {
 		return "", true, err
 	}
@@ -62,9 +82,10 @@ func (h *Handler) partsStamp() string {
 		return last.stamp
 	}
 	var stamps []string
-	h.parts.Range(func(path, _ any) bool {
-		if name := path.(string); !h.modTime(name).IsZero() {
-			if set, err := h.pageTemplate(name); err == nil {
+	h.parts.Range(func(key, _ any) bool {
+		if file := key.(templateFile); !h.modTime(file.path).IsZero() {
+			name := file.path
+			if set, err := h.template(file); err == nil {
 				name += set.stamp
 			}
 			stamps = append(stamps, name)

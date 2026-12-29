@@ -14,7 +14,6 @@ import (
 	"runtime/debug"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -50,9 +49,9 @@ type Options struct {
 // Handler serves public content.
 type Handler struct {
 	Options
-	templates sync.Map // page template path -> *pageSet
+	templates sync.Map // templateFile -> *pageSet
 	tags      sync.Map // name of an embedded static file -> its ETag
-	parts     sync.Map // path of a template that a block or snippet asked for
+	parts     sync.Map // the templateFile that a block or snippet asked for
 	partsAt   atomic.Pointer[partsState]
 	turns     turns
 	fresh     chan address // see BeFirst
@@ -72,6 +71,7 @@ func New(o Options) *Handler {
 
 // Register mounts the public site on mux. Pages answer every path nothing else claims.
 func (h *Handler) Register(mux *http.ServeMux) {
+	h.warnOfBlocks()
 	h.RegisterAssets(mux)
 	mux.HandleFunc("GET /sitemap.xml", h.sitemap)
 	mux.HandleFunc("GET /robots.txt", h.robots)
@@ -211,7 +211,7 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 // unless that is empty, and own is over before anything is sent: this visitor may be slow.
 func (h *Handler) writeAnswer(w http.ResponseWriter, r *http.Request, key string, own *turn, p page.PageInterface, visit Visit, answer func() (any, error)) {
 	before := together.LastFailure(h.DB)
-	path := strings.TrimSpace(p.TemplatePath())
+	path := pathOf(p)
 	var tmpl *pageSet
 	if path != "" {
 		var err error

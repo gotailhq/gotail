@@ -253,7 +253,7 @@ func TestChooserResolversAreInstalled(t *testing.T) {
 		if err := json.Unmarshal(streamfield.ObjectPayload(b, []byte(strconv.FormatUint(uint64(id), 10))), b); err != nil {
 			t.Fatal(err)
 		}
-		out, err := b.RenderPublic(ctx)
+		out, err := streamfield.Render(ctx, b)
 		return string(out), err
 	}
 
@@ -816,16 +816,21 @@ type forReaders struct{ blocks.CharBlock }
 
 func (*forReaders) GetContext() string { return "" }
 
+type forNobody struct{ blocks.CharBlock }
+
+func (forNobody) RenderPublic() string { return "" }
+
 // Go takes a method with another form for something else, and GoTail would never call it.
 func TestAMethodWithAWrongFormStopsTheStart(t *testing.T) {
 	page.ResetPageTypes()
 	defer page.ResetPageTypes()
 	defer streamfield.ResetBlocks()
 	for want, register := range map[string]func(){
-		"EditFields has to be func() []page.FieldGroup":                                                  func() { page.RegisterPageType(&inPanelsOfSnippets{}) },
-		"DisplayName has to be func() string":                                                            func() { page.RegisterPageType(&withManyNames{}) },
-		"*tests.forStories: the method GetContext has to be func(*gotail.Request) (interface {}, error)": func() { streamfield.RegisterBlock(&forStories{}) },
-		"tests.forReaders: the method GetContext has to be func(*gotail.Request) (interface {}, error)":  func() { streamfield.RegisterBlock(forReaders{}) },
+		"EditFields has to be func() []page.FieldGroup":                                                   func() { page.RegisterPageType(&inPanelsOfSnippets{}) },
+		"DisplayName has to be func() string":                                                             func() { page.RegisterPageType(&withManyNames{}) },
+		"*tests.forStories: the method GetContext has to be func(*gotail.Request) (interface {}, error)":  func() { streamfield.RegisterBlock(&forStories{}) },
+		"tests.forReaders: the method GetContext has to be func(*gotail.Request) (interface {}, error)":   func() { streamfield.RegisterBlock(forReaders{}) },
+		"tests.forNobody: the method RenderPublic has to be func(context.Context) (template.HTML, error)": func() { streamfield.RegisterBlock(forNobody{}) },
 	} {
 		func() {
 			defer func() {

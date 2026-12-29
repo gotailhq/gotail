@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html/template"
 	"io"
 	"log/slog"
 	"net/http"
@@ -155,9 +154,7 @@ type newest struct {
 func (newest) Type() string                { return "newest" }
 func (newest) Meta() streamfield.BlockMeta { return streamfield.BlockMeta{Label: "Newest"} }
 func (newest) Validate() error             { return nil }
-func (newest) RenderPublic(context.Context) (template.HTML, error) {
-	return "", nil
-}
+func (newest) TemplatePath() string        { return "templates/blocks/newest.html" }
 
 func (n newest) GetContext(request *gotail.Request) (any, error) {
 	var found []section
@@ -256,7 +253,8 @@ func (room) AllowedChildTypes() []string  { return nil }
 
 type path struct{ newest }
 
-func (path) Type() string { return "path" }
+func (path) Type() string         { return "path" }
+func (path) TemplatePath() string { return "templates/blocks/path.html" }
 func (path) GetContext(request *gotail.Request) (any, error) {
 	return request.HTTP().URL.Path, nil
 }
@@ -286,8 +284,9 @@ type teaser struct {
 	Body streamfield.Schema[longreadBody] `json:"body"`
 }
 
-func (teaser) TableName() string   { return "teasers" }
-func (teaser) DisplayName() string { return "Teasers" }
+func (teaser) TableName() string    { return "teasers" }
+func (teaser) TemplatePath() string { return "templates/snippets/teasers.html" }
+func (teaser) DisplayName() string  { return "Teasers" }
 
 // A block shows an entry as the template of the entry has it, or as the template of the block does.
 func TestTheBlocksOfASnippetGetTheRequest(t *testing.T) {

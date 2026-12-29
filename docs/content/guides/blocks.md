@@ -7,7 +7,7 @@ meta:
 weight: 2
 also: rename remove delete change type old content
 thing: block
-things: [braces, clipboard, block, paint, magnifier, label]
+things: [braces, paint, clipboard, block, magnifier, label]
 ---
 
 Most blocks are a few fields and a template, and for those a [struct block](../reference/blocks.md#struct) is all you need. When a block has to think, for example count the days until the harbour festival, you write it in Go.
@@ -20,10 +20,7 @@ A block is a Go type with four methods. Its fields are what an editor fills in.
 package models
 
 import (
-	"context"
 	"errors"
-	"fmt"
-	"html/template"
 	"time"
 
 	"gotail.org/core/streamfield"
@@ -47,10 +44,7 @@ func (c Countdown) Validate() error {
 	return nil
 }
 
-func (c Countdown) RenderPublic(ctx context.Context) (template.HTML, error) {
-	text := fmt.Sprintf("Days until %s: %d", c.Event, c.DaysLeft())
-	return template.HTML("<p>" + template.HTMLEscapeString(text) + "</p>"), nil
-}
+func (Countdown) TemplatePath() string { return "templates/blocks/countdown.html" }
 
 func (c Countdown) DaysLeft() int {
 	day, _ := time.Parse(time.DateOnly, c.Day)
@@ -60,7 +54,29 @@ func (c Countdown) DaysLeft() int {
 }
 ```
 
-`Type` is the name that is stored with your content. `Meta` is what an editor sees when choosing a block. `Icon` is one of GoTail's own, such as `clock`, `calendar`, `image`, `link`, `list`, `quote` or `video`, or a file in your `static` folder, such as `icons/clock.svg`. `Validate` refuses what makes no sense, and whoever submits or publishes the page reads the error. A draft may be unfinished. `RenderPublic` returns HTML, so everything that somebody typed has to be escaped.
+`Type` is the name that is stored with your content. `Meta` is what an editor sees when choosing a block. `Icon` is one of GoTail's own, such as `clock`, `calendar`, `image`, `link`, `list`, `quote` or `video`, or a file in your `static` folder, such as `icons/clock.svg`. `Validate` refuses what makes no sense, and whoever submits or publishes the page reads the error. A draft may be unfinished. `TemplatePath` names its template, like that of a page.
+
+## Give it a template
+
+In the template `{{.}}` is your type, with its fields and its methods:
+
+```go-html-template {file="templates/blocks/countdown.html"}
+<aside class="facts">
+<h2>{{.Event}}</h2>
+<p>Days to go: {{.DaysLeft}}</p>
+</aside>
+```
+
+> [!TIP]
+> Some blocks need more logic than a template can handle. Give such a block a method `RenderPublic` instead of `TemplatePath`, and build its HTML in Go. Remember to escape what editors have typed:
+>
+> ```go
+> // in place of TemplatePath
+> func (c Countdown) RenderPublic(ctx context.Context) (template.HTML, error) {
+> 	event := template.HTMLEscapeString(c.Event)
+> 	return template.HTML("<h2>" + event + "</h2>"), nil
+> }
+> ```
 
 ## Give it a form
 
@@ -89,17 +105,6 @@ func init() { streamfield.RegisterBlock(Countdown{}) }
 		Countdown{},
 ```
 
-## Change its look
-
-Like every block it can have a template. There `{{.}}` is your type, with its fields and its methods:
-
-```go-html-template {file="templates/blocks/countdown.html"}
-<aside class="facts">
-<h2>{{.Event}}</h2>
-<p>Days to go: {{.DaysLeft}}</p>
-</aside>
-```
-
 ## Let it look around
 
 A block can have a [GetContext](request.md) just like a page. This one lists the newest stories, on whatever page an editor puts it:
@@ -108,9 +113,7 @@ A block can have a [GetContext](request.md) just like a page. This one lists the
 package models
 
 import (
-	"context"
 	"errors"
-	"html/template"
 
 	"gotail.org"
 	"gotail.org/core/streamfield"
@@ -121,6 +124,8 @@ type NewestStories struct {
 }
 
 func (NewestStories) Type() string { return "newest_stories" }
+
+func (NewestStories) TemplatePath() string { return "templates/blocks/newest_stories.html" }
 
 func (n NewestStories) Validate() error {
 	if n.Count < 1 || n.Count > 20 {
@@ -146,10 +151,6 @@ func (n NewestStories) GetContext(request *gotail.Request) (any, error) {
 	return stories, err
 }
 
-func (NewestStories) RenderPublic(context.Context) (template.HTML, error) {
-	return "", nil
-}
-
 func init() { streamfield.RegisterBlock(NewestStories{}) }
 ```
 
@@ -163,7 +164,7 @@ func init() { streamfield.RegisterBlock(NewestStories{}) }
 </ul>
 ```
 
-`RenderPublic` is empty, because this block always has its template. `Scopes(request.Site().Pages)` keeps to the pages of the site it is on, which matters as soon as there are [several](sites.md).
+`Scopes(request.Site().Pages)` keeps to the pages of the site it is on, which matters as soon as there are [several](sites.md).
 
 > [!NOTE]
 > GoTail keeps a finished page for up to a minute before it renders it again. For a countdown in days that is fine. A block that counts seconds needs a script.

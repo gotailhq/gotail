@@ -79,7 +79,7 @@ func TestNumberBlockDecimalAcceptsNumber(t *testing.T) {
 	if err := proto.Validate(); err != nil {
 		t.Fatalf("validate: %v", err)
 	}
-	out, err := proto.RenderPublic(context.Background())
+	out, err := streamfield.Render(context.Background(), proto)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestChoiceBlocksRegistered(t *testing.T) {
 	if err := proto.Validate(); err != nil {
 		t.Errorf("valid choice rejected: %v", err)
 	}
-	out, err := proto.RenderPublic(context.Background())
+	out, err := streamfield.Render(context.Background(), proto)
 	if err != nil || out != "Red" {
 		t.Errorf("choice render = %q, %v", out, err)
 	}
@@ -231,7 +231,7 @@ func TestChoiceBlocksRegistered(t *testing.T) {
 	if err := multi.Validate(); err != nil {
 		t.Errorf("valid multiple choice rejected: %v", err)
 	}
-	out2, err := multi.RenderPublic(context.Background())
+	out2, err := streamfield.Render(context.Background(), multi)
 	if err != nil || out2 != "Alpha, Beta" {
 		t.Errorf("multiple render = %q, %v", out2, err)
 	}
@@ -256,7 +256,7 @@ func TestStructBlock(t *testing.T) {
 	if err := proto.Validate(); err != nil {
 		t.Errorf("valid struct rejected: %v", err)
 	}
-	out, err := proto.RenderPublic(context.Background())
+	out, err := streamfield.Render(context.Background(), proto)
 	if want := `<div class="blog_card"><div class="title">Hello</div><div class="published">2024-05-01T10:00:00Z</div></div>`; err != nil || string(out) != want {
 		t.Errorf("a struct gives %s, %v", out, err)
 	}
@@ -292,7 +292,7 @@ func TestStreamBlock(t *testing.T) {
 	if err := proto.Validate(); err != nil {
 		t.Errorf("valid stream rejected: %v", err)
 	}
-	out, err := proto.RenderPublic(context.Background())
+	out, err := streamfield.Render(context.Background(), proto)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +405,7 @@ func TestChooserBlocks(t *testing.T) {
 	snCtx := streamfield.WithResolvers(ctx, streamfield.Resolvers{Snippet: func(_ context.Context, typ string, id uint) (template.HTML, error) {
 		return template.HTML(`<span>Author</span>`), nil
 	}})
-	out4, err := sn.RenderPublic(snCtx)
+	out4, err := streamfield.Render(snCtx, sn)
 	if err != nil || out4 != `<span>Author</span>` {
 		t.Errorf("snippet ref render = %q, %v", out4, err)
 	}
@@ -422,7 +422,7 @@ func TestChooserBlocks(t *testing.T) {
 		renderedType = typ
 		return template.HTML(`<span>Author</span>`), nil
 	}})
-	if _, err := wrongType.RenderPublic(typeCtx); err != nil || renderedType != "author_snippets" {
+	if _, err := streamfield.Render(typeCtx, wrongType); err != nil || renderedType != "author_snippets" {
 		t.Errorf("a stored snippet_type chose the renderer: %q, %v", renderedType, err)
 	}
 
@@ -431,7 +431,7 @@ func TestChooserBlocks(t *testing.T) {
 		if err := json.Unmarshal([]byte(empty), none); err != nil {
 			t.Fatal(err)
 		}
-		out, err := none.RenderPublic(snCtx)
+		out, err := streamfield.Render(snCtx, none)
 		if invalid := none.Validate(); invalid != nil || out != "" || err != nil {
 			t.Errorf("an empty chooser %s: %v, renders %q, %v", empty, invalid, out, err)
 		}
@@ -470,7 +470,7 @@ func TestAStoredUnsafeURLIsRenderedAsText(t *testing.T) {
 		blocks.URLBlock{Value: "javascript:alert(1)"},
 		blocks.EmbedBlock{URL: "javascript:alert(1)"},
 	} {
-		out, err := b.RenderPublic(context.Background())
+		out, err := streamfield.Render(context.Background(), b)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -608,7 +608,7 @@ func TestANumberThatNobodyFilledIn(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if out, err := b.RenderPublic(ctx); out != "" || err != nil {
+			if out, err := streamfield.Render(ctx, b); out != "" || err != nil {
 				t.Errorf("%s with %q shows %q, %v", name, stored, out, err)
 			}
 			if data, err := streamfield.Data(ctx, b); data != tc.zero || err != nil {
@@ -619,7 +619,7 @@ func TestANumberThatNobodyFilledIn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if out, err := typed.RenderPublic(ctx); out != "0" || err != nil {
+		if out, err := streamfield.Render(ctx, typed); out != "0" || err != nil {
 			t.Errorf("%s: a 0 that somebody typed shows %q, %v", name, out, err)
 		}
 		if err := typed.Validate(); (err != nil) != strings.HasPrefix(name, "empty.") {
@@ -639,7 +639,7 @@ func TestANumberThatNobodyFilledIn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if out, err := b.RenderPublic(context.Background()); string(out) != want || err != nil {
+		if out, err := streamfield.Render(context.Background(), b); string(out) != want || err != nil {
 			t.Errorf("%s shows %s, %v", stored, out, err)
 		}
 	}
@@ -768,7 +768,7 @@ func TestTheFieldsOfAStructMayStayEmpty(t *testing.T) {
 	if err := b.Validate(); err != nil {
 		t.Errorf("only a title: %v", err)
 	}
-	if out, err := b.RenderPublic(context.Background()); err != nil || out != `<div class="chapter"><div class="title">One</div></div>` {
+	if out, err := streamfield.Render(context.Background(), b); err != nil || out != `<div class="chapter"><div class="title">One</div></div>` {
 		t.Errorf("only a title is %s, %v", out, err)
 	}
 	for _, wrong := range []string{`{"film":"soon"}`, `{"ship":"HP"}`, `{"quote":{"content":"","citation":"Ada"}}`} {

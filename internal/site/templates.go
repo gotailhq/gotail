@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"text/template/parse"
 	"time"
@@ -47,17 +46,28 @@ func (h *Handler) isCurrent(s *pageSet) bool {
 	return true
 }
 
-// pageTemplate returns the parsed template of a page, and reads it again after an edit. A file
+// templateFile is a file for a page or for a block, which need not be the same, see empties.
+type templateFile struct {
+	path    string
+	isBlock bool
+}
+
+func (h *Handler) pageTemplate(path string) (*pageSet, error) {
+	return h.template(templateFile{path: path})
+}
+
+// template returns the parsed template of a page, and reads it again after an edit. A file
 // can use any other by name, relative to itself, and extends one by using it at its top level:
 //
 //	{{define "title"}}{{.Title}}{{end}}{{template "layout.html" .}}
 //
 // Its blocks never reach other pages, because every page has its own copy of the files.
-func (h *Handler) pageTemplate(path string) (*pageSet, error) {
-	if set, ok := h.templates.Load(path); ok && h.isCurrent(set.(*pageSet)) {
+func (h *Handler) template(file templateFile) (*pageSet, error) {
+	if set, ok := h.templates.Load(file); ok && h.isCurrent(set.(*pageSet)) {
 		return set.(*pageSet), nil
 	}
-	empty := empties{project: h.Funcs, isBlock: strings.HasPrefix(path, blockTemplates)}
+	path := file.path
+	empty := empties{project: h.Funcs, isBlock: file.isBlock}
 	set := template.New("").Funcs(h.Funcs).Funcs(empty.funcs()) // the first Funcs panics if one of the project is no function for templates
 	l := loader{h: h, set: set, paths: map[string]string{}, texts: map[string]string{}, open: map[string]bool{}, files: map[string]time.Time{}, content: sha256.New()}
 	name := filepath.Base(path)
@@ -70,7 +80,7 @@ func (h *Handler) pageTemplate(path string) (*pageSet, error) {
 		}
 	}
 	parsed := &pageSet{tmpl: l.set.Lookup(name), files: l.files, stamp: fmt.Sprintf("%x", l.content.Sum(nil)[:8])}
-	h.templates.Store(path, parsed)
+	h.templates.Store(file, parsed)
 	return parsed, nil
 }
 

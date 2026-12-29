@@ -65,7 +65,7 @@ func TestRegisterPageChooserCarriesItsTypes(t *testing.T) {
 		Page:     productURL,
 		PageInfo: func(context.Context, uint) (string, bool, error) { return "shop.ProductPage", true, nil },
 	})
-	out, err := stored.RenderPublic(ctx)
+	out, err := streamfield.Render(ctx, stored)
 	if err != nil || !strings.Contains(string(out), `href="/shop/product-5"`) {
 		t.Errorf("render = %q, %v", out, err)
 	}
@@ -96,28 +96,28 @@ func TestPageChooserRefusesWhatItDoesNotAllow(t *testing.T) {
 
 	b := decode(t, "page_chooser.product", "5")
 
-	out, err := b.RenderPublic(withInfo("shop.ProductPage", true))
+	out, err := streamfield.Render(withInfo("shop.ProductPage", true), b)
 	if err != nil || !strings.Contains(string(out), `href="/shop/product-5"`) {
 		t.Errorf("an allowed page rendered %q, %v", out, err)
 	}
 
-	out, err = b.RenderPublic(withInfo("news.NewsPage", true))
+	out, err = streamfield.Render(withInfo("news.NewsPage", true), b)
 	if err != nil || out != "" {
 		t.Errorf("a page of another type rendered %q, %v (want nothing, no error)", out, err)
 	}
 
-	out, err = b.RenderPublic(withInfo("shop.ProductPage", false))
+	out, err = streamfield.Render(withInfo("shop.ProductPage", false), b)
 	if err != nil || out != "" {
 		t.Errorf("a draft rendered %q, %v (want nothing, no error)", out, err)
 	}
 
 	// Without a page-info resolver there is nothing to check against.
-	out, err = b.RenderPublic(link)
+	out, err = streamfield.Render(link, b)
 	if err != nil || !strings.Contains(string(out), `href="/shop/product-5"`) {
 		t.Errorf("with no resolver installed the block rendered %q, %v", out, err)
 	}
 
-	if out, err := decode(t, "page_chooser.product", "0").RenderPublic(withInfo("news.NewsPage", true)); err != nil || out != "" {
+	if out, err := streamfield.Render(withInfo("news.NewsPage", true), decode(t, "page_chooser.product", "0")); err != nil || out != "" {
 		t.Errorf("an empty chooser rendered %q, %v", out, err)
 	}
 }
@@ -138,10 +138,10 @@ func TestConstrainedDocumentAndImageChoosers(t *testing.T) {
 		})
 	}
 	doc := decode(t, "document_chooser.brochure", "3")
-	if out, err := doc.RenderPublic(docCtx(".pdf")); err != nil || !strings.Contains(string(out), `href="/media/brochure.pdf"`) {
+	if out, err := streamfield.Render(docCtx(".pdf"), doc); err != nil || !strings.Contains(string(out), `href="/media/brochure.pdf"`) {
 		t.Errorf("an allowed document rendered %q, %v", out, err)
 	}
-	if out, err := doc.RenderPublic(docCtx(".txt")); err != nil || out != "" {
+	if out, err := streamfield.Render(docCtx(".txt"), doc); err != nil || out != "" {
 		t.Errorf("a document outside the list rendered %q, %v", out, err)
 	}
 
@@ -168,14 +168,14 @@ func TestConstrainedDocumentAndImageChoosers(t *testing.T) {
 		})
 	}
 	img := decode(t, "image_chooser.portrait", "9")
-	if out, err := img.RenderPublic(imgCtx(".jpg", nil)); err != nil || !strings.Contains(string(out), `src="/media/portrait.jpg"`) {
+	if out, err := streamfield.Render(imgCtx(".jpg", nil), img); err != nil || !strings.Contains(string(out), `src="/media/portrait.jpg"`) {
 		t.Errorf("an allowed image rendered %q, %v", out, err)
 	}
-	if out, err := img.RenderPublic(imgCtx(".gif", nil)); err != nil || out != "" {
+	if out, err := streamfield.Render(imgCtx(".gif", nil), img); err != nil || out != "" {
 		t.Errorf("an image outside the list rendered %q, %v", out, err)
 	}
 
-	if _, err := img.RenderPublic(imgCtx("", errors.New("no such image"))); err == nil {
+	if _, err := streamfield.Render(imgCtx("", errors.New("no such image")), img); err == nil {
 		t.Error("an unreadable reference should be reported")
 	}
 }

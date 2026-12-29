@@ -5,17 +5,41 @@ package streamfield
 import (
 	"context"
 	"html/template"
+	"reflect"
+	"strings"
 )
 
-// Block is implemented by every StreamField block type.
+// Block is implemented by every StreamField block type. To be on the site, it is also a WithTemplate or a WithHTML.
 type Block interface {
 	// Type returns the unique string identifier, e.g. "rich_text".
 	Type() string
 	// Meta returns display metadata for the admin UI.
 	Meta() BlockMeta
 	Validate() error
-	// RenderPublic returns sanitized HTML for the public site.
+}
+
+// WithTemplate is a block that names its template: "templates/countdown.html". There {{.}} is the block.
+type WithTemplate interface {
+	TemplatePath() string
+}
+
+// WithHTML is a block that makes its HTML itself, unless it has a template. The HTML has to be safe.
+type WithHTML interface {
 	RenderPublic(ctx context.Context) (template.HTML, error)
+}
+
+var ours = reflect.TypeFor[BlockMeta]().PkgPath() + "/blocks"
+
+// TemplateOf returns the template that b names. No project can give a method to a block of GoTail, so that has templates/blocks/TYPE.html,
+// if there is such a file.
+func TemplateOf(b Block) string {
+	if own, ok := b.(WithTemplate); ok {
+		return strings.TrimSpace(own.TemplatePath())
+	}
+	if reflect.Indirect(reflect.ValueOf(b)).Type().PkgPath() == ours {
+		return "templates/blocks/" + b.Type() + ".html"
+	}
+	return ""
 }
 
 // BlockMeta holds display metadata for the admin UI.
