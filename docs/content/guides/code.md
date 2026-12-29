@@ -3,7 +3,7 @@ title: Your content in Go
 description: Read it, search it, and create pages from your own code.
 meta:
   title: Query and import content with Go and GORM
-  description: Pages, snippets and settings are GORM models. Query them in your own code, give visitors a search page, and import old stories as new pages.
+  description: Pages, snippets and settings are GORM models. Query them in your own code, give visitors a search page, and create pages from code.
 weight: 5
 also: test testing unit integration import migration script job cron settings setting opening hours search page full text find query gorm models
 thing: braces
@@ -148,124 +148,40 @@ func (s SearchPage) GetContext(request *gotail.Request) (any, error) {
 
 ## Create a page
 
-A page has a place in the tree and may have a draft, so GORM only reads it. `app.Pages()` does the rest. This is how old stories could come from somewhere else:
+With GORM you can only read pages. `app.Pages()` creates them.
 
-```go {file="import.go"}
-package main
-
-import (
-	"context"
-	"errors"
-	"time"
-
-	"gotail.org"
-	"gotail.org/core/page"
-	"gotail.org/core/streamfield/blocks"
-
-	"harbour/models"
-)
-
-type oldStory struct {
-	Title, Slug, Summary, HTML string
-	Date                       time.Time
-}
-
-func importStory(app *gotail.App, old oldStory) error {
-	ctx := context.Background()
-	_, home, err := app.SiteRoot(ctx)
-	if err != nil {
-		return err
-	}
-	story := &models.Story{Summary: old.Summary, Date: old.Date}
-	story.Title, story.Slug = old.Title, old.Slug
-	if err := story.Body.Append(blocks.RichTextBlock{HTML: old.HTML}); err != nil {
-		return err
-	}
-	err = app.Pages().CreatePage(ctx, home, story)
-	if errors.Is(err, page.ErrSlugTaken) {
-		return nil // it is here already
-	}
-	if err != nil {
-		return err
-	}
-	return app.Pages().Publish(ctx, story)
-}
-```
-
-Call it after `app.Setup()`. A story that is here already stays as it is, so it does no harm when your program starts again. Without `Publish` the story is a draft, and somebody can look at it first. Its history begins with the first save in the admin.
-
-To let it go online later, use `SchedulePublish` in place of `Publish`:
+Every page is below another one. This story goes below the front page, so get that first:
 
 ```go
-monday := time.Date(2027, time.January, 4, 9, 0, 0, 0, time.Local)
-err := app.Pages().SchedulePublish(ctx, story, monday, 0)
+ctx := context.Background()
+_, home, err := app.SiteRoot(ctx)
 ```
 
-The last number is the ID of an account that may publish, for the history. It is `0` if there is none. `CancelSchedule` cancels the schedule, and so does a later `SavePage`, as an edit in the admin does.
-
-A new page comes last in its section. `app.Pages().ReorderPage(ctx, story.GetBasePage(), 0)` puts it first.
-
-A transaction saves several things together, or none of them. Inside of it, `page.NewStore(tx)` takes the place of `app.Pages()`:
+Then fill in your story. Its text is made of blocks, so you append them:
 
 ```go
-err := app.DB().Transaction(func(tx *gorm.DB) error {
-	if err := tx.Create(author).Error; err != nil {
-		return err
-	}
-	return page.NewStore(tx).CreatePage(ctx, home, story)
-})
-```
-
-On SQLite, nobody else can save until it is over. For a transaction that only reads, `&sql.TxOptions{ReadOnly: true}` as the second argument avoids that.
-
-If a transaction publishes a page, call `app.ReloadSite()` after it. Otherwise it may take a minute until visitors see the page in all lists.
-
-Once a page is online, `SavePage` keeps what you change as its draft. `Publish` puts that on the site, and `DiscardDraft` goes back to what visitors see.
-
-What GORM reads is the page as visitors see it. If somebody is writing a new version of it, `Publish` replaces that draft with your copy. So a job that corrects pages reads the draft first, and saves it again with the same correction:
-
-```go {file="correct.go"}
-package main
-
-import (
-	"context"
-	"time"
-
-	"gotail.org"
-
-	"harbour/models"
-)
-
-func correctDate(app *gotail.App, story *models.Story, to time.Time) error {
-	ctx := context.Background()
-	draft, err := app.Pages().GetDraft(ctx, story.ID)
-	if err != nil {
-		return err
-	}
-	if story.Live {
-		hasDraft := story.HasUnpublishedChanges
-		story.Date = to
-		if err := app.Pages().Publish(ctx, story); err != nil || !hasDraft {
-			return err
-		}
-	}
-	theirs := draft.(*models.Story)
-	theirs.Date = to
-	return app.Pages().SavePage(ctx, theirs)
+story := &models.Story{
+	BasePage: page.BasePage{Title: "The first ferry", Slug: "the-first-ferry"},
+	Summary:  "It left at dawn.",
+	Date:     time.Now(),
 }
+err = story.Body.Append(blocks.RichTextBlock{HTML: "<p>Fog lay on the water.</p>"})
 ```
 
-A draft may be unfinished, and `Publish` does not ask for the rest. `theirs.Body.Validate()` tells you whether a block still needs something.
-
-`DeletePage` puts a page into the trash bin, as the admin does, and with `true` everything below it as well:
+Now create it:
 
 ```go
-err := app.Pages().DeletePage(ctx, story.GetBasePage(), true)
+err = app.Pages().CreatePage(ctx, home, story)
 ```
 
-`app.Media().Delete` and `app.Media().DeleteDocument` do the same for a picture and a document. What you delete with GORM is gone at once.
+The story is a draft now, so only the admin shows it. This puts it online:
 
-Snippets and settings have no such rules, so there you use GORM for everything. Afterwards, `app.ReloadSite()` shows the change to visitors at once, otherwise it takes up to a minute. And `app.Search().IndexSnippet(ctx, "authors", author.ID)` lets the search find an author that is new.
+```go
+err = app.Pages().Publish(ctx, story)
+```
+
+> [!TIP]
+> `app.Pages()` can also change, move and delete pages, or publish them later. Here is [everything it can do](https://pkg.go.dev/gotail.org/core/page#Store).
 
 ## Notice a change
 
@@ -275,7 +191,7 @@ A [signal](../reference/signals.md) runs a function of yours when a page goes on
 
 In a test your app starts as it does in `main.go`. That is quick, so every test can have an app of its own, with an empty database in memory:
 
-```go {file="import_test.go"}
+```go {file="app_test.go"}
 package main
 
 import (
@@ -321,16 +237,25 @@ func newApp(t *testing.T) *gotail.App {
 	return app
 }
 
-func TestAnOldStoryIsOnline(t *testing.T) {
-	app := newApp(t)
-	old := oldStory{Title: "The first ferry", Slug: "the-first-ferry"}
-	if err := importStory(app, old); err != nil {
+func TestAStoryIsOnline(t *testing.T) {
+	app, ctx := newApp(t), t.Context()
+	_, home, err := app.SiteRoot(ctx)
+	if err != nil {
 		t.Fatal(err)
 	}
+	story := &models.Story{}
+	story.Title, story.Slug = "The first ferry", "the-first-ferry"
+	if err := app.Pages().CreatePage(ctx, home, story); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Pages().Publish(ctx, story); err != nil {
+		t.Fatal(err)
+	}
+
 	answer := httptest.NewRecorder()
 	visit := httptest.NewRequest("GET", "/the-first-ferry", nil)
 	app.Handler().ServeHTTP(answer, visit)
-	if !strings.Contains(answer.Body.String(), old.Title) {
+	if !strings.Contains(answer.Body.String(), "The first ferry") {
 		t.Errorf("%d: %s", answer.Code, answer.Body)
 	}
 }
