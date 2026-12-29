@@ -32,7 +32,11 @@ type Store struct {
 }
 
 func NewStore(db *gorm.DB) *Store {
-	return &Store{db: db, sites: new(atomic.Pointer[siteTable]), lastStamp: new(atomic.Pointer[string]), gens: defaultGens.Load(), hasTrash: trash.On()}
+	s := &Store{db: db, sites: new(atomic.Pointer[siteTable]), lastStamp: new(atomic.Pointer[string]), gens: defaultGens.Load(), hasTrash: trash.On()}
+	if own := defaultStore.Load(); own != nil {
+		s.baseURL = own.baseURL // this one may be for a transaction of the project
+	}
+	return s
 }
 
 // Also returns a store that calls fn at the end of the transaction of every change, with the page as its

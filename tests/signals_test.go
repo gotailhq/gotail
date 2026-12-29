@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"gorm.io/gorm"
 
 	"gotail.org"
 	"gotail.org/core/auth"
@@ -162,5 +165,26 @@ func TestEverySignalMaySaveSomething(t *testing.T) {
 				t.Errorf("nobody has heard %s of %s; there were %q", event, kind, heard)
 			}
 		}
+	}
+}
+
+// The guide has a transaction with a store of its own, and a signal sends the address of a new page to a chat.
+func TestASignalInATransactionKnowsTheAddressOfTheSite(t *testing.T) {
+	project := newProject(t, gotail.Config{BaseURL: "https://harbour.example"}, map[string]string{"section.html": `{{.Title}}`}, &section{})
+	defer hooks.Reset()
+	var told []string
+	hooks.AfterPublish(func(_ context.Context, p *section) error {
+		told = append(told, p.AbsoluteURL())
+		return nil
+	})
+	err := project.DB().Transaction(func(tx *gorm.DB) error {
+		pages, p := page.NewStore(tx), &section{BasePage: page.BasePage{Title: "News", Slug: "news"}}
+		return cmp.Or(pages.CreatePage(t.Context(), project.home, p), pages.Publish(t.Context(), p))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(told) != 1 || told[0] != "https://harbour.example/news" {
+		t.Errorf("the signal hears of %v", told)
 	}
 }
