@@ -1,4 +1,5 @@
-// Package cleancommit gives the lock of SQLite back when a COMMIT has failed, and lets every transaction wait for the lock at its start.
+// Package cleancommit gives the lock of SQLite back when a COMMIT has failed, lets every transaction wait for the lock at its start,
+// and ends the transaction of a save that panics.
 //
 // SQLite refuses at once to write in a transaction that has read something before, when somebody else has saved since. So one that may
 // write takes the lock when it begins. The small one that GORM puts around every save does not: it writes first, and a hook of the
@@ -7,6 +8,9 @@
 // A COMMIT waits until nobody reads, and gives up after a while. SQLite keeps the transaction then, for another try, and with it a lock
 // that nobody else gets past. database/sql takes the transaction for over and hands the connection to the next one, so the site would stand
 // still until it is started again.
+//
+// GORM puts a transaction around every save, and leaves it open when a method of the model panics inside of it. The panic is an answer
+// like any other for GoTail, but that lock of SQLite, or that connection to PostgreSQL, would never come back.
 package cleancommit
 
 import (
@@ -14,10 +18,12 @@ import (
 	"database/sql"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 // Use changes db itself, because the transactions of the project need this as well.
 func Use(db *gorm.DB) {
+	_ = db.Use(guard{}) // the only error is that it was there already
 	if db.Dialector.Name() != "sqlite" {
 		return
 	}
@@ -86,4 +92,48 @@ func (t *transaction) Commit() error {
 func (t *transaction) Rollback() error {
 	defer t.conn.Close()
 	return t.Tx.Rollback()
+}
+
+type guard struct{}
+
+func (guard) Name() string { return "gotail:guard" }
+
+// Initialize replaces the steps of a save that call methods of the model.
+func (guard) Initialize(db *gorm.DB) error {
+	log := db.Config.Logger
+	db.Config.Logger = logger.Discard // GORM has a line for each
+	defer func() { db.Config.Logger = log }()
+	on := db.Callback()
+	for _, of := range []struct {
+		get     func(name string) func(*gorm.DB)
+		replace func(name string, step func(*gorm.DB)) error
+		steps   []string
+	}{
+		{on.Create().Get, on.Create().Replace, []string{"before_create", "save_before_associations", "create", "save_after_associations", "after_create"}},
+		{on.Update().Get, on.Update().Replace, []string{"before_update", "save_before_associations", "update", "save_after_associations", "after_update"}},
+		{on.Delete().Get, on.Delete().Replace, []string{"before_delete", "delete_before_associations", "delete", "after_delete"}},
+	} {
+		for _, name := range of.steps {
+			step := of.get("gorm:" + name)
+			if step == nil {
+				continue
+			}
+			if err := of.replace("gorm:"+name, func(save *gorm.DB) {
+				isOver := false
+				defer func() {
+					if isOver {
+						return
+					}
+					if _, isOwn := save.InstanceGet("gorm:started_transaction"); isOwn {
+						save.Rollback()
+					}
+				}()
+				step(save)
+				isOver = true
+			}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
