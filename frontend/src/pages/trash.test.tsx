@@ -147,12 +147,12 @@ describe("a deletion", () => {
 
   it("leads to the trash bin when it needs a new place", async () => {
     answer("delete", "/documents/7", { trashed: 11 });
-    answer("post", "/trash/11/restore", { error: "The page above it is not there any more. Choose a new place.", fields: ["parent"] }, 400);
+    answer("post", "/trash/11/restore", { error: "The page above it was deleted as well. Restore its section first if that is still in the trash bin, or choose a new place.", fields: ["parent"] }, 400);
     answer("get", "/trash", trash(ferry));
     const { user, question } = await ask(withTrash);
     await user.click(within(question).getByRole("button", { name: "Delete" }));
     await user.click(await screen.findByRole("button", { name: "Undo" }));
-    expect(await screen.findByText("The page above it is not there any more. Choose a new place.")).toBeInTheDocument();
+    expect(await screen.findByText("The page above it was deleted as well. Restore its section first if that is still in the trash bin, or choose a new place.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Open" }));
     expect(await screen.findByRole("button", { name: "Restore The ferry" })).toBeInTheDocument();
     expect(currentPath()).toBe("/trash");

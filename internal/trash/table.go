@@ -117,23 +117,65 @@ type Refused struct {
 func (r *Refused) Error() string { return r.Err.Error() }
 func (r *Refused) Unwrap() error { return r.Err }
 
-// Write puts the rows back, without the columns that are gone by now. A row is called what, such as "page", and model is the
-// struct that reads one. It may be nil. With it an error says whether a value is taken, or no longer fits its field.
-func (t Table) Write(tx *gorm.DB, model any, what string) error {
-	write := func() error {
-		return tx.Transaction(func(tx *gorm.DB) error { // PostgreSQL goes on only after a savepoint
-			if err := t.insert(tx, ""); err != nil || model == nil {
-				return err
+// Try puts the rows back, all or none, without the columns that are gone by now. model is the struct that reads one. It may be nil.
+func (t Table) Try(tx *gorm.DB, model any) error {
+	return tx.Transaction(func(tx *gorm.DB) error { // PostgreSQL goes on only after a savepoint
+		if err := t.insert(tx, ""); err != nil || model == nil {
+			return err
+		}
+		return t.readBack(tx, model)
+	})
+}
+
+// WriteAll puts back rows that may refer to each other, and returns those that the database refuses. model gives the struct for a table.
+func WriteAll(tx *gorm.DB, left []Table, model func(table string) any) []Table {
+	for _, inParts := range []bool{false, true} { // which takes a statement for each row, so only when whole tables get no further
+		for before := -1; count(left) != before; {
+			before = count(left)
+			var refused []Table
+			for _, t := range left {
+				if inParts {
+					t = t.writeParts(tx, model(t.Name))
+				} else if t.Try(tx, model(t.Name)) == nil {
+					continue
+				}
+				if len(t.Rows) > 0 {
+					refused = append(refused, t)
+				}
 			}
-			return t.readBack(tx, model)
-		})
+			left = refused
+		}
 	}
-	err := write()
+	return left
+}
+
+// writeParts returns t with the rows that the database refuses.
+func (t Table) writeParts(tx *gorm.DB, model any) Table {
+	if len(t.Rows) == 0 || t.Try(tx, model) == nil {
+		t.Rows = nil
+	} else if half := len(t.Rows) / 2; half > 0 {
+		first, second := t, t
+		first.Rows, second.Rows = t.Rows[:half], t.Rows[half:]
+		first, second = first.writeParts(tx, model), second.writeParts(tx, model)
+		if len(second.Rows) < len(t.Rows)-half { // the first may have waited for these
+			first = first.writeParts(tx, model)
+		}
+		t.Rows = slices.Concat(first.Rows, second.Rows)
+	}
+	return t
+}
+
+// Write puts the rows back when all that they refer to is there, or was deleted meanwhile. A row is called what, such as "page". An
+// error says whether a value is taken, or no longer fits its field.
+func (t Table) Write(tx *gorm.DB, model any, what string) error {
+	err := t.Try(tx, model)
 	if err == nil || model == nil {
 		return err
 	}
-	if isChanged, whyNot := t.emptyWhatIsGone(tx); isChanged && whyNot == nil {
-		if err = write(); err == nil {
+	if isChanged, notYet := t.Prepare(tx, t); notYet != nil {
+		return notYet
+	} else if isChanged {
+		if err = t.Try(tx, model); err == nil {
 			return nil
 		}
 	}
@@ -153,6 +195,20 @@ func (t Table) Write(tx *gorm.DB, model any, what string) error {
 		return refusal.New("This cannot be restored: one of its fields has a new rule, and the old value breaks it.")
 	}
 	return err
+}
+
+// Prepare is for rows that the database has refused. It takes out what is gone for good, except for what is in toCome, and reports whether
+// there was anything like that. An error names what is only in the trash bin.
+func (t Table) Prepare(tx *gorm.DB, toCome ...Table) (isChanged bool, err error) {
+	all, err := t.whatIsGone(tx, toCome...)
+	if err != nil {
+		return false, nil // the database has said why it refuses the rows
+	}
+	title, err := inTrash(tx, all)
+	if title != "" {
+		err = refusal.New("This refers to “%s”, which is in the trash bin as well. Restore that first.", title)
+	}
+	return err == nil && t.without(tx, all), err
 }
 
 var errUnreadable = errors.New("trash: nothing can read this row any more")

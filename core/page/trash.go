@@ -88,7 +88,7 @@ type Restored struct {
 	Missed []Schedule
 }
 
-var errPlaceGone = refusal.On("parent", "The page above it is not there any more. Choose a new place.")
+var errPlaceGone = refusal.On("parent", "The page above it was deleted as well. Restore its section first if that is still in the trash bin, or choose a new place.")
 
 // RestorePage brings a page and everything below it back from the trash bin, under the old IDs.
 // trashed is the ID of the entry there. The page goes to where it was, or below another page
@@ -268,17 +268,18 @@ func writeSection(tx *gorm.DB, e *trash.Entry) error {
 	for contentType, model := range AllExtrasModels() {
 		own[ExtrasTableName(contentType)] = model
 	}
+	var left []trash.Table // rows of the types, which the project may let refer to each other
 	write := func(rows []trash.Table) error {
 		for _, t := range rows {
 			var err error
-			if t.Name == "gotail_redirects" { // another one may have the address by now
+			if own[t.Name] != nil {
+				if t.Try(tx, own[t.Name]) != nil {
+					left = append(left, t)
+				}
+			} else if t.Name == "gotail_redirects" { // another one may have the address by now
 				err = t.WriteFree(tx)
 			} else {
-				err = t.Write(tx, own[t.Name], "page")
-			}
-			var refused *trash.Refused
-			if errors.As(err, &refused) && own[t.Name] != nil && t.ID(refused.Row, "base_id") != e.ObjectID {
-				return belowRefused(rows[0], t.ID(refused.Row, "base_id"), refused)
+				err = t.Write(tx, nil, "page")
 			}
 			if err != nil {
 				return err
@@ -291,6 +292,21 @@ func writeSection(tx *gorm.DB, e *trash.Entry) error {
 	}
 	if err := e.TakeRest(tx, write); err != nil {
 		return err
+	}
+	for _, t := range left { // or a thousand pages that lack the same thing would be tried one by one
+		if _, err := t.Prepare(tx, left...); err != nil {
+			return err
+		}
+	}
+	for _, t := range trash.WriteAll(tx, left, func(table string) any { return own[table] }) {
+		err := t.Write(tx, own[t.Name], "page")
+		var refused *trash.Refused
+		if errors.As(err, &refused) && t.ID(refused.Row, "base_id") != e.ObjectID {
+			return belowRefused(e.Data[0], t.ID(refused.Row, "base_id"), refused)
+		}
+		if err != nil {
+			return err
+		}
 	}
 	e.WriteBelongings(tx)
 	return nil

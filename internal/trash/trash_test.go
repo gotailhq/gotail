@@ -2,6 +2,7 @@ package trash_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -494,13 +495,26 @@ func TestARowThatANewRuleDoesNotAllowSaysSo(t *testing.T) {
 	}
 }
 
-type crate struct {
-	ID      uint
-	MakerID *uint
+type (
+	maker struct {
+		ID uint
+	}
+	crate struct {
+		ID        uint
+		MakerID   *uint
+		MakerCode *string
+		ShelfID   *uint
+	}
+)
+
+func (c crate) String() string {
+	c.ID = 0
+	text, _ := json.Marshal(c)
+	return string(text)
 }
 
-// What an entry refers to can be deleted for good while the entry is in the trash bin.
-func TestAnEntryComesBackWithoutWhatIsGoneMeanwhile(t *testing.T) {
+// newCrates makes a crate that refers to something in one of its columns, and another one with another maker.
+func newCrates(t *testing.T, column string) *gorm.DB {
 	db := newDB(t)
 	if db.Dialector.Name() == "sqlite" {
 		if pool, err := db.DB(); err == nil {
@@ -508,21 +522,105 @@ func TestAnEntryComesBackWithoutWhatIsGoneMeanwhile(t *testing.T) {
 		}
 		db.Exec("PRAGMA foreign_keys = ON")
 	}
-	for _, sql := range []string{"CREATE TABLE makers (id integer PRIMARY KEY)", "INSERT INTO makers (id) VALUES (1), (2)",
-		"CREATE TABLE crates (id integer PRIMARY KEY, maker_id integer REFERENCES makers (id) ON DELETE SET NULL)", "INSERT INTO crates (id, maker_id) VALUES (1, 1), (2, 2)"} {
+	columns := map[string]string{"maker_id": "integer", "maker_code": "text", "shelf_id": "integer"}
+	name, _, _ := strings.Cut(column, " ")
+	columns[name] = strings.TrimPrefix(column, name+" ")
+	for _, sql := range []string{"CREATE TABLE makers (id integer PRIMARY KEY, code text UNIQUE)", "INSERT INTO makers VALUES (5, 'ACME'), (6, 'MILL')",
+		"CREATE TABLE shelves (id integer PRIMARY KEY, maker_id integer REFERENCES makers ON DELETE CASCADE)", "INSERT INTO shelves VALUES (7, 5), (8, 6)",
+		"CREATE TABLE crates (id integer PRIMARY KEY, maker_id " + columns["maker_id"] + ", maker_code " + columns["maker_code"] + ", shelf_id " + columns["shelf_id"] + ")",
+		"INSERT INTO crates VALUES (1, 5, 'ACME', 7), (2, 6, 'MILL', 8)"} {
 		if err := db.Exec(sql).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
+	return db
+}
+
+// An entry does not come back without what it refers to while somebody can still restore that.
+func TestAnEntryWaitsForWhatIsInTheTrashBinAsWell(t *testing.T) {
+	for _, column := range []string{
+		"maker_id integer REFERENCES makers ON DELETE SET NULL", "maker_id integer REFERENCES makers", // which means the primary key
+		"maker_code text REFERENCES makers (code) ON DELETE SET NULL",
+		"shelf_id integer REFERENCES shelves (id) ON DELETE SET NULL", // the shelf goes with its maker
+	} {
+		db := newCrates(t, column)
+		one, itsMaker := &trash.Entry{Kind: "snippet:crates", Title: "Crate", ObjectID: 1}, &trash.Entry{Kind: "snippet:makers", ObjectID: 5}
+		other := &trash.Entry{Kind: "snippet:crates", Title: "Crate", ObjectID: 2}
+		var before crate
+		if err := errors.Join(db.First(&before, 1).Error, trash.Discard(t.Context(), db, &crate{}, one, true), trash.Discard(t.Context(), db, &maker{}, itsMaker, true),
+			trash.Discard(t.Context(), db, &crate{}, other, true)); err != nil {
+			t.Fatal(column, err)
+		}
+		restore := func(e *trash.Entry, model any) error {
+			return db.Transaction(func(tx *gorm.DB) error {
+				taken, err := trash.Take(tx, e.ID)
+				if err == nil {
+					err = taken.Data[0].Write(tx, model, "entry")
+				}
+				if err == nil {
+					taken.WriteBelongings(tx)
+				}
+				return err
+			})
+		}
+		if err := restore(one, &crate{}); err == nil || err.Error() != "This refers to “(untitled)”, which is in the trash bin as well. Restore that first." {
+			t.Errorf("%s: %v", column, err)
+		}
+		if err := errors.Join(restore(other, &crate{}), restore(itsMaker, &maker{}), restore(one, &crate{})); err != nil {
+			t.Fatal(column, err)
+		}
+		var now crate
+		if err := db.First(&now, 1).Error; err != nil || now.String() != before.String() {
+			t.Errorf("%s: %s came back as %s, %v", column, before, now, err)
+		}
+	}
+}
+
+// The shelves of a maker go with them and come back, and so does what each shelf refers to, whatever its key looks like.
+func TestRowsStillReferToWhatWasThereAllTheTime(t *testing.T) {
+	kinds := map[string][2]string{"bytea": {`'\x6ba7b810'`, `'\x6ba7b810'`}, "numeric(10,2)": {"1.50", "1.5"}, "uuid": {"'6ba7b810-9dad-11d1-80b4-00c04fd430c8'", "'6ba7b810-9dad-11d1-80b4-00c04fd430c8'"}}
+	if newDB(t).Dialector.Name() == "sqlite" {
+		kinds = map[string][2]string{"blob": {"x'6ba7b810'", "x'6ba7b810'"}, "real": {"1e21", "1e21"}, "text COLLATE NOCASE": {"'UA'", "'ua'"}}
+	}
+	for kind, key := range kinds {
+		db := newCrates(t, "maker_id integer")
+		for _, sql := range []string{"CREATE TABLE halls (key " + kind + " PRIMARY KEY)", "INSERT INTO halls VALUES (" + key[0] + ")", "ALTER TABLE shelves ADD hall " + kind + " REFERENCES halls (key) ON DELETE SET NULL",
+			"UPDATE shelves SET hall = " + key[1]} {
+			if err := db.Exec(sql).Error; err != nil {
+				t.Fatal(sql, err)
+			}
+		}
+		e := &trash.Entry{Kind: "snippet:makers", ObjectID: 5}
+		if err := trash.Discard(t.Context(), db, &maker{}, e, true); err != nil {
+			t.Fatal(err)
+		}
+		err := db.Transaction(func(tx *gorm.DB) error {
+			taken, err := trash.Take(tx, e.ID)
+			if err == nil {
+				err = taken.Data[0].Write(tx, &maker{}, "entry")
+				taken.WriteBelongings(tx)
+			}
+			return err
+		})
+		var shelves int64
+		if err := errors.Join(err, db.Table("shelves").Where("hall IS NOT NULL").Count(&shelves).Error); err != nil || shelves != 2 {
+			t.Errorf("%s: %d of 2 shelves know their hall, %v", kind, shelves, err)
+		}
+	}
+}
+
+// What an entry refers to can be deleted for good while the entry is in the trash bin.
+func TestAnEntryComesBackWithoutWhatIsGoneMeanwhile(t *testing.T) {
+	db := newCrates(t, "maker_id integer REFERENCES makers ON DELETE SET NULL")
 	rows, err := trash.Read(db.Model(&crate{}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := errors.Join(db.Exec("DELETE FROM crates").Error, db.Exec("DELETE FROM makers WHERE id = 1").Error, rows.Write(db, &crate{}, "crate")); err != nil {
+	if err := errors.Join(db.Exec("DELETE FROM crates").Error, db.Exec("DELETE FROM makers WHERE id = 5").Error, rows.Write(db, &crate{}, "crate")); err != nil {
 		t.Fatal(err)
 	}
 	var crates []crate
-	if err := db.Order("id").Find(&crates).Error; err != nil || len(crates) != 2 || crates[0].MakerID != nil || crates[1].MakerID == nil || *crates[1].MakerID != 2 {
+	if err := db.Order("id").Find(&crates).Error; err != nil || len(crates) != 2 || crates[0].MakerID != nil || crates[1].MakerID == nil || *crates[1].MakerID != 6 {
 		t.Errorf("the crates are %+v, %v", crates, err)
 	}
 }

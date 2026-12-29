@@ -152,7 +152,9 @@ func (e *Entry) TakeRest(tx *gorm.DB, write func(rows []Table) error) error {
 			return err
 		}
 		for _, t := range rest.Belongings {
-			e.Belongings = append(e.Belongings, t.writeSome(tx)...)
+			if t.Try(tx, nil) != nil {
+				e.Belongings = append(e.Belongings, t)
+			}
 		}
 		e.Referrers = append(e.Referrers, rest.Referrers...)
 	}
