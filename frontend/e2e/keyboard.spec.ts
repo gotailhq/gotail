@@ -295,6 +295,18 @@ test("the keyboard comes back from a message, and to a button that has worked", 
   await expect(actions).toBeFocused();
 });
 
+test("the keyboard stays in its row, also when the thing that it was on was no stop for the Tab key", async ({ page, cms }) => {
+  await cms.snippet("movies", { Name: "Alien" });
+  await page.goto("./snippets/movies");
+  await page.getByRole("row", { name: /Alien/ }).evaluate((row) => {
+    const option = row.lastElementChild!.appendChild(document.createElement("span"));
+    option.tabIndex = -1; // as the kind of a block in WebKit, at the moment in which it is chosen
+    option.focus();
+    setTimeout(() => option.remove(), 50);
+  });
+  await expect(page.getByRole("link", { name: "Alien", exact: true })).toBeFocused();
+});
+
 test("F6 leads from the text to the buttons and back, and from a list to what can be done with the selected pages", async ({ page, cms }) => {
   const path = await cms.page({ title: "Quay" });
   await page.goto(`.${path}`);

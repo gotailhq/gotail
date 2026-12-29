@@ -58,7 +58,7 @@ function watch(main: HTMLElement) {
     const list = row?.parentElement ?? null;
     const groups: Element[] = [];
     for (let group = el.closest("[role=group]"); group; group = group.parentElement!.closest("[role=group]")) groups.push(group);
-    last = { el, row, list, at: row ? [...list!.children].indexOf(row) : 0, nth: row ? [...row.querySelectorAll(STOPS)].indexOf(el) : 0, groups };
+    last = { el, row, list, at: row ? [...list!.children].indexOf(row) : 0, nth: row ? Math.max(0, [...row.querySelectorAll(STOPS)].indexOf(el)) : 0, groups };
   };
 
   // goOn finds what is nearest: in the same row, in the one that has taken its place, in those around it, or in the same field.
