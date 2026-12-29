@@ -218,6 +218,8 @@ err := app.DB().Transaction(func(tx *gorm.DB) error {
 
 On SQLite, nobody else can save until it is over. For a transaction that only reads, `&sql.TxOptions{ReadOnly: true}` as the second argument avoids that.
 
+If a transaction publishes a page, call `app.ReloadSite()` after it. Otherwise it may take a minute until visitors see the page in all lists.
+
 Once a page is online, `SavePage` keeps what you change as its draft. `Publish` puts that on the site, and `DiscardDraft` goes back to what visitors see.
 
 What GORM reads is the page as visitors see it. If somebody is writing a new version of it, `Publish` replaces that draft with your copy. So a job that corrects pages reads the draft first, and saves it again with the same correction:
