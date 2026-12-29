@@ -271,11 +271,21 @@ func parseNumber(f reflect.StructField, v reflect.Value, text string) error {
 	if max != nil {
 		high = math.Min(high, *max)
 	}
+	const largest = math.MaxInt64 // float64 has no such number, but the next one
+	exact := func(n float64) string {
+		switch {
+		case v.CanFloat() || math.Abs(n) < largest:
+			return strconv.FormatFloat(n, 'f', -1, 64)
+		case n < 0:
+			return fmt.Sprint(int64(math.MinInt64))
+		}
+		return fmt.Sprint(int64(largest))
+	}
 	if n < low {
-		return fmt.Errorf("must be at least %s", strconv.FormatFloat(low, 'f', -1, 64))
+		return fmt.Errorf("must be at least %s", exact(low))
 	}
 	if n > high {
-		return fmt.Errorf("must be at most %s", strconv.FormatFloat(high, 'f', -1, 64))
+		return fmt.Errorf("must be at most %s", exact(high))
 	}
 	rounded, _ := strconv.ParseFloat(strconv.FormatFloat(n, 'f', col.decimals, 64), 64)
 	switch {
@@ -290,13 +300,17 @@ func parseNumber(f reflect.StructField, v reflect.Value, text string) error {
 		v.SetFloat(n)
 	case v.CanInt():
 		i, err := strconv.ParseInt(text, 10, 64)
-		if err != nil {
+		if errors.Is(err, strconv.ErrRange) {
+			return fmt.Errorf("must be at most %s", exact(high))
+		} else if err != nil {
 			return errNotWhole
 		}
 		v.SetInt(i)
 	default:
 		u, err := strconv.ParseUint(text, 10, 63)
-		if err != nil {
+		if errors.Is(err, strconv.ErrRange) {
+			return fmt.Errorf("must be at most %s", exact(high))
+		} else if err != nil {
 			return errNotWhole
 		}
 		v.SetUint(u)
