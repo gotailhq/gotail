@@ -102,6 +102,9 @@ func (s *Store) room(ctx context.Context, w, h int) (leave func(), err error) {
 			return nil, ctx.Err()
 		}
 	}
+	if w*h > 8_000_000 {
+		runtime.GC() // or the picture from before is still in memory beside this one. It takes a few milliseconds, and this one some hundred.
+	}
 	return leave, nil
 }
 
