@@ -108,6 +108,15 @@ func columnsOf(db *gorm.DB, table string) (columns []column, err error) {
 	return columns, nil
 }
 
+// Refused is an error that one of the rows is to blame for.
+type Refused struct {
+	Row int
+	Err error
+}
+
+func (r *Refused) Error() string { return r.Err.Error() }
+func (r *Refused) Unwrap() error { return r.Err }
+
 // Write puts the rows back, without the columns that are gone by now. A row is called what, such as "page", and model is the
 // struct that reads one. It may be nil. With it an error says whether a value is taken, or no longer fits its field.
 func (t Table) Write(tx *gorm.DB, model any, what string) error {
@@ -131,7 +140,7 @@ func (t Table) Write(tx *gorm.DB, model any, what string) error {
 	for i := range t.Rows {
 		value := func(column string) any { return t.get(i, column).Any() }
 		if taken := unique.CheckStored(tx.Table(t.Name), model, value, what); taken != nil {
-			return taken
+			return &Refused{i, taken}
 		}
 	}
 	var refused interface{ SQLState() string }

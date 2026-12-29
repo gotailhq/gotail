@@ -3,6 +3,7 @@ package unique
 
 import (
 	"database/sql/driver"
+	"fmt"
 	"reflect"
 	"regexp"
 	"strings"
@@ -22,7 +23,7 @@ var notDeleted = regexp.MustCompile(`(?i)^\W*deleted_at\W+is\s+null\W*$`)
 // what, such as "page". Indexes of an expression, or of some rows only, are left out.
 func Check(db *gorm.DB, item any, what string) error {
 	row := reflect.ValueOf(item).Elem()
-	return check(db, item, what, func(f *schema.Field) (any, bool) {
+	return check(db, item, what, false, func(f *schema.Field) (any, bool) {
 		value, isZero := f.ValueOf(db.Statement.Context, row)
 		stored, err := driver.DefaultParameterConverter.ConvertValue(value)
 		if err != nil {
@@ -32,16 +33,17 @@ func Check(db *gorm.DB, item any, what string) error {
 	})
 }
 
-// CheckStored is Check for a row of which one knows what the database has for each column.
+// CheckStored is Check for a row of which one knows what the database has for each column. Nobody has it in a form, so the
+// error says which value it is.
 func CheckStored(db *gorm.DB, model any, column func(name string) any, what string) error {
-	return check(db, model, what, func(f *schema.Field) (any, bool) {
+	return check(db, model, what, true, func(f *schema.Field) (any, bool) {
 		value := column(f.DBName)
 		return value, value == ""
 	})
 }
 
 // check gets from valueOf what the row has in a field, and whether that is as good as nothing.
-func check(db *gorm.DB, item any, what string, valueOf func(f *schema.Field) (any, bool)) error {
+func check(db *gorm.DB, item any, what string, saysValue bool, valueOf func(f *schema.Field) (any, bool)) error {
 	db = db.Session(&gorm.Session{})
 	model, err := schema.Parse(item, &sync.Map{}, db.NamingStrategy) // ParseIndexes writes to it
 	if err != nil {
@@ -77,7 +79,12 @@ func check(db *gorm.DB, item any, what string, valueOf func(f *schema.Field) (an
 		if err := db.Model(item).Clauses(clause.Where{Exprs: same}).Count(&visible).Error; err != nil {
 			return err
 		}
-		return taken(index, what, empty, visible == 0)
+		value := ""
+		if saysValue && len(index.Fields) == 1 {
+			is, _ := valueOf(index.Fields[0].Field)
+			value = fmt.Sprintf(" “%.60s”", fmt.Sprint(is))
+		}
+		return taken(index, what, value, empty, visible == 0)
 	}
 	return nil
 }
@@ -96,7 +103,7 @@ func sameValues(index *schema.Index, valueOf func(f *schema.Field) (any, bool)) 
 	return same, empty
 }
 
-func taken(index *schema.Index, what string, empty, deleted bool) error {
+func taken(index *schema.Index, what, is string, empty, deleted bool) error {
 	labels := make([]string, len(index.Fields))
 	for i, f := range index.Fields {
 		labels[i] = formfield.Label(f.StructField)
@@ -112,5 +119,5 @@ func taken(index *schema.Index, what string, empty, deleted bool) error {
 	if empty {
 		return refusal.Taken(field, "Only one %s can be without %s, and there is one already.", what, value)
 	}
-	return refusal.Taken(field, "%s is already taken by %s.", value, owner)
+	return refusal.Taken(field, "%s%s is already taken by %s.", value, is, owner)
 }

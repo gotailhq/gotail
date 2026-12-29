@@ -88,7 +88,7 @@ type Restored struct {
 	Missed []Schedule
 }
 
-var errPlaceGone = refusal.On("parent", "The place where it was is gone. Choose a new one in the trash bin.")
+var errPlaceGone = refusal.On("parent", "The page above it is not there any more. Choose a new place.")
 
 // RestorePage brings a page and everything below it back from the trash bin, under the old IDs.
 // trashed is the ID of the entry there. The page goes to where it was, or below another page
@@ -227,6 +227,13 @@ func restoreBelow(tx *gorm.DB, e *trash.Entry, under *BasePage) (*BasePage, erro
 	}
 	above, err := readPage(tx, parent)
 	if errors.Is(err, ErrNotFound) {
+		var trashed []string
+		if err := tx.Model(&trash.Entry{}).Where("kind = ? AND object_id = ?", trash.Page, parent).Limit(1).Pluck("title", &trashed).Error; err != nil {
+			return nil, err
+		}
+		if len(trashed) > 0 {
+			return nil, refusal.On("parent", "The page above it, “%s”, is in the trash bin as well. Restore that first, or choose a new place.", trashed[0])
+		}
 		return nil, errPlaceGone
 	}
 	if err != nil || under == nil {
@@ -269,6 +276,10 @@ func writeSection(tx *gorm.DB, e *trash.Entry) error {
 			} else {
 				err = t.Write(tx, own[t.Name], "page")
 			}
+			var refused *trash.Refused
+			if errors.As(err, &refused) && own[t.Name] != nil && t.ID(refused.Row, "base_id") != e.ObjectID {
+				return belowRefused(rows[0], t.ID(refused.Row, "base_id"), refused)
+			}
 			if err != nil {
 				return err
 			}
@@ -283,6 +294,16 @@ func writeSection(tx *gorm.DB, e *trash.Entry) error {
 	}
 	e.WriteBelongings(tx)
 	return nil
+}
+
+// belowRefused names the page below the restored one that cannot come back, or an editor would have to try them all.
+func belowRefused(pages trash.Table, id uint, refused *trash.Refused) error {
+	for i := range pages.Rows {
+		if pages.ID(i, "id") == id {
+			return refusal.Taken("", "“%s” is in this section and cannot come back: %s", pages.Text(i, "title"), refused.Err)
+		}
+	}
+	return refused
 }
 
 // freeDraftSlug lets the draft of a restored page follow it from one slug to another. A draft

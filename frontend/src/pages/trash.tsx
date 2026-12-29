@@ -60,7 +60,7 @@ function Trash({ trashDays }: { trashDays: number }) {
   const list = useSearchList<TrashData>("/trash", "the trash bin", { filters: kind === EVERY ? {} : { kind }, staleTime: 0 });
   const { data, failure, q } = list;
   const [busy, setBusy] = useState(0);
-  const [homeless, setHomeless] = useState<TrashRow | null>(null);
+  const [homeless, setHomeless] = useState<{ row: TrashRow; why: string } | null>(null);
   const [emptying, setEmptying] = useState(false);
 
   const nameOf = (row: TrashRow) => row.title || "(untitled)";
@@ -74,7 +74,7 @@ function Trash({ trashDays }: { trashDays: number }) {
       toast("ok", `${row.kind.startsWith("snippet:") ? "Entry" : row.kind_label} restored`, { description: newsOf(back), action: { label: "Open", run: () => nav(back.url) } });
       return true;
     } catch (err) {
-      if (parent === undefined && err instanceof ApiError && err.fields.includes("parent")) setHomeless(row);
+      if (parent === undefined && err instanceof ApiError && err.fields.includes("parent")) setHomeless({ row, why: err.message });
       else toast("err", reasonOf(err, "It could not be restored"));
       return false;
     } finally {
@@ -207,13 +207,13 @@ function Trash({ trashDays }: { trashDays: number }) {
       />
       {homeless && (
         <MoveDialog
-          pages={[{ id: 0, type: homeless.type ?? "", type_label: homeless.type_label ?? "" }]}
-          heading={`Where should “${nameOf(homeless)}” go?`}
-          intro="The page above it is not there any more."
+          pages={[{ id: 0, type: homeless.row.type ?? "", type_label: homeless.row.type_label ?? "" }]}
+          heading={`Where should “${nameOf(homeless.row)}” go?`}
+          intro={homeless.why}
           actionLabel="Restore here"
           busy={busy !== 0}
           onClose={() => setHomeless(null)}
-          onMove={(parent) => bringBack(homeless, parent)}
+          onMove={(parent) => bringBack(homeless.row, parent)}
         />
       )}
     </div>

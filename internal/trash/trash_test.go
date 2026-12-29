@@ -360,7 +360,7 @@ func TestAValueThatIsTakenHasItsName(t *testing.T) {
 	}
 	err := db.Transaction(func(tx *gorm.DB) error {
 		err := e.Data[0].Write(tx, &parcel{}, "parcel")
-		if err == nil || err.Error() != "Full name is already taken by another parcel." {
+		if err == nil || err.Error() != "Full name “a” is already taken by another parcel." {
 			t.Errorf("the error is %v", err)
 		}
 		return tx.Create(&parcel{Name: "b", Price: "1", Key: "7f1b9f0e-3c43-4b5e-9d1f-0a3c1a2b3c4e"}).Error

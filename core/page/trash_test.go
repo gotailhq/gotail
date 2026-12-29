@@ -473,6 +473,40 @@ func TestTheDraftOfARestoredPageCanBePublished(t *testing.T) {
 	}
 }
 
+// Pages in the trash bin cannot be opened, so an editor would have to try which of them is in the way.
+func TestASectionThatCannotComeBackSaysBecauseOfWhichPage(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+	page.RegisterPageType(&numberedPage{})
+	if err := page.MigrateExtras(s.DB()); err != nil {
+		t.Fatal(err)
+	}
+	create := func(parent *page.BasePage, title, number string) *numberedPage {
+		t.Helper()
+		p := &numberedPage{Number: &number, BasePage: page.BasePage{Title: title, Slug: strings.ToLower(title)}}
+		if err := errors.Join(s.CreatePage(ctx, parent, p), s.Publish(ctx, p)); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	knives := create(root, "Knives", "SKU-1")
+	create(&knives.BasePage, "Bread", "SKU-2")
+	create(&knives.BasePage, "Cheese", "SKU-3")
+	e := deletePage(t, s, knives)
+	fish := create(root, "Fish", "SKU-3")
+	const says = "“Cheese” is in this section and cannot come back: Number “SKU-3” is already taken by another page."
+	if _, err := s.RestorePage(ctx, e.ID, nil, true); err == nil || err.Error() != says {
+		t.Errorf("%v, want %s", err, says)
+	}
+	fish.Number = new("SKU-1")
+	if err := s.Publish(ctx, fish); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RestorePage(ctx, e.ID, nil, true); err == nil || err.Error() != "Number “SKU-1” is already taken by another page." {
+		t.Errorf("of the page itself: %v", err)
+	}
+}
+
 func TestAPageGoesBackBelowTheSameParent(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx := context.Background()
@@ -514,11 +548,19 @@ func TestAPageWithoutItsParentNeedsANewPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := s.RestorePage(ctx, e.ID, nil, true)
-	var refused *refusal.Error
-	if !errors.As(err, &refused) || !slices.Equal(refused.Fields, []string{"parent"}) {
-		t.Errorf("without its parent: %v", err)
+	refuses := func(want string) {
+		t.Helper()
+		_, err := s.RestorePage(ctx, e.ID, nil, true)
+		var refused *refusal.Error
+		if !errors.As(err, &refused) || !slices.Equal(refused.Fields, []string{"parent"}) || err.Error() != want {
+			t.Errorf("without its parent: %v, want %s", err, want)
+		}
 	}
+	refuses("The page above it, “news”, is in the trash bin as well. Restore that first, or choose a new place.")
+	if err := s.DB().Where("object_id = ?", news.ID).Delete(&trash.Entry{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	refuses("The page above it is not there any more. Choose a new place.")
 	if _, err := s.RestorePage(ctx, e.ID, root, true); err == nil || !strings.Contains(err.Error(), "cannot be at the top level") {
 		t.Errorf("a post at the top level: %v", err)
 	}

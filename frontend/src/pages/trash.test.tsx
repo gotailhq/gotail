@@ -59,7 +59,7 @@ describe("the trash", () => {
     answer("get", "/trash", trash(ferry));
     const asked = answer("get", "/pages", { rows: [{ id: 3, title: "News", type: "models.Story", type_label: "Story", live: true, numchild: 0, takes_pages: true }], total: 1, takes_pages: false });
     const sent = answer("post", "/trash/11/restore", ({ body }) =>
-      body.parent === undefined ? HttpResponse.json({ error: "The place where it was is gone.", fields: ["parent"] }, { status: 400 }) : { url: "/pages/5" }
+      body.parent === undefined ? HttpResponse.json({ error: "The page above it is not there any more.", fields: ["parent"] }, { status: 400 }) : { url: "/pages/5" }
     );
     const user = await openAdmin("/trash", superuser, withTrash);
     await user.click(await screen.findByRole("button", { name: "Restore The ferry" }));
@@ -147,12 +147,12 @@ describe("a deletion", () => {
 
   it("leads to the trash bin when it needs a new place", async () => {
     answer("delete", "/documents/7", { trashed: 11 });
-    answer("post", "/trash/11/restore", { error: "The place where it was is gone. Choose a new one in the trash bin.", fields: ["parent"] }, 400);
+    answer("post", "/trash/11/restore", { error: "The page above it is not there any more. Choose a new place.", fields: ["parent"] }, 400);
     answer("get", "/trash", trash(ferry));
     const { user, question } = await ask(withTrash);
     await user.click(within(question).getByRole("button", { name: "Delete" }));
     await user.click(await screen.findByRole("button", { name: "Undo" }));
-    expect(await screen.findByText("The place where it was is gone. Choose a new one in the trash bin.")).toBeInTheDocument();
+    expect(await screen.findByText("The page above it is not there any more. Choose a new place.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Open" }));
     expect(await screen.findByRole("button", { name: "Restore The ferry" })).toBeInTheDocument();
     expect(currentPath()).toBe("/trash");

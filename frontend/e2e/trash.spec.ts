@@ -122,10 +122,11 @@ test("Undo leads to the trash bin when the place of a page is gone", async ({ pa
   await expect(undo).toBeVisible();
   await cms.send("DELETE", section);
   await undo.click();
-  await expect(page.getByText("The place where it was is gone. Choose a new one in the trash bin.")).toBeVisible();
+  const why = "The page above it, “Old section”, is in the trash bin as well. Restore that first, or choose a new place.";
+  await expect(page.getByText(why)).toBeVisible();
   await page.getByRole("button", { name: "Open", exact: true }).click();
   await page.getByRole("button", { name: "Restore Orphan" }).click();
-  await expect(page.getByRole("dialog", { name: "Where should “Orphan” go?" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Where should “Orphan” go?" }).getByText(why)).toBeVisible();
 });
 
 test("Undo brings back what it can, and says what is not as before", async ({ page, cms }) => {

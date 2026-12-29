@@ -353,7 +353,7 @@ func TestARestoredSnippetWhoseValueIsTaken(t *testing.T) {
 		t.Fatalf("the ISBN is not free again: %d %v", w.Code, out)
 	}
 	w, out = doJSON(t, env, "POST", entry+"/restore", env.admin, map[string]any{})
-	if w.Code != http.StatusConflict || out["error"] != "ISBN is already taken by another entry." {
+	if w.Code != http.StatusConflict || out["error"] != "ISBN “978” is already taken by another entry." {
 		t.Errorf("restoring it: %d %v", w.Code, out)
 	}
 	if list, _ := trashList(t, env, env.admin, ""); list != "Books 978 (Admin User)" {
