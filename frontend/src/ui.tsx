@@ -297,14 +297,17 @@ export function Gliding({ children }: { children: ReactNode }) {
 // When says how long ago something was, or how long it takes until something that is planned. The time is in its tooltip,
 // which a screen reader does not say, and so is who has done it. Beside what is planned it stands anyway.
 export function When({ at = "", by, isPlanned }: { at?: string; by?: string; isPlanned?: boolean }) {
-  const [words, time] = [useClock(() => relativeTime(at, isPlanned)), formatDateTime(at) + (by ? `, by ${by}` : "")];
+  const time = formatDateTime(at) + (by ? `, by ${by}` : "");
   return (
     <span className="whitespace-nowrap" title={time}>
-      {words}
+      <Ago at={at} isPlanned={isPlanned} />
       {!isPlanned && <span className="sr-only">, {time}</span>}
     </span>
   );
 }
+
+// Ago is only the words, for a place where the time is already.
+export const Ago = ({ at, isPlanned }: { at: string; isPlanned?: boolean }) => useClock(() => relativeTime(at, isPlanned));
 
 export type Thumb = Pick<MediaImage, "file_url" | "thumb_url" | "position">;
 

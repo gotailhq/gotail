@@ -316,14 +316,18 @@ test("on a phone every value of a list has its label", async ({ page, cms }) => 
   expect(labels).toEqual(['"Type" Article', expect.stringMatching(/^"Changed" just now/), '"Status" Draft']);
 });
 
-test("the list of pages says how long ago one was changed, also when it has been open for hours", async ({ page, cms }) => {
+test("the list of pages and the history of one say how long ago it was changed, also when they have been open for hours", async ({ page, cms }) => {
   await page.clock.install();
-  await cms.page({ title: "Quay" });
+  const path = await cms.page({ title: "Quay" });
   await page.goto("./pages?show=changed");
   const changed = page.getByRole("row").filter({ hasText: "Quay" }).locator("[data-label=Changed]");
   await expect(changed).toContainText("just now");
   await page.clock.fastForward("03:00:00");
   await expect(changed).toContainText("3 hours ago");
+  await page.goto(`.${path}/revisions`);
+  await expect(page.getByText(/^#\d+ · .* · 3 hours ago$/)).not.toHaveCount(0);
+  await page.clock.fastForward("02:00:00");
+  await expect(page.getByText(/^#\d+ · .* · 5 hours ago$/)).not.toHaveCount(0);
 });
 
 test.describe("several sites", () => {

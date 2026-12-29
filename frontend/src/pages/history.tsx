@@ -4,7 +4,7 @@ import { Button, Checkbox, Chip } from "@heroui/react";
 import { api } from "../api";
 import { PERM, useCan } from "../auth";
 import { ChangesDialog } from "../changes";
-import { formatDateTime, relativeTime } from "../format";
+import { formatDateTime } from "../format";
 import { useDocumentTitle, useIsOpen } from "../hooks";
 import { HistoryIcon } from "../icons";
 import { ListPager, ListTable, useSearchList } from "../list";
@@ -14,7 +14,7 @@ import { sayDone } from "../schedule";
 import { toast } from "../toast";
 import type { Crumb, Version } from "../types";
 import { ButtonLink } from "../buttons";
-import { EmptyState, FailureBanner, MutedText, PageHeader, Part } from "../ui";
+import { Ago, EmptyState, FailureBanner, MutedText, PageHeader, Part } from "../ui";
 import { Tick } from "../form-layout";
 
 type Data = { title: string; crumbs: Crumb[]; published_id?: number; rows: Version[]; total: number; page: number; per_page: number; limit?: number };
@@ -143,7 +143,10 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
                       {when(v)}
                       {v.id === newest && <Chip color="accent" variant="soft">Current</Chip>}
                     </span>
-                    <MutedText className="block text-xs">{[`#${v.id}`, v.comment || "Saved", relativeTime(v.created_at)].join(" · ")}</MutedText>
+                    <MutedText className="block text-xs">
+                      {`#${v.id} · ${v.comment || "Saved"} · `}
+                      <Ago at={v.created_at} />
+                    </MutedText>
                   </>
                 ),
               },
