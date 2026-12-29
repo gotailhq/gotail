@@ -120,14 +120,13 @@ func (n *names) change() error {
 			continue
 		}
 		aside := f.DBName + "_before" // with a rule, SQLite could not drop it
-		for slices.Contains(n.columns, aside) {
-			aside += "_before"
+		if len(aside) > longest || slices.Contains(n.columns, aside) {
+			aside = was // two releases run in turn, and must not leave a column each time
 		}
-		if err := n.rename(f.DBName, aside); err != nil {
-			return err
-		}
-		if err := n.rename(was, f.DBName); err != nil {
-			return err
+		for _, step := range [][2]string{{was, "gotail_renames"}, {f.DBName, aside}, {"gotail_renames", f.DBName}} {
+			if err := n.rename(step[0], step[1]); err != nil {
+				return err
+			}
 		}
 		n.note(f, was)
 	}
@@ -149,8 +148,9 @@ func (n *names) isNew(column string) bool {
 // before returns the column with the old name of f. It is empty if there is none.
 func (n *names) before(f *schema.Field) string {
 	place := func(f *schema.Field) string { return strings.Join(f.BindNames[:len(f.BindNames)-1], ".") }
-	name := n.db.NamingStrategy.ColumnName("", formfield.Was(f.Tag))
-	for _, column := range []string{n.prefix(f) + name, name} {
+	was := formfield.Was(f.Tag) // the project may have chosen the name of the column itself
+	name := n.db.NamingStrategy.ColumnName("", was)
+	for _, column := range []string{n.prefix(f) + was, was, n.prefix(f) + name, name} {
 		isElsewhere := n.isField(column) && place(n.schema.FieldsByDBName[column]) != place(f)
 		if slices.Contains(n.columns, column) && column != f.DBName && !n.isNew(column) && !isElsewhere {
 			return column

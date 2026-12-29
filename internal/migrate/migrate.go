@@ -2,6 +2,7 @@
 package migrate
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -115,10 +116,18 @@ func tables(db *gorm.DB, models []any) (changed map[string][]Day, err error) {
 		if err := stmt.ParseWithSpecialTableName(model, db.Statement.Table); err != nil {
 			return nil, err
 		}
+		if postgres {
+			if err := checkNames(stmt.Schema); err != nil {
+				return nil, err
+			}
+		}
 		for _, f := range stmt.Schema.Fields {
 			f.DataType = columnType(f, postgres)
 		}
 		if changed[stmt.Schema.Table], err = days(db, model, stmt.Schema); err != nil {
+			if reason := unreadableName(db, stmt.Schema); reason != "" {
+				err = fmt.Errorf("%w: %s", err, reason)
+			}
 			return nil, err
 		}
 		if postgres {
@@ -135,8 +144,8 @@ func tables(db *gorm.DB, models []any) (changed map[string][]Day, err error) {
 	// In a transaction of its own, or PostgreSQL would answer nothing more after a refusal.
 	if err := db.Transaction(func(tx *gorm.DB) error { return tx.AutoMigrate(models...) }); err != nil {
 		for _, s := range schemas {
-			if broken := brokenRule(db, s); broken != "" {
-				return nil, fmt.Errorf("%w: %s", err, broken)
+			if reason := cmp.Or(brokenRule(db, s), unreadableName(db, s)); reason != "" {
+				return nil, fmt.Errorf("%w: %s", err, reason)
 			}
 		}
 		return nil, whatToDo(err, schemas[0].Table)
@@ -160,6 +169,43 @@ func tables(db *gorm.DB, models []any) (changed map[string][]Day, err error) {
 		}
 	}
 	return changed, nil
+}
+
+const longest = 63 // bytes of a name in PostgreSQL
+
+// checkNames refuses what PostgreSQL would cut without a word: the next start would not find the column, and add it again.
+func checkNames(s *schema.Schema) error {
+	tooLong := func(name string) error {
+		return fmt.Errorf("the name %q is too long for PostgreSQL, which keeps %d bytes of it", name, longest)
+	}
+	if name := s.Table[strings.LastIndex(s.Table, ".")+1:]; len(name) > longest {
+		return tooLong(name)
+	}
+	for _, f := range s.Fields {
+		if !f.IgnoreMigration && len(f.DBName) > longest {
+			return fmt.Errorf("%w: give the field %s a shorter one with gorm:\"column:...\"", tooLong(f.DBName), f.Name)
+		}
+	}
+	return nil
+}
+
+var plainName = regexp.MustCompile(`^\w+$`)
+
+// unreadableName finds what the driver of SQLite cannot read when it replaces a table by a changed copy.
+func unreadableName(db *gorm.DB, s *schema.Schema) string {
+	if db.Dialector.Name() != "sqlite" {
+		return ""
+	}
+	if !plainName.MatchString(s.Table) {
+		return fmt.Sprintf("SQLite cannot change the table %q, because its name has more than plain letters: rename it with SQL first", s.Table)
+	}
+	for _, f := range s.Fields {
+		if f.DBName != "" && !f.IgnoreMigration && !plainName.MatchString(f.DBName) {
+			return fmt.Sprintf(`SQLite cannot change the table %q, because the name of the column %q has more than plain letters: `+
+				`give the field %s another one with gorm:"column:..." gotail:"was=%s"`, s.Table, f.DBName, f.Name, f.DBName)
+		}
+	}
+	return ""
 }
 
 // What helps when a field got another type and its column has values that do not fit.

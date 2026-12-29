@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -321,5 +322,140 @@ func TestUniqueColumnsGetNewNames(t *testing.T) {
 				t.Error(err)
 			}
 		})
+	}
+}
+
+// Two branches of a project use one database in turn, or two versions during an update, while nobody has filled the field in.
+func TestTwoReleasesThatTakeTurns(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	start := func(model any) {
+		t.Helper()
+		if _, err := startWith(db, model); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start(withSummary{})
+	if err := db.Exec("INSERT INTO dishes (summary) VALUES ('')").Error; err != nil {
+		t.Fatal(err)
+	}
+	for range 12 {
+		start(withTeaser{})
+		start(withSummary{})
+	}
+	if columns, err := db.Migrator().ColumnTypes("dishes"); err != nil || len(columns) > 4 {
+		t.Errorf("%d columns, %v", len(columns), err)
+	}
+	if err := db.Exec("UPDATE dishes SET summary = 'Fog'").Error; err != nil {
+		t.Fatal(err)
+	}
+	start(withTeaser{})
+	start(withSummary{})
+	start(withTeaser{})
+	if got := dishes(t, db); got != "1 teaser=Fog" {
+		t.Error(got)
+	}
+}
+
+func TestANameThatIsTooLongForPostgreSQL(t *testing.T) {
+	for _, model := range []any{
+		struct {
+			Dish
+			RegistrationDeadlineForInternationalParticipantsAndCompanions string
+		}{},
+		longTable{},
+	} {
+		db := testutil.NewTestDB(t)
+		for range 2 {
+			_, err := startWith(db, model)
+			if db.Dialector.Name() != "postgres" {
+				if err != nil {
+					t.Error(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "too long for PostgreSQL, which keeps 63 bytes") {
+				t.Errorf("%T: %v", model, err)
+			}
+		}
+	}
+}
+
+type longTable struct{ ID uint }
+
+func (longTable) TableName() string {
+	return "registrations_for_international_participants_and_their_companions"
+}
+
+func TestOtherLettersInNames(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	first := struct {
+		Dish
+		Größe string
+		Price int
+	}{}
+	if _, err := startWith(db, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`INSERT INTO dishes ("größe", price) VALUES ('large', 5)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	_, err := startWith(db, struct {
+		Dish
+		Größe string
+		Price float64
+	}{})
+	if db.Dialector.Name() == "postgres" {
+		if err != nil {
+			t.Error(err)
+		}
+		return
+	}
+	const advice = `give the field Größe another one with gorm:"column:..." gotail:"was=größe"`
+	if err == nil || !strings.Contains(err.Error(), advice) {
+		t.Fatal(err)
+	}
+	if _, err := startWith(db, struct {
+		Dish
+		Größe string
+		Until *time.Time
+	}{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := startWith(db, struct {
+		Dish
+		Größe string
+		Until *time.Time `gotail:"date"`
+	}{}); err == nil || !strings.Contains(err.Error(), advice) {
+		t.Fatal(err)
+	}
+	if _, err := startWith(db, struct {
+		Dish
+		Größe string `gorm:"column:groesse" gotail:"was=größe"`
+		Price float64
+	}{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := dishes(t, db); got != "1 groesse=large price=5" {
+		t.Error(got)
+	}
+}
+
+func TestAColumnThatTheProjectHasNamedGetsANewName(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	if _, err := startWith(db, struct {
+		Dish
+		Price string `gorm:"column:Preis (EUR)"`
+	}{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec(`INSERT INTO dishes ("Preis (EUR)") VALUES ('5')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := startWith(db, struct {
+		Dish
+		Price string `gotail:"was=Preis (EUR)"`
+	}{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := dishes(t, db); got != "1 price=5" {
+		t.Error(got)
 	}
 }
