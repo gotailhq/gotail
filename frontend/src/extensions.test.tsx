@@ -232,7 +232,7 @@ it("more than three actions of a row share a menu that says what each one does",
   expect(button("Show metadata")).toBeEnabled();
   expect(screen.queryByRole("button", named("Never offered"))).not.toBeInTheDocument();
 
-  action("Media", { label: "Rename", place: "row" });
+  action("Media", { label: "Rename", place: "row", run: ({ media, toast }) => toast("ok", `Renamed ${media![0].label}`) });
   expect(screen.queryByRole("button", named("Check image"))).not.toBeInTheDocument();
   await user.click(button("More actions"));
   expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
@@ -245,6 +245,12 @@ it("more than three actions of a row share a menu that says what each one does",
   await user.click(screen.getByRole("menuitem", { name: /Check image/ }));
   await says("Checked Harbour");
   await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+
+  // In a narrow card GoTail's own ones come below them.
+  await user.click(button("Actions"));
+  expect(screen.getAllByRole("menuitem").slice(3).map((item) => item.textContent)).toEqual(["Rename", "Edit", "Open in a new tab", "Delete"]);
+  await user.click(screen.getByRole("menuitem", { name: "Rename" }));
+  await says("Renamed Harbour");
 });
 
 it("a document's row offers its actions too", async () => {

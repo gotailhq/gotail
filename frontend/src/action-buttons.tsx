@@ -4,7 +4,7 @@ import { Button, ButtonGroup, Description, Dropdown, Label } from "@heroui/react
 
 import { FormScopeContext, actionContext, askConfirm, invokeAction, scopeContext, useActions, useBlockActions, useFormActions, useRichTextActions } from "./actions";
 import type { ActionContext, ActionQuery, ActionResource, ActionSpecBase, ActionTarget, ActionView, FormScope, RichText } from "./actions";
-import { IconAction } from "./buttons";
+import { IconAction, NEW_TAB } from "./buttons";
 import { ConfirmDialog } from "./confirm";
 import { ChevronDownIcon, EllipsisIcon, ExtensionIcon } from "./icons";
 import { invalidateApi } from "./query";
@@ -25,8 +25,12 @@ type ActionItem = {
 
 type Press = { question: string; run: () => void };
 
+// OwnAction is one of GoTail's, below those of scripts in the same menu.
+export type OwnAction = { label: string; icon: ReactNode; isDanger?: boolean; href?: string; onPress?: () => void };
+
 export function ActionControls({
   actions,
+  own,
   of,
   layout,
   variant = "tertiary",
@@ -36,6 +40,7 @@ export function ActionControls({
   groupDisabled = false,
 }: {
   actions: ActionItem[];
+  own?: OwnAction[]; // everything is in one menu then
   of?: string; // what they act on, for a screen reader
   layout: "row" | "buttons";
   variant?: "tertiary" | "secondary";
@@ -55,7 +60,7 @@ export function ActionControls({
     confirmed.current?.();
     confirmed.current = undefined;
   }, [asking]);
-  if (actions.length === 0) return null;
+  if (actions.length === 0 && !own) return null;
   const press = (item: ActionItem) => {
     const pressed = item.press();
     if (pressed.question) setAsking({ item, ...pressed });
@@ -64,8 +69,8 @@ export function ActionControls({
   const shared = { of, layout, variant, groupDisabled, keepFocus, press };
   return (
     <span className={`inline-flex items-center gap-1 ${leading ? "order-first" : ""}`}>
-      {actions.length > limit ? (
-        <ActionMenu actions={actions} {...shared} />
+      {own || actions.length > limit ? (
+        <ActionMenu actions={actions} own={own} {...shared} />
       ) : (
         actions.map((item) => <ActionButton key={item.spec.key} item={item} {...shared} />)
       )}
@@ -132,11 +137,12 @@ function ActionButton({ item, of, layout, variant, groupDisabled, keepFocus, pre
 }
 
 // ActionMenu puts a row's actions in a menu. In a bar the first one stays a button.
-function ActionMenu({ actions, press, ...shared }: Shared & { actions: ActionItem[] }) {
+function ActionMenu({ actions, own, press, ...shared }: Shared & { actions: ActionItem[]; own?: OwnAction[] }) {
   const { of, layout, variant, groupDisabled, keepFocus } = shared;
   const busy = groupDisabled || actions.some((item) => item.running);
   const first = layout === "buttons" ? actions[0] : undefined;
   const inMenu = first ? actions.slice(1) : actions;
+  const name = own ? "Actions" : "More actions"; // the others are buttons
 
   const choose = (key: Key) => {
     const item = inMenu.find((candidate) => candidate.spec.key === key);
@@ -144,7 +150,7 @@ function ActionMenu({ actions, press, ...shared }: Shared & { actions: ActionIte
   };
 
   const menu = (
-    <Dropdown.Menu aria-label="More actions" onAction={choose}>
+    <Dropdown.Menu aria-label={name} onAction={choose}>
       {inMenu.map((item) => (
         <Dropdown.Item
           key={item.spec.key}
@@ -160,19 +166,25 @@ function ActionMenu({ actions, press, ...shared }: Shared & { actions: ActionIte
           </span>
         </Dropdown.Item>
       ))}
+      {own?.map(({ label, icon, isDanger, href, onPress }) => (
+        <Dropdown.Item key={label} id={label} textValue={label} variant={isDanger ? "danger" : "default"} {...(href ? { href, ...NEW_TAB } : { onAction: onPress })}>
+          {icon}
+          <Label>{label}</Label>
+        </Dropdown.Item>
+      ))}
     </Dropdown.Menu>
   );
 
   if (layout === "row") {
     return (
-      <span className="inline-flex" title="More actions" onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined}>
+      <span className="inline-flex" title={name} onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined}>
         <Dropdown>
           <Button
             size="sm"
             type="button"
             variant="ghost"
             className="gotail-menu-trigger size-8 min-w-8 rounded-full p-0"
-            aria-label={of ? `More actions: ${of}` : "More actions"}
+            aria-label={of ? `${name}: ${of}` : name}
             isDisabled={busy}
           >
             <EllipsisIcon className="size-3.5 sm:size-4" />
@@ -239,16 +251,18 @@ function toastRefusal(spec: ActionSpecBase, ctx: ActionContext, results: unknown
   if (refused) ctx.toast("err", refused.error || `${spec.label} failed`);
 }
 
+// RowActions are the actions of scripts. With own ones as well, all of them are in one menu, for a card with no room for buttons.
 export function RowActions({
   resource,
   target,
+  own,
   isDisabled,
   ...reports
-}: { resource: ActionResource; target: ActionTarget; isDisabled?: boolean } & Reports) {
+}: { resource: ActionResource; target: ActionTarget; own?: OwnAction[]; isDisabled?: boolean } & Reports) {
   const refresh = () => void invalidateApi(resourcePath(resource));
   const query: ActionQuery = { resource, place: "row", targets: [target], refresh };
   const items = useActionItems(useActions(query), () => actionContext(query), reports);
-  return <ActionControls layout="row" of={target.label} leading groupDisabled={isDisabled} actions={items} />;
+  return <ActionControls layout="row" of={target.label} leading groupDisabled={isDisabled} actions={items} own={own} />;
 }
 
 export function FormActions(scope: FormScope) {

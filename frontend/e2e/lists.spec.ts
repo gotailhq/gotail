@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, holdAnswers, PNG, test } from "./site";
+import { expect, holdAnswers, PNG, test, WIDE } from "./site";
 
 test("a list goes back when its last page is emptied", async ({ page, cms, request }) => {
   for (let { total } = await cms.send("GET", "/documents"); total < 21; total++) {
@@ -62,6 +62,38 @@ test("images are shown as a grid or a list, and the choice stays", async ({ page
   await expect(alt).toHaveValue("The quay at night");
   await page.getByRole("button", { name: "Grid", exact: true }).click();
   await expect(card).toContainText("1×1");
+});
+
+test("the buttons of an image are a menu where its card is narrow, and no word wraps", async ({ page, cms }) => {
+  const path = await cms.image("crane.png", WIDE);
+  await page.goto("./media");
+  const card = page.getByRole("list", { name: "Images" }).getByRole("listitem");
+  const [menu, pencil, item] = [card.getByRole("button", { name: "Actions: crane" }), card.getByRole("link", { name: "Edit crane" }), (name: string) => page.getByRole("menuitem", { name })];
+  for (const width of [1280, 1024, 390, 360, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(menu).toBeVisible({ visible: width < 1280 });
+    await expect(pencil).toBeVisible({ visible: width === 1280 });
+    expect((await card.getByText("No alt text").boundingBox())!.height).toBeLessThan(20);
+  }
+
+  await menu.press("Enter");
+  const tab = page.waitForEvent("popup");
+  await item("Open in a new tab").click();
+  expect((await tab).url()).toMatch(/\/crane\.png$/);
+  await menu.click();
+  await item("Edit").click();
+  await expect(page).toHaveURL(new RegExp(`${path}$`));
+  await page.goBack();
+
+  const question = page.getByRole("alertdialog", { name: "Delete this image?" });
+  for (const answer of ["Cancel", "Delete"]) {
+    await menu.press("Enter");
+    await item("Delete").press("Enter");
+    await question.getByRole("button", { name: answer }).click();
+    if (answer === "Cancel") await expect(menu).toBeFocused();
+  }
+  await expect(page.getByText("Image deleted")).toBeVisible();
+  await expect(card).toHaveCount(0);
 });
 
 test("an alt text in the list of images is not lost when somebody leaves, reloads or has been signed out", async ({ page, cms, context }) => {
