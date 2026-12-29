@@ -1,6 +1,6 @@
 // The list of blocks of a stream field: adding, moving, dragging and removing them.
 
-import { createContext, Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type PointerEvent, type ReactNode, type SetStateAction } from "react";
+import { createContext, Fragment, memo, startTransition, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type PointerEvent, type ReactNode, type SetStateAction } from "react";
 import { Button, Dropdown, Label } from "@heroui/react";
 import { AddButton, NoBlocks, Place, Plus, showNearby } from "./add-block";
 import { BlockEditor } from "./block-editor";
@@ -12,6 +12,7 @@ import { IconAction } from "../buttons";
 import { BlockActions } from "../action-buttons";
 import { count } from "../format";
 import { useLatest } from "../hooks";
+import { useIsBack } from "../opening";
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon, CopyIcon, EllipsisIcon, GripIcon, PlusIcon } from "../icons";
 import { originsOf } from "../mergeblocks";
 import { EASE, moved, reduceMotion, useSorting } from "../sorting";
@@ -19,6 +20,7 @@ import { toast } from "../toast";
 import type { BlockView } from "../types";
 
 const EXIT_MS = 160;
+const AT_ONCE = 15; // more than a window has room for
 
 // Refusal is why the server has refused the list of blocks, and the field that it is.
 export const Refusal = createContext({ field: "", why: "" });
@@ -79,8 +81,15 @@ export function StreamEditor({
   const { uids } = known;
   const itemsRef = useRef(items);
   const uidsRef = useRef(uids);
+  // The first blocks are there at once, and the others follow while one already works with these. Within a block the list is complete,
+  // or what is below it would move.
+  const [drawn, setDrawn] = useState(useIsBack() || nested ? Infinity : AT_ONCE);
+  useEffect(() => {
+    if (drawn < uids.length) startTransition(() => setDrawn(drawn + 25));
+  }, [drawn, uids]);
   const send = (items: StreamItem[], uids: number[]) => {
     [itemsRef.current, uidsRef.current] = [items, uids];
+    setDrawn(Infinity);
     setKnown({ items, uids });
     onChange(items);
   };
@@ -261,7 +270,7 @@ export function StreamEditor({
       {canAdd && uids.length > 0 && <Plus isOpen={isOpenBelow(0)} onPress={() => open(0)} />}
       <ol ref={sorting.listRef} aria-label={label} className="space-y-3">
         {uids.length > 0 && placeBelow(0, "Add block at the top")}
-        {known.items.map((item, i) => {
+        {known.items.slice(0, drawn).map((item, i) => {
           const uid = uids[i];
           const view = allowed.find((b) => b.type === item.type)!;
           const isDragging = lifted?.id === uid;
@@ -327,7 +336,7 @@ export function StreamEditor({
           );
         })}
       </ol>
-      {!isReadOnly && (uids.length > 0 || allowed.length === 1) && (
+      {!isReadOnly && drawn >= uids.length && (uids.length > 0 || allowed.length === 1) && (
         <>
           <AddButton place={places.find((p) => p.below === last)} onPress={() => open(last)} />
           {uids.length > 0 && placeBelow(last, "Add block")}

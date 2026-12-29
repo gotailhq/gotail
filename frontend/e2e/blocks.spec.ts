@@ -247,6 +247,23 @@ test("a new text can be written in at once, also when its editor is still loadin
   await expect(cards(page)).toHaveCount(1);
 });
 
+test("one can work with the first blocks of a long page while the others are still coming, and Back leads to where one was", async ({ page, cms }) => {
+  const path = await cms.page({ parts: parts(...Array.from({ length: 200 }, (_, i) => char(`Text ${i + 1}`))) });
+  await page.goto(`.${path}`);
+  await cards(page).nth(1).getByRole("button", { name: /^Duplicate/ }).click();
+  await expect(cards(page).nth(2).getByRole("textbox")).toBeFocused();
+  await expect(cards(page)).toHaveCount(201);
+  await saveDraft(page);
+  const stored = await values(cms, path);
+  expect([stored.length, ...stored.slice(0, 4), stored.at(-1)]).toEqual([201, "Text 1", "Text 2", "Text 2", "Text 3", "Text 200"]);
+
+  await toTheTop(cards(page).nth(150));
+  await page.getByRole("link", { name: "Settings" }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+  await page.goBack();
+  await expect(cards(page).nth(150)).toBeInViewport();
+});
+
 test("on a page with very many texts they get their editors when one comes near them", async ({ page, cms }) => {
   const all = Array.from({ length: 60 }, (_, i) => ({ type: "rich_text", value: `<p>Text ${i + 1}</p>` }));
   all[59].value += "<p>One more line</p>".repeat(60); // so that its copy begins far below the window

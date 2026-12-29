@@ -2,12 +2,14 @@
 // it stays. React does so for a promise that is thrown in a transition, and the router and Start open screens in one.
 
 import { startTransition, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigationType } from "react-router-dom";
 
 const asked = new Map<string, { isOver: boolean; end: Promise<void> }>();
 let isOpening = true;
 let opened = "";
 let since = 0;
+// The first screen came by a link or an address, and not by Back or because it was loaded again.
+let isFresh = (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "navigate";
 
 export const wasAsked = (key: string) => asked.has(key);
 
@@ -40,6 +42,9 @@ function Wait({ isOn }: { isOn: boolean }) {
   return null;
 }
 
+// useIsBack is true for a screen that gets back to where one had scrolled, so everything has to be there at once.
+export const useIsBack = () => useNavigationType() === "POP" && !isFresh;
+
 export function Opening({ children }: { children: ReactNode }) {
   const { key } = useLocation();
   const shown = useRef("");
@@ -47,6 +52,7 @@ export function Opening({ children }: { children: ReactNode }) {
   useEffect(() => {
     [shown.current, isOpening] = [key, false];
     asked.clear();
+    return () => void (isFresh = false);
   }, [key]);
   useEffect(() => () => void ([isOpening, opened] = [true, ""]), []);
   return (
