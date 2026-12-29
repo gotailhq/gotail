@@ -50,12 +50,18 @@ function tool(feature: string, label: string, icon: ReactNode, step: (chain: Cha
   };
 }
 
+// inWholeLink changes the link that the caret is in, and leaves it there: what is selected would be gone with the next letter.
+function inWholeLink(editor: Editor, step: (chain: ChainedCommands) => ChainedCommands) {
+  const { from, to } = editor.state.selection;
+  step(editor.chain().focus().extendMarkRange("link")).setTextSelection({ from, to }).run();
+}
+
 async function link(editor: Editor, { chooseLink }: RichTextContext) {
   const now = editor.getAttributes("link").href as string | undefined;
   const chosen = await chooseLink(now);
   if (!chosen) return;
   const { href } = chosen;
-  if (now || !editor.state.selection.empty) editor.chain().focus().extendMarkRange("link").setLink({ href }).run();
+  if (now || !editor.state.selection.empty) inWholeLink(editor, (chain) => chain.setLink({ href }));
   else editor.chain().focus().insertContent({ type: "text", text: chosen.title || href, marks: [{ type: "link", attrs: { href } }] }).run();
 }
 
@@ -450,7 +456,7 @@ function LinkInfo({ text }: { text: Text }) {
       </span>
       {found?.url && <ExternalIcon label="Open in a new tab" icon={<ExternalLinkIcon />} href={found.url} />}
       <IconAction label="Change link" icon={<PencilIcon />} onMouseDown={keepSelection} onPress={() => void link(editor, ctx)} />
-      <IconAction label="Remove link" icon={<TrashIcon />} onMouseDown={keepSelection} onPress={() => editor.chain().focus().extendMarkRange("link").unsetLink().run()} />
+      <IconAction label="Remove link" icon={<TrashIcon />} onMouseDown={keepSelection} onPress={() => inWholeLink(editor, (chain) => chain.unsetLink())} />
     </>
   );
 }

@@ -454,3 +454,24 @@ test("a script's action that looks where the caret is follows it", async ({ page
   await editor(page).getByText("Text", { exact: true }).click();
   await expect(menu).toHaveCount(0);
 });
+
+test("whoever changes or removes a link can write on in its words", async ({ page, cms }) => {
+  const body = '<p>See <a href="/x">the timetable</a> for more</p>';
+  const path = await cms.page({ body });
+  await page.goto(`.${path}`);
+  const write = async (button: string, words: string) => {
+    await editor(page).locator("a").click();
+    await page.getByRole("button", { name: button }).click();
+    if (button === "Change link") {
+      const dialog = page.getByRole("dialog");
+      await dialog.getByLabel("Address", { exact: true }).last().fill("https://example.com");
+      await page.keyboard.press("Enter");
+      await expect(dialog).toBeHidden();
+    }
+    await page.keyboard.type(words);
+  };
+  await write("Change link", "1");
+  await write("Remove link", "2");
+  await saveDraft(page);
+  expect((await cms.field(path, "body")).replace(/[12]/g, "")).toBe("<p>See the timetable for more</p>");
+});
