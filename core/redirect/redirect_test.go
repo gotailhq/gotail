@@ -271,6 +271,35 @@ func TestAChainEndsAtAPageThatIsOnline(t *testing.T) {
 	}
 }
 
+func TestSitesWithTheSameFrontPageShareTheirRedirects(t *testing.T) {
+	store, pages, main, home := newEnv(t)
+	about := mkPage(t, pages, home, "about")
+	www, other := page.Site{Hostname: "www.example.com", RootPageID: home.ID}, page.Site{Hostname: "about.example.com", RootPageID: about.ID}
+	for _, site := range []*page.Site{&www, &other} {
+		if err := pages.CreateSite(t.Context(), site); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, r := range []redirect.Redirect{
+		{SiteID: main.ID, OldPath: "/about-us", PageID: &about.ID}, {SiteID: main.ID, OldPath: "/both", URL: "/of-main"}, {SiteID: www.ID, OldPath: "/both", URL: "/of-www"},
+	} {
+		if err := store.Create(t.Context(), &r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		site       page.Site
+		path, want string
+	}{
+		{main, "/about-us", "/about"}, {www, "/about-us", "/about"}, {other, "/about-us", ""},
+		{main, "/both", "/of-main"}, {www, "/both", "/of-www"},
+	} {
+		if got, _ := store.Resolve(t.Context(), c.site.ID, c.path); got.Target() != c.want {
+			t.Errorf("%s%s leads to %q, want %q", c.site.Hostname, c.path, got.Target(), c.want)
+		}
+	}
+}
+
 func TestResolve(t *testing.T) {
 	store, pages, site, home := newEnv(t)
 	ctx := context.Background()

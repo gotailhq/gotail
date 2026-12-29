@@ -2,11 +2,9 @@ package redirect
 
 import (
 	"context"
-	"errors"
+	"slices"
 	"strings"
 	"unicode/utf8"
-
-	"gorm.io/gorm"
 
 	"gotail.org/core/page"
 	"gotail.org/internal/lookup"
@@ -95,17 +93,17 @@ func relativePath(url string) (string, bool) {
 	return NormalizePath(url), true
 }
 
-// byPath loads the redirect for a path, or nil when there is none.
+// byPath loads the redirect for a path, or nil when there is none. Sites with the same front page, such as example.com
+// and www.example.com, have the same pages, so they share their redirects as well. The site's own one goes first.
 func (s *Store) byPath(ctx context.Context, siteID uint, path string) (*Redirect, error) {
-	var found Redirect
-	err := lookup.First(s.db.WithContext(ctx).Where("site_id = ? AND old_path = ?", siteID, path), &found)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil
-	}
-	if err != nil {
+	const alike = "SELECT id FROM gotail_sites WHERE root_page_id = (SELECT root_page_id FROM gotail_sites WHERE id = ?)"
+	var found []Redirect
+	err := s.db.WithContext(ctx).Where("site_id IN ("+alike+") AND old_path = ?", siteID, path).Order("id").Find(&found).Error
+	if err != nil || len(found) == 0 {
 		return nil, err
 	}
-	return &found, nil
+	own := slices.IndexFunc(found, func(r Redirect) bool { return r.SiteID == siteID })
+	return &found[max(own, 0)], nil
 }
 
 // livePage loads a published page, or fails for one that is gone or is a draft.
