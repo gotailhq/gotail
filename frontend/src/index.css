@@ -136,6 +136,14 @@ html:has(.toast) {
   padding-inline-end: 1.5rem;
 }
 
+/* A name without a space, such as that of a file, breaks where the room ends. */
+.alert-dialog__header,
+.alert-dialog__body,
+.toast__content,
+.select__value {
+  overflow-wrap: anywhere;
+}
+
 /* After its pages were turned with the keys. The corners of the card would cut the ring off. */
 .table-card:has(table:focus-visible) {
   outline: 2px solid var(--focus);
@@ -624,6 +632,19 @@ body {
 .item-list {
   container-type: inline-size;
 }
+.item-list tbody th {
+  min-width: 10rem;
+  overflow-wrap: anywhere; /* or a long word would push the other columns out */
+}
+/* In a window of 1024 pixels usual names stay in one line, because the columns are closer to each other. */
+@container (40rem <= width < 48rem) {
+  .item-list :is(th, td):not(:first-child) {
+    padding-inline-start: 0.5rem;
+  }
+  .item-list :is(th, td):not(:last-child) {
+    padding-inline-end: 0.5rem;
+  }
+}
 @container (width < 40rem) {
   .item-list :is(table, thead, thead tr, thead th) {
     display: block;
@@ -652,6 +673,7 @@ body {
   }
   .item-list tbody th {
     grid-area: 1 / 2 / auto / span 2;
+    min-width: 0;
     padding-bottom: 4px;
     font-size: 15px;
     line-height: 24px;
@@ -670,6 +692,7 @@ body {
   }
   .item-list tbody [data-label] > div {
     grid-column: 2 / -1;
+    overflow-wrap: anywhere;
     color: var(--foreground);
   }
   .item-list tbody td.item-empty {

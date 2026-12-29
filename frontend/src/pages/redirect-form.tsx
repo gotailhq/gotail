@@ -54,10 +54,10 @@ function OldAddress({ redirect }: { redirect: RedirectRow }) {
     <div className="mb-5 max-w-3xl">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className="text-muted">Answers for</span>
-        <span className="font-mono font-medium">{redirect.old_path}</span>
+        <span className="font-mono font-medium break-all">{redirect.old_path}</span>
         <span className="text-muted">on</span>
         {redirect.hostname ? (
-          <span className="font-medium">{redirect.hostname}</span>
+          <span className="font-medium wrap-anywhere">{redirect.hostname}</span>
         ) : (
           <span className="text-muted">a site that no longer exists</span>
         )}

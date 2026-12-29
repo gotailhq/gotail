@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, saveDraft, saveKey, test } from "./site";
+import { expect, holdAnswers, saveDraft, saveKey, test } from "./site";
 
 const inMessage = (page: Page, name: string) => page.locator(".toast").getByText(name, { exact: true });
 
@@ -35,6 +35,20 @@ for (const width of [1360, 390]) {
     await expect(page.getByText("It is back")).toBeVisible();
   });
 }
+
+test("on a small phone a message with the long name of a file stays in its frame", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("./media");
+  const release = await holdAnswers(page, "**/admin/api/media/upload");
+  await page.getByLabel("choose files").setInputFiles({ name: "Haushaltssatzung_2027_Entwurf_final_v3.png", mimeType: "image/png", buffer: Buffer.from("no image") });
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await page.getByRole("link", { name: "Documents", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Documents", level: 1 })).toBeVisible(); // or the library itself would still say it
+  release();
+  const message = page.locator(".toast__content").filter({ hasText: "Haushaltssatzung_2027_Entwurf_final_v3.png was not uploaded" });
+  await expect(message).toBeVisible();
+  expect(await message.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+});
 
 test("on a phone messages do not cover a menu or a question", async ({ page, cms }) => {
   await page.setViewportSize({ width: 390, height: 844 });

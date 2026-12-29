@@ -58,7 +58,7 @@ export function PageHeader({
             {title}
           </Title>
           {description && (
-            <TypographyRoot color="muted" type="body-sm" className="mt-1 block">
+            <TypographyRoot color="muted" type="body-sm" className="mt-1 block wrap-anywhere">
               {description}
             </TypographyRoot>
           )}

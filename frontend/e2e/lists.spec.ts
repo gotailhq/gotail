@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, PNG, test } from "./site";
 
 test("a list goes back when its last page is emptied", async ({ page, cms, request }) => {
@@ -145,12 +146,61 @@ for (const width of [360, 768, 1024]) {
     await cms.snippet("movies", { Name: "The Umbrellas of Cherbourg" });
     await cms.send("POST", "/users", { email: `somebody.with-a-long-name.${width}@example.com`, password: "secret123", role: "viewer", is_active: "1" });
     await cms.send("DELETE", await cms.page({ title: "The keeper of the south pier light has retired, too" }));
-    for (const path of ["", "trash", "pages", "snippets", "snippets/movies", "users", "settings/groups", "settings/sites", "audit"]) {
+    await cms.image("IMG_20260814_183012.png");
+    await cms.image("Promenade.png");
+    await page.goto("./media");
+    await page.getByRole("button", { name: "List", exact: true }).click();
+    const name = page.getByRole("rowheader").getByRole("link", { name: "Promenade" });
+    expect((await name.boundingBox())!.height).toBeLessThan(30); // in one line
+    for (const path of ["", "trash", "media", "pages", "snippets", "snippets/movies", "users", "settings/groups", "settings/sites", "audit"]) {
       await page.goto(`./${path}`);
       await expect(page.locator("tbody tr").first(), path).toBeVisible();
       await expect(page.locator("table[aria-busy=true]"), path).toHaveCount(0);
       const cut = await page.locator(".table__scroll-container").evaluateAll((all) => all.map((el) => el.scrollWidth - el.clientWidth));
       expect(Math.max(...cut), path).toBe(0);
+    }
+  });
+}
+
+// outside has the texts with this word that lie on the buttons of their row, or reach out of their question or the window.
+const outside = (page: Page, word: string) =>
+  page.evaluate((word) => {
+    const found: string[] = [];
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const el = texts.currentNode.parentElement!;
+      if (!texts.currentNode.textContent!.includes(word) || el.closest("script, .sr-only") || getComputedStyle(el).textOverflow === "ellipsis") continue;
+      const range = document.createRange();
+      range.selectNodeContents(texts.currentNode);
+      const text = range.getBoundingClientRect();
+      const box = (el.closest("[role=alertdialog], tr") ?? document.documentElement).getBoundingClientRect();
+      const buttons = el.closest("tr")?.querySelector(".item-buttons")?.getBoundingClientRect();
+      if (text.right > (buttons && text.top < buttons.bottom ? buttons.left : box.right)) found.push(el.outerHTML);
+    }
+    return found;
+  }, word);
+
+for (const width of [320, 1280]) {
+  test(`a name without a space stays in its row, its question and its page, ${width} pixels wide`, async ({ page, cms, request }) => {
+    const word = "Haushaltssatzung_2027_Entwurf_Stand_2026-12-28_final_v3_ueberarbeitet_nach_der_Sitzung_des_Finanzausschusses_am_ersten_Dezember";
+    await page.setViewportSize({ width, height: 800 });
+    await expect(await request.post("api/documents/upload", { multipart: { file: { name: `${word}.pdf`, mimeType: "application/pdf", buffer: Buffer.from("%PDF") } } })).toBeOK();
+    await cms.image(`${word}.png`);
+    await cms.snippet("authors", { Name: word });
+    const { id } = await cms.send("POST", "/redirects", { site: "1", old_path: `/archiv/${word}.html`, url: `/${word}` });
+    const long = await cms.page({ title: word });
+    await page.goto("./media");
+    await page.getByRole("button", { name: "List", exact: true }).click();
+    for (const path of ["media", "documents", "snippets/authors", "settings/redirects", "pages", `settings/redirects/${id}`, `.${long}`, `.${long}/revisions`]) {
+      await page.goto(`./${path}`);
+      await expect(page.locator("main").getByText(word).last(), path).toBeVisible();
+      expect(await outside(page, word), path).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(width);
+      const remove = page.getByRole("table").getByRole("button", { name: /^Delete/ });
+      if ((await remove.count()) === 0) continue;
+      await remove.click();
+      await expect(page.getByRole("alertdialog").getByRole("button", { name: "Cancel" })).toBeVisible();
+      expect(await outside(page, word), `the question in ${path}`).toEqual([]);
     }
   });
 }
