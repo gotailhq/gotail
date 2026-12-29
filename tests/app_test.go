@@ -672,3 +672,33 @@ func TestRunReportsATakenAddress(t *testing.T) {
 		t.Error("Run gave no error for an address in use")
 	}
 }
+
+// panickyLog is a log of a project that sends what it hears to somewhere else, and has no client for that yet.
+type panickyLog struct{ slog.Handler }
+
+func (panickyLog) Enabled(context.Context, slog.Level) bool  { return true }
+func (panickyLog) Handle(context.Context, slog.Record) error { panic("no client") }
+
+func TestALogThatPanicsDoesNotEndTheProgram(t *testing.T) {
+	app, err := gotail.New(gotail.Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, Logger: slog.New(panickyLog{slog.DiscardHandler})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	defer logs.UseDefault(nil)
+	old := &audit.Entry{Action: "old.action", CreatedAt: time.Now().UTC().AddDate(-1, 0, 0)}
+	if err := app.DB().Create(old).Error; err != nil {
+		t.Fatal(err)
+	}
+	silent, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	defer func(stderr *os.File) { os.Stderr = stderr }(os.Stderr)
+	os.Stderr = silent
+	app.StartJobs()
+	if err := app.DB().First(old, old.ID).Error; !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Errorf("the work is not done: %v", err)
+	}
+}

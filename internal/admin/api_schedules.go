@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"runtime/debug"
 	"time"
 
@@ -182,6 +183,11 @@ func (s *Server) PublishDue(ctx context.Context) {
 		done := make(chan struct{})
 		s.Publishing.Go(func() {
 			defer close(done)
+			defer func() { // publishScheduled has one for the page, and this one is for the log of the project, which may panic itself
+				if v := recover(); v != nil {
+					fmt.Fprintf(os.Stderr, "gotail: publishing page %d at its set time: panic: %v\n%s", schedule.PageID, v, debug.Stack())
+				}
+			}()
 			s.publishAtItsTime(context.WithoutCancel(ctx), schedule) // what has begun is finished
 		})
 		select {

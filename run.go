@@ -126,29 +126,35 @@ func (a *App) setupLink(addr string) string {
 // after Setup.
 func (a *App) StartJobs() {
 	ctx, stop := context.WithCancel(a.open)
-	a.cleanUp(ctx) // not in the goroutine: callers may rely on the first pass being done
+	a.safely(func() { a.cleanUp(ctx) }) // not in the goroutine: callers may rely on the first pass being done
 	var jobs sync.WaitGroup
-	jobs.Go(func() { repeat(ctx, 24*time.Hour, a.cleanUp) })
-	jobs.Go(func() { repeat(ctx, time.Minute, func(ctx context.Context) { a.intoOneFile(ctx, "PASSIVE") }) })
+	jobs.Go(func() { a.repeat(ctx, 24*time.Hour, a.cleanUp) })
+	jobs.Go(func() { a.repeat(ctx, time.Minute, func(ctx context.Context) { a.intoOneFile(ctx, "PASSIVE") }) })
 	jobs.Go(func() {
-		a.finishDeleting(ctx) // the site does not wait for it: a storage somewhere else is asked for every deleted file
-		repeat(ctx, 24*time.Hour, a.finishDeleting)
+		a.safely(func() { a.finishDeleting(ctx) }) // the site does not wait for it: a storage somewhere else is asked for every deleted file
+		a.repeat(ctx, 24*time.Hour, a.finishDeleting)
 	})
 	if a.beFirst != nil {
-		jobs.Go(func() { a.beFirst(ctx) })
+		jobs.Go(func() {
+			for ctx.Err() == nil {
+				a.safely(func() { a.beFirst(ctx) }) // which only returns at the end
+			}
+		})
 	}
 	if a.adminSrv != nil {
 		a.adminSrv.JobsRunSince(time.Now())
 		jobs.Go(func() {
-			a.adminSrv.PublishDue(ctx) // what was due while the program was not running
-			repeat(ctx, 10*time.Second, a.adminSrv.PublishDue)
+			a.safely(func() { a.adminSrv.PublishDue(ctx) }) // what was due while the program was not running
+			a.repeat(ctx, 10*time.Second, a.adminSrv.PublishDue)
 		})
 		jobs.Go(func() {
-			a.refreshSearch(ctx) // the program may have been killed right after a change
-			repeat(ctx, time.Hour, a.refreshSearch)
+			a.safely(func() { a.refreshSearch(ctx) }) // the program may have been killed right after a change
+			a.repeat(ctx, time.Hour, a.refreshSearch)
 		})
 		jobs.Go(func() {
-			a.adminSrv.Updates.Run(ctx, func(err error) { a.logger.Info("gotail: looking for a newer version", "error", err) })
+			a.safely(func() {
+				a.adminSrv.Updates.Run(ctx, func(err error) { a.logger.Info("gotail: looking for a newer version", "error", err) })
+			})
 		})
 	}
 	a.stopJobs = sync.OnceFunc(func() {
@@ -210,7 +216,7 @@ func (a *App) countRows(ctx context.Context) {
 	}
 }
 
-func repeat(ctx context.Context, every time.Duration, job func(context.Context)) {
+func (a *App) repeat(ctx context.Context, every time.Duration, job func(context.Context)) {
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
 	for {
@@ -218,13 +224,25 @@ func repeat(ctx context.Context, every time.Duration, job func(context.Context))
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			job(ctx)
+			a.safely(func() { job(ctx) })
 		}
 	}
 }
 
-// survive makes an error of a panic in job. A storage of the project may have a mistake, and nobody else would catch it, because no
-// request is around a job. The program would end, and at every start again.
+// safely runs a job in which nobody else would catch a panic, because no request is around it: the program would end. What is known to
+// call the code of the project has survive around it, so this is for the rest, such as a log of the project that panics itself.
+func (a *App) safely(job func()) {
+	defer func() {
+		if v := recover(); v != nil {
+			defer func() { _ = recover() }()
+			fmt.Fprintf(os.Stderr, "gotail: a job has panicked: %v\n%s", v, debug.Stack())
+			a.logger.Error("gotail: a job has panicked", "error", v)
+		}
+	}()
+	job()
+}
+
+// survive makes an error of a panic in job. A storage of the project may have a mistake, and it would panic at every start again.
 func survive[T any](job func() (T, error)) (out T, err error) {
 	defer func() {
 		if v := recover(); v != nil {
