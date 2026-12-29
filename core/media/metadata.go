@@ -13,7 +13,7 @@ import (
 )
 
 // metadata goes through what a file says about its picture, by name: "Exif", "ICC_PROFILE", "SOF2" and "DRI" in a
-// JPEG, "eXIf" and "iCCP" in a PNG, "ICCP" in a WebP.
+// JPEG, "eXIf" and "iCCP" in a PNG, "ICCP" and "ANMF" in a WebP.
 func metadata(data []byte, format string) iter.Seq2[string, []byte] {
 	return func(yield func(string, []byte) bool) {
 		switch format {
@@ -71,6 +71,17 @@ func orientationOf(data []byte, format string) int {
 		}
 	}
 	return 1
+}
+
+// firstFrame is where the first frame of an animated WebP begins. A GIF has that in the bounds of the frame.
+func firstFrame(data []byte, format string) image.Point {
+	number := func(b []byte) int { return int(b[0]) | int(b[1])<<8 | int(b[2])<<16 }
+	for name, body := range metadata(data, format) {
+		if name == "ANMF" && len(body) >= 6 {
+			return image.Pt(number(body), number(body[3:])).Mul(2)
+		}
+	}
+	return image.Point{}
 }
 
 // colorProfile returns the ICC profile of an image, which says how strong its colours are: the red of a

@@ -69,9 +69,9 @@ func decodeImage(data []byte) (*original, error) {
 		}
 		return nil, fmt.Errorf("%w (%s: %w)", why, format, err)
 	}
-	if canvas := image.Rect(0, 0, w, h); img.Bounds() != canvas { // the first frame of a GIF may be smaller
+	if canvas := image.Rect(0, 0, w, h); img.Bounds() != canvas { // the first frame of an animation may be smaller
 		whole := image.NewRGBA(canvas)
-		draw.Draw(whole, img.Bounds(), img, img.Bounds().Min, draw.Src)
+		draw.Draw(whole, img.Bounds().Add(firstFrame(data, format)), img, img.Bounds().Min, draw.Src)
 		img = whole
 	}
 	orientation := orientationOf(data, format)

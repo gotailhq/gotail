@@ -16,6 +16,10 @@ import (
 	"image/png"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/deepteams/webp"
+	"github.com/deepteams/webp/animation"
 
 	"gotail.org/core/media"
 	"gotail.org/internal/refusal"
@@ -195,34 +199,43 @@ func TestDamagedExifIsIgnored(t *testing.T) {
 	}
 }
 
-func TestAGIFIsAsLargeAsItsCanvas(t *testing.T) {
-	store, storage := newURLStore(t)
+func TestAnAnimationIsAsLargeAsItsCanvas(t *testing.T) {
 	first := image.NewPaletted(image.Rect(30, 10, 50, 20), color.Palette{color.White, color.RGBA{R: 255, A: 255}})
 	for i := range first.Pix {
 		first.Pix[i] = 1
 	}
-	var file bytes.Buffer
-	if err := gif.EncodeAll(&file, &gif.GIF{Image: []*image.Paletted{first}, Delay: []int{0}, Config: image.Config{Width: 60, Height: 40}}); err != nil {
+	var asGIF, frame, asWebP bytes.Buffer
+	options, moving := webp.DefaultOptions(), animation.NewEncoder(&asWebP, 60, 40, nil)
+	options.Lossless = true
+	if err := errors.Join(
+		gif.EncodeAll(&asGIF, &gif.GIF{Image: []*image.Paletted{first}, Delay: []int{0}, Config: image.Config{Width: 60, Height: 40}}),
+		webp.Encode(&frame, first, options),
+		moving.AddRawFrame(frame.Bytes()[20:], time.Second, 30, 10, animation.BlendNone, animation.DisposeNone), // behind the head of the file
+		moving.Close(),
+	); err != nil {
 		t.Fatal(err)
 	}
-	img, err := store.UploadImage(t.Context(), media.Image{Title: "moving"}, &file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rd, err := store.MakeRendition(t.Context(), img.ID, "format-png")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if img.Width != 60 || img.Height != 40 || rd.Width != 60 || rd.Height != 40 {
-		t.Fatalf("the image is %dx%d, its copy %dx%d", img.Width, img.Height, rd.Width, rd.Height)
-	}
-	out, err := png.Decode(strings.NewReader(readStored(t, storage, rd.File)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _, _, outside := out.At(5, 5).RGBA()
-	if red, _, _, inside := out.At(40, 15).RGBA(); outside != 0 || inside == 0 || red == 0 {
-		t.Error("the first frame is not where it belongs")
+	for name, file := range map[string]*bytes.Buffer{"a GIF": &asGIF, "a WebP": &asWebP} {
+		store, storage := newURLStore(t)
+		img, err := store.UploadImage(t.Context(), media.Image{Title: "moving"}, file)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		rd, err := store.MakeRendition(t.Context(), img.ID, "format-png")
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		if img.Width != 60 || img.Height != 40 || rd.Width != 60 || rd.Height != 40 {
+			t.Fatalf("%s is %dx%d, its copy %dx%d", name, img.Width, img.Height, rd.Width, rd.Height)
+		}
+		out, err := png.Decode(strings.NewReader(readStored(t, storage, rd.File)))
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		_, _, _, outside := out.At(5, 5).RGBA()
+		if red, _, _, inside := out.At(40, 15).RGBA(); outside != 0 || inside == 0 || red == 0 {
+			t.Errorf("the first frame of %s is not where it belongs", name)
+		}
 	}
 }
 
