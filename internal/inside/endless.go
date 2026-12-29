@@ -15,6 +15,10 @@ const maxFrames = 600 // of the stack. One level takes some 30.
 
 func TooDeep() bool { return runtime.Callers(maxFrames, make([]uintptr, 1)) > 0 }
 
+// Endless is for a template that calls itself with {{template}}. Go ends that after 100,000 levels, which take 400 MB. This is some
+// hundred levels.
+func Endless() bool { return runtime.Callers(10_000, make([]uintptr, 1)) > 0 }
+
 // Template runs the template of a block or an entry.
 func Template(run func() ([]byte, error)) ([]byte, error) { return run() }
 

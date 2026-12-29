@@ -1,6 +1,7 @@
 package site
 
 import (
+	"errors"
 	"fmt"
 	"html/template"
 	"reflect"
@@ -8,9 +9,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"text/template/parse"
 
 	"gotail.org/core/page"
+	"gotail.org/internal/inside"
 )
 
 // What is empty is nothing, and so is everything that a template asks of it. An optional field that is empty is nil, and so is a page
@@ -256,12 +259,17 @@ func printable(args []any) []any {
 }
 
 // orInvalid is what a partial gets. Whatever is asked of an invalid value is nothing, and it is false.
-func orInvalid(v reflect.Value) reflect.Value {
-	if (v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface) && v.IsNil() {
-		return reflect.Value{}
+func orInvalid(v reflect.Value) (reflect.Value, error) {
+	if handedOn.Add(1)%16 == 0 && inside.Endless() { // looking at the whole stack takes some time
+		return v, errors.New("the templates use each other without an end, for example because something is its own parent")
 	}
-	return v
+	if (v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface) && v.IsNil() {
+		return reflect.Value{}, nil
+	}
+	return v, nil
 }
+
+var handedOn atomic.Uint32
 
 // asked is what a template asks for name: v, or an invalid value if v is empty. The name has to be right anyway, as far as anybody
 // can know. The errors are those of Go, which would name what stands before the wrong name.
@@ -462,7 +470,8 @@ var ours = []struct {
 	{regexp.MustCompile(called + ` "(\w+)" \.([ >)|])`), ".$1$2"},
 	{regexp.MustCompile(called + ` "(\w+)" (\((?:[^()]|\([^()]*\))*\)|[^ >)|]+)`), "$2.$1"},
 	{regexp.MustCompile(` \| (` + shown + `|` + handed + `)`), ""},
-	{regexp.MustCompile(`error calling (` + asked + `|` + called + `): `), ""},
+	{regexp.MustCompile(`<` + handed + `>`), "<{{template}}>"},
+	{regexp.MustCompile(`error calling (` + asked + `|` + called + `|` + handed + `): `), ""},
 }
 
 // Go makes a copy of a template for each place where one stands, such as inside of <title>, and adds this to its name.

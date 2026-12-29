@@ -8,6 +8,7 @@ import (
 	"io"
 	"reflect"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -51,6 +52,44 @@ func TestAnErrorNamesTheSamePlaceAsGo(t *testing.T) {
 				t.Errorf("%s:\n%v, want\n%v", text, err, want)
 			}
 		}
+	}
+}
+
+type category struct {
+	Name   string
+	Parent *category
+}
+
+// An editor makes A the parent of B, and some day B the parent of A.
+func TestATemplateThatCallsItselfComesToAnEnd(t *testing.T) {
+	text := `{{define "way"}}{{with .Parent}}{{template "way" .}} / {{end}}{{.Name}}{{end}}{{template "way" .}}`
+	empty := empties{}
+	set := template.Must(template.New("t").Funcs(empty.funcs()).Parse(text))
+	for _, one := range set.Templates() {
+		empty.in("t", text).change(one.Tree.Root)
+	}
+	show := func(c *category) (string, error) {
+		out, err := (&pageSet{tmpl: set}).render(c)
+		return string(out), err
+	}
+	deep, want := &category{Name: "0"}, "0"
+	for i := range 100 {
+		deep, want = &category{Name: fmt.Sprint(i + 1), Parent: deep}, want+fmt.Sprint(" / ", i+1)
+	}
+	if got, err := show(deep); err != nil || got != want {
+		t.Errorf("a hundred levels are %q, %v", got, err)
+	}
+	a, b := &category{Name: "A"}, &category{Name: "B"}
+	a.Parent, b.Parent = b, a
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err := show(a)
+	runtime.ReadMemStats(&after)
+	if err == nil || !strings.Contains(err.Error(), "at <{{template}}>: the templates use each other without an end") {
+		t.Errorf("a circle is %.300v", err)
+	}
+	if used := (after.StackInuse - min(before.StackInuse, after.StackInuse)) >> 20; used > 50 {
+		t.Errorf("a circle takes %d MB", used)
 	}
 }
 
