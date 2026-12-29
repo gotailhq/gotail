@@ -171,12 +171,18 @@ func (a *App) ensureRootAndSite() error {
 		if err := a.pages.CreatePage(ctx, root, p); err != nil {
 			return err
 		}
-		if err := a.pages.Publish(ctx, p); err != nil {
-			return err
-		}
-		home.ID = base.ID
+		home = *base
 	} else if err != nil {
 		return err
+	}
+	if _, err := a.pages.FindDefaultSite(ctx); errors.Is(err, page.ErrNoSite) && home.FirstPublishedAt == nil { // also when the first start was broken off here
+		p, err := a.pages.GetDraft(ctx, home.ID)
+		if err == nil {
+			err = a.pages.Publish(ctx, p)
+		}
+		if err != nil {
+			return err
+		}
 	}
 	return a.pages.EnsureDefaultSite(ctx, hostFromBaseURL(a.cfg.BaseURL), home.ID)
 }

@@ -144,6 +144,28 @@ func TestTheFirstPageIsOfATypeThatFitsThere(t *testing.T) {
 	start(t, testutil.NewTestDB(t), &usedCar{})
 }
 
+// The program was ended in the middle of its first start, by somebody who was impatient.
+func TestAFirstStartThatWasBrokenOffIsFinishedByTheNext(t *testing.T) {
+	db := testutil.NewTestDB(t)
+	start(t, db, &oldCar{})
+	for _, sql := range []string{"DELETE FROM gotail_sites", "UPDATE gotail_pages SET live = false, first_published_at = NULL, last_published_at = NULL WHERE slug = 'home'"} {
+		if err := db.Exec(sql).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	app := start(t, db, &oldCar{})
+	if _, home, err := app.SiteRoot(context.Background()); err != nil || !home.Live {
+		t.Errorf("the front page is %+v, %v", home, err)
+	}
+	if err := db.Exec("UPDATE gotail_pages SET live = false WHERE slug = 'home'").Error; err != nil { // on purpose
+		t.Fatal(err)
+	}
+	app = start(t, db, &oldCar{})
+	if _, home, err := app.SiteRoot(context.Background()); err == nil && home.Live {
+		t.Error("a start has published a page that somebody has taken offline")
+	}
+}
+
 type garage struct {
 	page.BasePage `gorm:"embedded"`
 }
