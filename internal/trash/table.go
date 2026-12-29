@@ -129,6 +129,10 @@ func (t Table) Write(tx *gorm.DB, model any, what string) error {
 		logs.Default().Warn("gotail trash: a value no longer fits its field", "table", t.Name, "error", err)
 		return refusal.New("This cannot be restored: one of its fields has another type now, and the old value does not fit.")
 	}
+	if refused != nil && (refused.SQLState() == "23502" || refused.SQLState() == "23514") || strings.Contains(err.Error(), "NOT NULL constraint failed") || strings.Contains(err.Error(), "CHECK constraint failed") {
+		logs.Default().Warn("gotail trash: a field has a rule that it did not have before", "table", t.Name, "error", err)
+		return refusal.New("This cannot be restored: one of its fields has a new rule, and the old value breaks it.")
+	}
 	return err
 }
 

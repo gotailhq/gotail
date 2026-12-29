@@ -458,3 +458,38 @@ func TestEmptyingTakesFilesAndHistoryAlong(t *testing.T) {
 		t.Errorf("left are %q, and the histories of %q", left, histories)
 	}
 }
+
+// A type can get a rule while the only entry that breaks it is in the trash bin.
+func TestARowThatANewRuleDoesNotAllowSaysSo(t *testing.T) {
+	type before struct {
+		ID    uint
+		Owner *string
+		Depth int
+	}
+	type withAnOwner struct {
+		ID    uint
+		Owner string `gorm:"not null"`
+		Depth int
+	}
+	type withADepth struct {
+		ID    uint
+		Owner *string
+		Depth int `gorm:"check:deep,depth > 5"`
+	}
+	for name, now := range map[string]any{"owner": &withAnOwner{}, "depth": &withADepth{}} {
+		db, berths := newDB(t), "berths_"+name
+		if err := errors.Join(db.Table(berths).AutoMigrate(&before{}), db.Exec("INSERT INTO "+berths+" (id, depth) VALUES (1, 3)").Error); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := trash.Read(db.Table(berths))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(db.Migrator().DropTable(berths), db.Table(berths).AutoMigrate(now)); err != nil {
+			t.Fatal(err)
+		}
+		if err := rows.Write(db, now, "berth"); err == nil || err.Error() != "This cannot be restored: one of its fields has a new rule, and the old value breaks it." {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
