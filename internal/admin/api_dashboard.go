@@ -91,44 +91,22 @@ type editedPage struct {
 	EditedAt string `json:"edited_at"`
 }
 
-func (s *Server) lastSaves(ctx context.Context, contentTypes string) ([]versioning.Revision, map[uint]string, error) {
-	var revs []versioning.Revision
-	if err := s.DB.WithContext(ctx).Select("content_type", "object_id", "created_by", "created_at").
-		Where("content_type "+contentTypes+" ?", snippetContentType("%")).
-		Order("created_at DESC, id DESC").Limit(100).Find(&revs).Error; err != nil {
-		return nil, nil, err
-	}
-	authors, err := s.revisionAuthors(ctx, revs)
-	return revs, authors, err
-}
-
 // recentlyEdited returns the five pages that were saved last.
 func (s *Server) recentlyEdited(ctx context.Context) ([]editedPage, error) {
-	revs, authors, err := s.lastSaves(ctx, "NOT LIKE")
-	if err != nil {
+	var pages []page.BasePage
+	if err := s.DB.WithContext(ctx).Where("latest_revision_id IS NOT NULL").Order("latest_revision_id DESC").Limit(5).Find(&pages).Error; err != nil {
 		return nil, err
 	}
-	ids := make([]uint, len(revs))
-	for i, rev := range revs {
-		ids[i] = rev.ObjectID
+	rows := make([]pageRow, len(pages))
+	for i := range pages {
+		rows[i] = s.rowOf(&pages[i])
 	}
-	pages, err := s.Pages.GetPages(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
-	rows, saves := []pageRow{}, []versioning.Revision{}
-	for _, rev := range revs {
-		if p, ok := pages[rev.ObjectID]; ok && len(rows) < 5 {
-			rows, saves = append(rows, s.rowOf(&p)), append(saves, rev)
-			delete(pages, rev.ObjectID)
-		}
-	}
-	if err := errors.Join(s.addReviews(ctx, rows), s.addSchedules(ctx, rows)); err != nil {
+	if err := errors.Join(s.addReviews(ctx, rows), s.addSchedules(ctx, rows), s.addChanges(ctx, pages, rows)); err != nil {
 		return nil, err
 	}
 	edited := make([]editedPage, len(rows))
 	for i, row := range rows {
-		edited[i] = editedPage{row, authors[saves[i].CreatedBy], fmtTime(&saves[i].CreatedAt)}
+		edited[i] = editedPage{row, row.Changed.By, row.Changed.At}
 	}
 	return edited, nil
 }
@@ -141,27 +119,41 @@ type editedEntry struct {
 	EditedAt  string `json:"edited_at"`
 }
 
+// recentlyEditedEntries returns the five entries that were saved last, of whatever snippet type.
 func (s *Server) recentlyEditedEntries(ctx context.Context) ([]editedEntry, error) {
-	revs, authors, err := s.lastSaves(ctx, "LIKE")
-	if err != nil {
-		return nil, err
-	}
-	rows, seen := []editedEntry{}, map[string]bool{}
-	for _, rev := range revs {
-		table := strings.TrimPrefix(rev.ContentType, snippetContentType(""))
-		url := fmt.Sprintf("/snippets/%s/%d", table, rev.ObjectID)
-		reg, ok := snippet.LookupSnippet(table)
-		if !ok || seen[url] || len(rows) == 5 {
-			continue
-		}
-		seen[url] = true
-		inst := reg.New()
-		if err := lookup.First(s.DB.WithContext(ctx), inst, rev.ObjectID); errors.Is(err, gorm.ErrRecordNotFound) {
-			continue
-		} else if err != nil {
+	rows, saves, seen := []editedEntry{}, []versioning.Revision{}, map[string]bool{}
+	const portion = 200
+	for at := 0; at < 10*portion && len(rows) < 5; at += portion { // somebody may have saved one of them a hundred times
+		var revs []versioning.Revision
+		if err := s.DB.WithContext(ctx).Select("content_type", "object_id", "created_by", "created_at").
+			Where("content_type LIKE ? AND NOT EXISTS (SELECT 1 FROM gotail_trash WHERE kind = gotail_revisions.content_type AND gotail_trash.object_id = gotail_revisions.object_id)", snippetContentType("%")).
+			Order("created_at DESC, id DESC").Offset(at).Limit(portion).Find(&revs).Error; err != nil {
 			return nil, err
 		}
-		rows = append(rows, editedEntry{snippetTitle(reg, inst), url, reg.DisplayName, authors[rev.CreatedBy], fmtTime(&rev.CreatedAt)})
+		for _, rev := range revs {
+			table := strings.TrimPrefix(rev.ContentType, snippetContentType(""))
+			url := fmt.Sprintf("/snippets/%s/%d", table, rev.ObjectID)
+			reg, ok := snippet.LookupSnippet(table)
+			if !ok || len(rows) == 5 || seen[url] {
+				continue
+			}
+			seen[url] = true
+			inst := reg.New()
+			if err := lookup.First(s.DB.WithContext(ctx), inst, rev.ObjectID); errors.Is(err, gorm.ErrRecordNotFound) {
+				continue
+			} else if err != nil {
+				return nil, err
+			}
+			rows = append(rows, editedEntry{Title: snippetTitle(reg, inst), URL: url, TypeLabel: reg.DisplayName, EditedAt: fmtTime(&rev.CreatedAt)})
+			saves = append(saves, rev)
+		}
+		if len(revs) < portion {
+			break
+		}
 	}
-	return rows, nil
+	authors, err := s.revisionAuthors(ctx, saves)
+	for i, rev := range saves {
+		rows[i].EditedBy = authors[rev.CreatedBy]
+	}
+	return rows, err
 }

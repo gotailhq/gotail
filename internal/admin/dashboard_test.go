@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"gotail.org/core/rbac"
+	"gotail.org/core/versioning"
 	"gotail.org/internal/update"
 )
 
@@ -33,6 +34,22 @@ func TestDashboardListsThePagesEditedLast(t *testing.T) {
 		}
 	}
 	bulk(t, env, env.admin, "delete", []uint{ids[5]}, nil)
+	var last versioning.Revision
+	if err := env.db.Where("object_id = ?", ids[0]).Order("id DESC").First(&last).Error; err != nil {
+		t.Fatal(err)
+	}
+	often := make([]versioning.Revision, 500) // somebody presses Ctrl+S after every word
+	for i := range often {
+		often[i], often[i].ID = last, 0
+	}
+	for i := range 2_500 { // and a large section went to the trash bin
+		deleted := last
+		deleted.ID, deleted.ObjectID = 0, uint(10_000+i)
+		often = append(often, deleted)
+	}
+	if err := env.db.CreateInBatches(often, 500).Error; err != nil {
+		t.Fatal(err)
+	}
 	_, out := doJSON(t, env, "GET", "/admin/api/dashboard", env.admin, nil)
 	var got []string
 	for _, r := range out["edited"].([]any) {

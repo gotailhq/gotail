@@ -47,7 +47,7 @@ type BasePage struct {
 	HasUnpublishedChanges bool       `gorm:"not null;default:false" json:"has_unpublished_changes"`
 	FirstPublishedAt      *time.Time `gorm:"index:idx_gotail_pages_newest" json:"first_published_at"`
 	LastPublishedAt       *time.Time `json:"last_published_at"`
-	LatestRevisionID      *uint      `json:"latest_revision_id"`
+	LatestRevisionID      *uint      `gorm:"index" json:"latest_revision_id"`
 
 	seo.SEOFields
 

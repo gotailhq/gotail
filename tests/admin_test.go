@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"gotail.org"
 	"gotail.org/core/auth"
@@ -25,8 +27,10 @@ import (
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
 	"gotail.org/core/streamfield/blocks"
+	"gotail.org/core/versioning"
 	"gotail.org/frontend"
 	"gotail.org/internal/testutil"
+	"gotail.org/internal/trash"
 )
 
 // needsTheAdmin is for tests that ask for the built files, which are not in the repository.
@@ -716,6 +720,16 @@ func TestAProjectWithoutPages(t *testing.T) {
 	ask("DELETE", "/snippets/tides/1", "")
 	ask("PUT", "/snippets/ropes/1", `{"name":"Hemp, tarred"}`)
 	ask("DELETE", "/snippets/ropes/2", "")
+
+	var added []versioning.Revision // by an import that went wrong, and that somebody has deleted again
+	var deleted []trash.Entry
+	for i := range uint(2_500) {
+		added = append(added, versioning.Revision{ContentType: "snippet:ropes", ObjectID: 1_000 + i, Data: versioning.Snapshot("{}"), CreatedBy: 1, CreatedAt: time.Now().Add(time.Second)})
+		deleted = append(deleted, trash.Entry{Kind: "snippet:ropes", ObjectID: 1_000 + i, Data: []trash.Table{}, DeletedAt: time.Now().UTC()})
+	}
+	if err := errors.Join(app.DB().CreateInBatches(added, 500).Error, app.DB().CreateInBatches(deleted, 500).Error); err != nil {
+		t.Fatal(err)
+	}
 
 	if me := ask("GET", "/me", ""); me["has_pages"] != false {
 		t.Errorf("the admin does not hear that there are no pages: %v", me)
