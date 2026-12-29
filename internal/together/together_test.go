@@ -110,14 +110,14 @@ func TestOneQueryForAList(t *testing.T) {
 func TestReferencesAreFoundWhereverTheyAre(t *testing.T) {
 	db, asked := library(t, 9)
 	second := writerRef(2)
-	db.Create(&book{Writer: 1, Extra: extra{&second}, Guests: []writerRef{3, 4}, Chapters: []chapter{{Writer: 5}, {Title: "none"}}})
+	db.Create(&book{Writer: 1, Extra: extra{&second}, Guests: []writerRef{3, 4}, Chapters: []chapter{{Writer: 5}, {Title: "none", Parts: []chapter{{Writer: 7}}}}})
 	db.Create(&book{Writer: 6})
 	db.Create(&writer{Name: "Pupil", Tutor: 7})
 	db.Create(&writer{Name: "Pupil", Tutor: 8})
 
 	var books []*book
 	db.Order("id").Find(&books)
-	for id := range writerRef(6) {
+	for id := range writerRef(7) {
 		name(t, db, id+1)
 	}
 	if n := asked(); n != 1 {
@@ -149,6 +149,43 @@ func TestReferencesAreFoundWhereverTheyAre(t *testing.T) {
 	name(t, db, pupils[1].Tutor)
 	if n := asked(); n != 1 {
 		t.Errorf("writers of writers: %d queries, want 1", n)
+	}
+}
+
+type (
+	pair[T any]  struct{ A, B *T }
+	eight[T any] = pair[pair[pair[pair[pair[pair[pair[pair[T]]]]]]]]
+	person       struct {
+		Tutor   writerRef
+		Friends []*person
+	}
+)
+
+// An application that gets GoTail may have a hundred models that refer to each other. Here 2^64 ways lead to the last type.
+func TestEveryTypeIsLookedAtOnce(t *testing.T) {
+	looked := 0
+	collector := func(t reflect.Type) together.Collect {
+		return together.CollectorOf(t, func(t reflect.Type) together.Collect {
+			if looked++; t != reflect.TypeFor[writerRef]() {
+				return nil
+			}
+			return func(v reflect.Value, add func(string, uint)) { add("writers", uint(v.Uint())) }
+		})
+	}
+	if collector(reflect.TypeFor[eight[eight[eight[eight[eight[eight[eight[eight[string]]]]]]]]]()) != nil || looked > 200 {
+		t.Errorf("%d types were looked at", looked)
+	}
+	var found []uint
+	add := func(_ string, id uint) { found = append(found, id) }
+	three := writerRef(3)
+	collector(reflect.TypeFor[eight[writerRef]]())(reflect.ValueOf(eight[writerRef]{B: &pair[pair[pair[pair[pair[pair[pair[writerRef]]]]]]]{
+		A: &pair[pair[pair[pair[pair[pair[writerRef]]]]]]{A: &pair[pair[pair[pair[pair[writerRef]]]]]{B: &pair[pair[pair[pair[writerRef]]]]{
+			A: &pair[pair[pair[writerRef]]]{A: &pair[pair[writerRef]]{B: &pair[writerRef]{A: &three}}}}}}}}), add)
+	ada, yann := &person{Tutor: 4}, &person{Tutor: 5}
+	ada.Friends, yann.Friends = []*person{yann, ada}, []*person{ada}
+	collector(reflect.TypeFor[*person]())(reflect.ValueOf(ada), add) // friends of friends have no end
+	if !slices.Equal(found, []uint{3, 4, 5}) {
+		t.Errorf("found %v, want 3, 4 and 5", found)
 	}
 }
 

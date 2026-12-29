@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -245,7 +246,7 @@ func (w wanted) isIn(row any) (found bool) {
 		found = shared != nil && w.has("image", *shared)
 	}
 	v := reflect.ValueOf(row)
-	if collect := together.CollectorOf(v.Type(), reference); collect != nil {
+	if collect := collectorOf(v.Type()); collect != nil {
 		collect(v, func(kind string, id uint) { found = found || w.has(kind, id) })
 	}
 	if !found && len(w.files) > 0 {
@@ -255,13 +256,23 @@ func (w wanted) isIn(row any) (found bool) {
 	return found
 }
 
+var collectors sync.Map // reflect.Type -> together.Collect
+
+func collectorOf(t reflect.Type) together.Collect {
+	known, ok := collectors.Load(t)
+	if !ok {
+		known, _ = collectors.LoadOrStore(t, together.CollectorOf(t, reference))
+	}
+	return known.(together.Collect)
+}
+
 var stream = reflect.TypeFor[streamfield.DescribableSchema]()
 
 // reference knows the types that refer to something by themselves.
 func reference(t reflect.Type) together.Collect {
-	switch table := tables.Of(t); {
-	case table != "":
-		return func(v reflect.Value, add func(string, uint)) { add(kindOf(table), uint(v.Uint())) }
+	switch {
+	case tables.Of(t) != "":
+		return func(v reflect.Value, add func(string, uint)) { add(kindOf(tables.Of(t)), uint(v.Uint())) }
 	case t == reflect.TypeFor[richtext.RichText]():
 		return func(v reflect.Value, add func(string, uint)) { richtext.References(v.String(), add) }
 	case t.Kind() != reflect.Pointer && t.Implements(stream):

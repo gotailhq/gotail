@@ -361,54 +361,76 @@ func (l *Lists) reference(t reflect.Type) Collect {
 	}
 }
 
-// CollectorOf looks for references anywhere in a type: reference returns nil for a type that is none.
-// The result is nil for a type without any. outer are the types around t.
-func CollectorOf(t reflect.Type, reference func(t reflect.Type) Collect, outer ...reflect.Type) Collect {
-	if slices.Contains(outer, t) {
+// CollectorOf looks for references anywhere in a type: reference returns nil for a type that is none. The result is nil for a type
+// without any. The models of an application lead to each other in millions of ways, so every type is looked at only once.
+func CollectorOf(t reflect.Type, reference func(t reflect.Type) Collect) Collect {
+	all := map[reflect.Type]*node{}
+	root := nodeOf(t, reference, all)
+	for isDone := false; !isDone; {
+		isDone = true
+		for _, n := range all {
+			if !n.leads && slices.ContainsFunc(n.inside, func(f field) bool { return f.leads }) {
+				n.leads, isDone = true, false
+			}
+		}
+	}
+	if !root.leads {
 		return nil
 	}
-	if found := reference(t); found != nil {
-		return found
+	for _, n := range all {
+		n.inside = slices.DeleteFunc(n.inside, func(f field) bool { return !f.leads })
 	}
-	outer = append(slices.Clip(outer), t)
-	switch t.Kind() {
-	case reflect.Pointer:
-		inside := CollectorOf(t.Elem(), reference, outer...)
-		if inside == nil {
-			return nil
-		}
-		return func(v reflect.Value, add func(string, uint)) {
-			if !v.IsNil() {
-				inside(v.Elem(), add)
-			}
-		}
-	case reflect.Slice, reflect.Array:
-		inside := CollectorOf(t.Elem(), reference, outer...)
-		if inside == nil {
-			return nil
-		}
-		return func(v reflect.Value, add func(string, uint)) {
-			for i := range v.Len() {
-				inside(v.Index(i), add)
-			}
-		}
-	case reflect.Struct:
-		fields := map[int]Collect{}
+	return func(v reflect.Value, add func(string, uint)) { root.collect(v, add, nil) }
+}
+
+// node is a type that CollectorOf has looked at.
+type node struct {
+	collectOwn Collect // of a reference
+	inside     []field
+	leads      bool // to a reference
+}
+
+// field is one of a struct, or what a pointer, a slice or an array has inside.
+type field struct {
+	index int
+	*node
+}
+
+func nodeOf(t reflect.Type, reference func(t reflect.Type) Collect, all map[reflect.Type]*node) *node {
+	if known := all[t]; known != nil {
+		return known
+	}
+	n := &node{collectOwn: reference(t)}
+	n.leads = n.collectOwn != nil
+	all[t] = n
+	switch {
+	case n.leads:
+	case t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array:
+		n.inside = []field{{node: nodeOf(t.Elem(), reference, all)}}
+	case t.Kind() == reflect.Struct:
 		for i := range t.NumField() {
 			if f := t.Field(i); f.IsExported() {
-				if inside := CollectorOf(f.Type, reference, outer...); inside != nil {
-					fields[i] = inside
-				}
-			}
-		}
-		if len(fields) == 0 {
-			return nil
-		}
-		return func(v reflect.Value, add func(string, uint)) {
-			for i, inside := range fields {
-				inside(v.Field(i), add)
+				n.inside = append(n.inside, field{i, nodeOf(f.Type, reference, all)})
 			}
 		}
 	}
-	return nil
+	return n
+}
+
+// collect calls add for the references in v, to which these pointers have led.
+func (n *node) collect(v reflect.Value, add func(table string, id uint), pointers []uintptr) {
+	switch {
+	case n.collectOwn != nil:
+		n.collectOwn(v, add)
+	case v.Kind() == reflect.Struct:
+		for _, f := range n.inside {
+			f.collect(v.Field(f.index), add, pointers)
+		}
+	case v.Kind() != reflect.Pointer:
+		for i := range v.Len() {
+			n.inside[0].collect(v.Index(i), add, pointers)
+		}
+	case !v.IsNil() && !slices.Contains(pointers, v.Pointer()): // a value can lead to itself
+		n.inside[0].collect(v.Elem(), add, append(slices.Clip(pointers), v.Pointer()))
+	}
 }
