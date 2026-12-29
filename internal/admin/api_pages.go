@@ -162,7 +162,7 @@ func (s *Server) answerPage(w http.ResponseWriter, r *http.Request, unscheduled 
 		return
 	}
 	fields := pageFormFields(obj)
-	changed, err := s.lastChangeOf(r.Context(), draft.ContentType, draft.ID, fields)
+	changed, err := s.lastChangeOf(r.Context(), draft.ContentType, draft.ID, obj, fields)
 	if err != nil {
 		s.fail(w, r, "reading the last change", err)
 		return

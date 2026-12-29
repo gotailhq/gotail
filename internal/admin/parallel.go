@@ -132,7 +132,7 @@ type lastChange struct {
 }
 
 // lastChangeOf tells who made the content what it is, or nil when that was no account.
-func (s *Server) lastChangeOf(ctx context.Context, contentType string, id uint, fields []FieldView) (*lastChange, error) {
+func (s *Server) lastChangeOf(ctx context.Context, contentType string, id uint, model any, fields []FieldView) (*lastChange, error) {
 	var found []versioning.Revision
 	err := s.DB.WithContext(ctx).
 		Where("content_type = ? AND object_id = ? AND comment NOT IN ?", contentType, id, []string{"Published", "Unpublished"}).
@@ -141,8 +141,8 @@ func (s *Server) lastChangeOf(ctx context.Context, contentType string, id uint, 
 		return nil, err
 	}
 	last := found[0]
-	if content, err := last.Content(); err != nil || len(versioning.Diff(content, contentSnapshot(fields))) > 0 {
-		return nil, err
+	if !holds(&last, model, contentSnapshot(fields)) {
+		return nil, nil
 	}
 	names, err := s.revisionAuthors(ctx, found)
 	return &lastChange{names[last.CreatedBy], fmtTime(&last.CreatedAt), last.CreatedBy == accountID(ctx)}, err

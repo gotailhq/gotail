@@ -5,8 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
+	"reflect"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -44,6 +47,23 @@ func contentSnapshot(fields []FieldView) map[string]any {
 	return m
 }
 
+// Revisions keep a date with a time as time.RFC3339, because the server may be in another time zone by the next time. Those from before
+// v0.1.3 have it as the edit form does, and are read as the time of the server.
+var timeInForm = timeLayouts["datetime"][0]
+
+// rewriteTimes changes the layout of the fields of model with a date and a time. Another text stays as it is.
+func rewriteTimes(model any, content map[string]any, from, to string) {
+	for _, f := range formfield.Of(reflect.TypeOf(model).Elem()) {
+		if controlOf(f) != kindTime || formfield.DateMode(f.Tag) != "datetime" {
+			continue
+		}
+		text, _ := content[formfield.Name(f)].(string)
+		if t, err := time.ParseInLocation(from, text, time.Local); err == nil {
+			content[formfield.Name(f)] = t.Local().Format(to)
+		}
+	}
+}
+
 // snapshotStrings turns a revision into the strings the edit form would have sent.
 func snapshotStrings(data map[string]any) map[string]string {
 	vals := make(map[string]string, len(data))
@@ -67,7 +87,8 @@ func snippetContentType(table string) string { return "snippet:" + table }
 // recordRevision adds a revision by the signed-in account and applies the revision limit. It is a part of
 // the transaction that changes the object, or a program that ends in between would leave a gap in the history.
 func (s *Server) recordRevision(ctx context.Context, tx *gorm.DB, contentType string, id uint, model any, data map[string]any, comment, status string) (*versioning.Revision, error) {
-	revisions := versioning.NewStore(tx)
+	revisions, data := versioning.NewStore(tx), maps.Clone(data)
+	rewriteTimes(model, data, timeInForm, time.RFC3339)
 	rev, err := revisions.CreateRevision(ctx, contentType, id, data, accountID(ctx), comment, status)
 	if err == nil {
 		err = nameColumns(tx, rev, model, data)
@@ -165,7 +186,7 @@ func (s *Server) Watch(ctx context.Context) {
 // what is online now. What only code has written stays out, or a job would push the texts of the editors out of the history.
 func (s *Server) recordPublished(ctx context.Context, tx *gorm.DB, p page.PageInterface, byCode bool) error {
 	base := p.GetBasePage()
-	latest, err := latestWith(ctx, tx, base.ContentType, base.ID, contentSnapshot(pageFormFields(p)))
+	latest, err := latestWith(ctx, tx, base.ContentType, base.ID, p, contentSnapshot(pageFormFields(p)))
 	switch {
 	case err != nil || latest == nil && byCode:
 		return err
@@ -178,7 +199,7 @@ func (s *Server) recordPublished(ctx context.Context, tx *gorm.DB, p page.PageIn
 }
 
 // latestWith returns the newest revision if it holds this content already, or else nil.
-func latestWith(ctx context.Context, tx *gorm.DB, contentType string, id uint, data map[string]any) (*versioning.Revision, error) {
+func latestWith(ctx context.Context, tx *gorm.DB, contentType string, id uint, model any, data map[string]any) (*versioning.Revision, error) {
 	latest, err := versioning.NewStore(tx).LatestRevision(ctx, contentType, id)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
@@ -186,10 +207,17 @@ func latestWith(ctx context.Context, tx *gorm.DB, contentType string, id uint, d
 	if err != nil {
 		return nil, err
 	}
-	if stored, err := latest.Content(); err == nil && len(versioning.Diff(stored, data)) == 0 {
+	if holds(latest, model, data) {
 		return latest, nil
 	}
 	return nil, nil
+}
+
+// holds reports whether a revision has this content of model.
+func holds(rev *versioning.Revision, model any, data map[string]any) bool {
+	content, err := rev.Content()
+	rewriteTimes(model, content, time.RFC3339, timeInForm)
+	return err == nil && len(versioning.Diff(content, data)) == 0
 }
 
 // recordSnippetRevision stores a snippet as tx has it as a revision, unless the latest one is identical.
@@ -200,7 +228,7 @@ func (s *Server) recordSnippetRevision(ctx context.Context, tx *gorm.DB, reg *sn
 		return err
 	}
 	contentType, data := snippetContentType(reg.Proto.TableName()), contentSnapshot(snippetFormFields(reg, stored))
-	latest, err := latestWith(ctx, tx, contentType, id, data)
+	latest, err := latestWith(ctx, tx, contentType, id, stored, data)
 	if err == nil && latest == nil {
 		_, err = s.recordRevision(ctx, tx, contentType, id, stored, data, comment, "published")
 	}

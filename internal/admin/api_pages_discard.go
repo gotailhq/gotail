@@ -17,7 +17,7 @@ func (s *Server) apiPageDiscard(w http.ResponseWriter, r *http.Request) {
 	ctx, draft := r.Context(), contentSnapshot(pageFormFields(obj))
 	pages := s.Pages.Also(func(tx *gorm.DB, p page.PageInterface) error {
 		base := p.GetBasePage()
-		known, err := latestWith(ctx, tx, base.ContentType, base.ID, draft)
+		known, err := latestWith(ctx, tx, base.ContentType, base.ID, p, draft)
 		if err == nil && known == nil { // it is by code, which writes no history
 			_, err = s.recordRevision(ctx, tx, base.ContentType, base.ID, p, draft, "Draft saved", "published + draft")
 		}

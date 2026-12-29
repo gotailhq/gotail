@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"reflect"
 	"strconv"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -179,6 +180,7 @@ func (s *Server) contentOf(h history, rev *versioning.Revision) (map[string]any,
 			}
 		}
 	}
+	rewriteTimes(h.model, content, time.RFC3339, timeInForm)
 	for _, f := range formfield.Of(reflect.TypeOf(h.model).Elem()) {
 		name := formfield.Name(f)
 		stored, ok := content[name]

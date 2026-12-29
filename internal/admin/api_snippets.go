@@ -94,7 +94,7 @@ func (s *Server) apiSnippetGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, fields := reg.ID(inst), snippetFormFields(reg, inst)
-	changed, err := s.lastChangeOf(r.Context(), snippetContentType(reg.Proto.TableName()), id, fields)
+	changed, err := s.lastChangeOf(r.Context(), snippetContentType(reg.Proto.TableName()), id, inst, fields)
 	if err != nil {
 		s.fail(w, r, "reading the last change", err)
 		return
