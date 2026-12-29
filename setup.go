@@ -15,7 +15,9 @@ import (
 
 	"gorm.io/gorm"
 
+	"gotail.org/core/auth"
 	"gotail.org/core/hooks"
+	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/rbac"
 	"gotail.org/core/setting"
@@ -199,8 +201,34 @@ func (a *App) warnUnregistered() error {
 				a.logger.Warn("gotail: a page type allows one that is not registered", "type", contentType, "names", name)
 			}
 		}
+		a.warnOfReferences(p)
 	}
+	for _, reg := range snippet.AllSnippets() {
+		a.warnOfReferences(reg.Proto)
+	}
+	for _, reg := range setting.AllSettings() {
+		a.warnOfReferences(reg.Proto)
+	}
+	a.warnOfReferences(media.ImagePrototype())
+	a.warnOfReferences(media.DocumentPrototype())
+	a.warnOfReferences(auth.UserPrototype())
 	return nil
+}
+
+// warnOfReferences names the fields of a model for which no editor could choose anything.
+func (a *App) warnOfReferences(model any) {
+	t := reflect.Indirect(reflect.ValueOf(model)).Type()
+	for _, f := range formfield.Of(t) {
+		to := f.Type
+		if to.Kind() == reflect.Pointer {
+			to = to.Elem()
+		}
+		if ref, ok := reflect.Zero(to).Interface().(interface{ SnippetTable() string }); ok {
+			if _, known := snippet.LookupSnippet(ref.SnippetTable()); !known {
+				a.logger.Warn("gotail: a field refers to a snippet type that is not registered", "field", t.String()+"."+f.Name, "type", to)
+			}
+		}
+	}
 }
 
 // registerRootPageType registers the abstract root once per process: a process may build

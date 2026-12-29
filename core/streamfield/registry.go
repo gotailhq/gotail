@@ -2,6 +2,7 @@ package streamfield
 
 import (
 	"fmt"
+	"reflect"
 	"sync"
 )
 
@@ -18,6 +19,14 @@ func RegisterBlock(b Block) Block {
 	typeID := b.Type()
 	if typeID == "" {
 		panic("streamfield: block has empty Type()")
+	}
+	const wanted = "func(*gotail.Request) (interface {}, error)" // by its name, because that package imports this one
+	v := reflect.ValueOf(b)
+	if v.Kind() != reflect.Pointer {
+		v = reflect.New(v.Type()) // which is what a page works with, see cloneBlock
+	}
+	if m := v.MethodByName("GetContext"); m.IsValid() && m.Type().String() != wanted {
+		panic(fmt.Sprintf("streamfield: %T: the method GetContext has to be %s", b, wanted))
 	}
 	regMu.Lock()
 	defer regMu.Unlock()

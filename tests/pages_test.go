@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,8 @@ import (
 	"gotail.org/core/page"
 	"gotail.org/core/richtext"
 	"gotail.org/core/search"
+	"gotail.org/core/setting"
+	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
 	"gotail.org/core/streamfield/blocks"
 	"gotail.org/internal/testutil"
@@ -785,5 +788,70 @@ func TestAPageCannotHideBehindGoTail(t *testing.T) {
 	}
 	if code, body := project.visit("/news/media"); code != 404 {
 		t.Errorf("a draft answers %d %q", code, body)
+	}
+}
+
+type Plain struct {
+	page.BasePage `gorm:"embedded"`
+}
+
+func (Plain) ContentType() string          { return "test.Plain" }
+func (Plain) TemplatePath() string         { return "" }
+func (Plain) AllowedParentTypes() []string { return nil }
+func (Plain) AllowedChildTypes() []string  { return nil }
+
+type inPanelsOfSnippets struct{ Plain }
+
+func (inPanelsOfSnippets) EditFields() []snippet.FieldGroup { return nil }
+
+type withManyNames struct{ Plain }
+
+func (withManyNames) DisplayName() []string { return nil }
+
+type forStories struct{ blocks.CharBlock }
+
+func (forStories) GetContext(*gotail.Request) ([]string, error) { return nil, nil }
+
+type forReaders struct{ blocks.CharBlock }
+
+func (*forReaders) GetContext() string { return "" }
+
+// Go takes a method with another form for something else, and GoTail would never call it.
+func TestAMethodWithAWrongFormStopsTheStart(t *testing.T) {
+	page.ResetPageTypes()
+	defer page.ResetPageTypes()
+	defer streamfield.ResetBlocks()
+	for want, register := range map[string]func(){
+		"EditFields has to be func() []page.FieldGroup":                                                  func() { page.RegisterPageType(&inPanelsOfSnippets{}) },
+		"DisplayName has to be func() string":                                                            func() { page.RegisterPageType(&withManyNames{}) },
+		"*tests.forStories: the method GetContext has to be func(*gotail.Request) (interface {}, error)": func() { streamfield.RegisterBlock(&forStories{}) },
+		"tests.forReaders: the method GetContext has to be func(*gotail.Request) (interface {}, error)":  func() { streamfield.RegisterBlock(forReaders{}) },
+	} {
+		func() {
+			defer func() {
+				if said := fmt.Sprint(recover()); !strings.Contains(said, want) {
+					t.Errorf("it says %q, and not that %s", said, want)
+				}
+			}()
+			register()
+		}()
+	}
+}
+
+func TestSnippetsAndSettingsCanBeRegisteredByValue(t *testing.T) {
+	defer snippet.ResetSnippets()
+	defer setting.ResetSettings()
+	snippet.RegisterSnippet(author{})
+	setting.RegisterSetting(footerSetting{})
+	newProject(t, gotail.Config{}, map[string]string{"section.html": ``}, &section{})
+}
+
+func TestTheStartNamesAnEntryTypeThatIsNotRegistered(t *testing.T) {
+	snippet.ResetSnippets()
+	var log bytes.Buffer
+	defer captureDefaultLog(&log)()
+	newProject(t, gotail.Config{}, map[string]string{"optional.html": ``}, &optional{})
+	if !strings.Contains(log.String(), "field=tests.optional.Author type=snippet.Ref[") {
+		t.Errorf("the log says\n%s", &log)
 	}
 }

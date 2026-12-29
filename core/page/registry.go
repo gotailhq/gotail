@@ -30,6 +30,13 @@ var (
 	registrationOrder []string
 )
 
+// optional are the methods that a page type may have, and GetContext and Post.
+type optional interface {
+	Editable
+	Promotable
+	DisplayName() string
+}
+
 // RegisterPageType registers a page type under its ContentType.
 func RegisterPageType(proto PageInterface) {
 	if proto == nil {
@@ -45,6 +52,7 @@ func RegisterPageType(proto PageInterface) {
 		panic(fmt.Sprintf("page: content type %q already registered", ct))
 	}
 	formfield.CheckEmbedded(protoType(proto))
+	formfield.CheckMethods(proto, reflect.TypeFor[optional]())
 	checkPanels(proto)
 	extras := deriveExtras(proto)
 	if extras != nil && extras.sharedColumn() != "" {

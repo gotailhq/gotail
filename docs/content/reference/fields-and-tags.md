@@ -201,7 +201,7 @@ func (Story) EditFields() []page.FieldGroup {
 }
 ```
 
-What it does not list is hidden. The title and every field that has to be filled in must be there, or the program stops at the start and says which one is missing. Snippets have the same with `snippet.FieldGroup`.
+What it does not list is hidden. The title and every field that has to be filled in must be there, or the program stops at the start and says which one is missing. Snippets have the same with `snippet.FieldGroup`. Settings and your own account, image and document models have no panels.
 
 ### PromoteFields
 
