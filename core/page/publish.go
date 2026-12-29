@@ -144,19 +144,7 @@ func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
 		if err := base.unschedule(tx); err != nil {
 			return err
 		}
-		offline := map[string]any{"live": false, "has_unpublished_changes": false}
-		if existing.HasUnpublishedChanges {
-			draft, err := draftOf(ctx, tx, existing)
-			if err != nil && !errors.Is(err, ErrUnknownType) {
-				return err
-			}
-			// Another slug waits for the next save, or visitors would lose the pages below at this moment.
-			if err == nil && draft.GetBasePage().Slug == existing.Slug {
-				_, err = s.writePage(ctx, tx, existing, draft, offline)
-				return err
-			}
-		}
-		return tx.Model(existing).UpdateColumns(offline).Error
+		return s.takeOffline(ctx, tx, existing)
 	})
 	if err != nil {
 		return err
@@ -167,6 +155,25 @@ func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
 	s.stampURL(ctx, base)
 	hooks.Fire(s.hookContext(ctx), hooks.HookAfterUnpublish, p)
 	return nil
+}
+
+func (s *Store) takeOffline(ctx context.Context, tx *gorm.DB, existing *BasePage) error {
+	offline := func() map[string]any { return map[string]any{"live": false, "has_unpublished_changes": false} }
+	if existing.HasUnpublishedChanges {
+		draft, err := draftOf(ctx, tx, existing)
+		if err != nil && !errors.Is(err, ErrUnknownType) {
+			return err
+		}
+		// Another slug waits for the next save, or visitors would lose the pages below at this moment. So does a draft that the database
+		// refuses, such as one with a number that another page has by now: the page has to go offline all the same.
+		if err == nil && draft.GetBasePage().Slug == existing.Slug && tx.Transaction(func(tx *gorm.DB) error {
+			_, err := s.writePage(ctx, tx, existing, draft, offline())
+			return err
+		}) == nil {
+			return nil
+		}
+	}
+	return tx.Model(existing).UpdateColumns(offline()).Error
 }
 
 // writePage writes p's content over the stored page existing, with the columns in updates.

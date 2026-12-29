@@ -157,6 +157,50 @@ func TestUnpublishKeepsTheDraft(t *testing.T) {
 	}
 }
 
+type numberedPage struct {
+	page.BasePage `gorm:"embedded"`
+	Number        *string `json:"number" gorm:"uniqueIndex"`
+}
+
+func (numberedPage) ContentType() string          { return "shop.Numbered" }
+func (numberedPage) TemplatePath() string         { return "" }
+func (numberedPage) AllowedParentTypes() []string { return nil }
+func (numberedPage) AllowedChildTypes() []string  { return nil }
+
+// Only published numbers count, so another page may have that of the draft by now. The page goes offline all the same.
+func TestUnpublishDoesNotAskWhetherTheDraftCouldBePublished(t *testing.T) {
+	s, root := newTestStore(t)
+	page.RegisterPageType(&numberedPage{})
+	if err := page.MigrateExtras(s.DB()); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	create := func(slug, number string) *numberedPage {
+		t.Helper()
+		p := &numberedPage{Number: &number, BasePage: page.BasePage{Title: slug, Slug: slug}}
+		if err := errors.Join(s.CreatePage(ctx, root, p), s.Publish(ctx, p)); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	a := create("a", "one")
+	a.Number = new("two")
+	if err := s.SavePage(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	create("b", "two")
+	if err := s.Unpublish(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := s.GetMaterialized(ctx, a.ID)
+	if err != nil || stored.GetBasePage().Live || *stored.(*numberedPage).Number != "one" {
+		t.Errorf("the page is %+v, %v", stored, err)
+	}
+	if draft, err := s.GetDraft(ctx, a.ID); err != nil || *draft.(*numberedPage).Number != "two" {
+		t.Errorf("its draft is %+v, %v", draft, err)
+	}
+}
+
 func TestUnpublishLeavesThePagesBelowWhereTheyAre(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx := context.Background()
