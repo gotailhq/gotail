@@ -87,7 +87,13 @@ class Keeper {
       isComposing = e.type === "compositionstart";
       if (!isComposing) wait();
     };
-    const again = () => wait();
+    let { saved } = this.form;
+    const again = () => {
+      // The server has put what was saved into the preview, maybe over what was typed meanwhile.
+      if (!isSame(saved, this.form.saved) && !isSame(this.form.values, this.form.saved)) this.kept = undefined;
+      saved = this.form.saved;
+      wait();
+    };
     void send(true);
     const stop = this.form.observe(again);
     window.addEventListener(SIGNED_IN, again);

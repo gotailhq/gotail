@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import type { Locator, Page } from "@playwright/test";
-import { editor, expect, holdAnswers, parts, saveDraft, test } from "./site";
+import { editor, expect, holdAnswers, parts, saveDraft, saveKey, test } from "./site";
 
 const button = (page: Page) => page.getByRole("button", { name: "Preview", exact: true });
 const panel = (page: Page) => page.getByRole("complementary", { name: "Preview" });
@@ -462,6 +462,48 @@ test.describe("with a template", () => {
     await page.getByRole("button", { name: "Copy link" }).click(); // to /preview?share
     await expect(second(page)).toHaveText("New");
     await expect(status(page)).toHaveText("as you type");
+  });
+
+  test("what is typed while a save is on its way stays in the preview", async ({ page, cms }) => {
+    const path = await cms.page({ headline: "Fog" });
+    await page.goto(`.${path}`);
+    await button(page).click();
+    await expect(second(page)).toHaveText("Fog");
+    let arrive = () => {};
+    const onItsWay = new Promise<void>((done) => (arrive = done));
+    await page.route((url) => url.pathname.endsWith(path) && url.searchParams.has("version"), async (route) => {
+      await onItsWay;
+      await route.continue();
+    });
+    await headline(page).fill("Fog and rain");
+    await Promise.all([page.waitForRequest((r) => r.url().includes("?version=")), saveKey(page)]);
+    await headline(page).fill("Fog and sun");
+    await expect(second(page)).toHaveText("Fog and sun");
+    const link = await linkOf(page);
+    const saved = page.waitForResponse((r) => r.url().includes("?version="));
+    arrive(); // with it the server puts what is saved into the preview
+    await saved;
+    await expect.poll(async () => (await page.request.get(link)).text()).toContain("Fog and sun");
+  });
+
+  test("the preview stays as it is while nobody does anything", async ({ page, cms }) => {
+    await page.clock.install();
+    const path = await cms.page({ headline: "Fog" });
+    let asked = 0;
+    let sent = 0;
+    page.on("request", (r) => {
+      if (r.url().endsWith("/preview")) sent++;
+      else if (r.method() === "GET" && r.url().endsWith(`/api${path}`)) asked++;
+    });
+    await page.goto(`.${path}`);
+    await button(page).click();
+    await headline(page).fill("Fog and rain");
+    await expect(second(page)).toHaveText("Fog and rain");
+    const [asks, sends] = [asked, sent];
+    for (let i = 0; i < 3; i++) await page.clock.runFor(21_000); // the screen asks whether somebody else has changed the page
+    await expect.poll(() => asked).toBeGreaterThan(asks);
+    await page.clock.runFor(2_000);
+    expect(sent).toBe(sends);
   });
 
   test("typing does not wait for a slow preview", async ({ page, cms }) => {
