@@ -210,6 +210,10 @@ func leaveNumbers(tx *gorm.DB, reg *snippet.Registration, inst any) error {
 	if err != nil {
 		return err
 	}
+	var counts bool // by itself, and never backwards
+	if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = ?)", stmt.Schema.Table).Scan(&counts).Error; err != nil || counts {
+		return err
+	}
 	var used, there uint
 	kind := snippetContentType(reg.Proto.TableName())
 	if err := errors.Join(

@@ -82,6 +82,26 @@ func TestANewEntryDoesNotGetTheNumberOfADeletedOne(t *testing.T) {
 	}
 }
 
+// A table that GORM has made counts by itself, further than anything here remembers.
+func TestATableThatCountsByItselfGoesOnWithThat(t *testing.T) {
+	env := newEnv(t)
+	add := func(name string) string {
+		return fmt.Sprint(ask(t, env, "POST", "/admin/api/snippets/test_authors", map[string]string{"name": name})["id"])
+	}
+	add("Ada")
+	ben, carl := add("Ben"), add("Carl")
+	if err := env.db.Exec("DELETE FROM test_authors WHERE id = ?", carl).Error; err != nil { // by the code of the project
+		t.Fatal(err)
+	}
+	if err := env.db.Exec("DELETE FROM gotail_revisions WHERE object_id = ?", carl).Error; err != nil {
+		t.Fatal(err)
+	}
+	throwAway(t, env, env.admin, "snippets/test_authors/"+ben)
+	if dora := add("Dora"); dora == ben || dora == carl {
+		t.Errorf("Dora gets %s, Ben had %s and Carl %s", dora, ben, carl)
+	}
+}
+
 func TestTheTrashTakesEveryKindAndGivesItBack(t *testing.T) {
 	env := newEnv(t)
 	home := homePageID(t, env)
