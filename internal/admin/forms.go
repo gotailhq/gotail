@@ -191,9 +191,15 @@ func valueText(f reflect.StructField, v reflect.Value) string {
 		}
 		return x.Format(timeLayouts[mode][0])
 	}
-	switch {
+	switch { // by the kind: a type of the project may have a String method, such as one that says "open" for 1
 	case v.Kind() == reflect.String:
 		return v.String()
+	case v.Kind() == reflect.Bool:
+		return strconv.FormatBool(v.Bool())
+	case v.CanInt():
+		return strconv.FormatInt(v.Int(), 10)
+	case v.CanUint():
+		return strconv.FormatUint(v.Uint(), 10)
 	case v.CanFloat():
 		return strconv.FormatFloat(v.Float(), 'f', -1, v.Type().Bits())
 	case v.Kind() == reflect.Struct:

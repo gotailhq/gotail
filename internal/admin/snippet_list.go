@@ -100,16 +100,19 @@ func cellText(f reflect.StructField, v reflect.Value) string {
 		return ""
 	}
 	switch x := v.Interface().(type) {
-	case bool:
-		if x {
-			return "Yes"
-		}
-		return "No"
 	case time.Time:
 		if x.IsZero() || formfield.DateMode(f.Tag) != "datetime" {
 			return valueText(f, v)
 		}
 		return x.Local().Format("2006-01-02 15:04")
+	case fmt.Stringer:
+		return fmt.Sprint(x) // which gets along with a number that has no name
+	}
+	if v.Kind() == reflect.Bool {
+		if v.Bool() {
+			return "Yes"
+		}
+		return "No"
 	}
 	return valueText(f, v)
 }

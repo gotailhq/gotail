@@ -63,8 +63,10 @@ type fieldSettings struct {
 	Labels []string   `json:"labels" gorm:"serializer:json"`
 	Tour   tour       `json:"tour" gorm:"serializer:json"`
 	SharedFields
-	Scratch string `json:"scratch" gorm:"-"`
-	Listed  bool   `json:"listed" gorm:"default:true"`
+	Scratch string         `json:"scratch" gorm:"-"`
+	Listed  bool           `json:"listed" gorm:"default:true"`
+	Month   time.Month     `json:"month"` // says "May" for 5
+	Length  *time.Duration `json:"length"`
 }
 
 // tour has Items, as a list of blocks has, but it is none.
@@ -248,6 +250,20 @@ func TestPointerFieldsCanBeSetAndCleared(t *testing.T) {
 	}
 	if row.Active == nil || *row.Active {
 		t.Errorf("active = %v after unticking, want false", row.Active)
+	}
+}
+
+func TestANumberThatHasANameIsANumberInTheForm(t *testing.T) {
+	env := newEnv(t)
+	if row := saveFields(t, env, map[string]string{"month": "5", "length": "90"}); row.Month != time.May || row.Length == nil || *row.Length != 90 {
+		t.Errorf("stored %v and %v", row.Month, row.Length)
+	}
+	_, out := doJSON(t, env, "GET", fieldSettingsURL, env.admin, nil)
+	if vals := formValues(out); vals["month"] != "5" || vals["length"] != "90" {
+		t.Errorf("the form shows %q and %q", vals["month"], vals["length"])
+	}
+	if row := saveFields(t, env, nil); row.Month != time.May {
+		t.Errorf("a save of the form as it is makes %v of it", row.Month)
 	}
 }
 
