@@ -65,6 +65,15 @@ var (
 // more is what the event has besides its model, such as the old and the new URL of a page
 // that was moved. Only an error from a BeforeSave handler is returned, as a Refusal.
 func Fire(ctx context.Context, hookType HookType, model any, more ...any) error {
+	if hookType != HookBeforeSave { // it has happened, so all of them have to hear of it, also when the visitor who has caused it leaves
+		until, isLimited := ctx.Deadline()
+		ctx = context.WithoutCancel(ctx)
+		if isLimited { // for a signal that hangs
+			limited, stop := context.WithDeadline(ctx, until)
+			defer stop()
+			ctx = limited
+		}
+	}
 	mu.RLock()
 	handlers := slices.Clone(registry[hookType])
 	mu.RUnlock()

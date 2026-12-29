@@ -143,3 +143,28 @@ func TestAfterPublishKnowsWhetherThePageIsNew(t *testing.T) {
 		t.Errorf("new: %v, want %v", isNew, want)
 	}
 }
+
+// A visitor sends a form that makes a page, and leaves while a signal still sends the news to a chat.
+func TestASignalHearsOfAPageAlsoWhenTheVisitorHasLeft(t *testing.T) {
+	defer hooks.Reset()
+	s, root := newTestStore(t)
+	limited, stop := context.WithTimeout(t.Context(), time.Hour) // as many routers do
+	defer stop()
+	ctx, leave := context.WithCancel(limited)
+	defer leave()
+	p := mustCreate(t, s, root, "news")
+	var heard []error
+	for range 2 {
+		hooks.AfterPublish(func(ctx context.Context, _ *page.BasePage) error {
+			leave()
+			heard = append(heard, ctx.Err())
+			return nil
+		})
+	}
+	if err := s.Publish(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if len(heard) != 2 || heard[0] != nil || heard[1] != nil {
+		t.Errorf("the signals have a context with %v", heard)
+	}
+}
