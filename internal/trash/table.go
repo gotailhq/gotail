@@ -1,6 +1,7 @@
 package trash
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -30,12 +31,13 @@ type Table struct {
 func Read(q *gorm.DB) (Table, error) { return read(q, func(column) bool { return true }) }
 
 func read(q *gorm.DB, isWanted func(c column) bool) (t Table, err error) {
+	t.Name = q.Statement.Table
 	if q.Statement.Model != nil {
 		if err := q.Statement.Parse(q.Statement.Model); err != nil {
 			return t, err
 		}
+		t.Name = cmp.Or(t.Name, q.Statement.Schema.Table) // which may have a schema of PostgreSQL before it: shop.docks
 	}
-	t.Name = q.Statement.Table
 	kinds, err := columnsOf(q, t.Name)
 	kinds = slices.DeleteFunc(kinds, func(c column) bool { return !isWanted(c) })
 	if err != nil || len(kinds) == 0 {
