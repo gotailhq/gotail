@@ -2,6 +2,7 @@ package cache_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -142,6 +143,50 @@ func TestMemoryTTLFollowsTheClock(t *testing.T) {
 			t.Errorf("the cache holds %d entries after the only one expired, want 0", n)
 		}
 	})
+}
+
+// Every change of a site gives all of its pages other keys, and nobody asks for the old ones again.
+func TestMemoryForgetsWhatNobodyAsksForAnyMore(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := cache.NewMemory()
+		for i := range 300 {
+			if err := m.Set(t.Context(), fmt.Sprint("page ", i), []byte("a page"), time.Minute); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(time.Second)
+		}
+		if n := m.Size(); n > 61 {
+			t.Errorf("the cache holds %d entries, and only the last 60 are younger than a minute", n)
+		}
+	})
+}
+
+func TestMemoryHasRoomForAFewLargeValues(t *testing.T) {
+	for most, want := range map[int]int{512: 32, 1024: 64} {
+		m, large := cache.NewMemory().SetMaxValues(most), make([]byte, 1<<20)
+		for i := range 100 {
+			if err := m.Set(t.Context(), fmt.Sprint(i), large, time.Minute); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, ok, _ := m.Get(t.Context(), "99"); !ok || m.Size() != want {
+			t.Errorf("of 100 values with a megabyte each it holds %d, want %d", m.Size(), want)
+		}
+		for i := range 100 { // the same key again takes no more room
+			if err := m.Set(t.Context(), "99", large[i:], time.Minute); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if m.Size() != want {
+			t.Errorf("after 100 changes of one value it holds %d, want %d", m.Size(), want)
+		}
+		if err := m.Set(t.Context(), "99", make([]byte, want<<20+1), time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok, _ := m.Get(t.Context(), "99"); ok || m.Size() != want-1 {
+			t.Errorf("a value that is larger than the whole room leaves %d of the others, want %d", m.Size(), want-1)
+		}
+	}
 }
 
 func TestMemoryCullsLeastRecentlyUsed(t *testing.T) {

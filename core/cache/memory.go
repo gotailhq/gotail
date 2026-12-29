@@ -15,10 +15,14 @@ type Memory struct {
 	values map[string]*memEntry
 	order  *list.List // keys, least recently used first
 	max    int
+	size   int       // of all values, in bytes
+	swept  time.Time // see sweepLocked
 }
 
-// maxValues is the default limit of a Memory.
-const maxValues = 512
+const (
+	maxValues = 512      // the default limit of a Memory
+	roomFor   = 64 << 10 // bytes for each of them on average, so that a few hundred large pages do not fill a small server
+)
 
 type memEntry struct {
 	value   []byte
@@ -81,17 +85,34 @@ func (m *Memory) storeLocked(key string, value []byte, ttl time.Duration, counte
 		expires = time.Now().Add(ttl)
 	}
 	if e, ok := m.values[key]; ok {
-		e.value, e.expires, e.counter = value, expires, counter
-		m.order.MoveToBack(e.elem)
-		return
+		m.removeLocked(key, e)
+	}
+	if !counter && len(value) > m.max*roomFor {
+		return // it would drive out all others, and then itself
 	}
 	m.values[key] = &memEntry{value: value, expires: expires, counter: counter, elem: m.order.PushBack(key)}
+	m.size += len(value)
+	m.sweepLocked()
 	m.cullLocked()
+}
+
+// sweepLocked drops what has expired. Nobody asks for a page any more that was kept before the last change of the site.
+func (m *Memory) sweepLocked() {
+	now := time.Now()
+	if now.Sub(m.swept) < time.Second {
+		return
+	}
+	m.swept = now
+	for key, e := range m.values {
+		if !e.expires.IsZero() && !now.Before(e.expires) {
+			m.removeLocked(key, e)
+		}
+	}
 }
 
 // cullLocked drops the least recently used values, never counters, down to the limit.
 func (m *Memory) cullLocked() {
-	for e := m.order.Front(); e != nil && len(m.values) > m.max; {
+	for e := m.order.Front(); e != nil && (len(m.values) > m.max || m.size > m.max*roomFor); {
 		key, next := e.Value.(string), e.Next()
 		if entry := m.values[key]; !entry.counter {
 			m.removeLocked(key, entry)
@@ -103,9 +124,10 @@ func (m *Memory) cullLocked() {
 func (m *Memory) removeLocked(key string, e *memEntry) {
 	delete(m.values, key)
 	m.order.Remove(e.elem)
+	m.size -= len(e.value)
 }
 
-// SetMaxValues changes how many entries are held before culling.
+// SetMaxValues changes how many entries are held before culling, and with it their room, which is 64 KB for each of them on average.
 func (m *Memory) SetMaxValues(n int) *Memory {
 	if n < 1 {
 		return m
