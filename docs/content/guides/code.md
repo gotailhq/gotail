@@ -205,6 +205,19 @@ The last number is the ID of an account that may publish, for the history. It is
 
 A new page comes last in its section. `app.Pages().ReorderPage(ctx, story.GetBasePage(), 0)` puts it first.
 
+A transaction saves several things together, or none of them. Inside of it, `page.NewStore(tx)` takes the place of `app.Pages()`:
+
+```go
+err := app.DB().Transaction(func(tx *gorm.DB) error {
+	if err := tx.Create(author).Error; err != nil {
+		return err
+	}
+	return page.NewStore(tx).CreatePage(ctx, home, story)
+})
+```
+
+On SQLite, nobody else can save until it is over. For a transaction that only reads, `&sql.TxOptions{ReadOnly: true}` as the second argument avoids that.
+
 Once a page is online, `SavePage` keeps what you change as its draft. `Publish` puts that on the site, and `DiscardDraft` goes back to what visitors see.
 
 What GORM reads is the page as visitors see it. If somebody is writing a new version of it, `Publish` replaces that draft with your copy. So a job that corrects pages reads the draft first, and saves it again with the same correction:

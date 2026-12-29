@@ -1,4 +1,8 @@
-// Package cleancommit gives the lock of SQLite back when a COMMIT has failed.
+// Package cleancommit gives the lock of SQLite back when a COMMIT has failed, and lets every transaction wait for the lock at its start.
+//
+// SQLite refuses at once to write in a transaction that has read something before, when somebody else has saved since. So one that may
+// write takes the lock when it begins. The small one that GORM puts around every save does not: it writes first, and a hook of the
+// project, which runs inside of it, may save something with another handle.
 //
 // A COMMIT waits until nobody reads, and gives up after a while. SQLite keeps the transaction then, for another try, and with it a lock
 // that nobody else gets past. database/sql takes the transaction for over and hands the connection to the next one, so the site would stand
@@ -22,11 +26,26 @@ func Use(db *gorm.DB) {
 		db.ConnPool = pool{open}
 		db.Statement.ConnPool = db.ConnPool
 	case *gorm.PreparedStmtDB:
-		if inside, ok := open.ConnPool.(*sql.DB); ok {
-			open.ConnPool = pool{inside}
+		inside, ok := open.ConnPool.(*sql.DB)
+		if !ok {
+			return
 		}
+		open.ConnPool = pool{inside}
+	default:
+		return
 	}
+	mark := func(save *gorm.DB) {
+		save.Statement.Context = context.WithValue(save.Statement.Context, singleSave{}, true)
+	}
+	const begin, name = "gorm:begin_transaction", "gotail:single_save"
+	on := db.Callback()
+	_ = on.Create().Before(begin).Register(name, mark)
+	_ = on.Update().Before(begin).Register(name, mark)
+	_ = on.Delete().Before(begin).Register(name, mark)
 }
+
+// singleSave is in the context of a transaction that GORM has begun by itself.
+type singleSave struct{}
 
 type pool struct{ *sql.DB }
 
@@ -38,6 +57,11 @@ func (p pool) BeginTx(ctx context.Context, opts *sql.TxOptions) (gorm.ConnPool, 
 		return nil, err
 	}
 	tx, err := conn.BeginTx(ctx, opts)
+	if err == nil && ctx.Value(singleSave{}) == nil && (opts == nil || !opts.ReadOnly) {
+		if _, err = tx.ExecContext(ctx, "COMMIT; BEGIN IMMEDIATE"); err != nil { // database/sql can only say BEGIN
+			_ = tx.Rollback()
+		}
+	}
 	if err != nil {
 		_ = conn.Close()
 		return nil, err
