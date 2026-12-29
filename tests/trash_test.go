@@ -206,6 +206,43 @@ func TestAStorageThatPanicsDoesNotEndTheProgram(t *testing.T) {
 	}
 }
 
+type absentStorage struct {
+	media.StorageBackend
+	back chan struct{}
+}
+
+func (a absentStorage) Delete(context.Context, string) error {
+	<-a.back
+	return nil
+}
+
+// Run answers the first visitor after StartJobs.
+func TestTheSiteDoesNotWaitForAStorageWhenItStarts(t *testing.T) {
+	back := make(chan struct{})
+	cfg := gotail.Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, Storage: absentStorage{media.NewLocalBackend(t.TempDir()), back}}
+	app, err := gotail.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	defer close(back)
+	row := trash.Table{Columns: []string{"file"}, Rows: [][]stored.Value{{{Text: new("documents/old")}}}}
+	e := trash.Entry{Kind: trash.Document, Title: "old", File: "trash/old", Data: []trash.Table{row}, DeletedAt: time.Now().UTC().AddDate(0, 0, -31)}
+	if err := app.DB().Create(&e).Error; err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	go func() {
+		app.StartJobs()
+		close(started)
+	}()
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the start waits for the storage")
+	}
+}
+
 func TestTheTrashIsEmptiedWhenTheTimeIsOver(t *testing.T) {
 	for name, c := range map[string]struct {
 		cfg  gotail.Config
@@ -232,12 +269,14 @@ func TestTheTrashIsEmptiedWhenTheTimeIsOver(t *testing.T) {
 				}
 			}
 			app.StartJobs()
-			var left []string
-			if err := app.DB().Model(&trash.Entry{}).Order("title").Pluck("title", &left).Error; err != nil {
-				t.Fatal(err)
-			}
-			slices.Sort(left)
 			slices.Sort(c.left)
+			var left []string
+			for end := time.Now().Add(10 * time.Second); left == nil || !slices.Equal(left, c.left) && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+				if err := app.DB().Model(&trash.Entry{}).Order("title").Pluck("title", &left).Error; err != nil {
+					t.Fatal(err)
+				}
+				slices.Sort(left)
+			}
 			if !slices.Equal(left, c.left) {
 				t.Errorf("left are %q, want %q", left, c.left)
 			}

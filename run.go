@@ -130,9 +130,14 @@ func (a *App) StartJobs() {
 	var jobs sync.WaitGroup
 	jobs.Go(func() { a.repeat(ctx, 24*time.Hour, a.cleanUp) })
 	jobs.Go(func() { a.repeat(ctx, time.Minute, func(ctx context.Context) { a.intoOneFile(ctx, "PASSIVE") }) })
-	jobs.Go(func() {
-		a.safely(func() { a.finishDeleting(ctx) }) // the site does not wait for it: a storage somewhere else is asked for every deleted file
-		a.repeat(ctx, 24*time.Hour, a.finishDeleting)
+	jobs.Go(func() { // the site does not wait for them: a storage somewhere else is asked for every deleted file
+		for _, job := range []func(context.Context){a.finishDeleting, a.emptyTrash} {
+			a.safely(func() { job(ctx) })
+		}
+		a.repeat(ctx, 24*time.Hour, func(ctx context.Context) {
+			a.finishDeleting(ctx)
+			a.emptyTrash(ctx)
+		})
 	})
 	if a.beFirst != nil {
 		jobs.Go(func() {
@@ -252,32 +257,38 @@ func survive[T any](job func() (T, error)) (out T, err error) {
 	return job()
 }
 
+// cleanUp removes what the database can remove alone.
 func (a *App) cleanUp(ctx context.Context) {
 	defer a.countRows(ctx)
-	remove := func(what string, old func(context.Context) (int64, error)) {
-		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
-		n, err := survive(func() (int64, error) { return old(ctx) })
-		if err != nil {
-			a.logger.Error("gotail: removing "+what, "error", err)
-		} else if n > 0 {
-			a.logger.Info("gotail: removed "+what, "count", n)
-		}
-	}
+	const patience = 30 * time.Second // the site waits for the first time
 	if days := a.cfg.AuditRetentionDays; days >= 0 && !a.cfg.DisableAudit {
-		remove("old entries of the audit log", func(ctx context.Context) (int64, error) {
+		a.remove(ctx, patience, "old entries of the audit log", func(ctx context.Context) (int64, error) {
 			return audit.NewStore(a.db).PurgeBefore(ctx, time.Now().UTC().AddDate(0, 0, -days))
 		})
 	}
+	a.remove(ctx, patience, "old revisions", func(ctx context.Context) (int64, error) {
+		return versioning.NewStore(a.db).PruneToMaxPerObject(ctx, a.cfg.RevisionMaxPerObject) // nothing below 1
+	})
+	a.remove(ctx, patience, "sessions that have ended", a.sessions.PruneExpired)
+}
+
+func (a *App) emptyTrash(ctx context.Context) {
 	if days := a.cfg.TrashRetentionDays; days >= 0 {
-		remove("what was in the trash bin for too long", func(ctx context.Context) (int64, error) {
+		a.remove(ctx, time.Hour, "what was in the trash bin for too long", func(ctx context.Context) (int64, error) {
 			return trash.Empty(ctx, a.db, a.mediaStore.DeleteTrashed, func(q *gorm.DB) *gorm.DB {
 				return q.Where("deleted_at < ?", time.Now().UTC().AddDate(0, 0, -days))
 			})
 		})
 	}
-	remove("old revisions", func(ctx context.Context) (int64, error) {
-		return versioning.NewStore(a.db).PruneToMaxPerObject(ctx, a.cfg.RevisionMaxPerObject) // nothing below 1
-	})
-	remove("sessions that have ended", a.sessions.PruneExpired)
+}
+
+func (a *App) remove(ctx context.Context, patience time.Duration, what string, old func(context.Context) (int64, error)) {
+	inTime, cancel := context.WithTimeout(ctx, patience)
+	defer cancel()
+	n, err := survive(func() (int64, error) { return old(inTime) })
+	if err != nil && ctx.Err() == nil {
+		a.logger.Error("gotail: removing "+what, "error", err)
+	} else if n > 0 {
+		a.logger.Info("gotail: removed "+what, "count", n)
+	}
 }
