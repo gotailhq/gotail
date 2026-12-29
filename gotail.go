@@ -84,6 +84,7 @@ func New(cfg Config) (*App, error) {
 	if err := checkSecretKey(cfg.SecretKey); err != nil {
 		return nil, err
 	}
+	baseURL := cfg.BaseURL
 	if err := cfg.checkBaseURL(); err != nil {
 		return nil, err
 	}
@@ -189,6 +190,9 @@ func New(cfg Config) (*App, error) {
 	app.stopJobs = func() {}
 	react.Frames = app.previewOrigins
 	app.warnSecretKey(cfg.SecretKey)
+	if cfg.BaseURL != baseURL {
+		app.logger.Warn("gotail: Config.BaseURL has a path, which is left out: a site is always at the top of its host", "BaseURL", baseURL, "used", cfg.BaseURL)
+	}
 	running.Store(app)
 	return app, nil
 }

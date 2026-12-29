@@ -451,6 +451,22 @@ func TestBaseURLHasToBeAnAddress(t *testing.T) {
 	}
 }
 
+func TestThePathOfABaseURLIsLeftOut(t *testing.T) {
+	for baseURL, noted := range map[string]bool{"https://main.test/": false, "https://main.test/blog/": true, "https://main.test?from=here": true} {
+		var logged bytes.Buffer
+		restore := captureDefaultLog(&logged)
+		p := newProject(t, gotail.Config{BaseURL: baseURL}, map[string]string{"section.html": `{{.AbsoluteURL}}`}, &section{})
+		p.publish(p.home, "news", &section{})
+		if _, body := p.visit("/news"); body != "https://main.test/news" {
+			t.Errorf("with %s the address of a page is %s", baseURL, body)
+		}
+		if said := logged.String(); strings.Contains(said, "BaseURL") != noted {
+			t.Errorf("with %s the log says %q", baseURL, said)
+		}
+		restore()
+	}
+}
+
 func TestPreviewURLHasToBeAnAddress(t *testing.T) {
 	for _, wrong := range []string{"localhost:3000/preview", "preview", "//front.test/preview", "ftp://front.test", "http://", "javascript:alert(1)", "http://[::1"} {
 		app, err := gotail.New(gotail.Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, PreviewURL: wrong})

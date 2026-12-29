@@ -88,7 +88,7 @@ Default: `AdminName`, or else `"GoTail"`
 
 `string`
 
-The public address of the site, such as `https://harbour.example`. `AbsoluteURL()`, the sitemap and `robots.txt` are built from it, and a project with several sites needs it. With `https://` the sign-in works over HTTPS only, and browsers are told for a year to use nothing but HTTPS for this name and every name below it.
+The public address of the site, such as `https://harbour.example`, without a path. `AbsoluteURL()`, the sitemap and `robots.txt` are built from it, and a project with several sites needs it. With `https://` the sign-in works over HTTPS only, and browsers are told for a year to use nothing but HTTPS for this name and every name below it.
 
 ### PreviewURL
 

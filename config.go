@@ -130,9 +130,17 @@ func (c Config) database() (*gorm.DB, error) {
 	})
 }
 
-func (c Config) checkBaseURL() error {
-	if c.BaseURL != "" && !isWhole(url.Parse(c.BaseURL)) {
+// checkBaseURL leaves out what is behind the host, because a site is always at the top of it.
+func (c *Config) checkBaseURL() error {
+	if c.BaseURL == "" {
+		return nil
+	}
+	at, err := url.Parse(c.BaseURL)
+	if !isWhole(at, err) {
 		return fmt.Errorf("gotail: Config.BaseURL is %q; it has to be an address such as https://example.com", c.BaseURL)
+	}
+	if strings.Trim(at.Path, "/") != "" || at.RawQuery != "" || at.Fragment != "" {
+		c.BaseURL = at.Scheme + "://" + at.Host
 	}
 	return nil
 }
