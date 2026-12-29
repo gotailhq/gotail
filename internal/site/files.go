@@ -2,6 +2,7 @@ package site
 
 import (
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"gotail.org/core/media"
+	"gotail.org/internal/lookup"
 )
 
 // undated is the modification time of an embedded file, which has none of its own.
@@ -139,6 +141,9 @@ func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
 	}
 	rc, err := h.Media.Storage().Get(ctx, path)
 	if err != nil {
+		rc, err = h.makeAgain(ctx, path)
+	}
+	if err != nil {
 		h.noFile(w, r)
 		return
 	}
@@ -165,6 +170,22 @@ func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	http.ServeContent(w, r, "", modified, file)
+}
+
+// makeAgain opens a copy of a picture whose file is gone. It makes only what was made before, and not whatever size
+// somebody writes into an address.
+func (h *Handler) makeAgain(ctx context.Context, path string) (io.ReadCloser, error) {
+	ctx = context.WithoutCancel(ctx) // the next visitor wants it as well
+	var lost media.StoredRendition
+	if err := lookup.First(h.DB.WithContext(ctx).Where("file = ?", path), &lost); err != nil {
+		return nil, err
+	}
+	filter, _, _ := strings.Cut(lost.FilterSpec, "@") // the rest is the focal point
+	made, err := h.Media.MakeRendition(ctx, lost.ImageID, filter)
+	if err != nil {
+		return nil, err
+	}
+	return h.Media.Storage().Get(ctx, made.File)
 }
 
 // attachment is the Content-Disposition of a download whose name ends in ext.

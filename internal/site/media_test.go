@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -110,6 +111,48 @@ func TestALargePictureInATextIsSmaller(t *testing.T) {
 		if src := c.want[:strings.Index(c.want, " alt")]; err != nil || !strings.Contains(string(block), src[5:]) {
 			t.Errorf("the block of %s: %v\n%s", c.title, err, block)
 		}
+	}
+}
+
+// Not everybody copies the folder with the copies, because they can be made again.
+func TestACopyWhoseFileIsGoneIsMadeAgain(t *testing.T) {
+	dir := t.TempDir()
+	store, get := newMediaEnv(t, media.NewLocalBackend(dir))
+	img, err := store.UploadImage(t.Context(), media.Image{Title: "pic"}, bytes.NewReader(makeJPEG(t, 80, 40)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	img.FocalPointX, img.FocalPointY = new(70), new(10)
+	if err := store.SaveImage(t.Context(), img); err != nil {
+		t.Fatal(err)
+	}
+	before := map[string][]byte{}
+	for _, filter := range []string{"width-20", "fill-20x20"} {
+		made, err := store.MakeRendition(t.Context(), img.ID, filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[made.File] = get(made.File).Body.Bytes()
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "images", "renditions")); err != nil {
+		t.Fatal(err)
+	}
+	var visitors sync.WaitGroup
+	for file, want := range before {
+		for range 5 {
+			visitors.Go(func() {
+				if w := get(file); w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), want) {
+					t.Errorf("%s answers %d with %d bytes, want 200 with %d", file, w.Code, w.Body.Len(), len(want))
+				}
+			})
+		}
+	}
+	visitors.Wait()
+	if w := get("images/renditions/pic.width-21.jpg"); w.Code != http.StatusNotFound {
+		t.Errorf("a size that nobody has made answers %d, want 404", w.Code)
+	}
+	if files, err := os.ReadDir(filepath.Join(dir, "images", "renditions")); err != nil || len(files) != len(before) {
+		t.Errorf("there are %d files (%v), want %d", len(files), err, len(before))
 	}
 }
 

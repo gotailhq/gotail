@@ -1,6 +1,7 @@
 package media
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -96,8 +97,8 @@ func (s *Store) rendition(img *Image, spec string, rd *StoredRendition) Renditio
 	return Rendition{URL: s.FileURL(rd.File), Alt: img.AltText, Width: rd.Width, Height: rd.Height, Focus: img.focusIn(filters)}
 }
 
-// MakeRendition returns the stored copy for spec, making it on first use. Its File is a
-// storage path; FileURL turns it into a URL.
+// MakeRendition returns the stored copy for spec, making it on first use, and again when its
+// file is gone. Its File is a storage path; FileURL turns it into a URL.
 func (s *Store) MakeRendition(ctx context.Context, imageID uint, spec string) (*StoredRendition, error) {
 	if _, err := ParseFilter(spec); err != nil {
 		return nil, err
@@ -220,14 +221,23 @@ func (s *Store) keepCopy(ctx context.Context, img *Image, spec string, c *newCop
 		return &rd, nil
 	}
 	s.deleteFile(ctx, renditionsDir, path)
-	var theirs StoredRendition
+	var stored StoredRendition
 	if err = created.Error; err == nil {
-		err = lookup.First(s.db.WithContext(ctx).Where("image_id = ? AND filter_spec = ?", img.ID, kept), &theirs)
+		err = lookup.First(s.db.WithContext(ctx).Where("image_id = ? AND filter_spec = ?", img.ID, kept), &stored)
+	}
+	if err == nil && s.isLost(ctx, &stored) {
+		err = s.storage.Save(ctx, stored.File, bytes.NewReader(c.data)) // pages have this address
 	}
 	if err != nil {
 		return nil, fmt.Errorf("media: recording rendition: %w", err)
 	}
-	return &theirs, nil
+	return &stored, nil
+}
+
+// isLost reports whether the file of a copy is gone. Not every backup has them, because they can be made again.
+func (s *Store) isLost(ctx context.Context, rd *StoredRendition) bool {
+	there, err := s.storage.Exists(ctx, rd.File)
+	return err == nil && !there
 }
 
 // deleteCopies deletes the copies of these images, or of all, if they are not in the library any more. It returns how many there
@@ -324,10 +334,13 @@ func (s *Store) makeNext(ctx context.Context, others []uint, spec string) {
 // Wait returns when no copies are being made any more that nobody has asked for yet. App.Close calls it.
 func (s *Store) Wait() { s.ahead.Wait() }
 
-// storedRendition returns nil when the rendition has not been made yet.
+// storedRendition returns nil when the rendition has not been made yet, or when its file is gone.
 func (s *Store) storedRendition(ctx context.Context, imageID uint, spec string) (*StoredRendition, error) {
 	found, err := s.storedRenditions(ctx, []uint{imageID}, spec)
-	return found[imageID], err
+	if rd := found[imageID]; rd != nil && !s.isLost(ctx, rd) {
+		return rd, nil
+	}
+	return nil, err
 }
 
 func (s *Store) storedRenditions(ctx context.Context, imageIDs []uint, spec string) (map[uint]*StoredRendition, error) {
