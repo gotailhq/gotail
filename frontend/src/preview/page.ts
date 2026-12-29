@@ -1,6 +1,8 @@
 // What the panel does with a page in its frame. The page is the project's own, and knows nothing
 // of the admin.
 
+import { isShortcut } from "../keyboard";
+
 // When somebody last clicked in a page, and when they did anything there. The browser's own
 // userActivation would count what is typed into the form, too.
 const clicked = new WeakMap<Document, number>();
@@ -95,10 +97,10 @@ export function stayHere(page: Document, { onEscape, onSubmit }: { onEscape: () 
   );
   page.addEventListener("keydown", (e) => {
     if (e.key === "Escape") onEscape();
-    if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "s") return;
+    if (!isShortcut(e, "s")) return;
     e.preventDefault();
-    const { key, ctrlKey, metaKey, repeat } = e;
-    window.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey, metaKey, repeat, cancelable: true }));
+    const { key, code, ctrlKey, metaKey, repeat } = e;
+    window.dispatchEvent(new KeyboardEvent("keydown", { key, code, ctrlKey, metaKey, repeat, cancelable: true }));
   });
 }
 

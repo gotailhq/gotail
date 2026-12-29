@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { useBlocker, useLocation, type BlockerFunction } from "react-router-dom";
 import { useCan } from "./auth";
 import { useLatest } from "./hooks";
+import { isShortcut } from "./keyboard";
 
 export type UnsavedGuard = {
   blocked: boolean;
@@ -84,7 +85,7 @@ export function useSaveShortcut(save: () => void | Promise<void>, busy: boolean,
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "s") return;
+      if (!isShortcut(e, "s")) return;
       e.preventDefault();
       if (e.repeat) return; // the keys are held down
       setTimeout(() => {

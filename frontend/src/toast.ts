@@ -1,6 +1,7 @@
 // The admin's messages, shown by the <Toast.Provider> of app.tsx.
 
 import { toast as hero } from "@heroui/react";
+import { isShortcut } from "./keyboard";
 
 type More = { description?: string; action?: { label: string; run: () => void } };
 
@@ -27,7 +28,7 @@ const TYPING = "input:not([type=checkbox], [type=radio], [type=file]), textarea,
 
 // Ctrl+Z presses the newest Undo, or one would have to be at the message before it is gone. In a text it is for the text.
 window.addEventListener("keydown", (e) => {
-  if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z" || document.activeElement?.matches(TYPING)) return;
+  if (!isShortcut(e, "z") || e.shiftKey || document.activeElement?.matches(TYPING)) return;
   const { content } = hero.getQueue().visibleToasts.find(({ content }) => content.actionProps?.children === "Undo") ?? {};
   if (!content) return;
   e.preventDefault();

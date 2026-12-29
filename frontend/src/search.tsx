@@ -10,6 +10,7 @@ import { count } from "./format";
 import { SelectList } from "./form-layout";
 import { useLate, useLatest, useMedia } from "./hooks";
 import { CloseIcon, SearchIcon } from "./icons";
+import { isShortcut } from "./keyboard";
 import { useApiQuery } from "./query";
 import { FACE, LINE, ResultLine, ResultPicture, wordsOf, type SearchResult } from "./search-results";
 
@@ -300,7 +301,7 @@ export function SearchButton({ narrow, onOpen }: { narrow: boolean; onOpen: () =
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "k") return;
+      if (!isShortcut(e, "k")) return;
       e.preventDefault();
       latest.current();
     };

@@ -12,7 +12,7 @@ import { useScreenWatch } from "./extension-hosts";
 import { ActionBarSlotContext, measureBar, SidePanelSlotContext } from "./form-layout";
 import { useLate } from "./hooks";
 import { MenuIcon } from "./icons";
-import { toTitle, useKeyboardPlace } from "./keyboard";
+import { isShortcut, toTitle, useKeyboardPlace } from "./keyboard";
 import { useLastList } from "./list-address";
 import { Opening } from "./opening";
 import { Sidebar } from "./sidebar";
@@ -81,7 +81,7 @@ export function Shell({ children }: { children: ReactNode }) {
   // listener; on the list screens a field saves on blur, so the focused one is left for a moment.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "s") return;
+      if (!isShortcut(e, "s")) return;
       e.preventDefault();
       if (document.querySelector(".action-bar")) return; // a form screen owns it
       const el = document.activeElement as HTMLElement | null;

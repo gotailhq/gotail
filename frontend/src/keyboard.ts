@@ -1,4 +1,4 @@
-// Where the keyboard goes when the thing that it was on goes away: a screen that was left, a row that was deleted, a
+// Shortcuts, and where the keyboard goes when the thing that it was on goes away: a screen that was left, a row that was deleted, a
 // button that can do no more. By itself it would begin at the top of the admin again, and a screen reader would say
 // nothing.
 
@@ -7,6 +7,12 @@ import { useLocation, useNavigationType } from "react-router-dom";
 import { afterPaint } from "./hooks";
 
 export const STOPS = ":is(a[href], button, input, select, textarea, [tabindex='0'], [contenteditable=true]):not(:disabled, [inert] *)";
+
+// isShortcut reports whether the letter is pressed with Ctrl or ⌘. On a keyboard of another alphabet its key has another letter.
+export function isShortcut(e: KeyboardEvent, letter: string): boolean {
+  const isElsewhere = !/^[a-z]$/i.test(e.key) && e.code === `Key${letter.toUpperCase()}`;
+  return (e.ctrlKey || e.metaKey) && !e.altKey && (e.key.toLowerCase() === letter || isElsewhere);
+}
 
 // toTitle moves the keyboard to the title of the screen, which a screen reader then says.
 export const toTitle = (options?: FocusOptions) => document.querySelector<HTMLElement>("#admin-main h1")?.focus(options);
