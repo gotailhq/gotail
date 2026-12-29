@@ -1,6 +1,7 @@
 package site
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"html/template"
@@ -23,6 +24,7 @@ import (
 //	{{.Subtitle}}                {{.Subtitle | _gotail_shown}}
 //	{{.Intro.HTML}}              {{(_gotail_asked "HTML" .Intro).HTML}}
 //	{{.Date.Before .Until}}      {{_gotail_called "Before" .Date .Until}}
+//	{{if eq .Tone "calm"}}       {{if eq (_gotail_plain .Tone) "calm"}}
 //	{{template "card" .Parent}}  {{template "card" .Parent | _gotail_handed}}
 //
 // How functions get along with nothing is in funcs.
@@ -31,6 +33,7 @@ const (
 	asked   = "_gotail_asked"
 	called  = "_gotail_called"
 	handed  = "_gotail_handed"
+	plain   = "_gotail_plain"
 	literal = "_gotail_literal"
 )
 
@@ -69,11 +72,15 @@ func (e empties) funcs() template.FuncMap {
 		"printf":  func(format string, args ...any) string { return fmt.Sprintf(format, printable(args)...) },
 		"println": func(args ...any) string { return fmt.Sprintln(printable(args)...) },
 		"js":      func(args ...any) string { return template.JSEscaper(printable(args)...) },
+		"lt":      ordered(func(order int) bool { return order < 0 }),
+		"le":      ordered(func(order int) bool { return order <= 0 }),
+		"gt":      ordered(func(order int) bool { return order > 0 }),
+		"ge":      ordered(func(order int) bool { return order >= 0 }),
 	}
 	for name, fn := range e.project {
 		all[name] = careful(fn)
 	}
-	all[shown], all[asked], all[called], all[handed] = orNothing, e.asked, e.called, orInvalid
+	all[shown], all[asked], all[called], all[handed], all[plain] = orNothing, e.asked, e.called, orInvalid, plainOf
 	all[literal] = func(s string) literalText { return literalText(s) }
 	return all
 }
@@ -125,6 +132,7 @@ func (e empties) changePipe(pipe *parse.PipeNode) {
 	if pipe == nil {
 		return
 	}
+	var compared []int
 	for i, cmd := range pipe.Cmds {
 		if on, name := methodOf(e.changeArg(cmd.Args[0].Copy())); name != "" && (i > 0 || slices.ContainsFunc(cmd.Args[1:], mayBeEmpty)) {
 			args := []parse.Node{text(cmd.Pos, name), on}
@@ -134,12 +142,25 @@ func (e empties) changePipe(pipe *parse.PipeNode) {
 			pipe.Cmds[i] = e.call(cmd.Args[0].Position(), called, args...)
 			continue
 		}
-		change := e.changeArg
-		if _, isOwn := e.project[function(cmd)]; isOwn {
+		name, change := function(cmd), e.changeArg
+		if _, isOwn := e.project[name]; isOwn {
 			change = e.given
+		} else if name == "eq" || name == "ne" {
+			change = func(arg parse.Node) parse.Node {
+				if arg = e.changeArg(arg); arg == cmd.Args[0] || !mayBeEmpty(arg) {
+					return arg
+				}
+				return e.pipeOf(e.call(arg.Position(), plain, arg))
+			}
+			compared = append(compared, i)
 		}
 		for i, arg := range cmd.Args {
 			cmd.Args[i] = change(arg)
+		}
+	}
+	for n, i := range compared {
+		if i > 0 { // what comes through the pipe is compared as well
+			pipe.Cmds = slices.Insert(pipe.Cmds, i+n, e.call(pipe.Cmds[i+n].Pos, plain))
 		}
 	}
 }
@@ -244,6 +265,47 @@ func orNothing(v any) any {
 		return p.Elem().Interface()
 	}
 	return v
+}
+
+// plainOf is what an optional text, number or switch points at, or an invalid value when it is empty. Go would compare the pointer.
+func plainOf(v reflect.Value) reflect.Value {
+	if v.Kind() == reflect.Interface {
+		v = v.Elem()
+	}
+	if v.Kind() == reflect.Pointer && isPlain(v.Type().Elem()) {
+		v = v.Elem()
+	}
+	if v.IsValid() && v.Type() == reflect.TypeFor[nothing]() {
+		return reflect.Value{}
+	}
+	return v
+}
+
+// ordered is one of lt, le, gt and ge. Nothing is neither more nor less than anything.
+func ordered(is func(order int) bool) func(a, b reflect.Value) (bool, error) {
+	return func(a, b reflect.Value) (bool, error) {
+		a, b = plainOf(a), plainOf(b)
+		order := 0
+		switch {
+		case !a.IsValid() || !b.IsValid():
+			return false, nil
+		case a.Kind() == reflect.String && b.Kind() == reflect.String:
+			order = strings.Compare(a.String(), b.String())
+		case a.CanInt() && b.CanInt():
+			order = cmp.Compare(a.Int(), b.Int())
+		case a.CanUint() && b.CanUint():
+			order = cmp.Compare(a.Uint(), b.Uint())
+		case a.CanInt() && b.CanUint():
+			order = cmp.Or(cmp.Compare(min(a.Int(), 0), 0), cmp.Compare(uint64(max(a.Int(), 0)), b.Uint()))
+		case a.CanUint() && b.CanInt():
+			order = -cmp.Or(cmp.Compare(min(b.Int(), 0), 0), cmp.Compare(uint64(max(b.Int(), 0)), a.Uint()))
+		case a.CanFloat() && b.CanFloat():
+			order = cmp.Compare(a.Float(), b.Float())
+		default:
+			return false, fmt.Errorf("incompatible types for comparison: %s and %s", a.Type(), b.Type())
+		}
+		return is(order), nil
+	}
 }
 
 // isPlain is true for texts, numbers and switches.

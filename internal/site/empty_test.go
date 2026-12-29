@@ -117,23 +117,50 @@ type (
 	loud bool
 )
 
+// run gives a template to Go, or to Go after we have changed it.
+func run(text string, data any, isOurs bool) (string, error) {
+	funcs := template.FuncMap{"html": func(s string) template.HTML { return template.HTML(s) }}
+	set, empty := template.New("t").Funcs(funcs), empties{project: funcs}
+	if isOurs {
+		set.Funcs(empty.funcs())
+	}
+	set = template.Must(set.Parse(text))
+	if isOurs {
+		empty.in("t", text).change(set.Tree.Root)
+	}
+	out, err := (&pageSet{tmpl: set}).render(data)
+	return string(out), err
+}
+
+// An optional field can be compared like any other. Go would compare its pointer.
+func TestOptionalFieldsAreCompared(t *testing.T) {
+	at := time.Date(2026, 12, 29, 8, 5, 0, 0, time.UTC)
+	full, empty := &voyage{Date: at, Until: new(at), Price: new(2.5), Note: new("Fog")}, &voyage{Date: at}
+	for text, want := range map[string][2]string{
+		`{{eq .Note "Fog"}} {{ne .Note "Fog"}}`:                           {"true false", "false true"},
+		`{{with .Note}}{{if eq . "Rain" "Fog"}}one of them{{end}}{{end}}`: {"one of them", ""},
+		`{{.Note | eq "Fog"}} {{eq "Fog" .Note}} {{eq .Note nil}}`:        {"true true false", "false false true"},
+		`{{if and .Note (eq .Note "Fog")}}foggy{{end}}`:                   {"foggy", ""},
+		`{{gt .Price 2.0}} {{le .Price 2.0}} {{2.0 | lt .Price}}`:         {"true false false", "false false false"},
+		`{{if gt .Until.Year 2025}}soon{{end}} {{.Until.Year | ge 3000}}`: {"soon true", " false"},
+		`{{lt .Date.Year 2027}} {{gt 3 2}} {{ge (len "ab") 2}}`:           {"true true true", "true true true"},
+		`{{lt "a" "b"}} {{eq .Date $.Date}}`:                              {"true true", "true true"},
+	} {
+		for i, data := range []*voyage{full, empty} {
+			if got, err := run(text, data, true); err != nil || got != want[i] {
+				t.Errorf("%s gives %q, %v, want %q", text, got, err, want[i])
+			}
+		}
+	}
+	if _, err := run(`{{gt .Note 3}}`, full, true); err == nil || !strings.Contains(err.Error(), "error calling gt: incompatible types for comparison: string and int") {
+		t.Errorf("a text that is compared with a number says %v", err)
+	}
+}
+
 // An editor leaves an optional field empty, and the template gives it to a method.
 func TestAMethodGetsAlongWithAnEmptyField(t *testing.T) {
 	at := time.Date(2026, 12, 29, 8, 5, 0, 0, time.UTC)
 	full := &voyage{Date: at, Until: new(at.Add(time.Hour)), Price: new(2.5), Note: new("Fog"), Next: &voyage{Date: at}}
-	run := func(text string, data any, isOurs bool) (string, error) {
-		funcs := template.FuncMap{"html": func(s string) template.HTML { return template.HTML(s) }}
-		set, empty := template.New("t").Funcs(funcs), empties{project: funcs}
-		if isOurs {
-			set.Funcs(empty.funcs())
-		}
-		set = template.Must(set.Parse(text))
-		if isOurs {
-			empty.in("t", text).change(set.Tree.Root)
-		}
-		out, err := (&pageSet{tmpl: set}).render(data)
-		return string(out), err
-	}
 	for text, want := range map[string]string{
 		`{{if .Date.Before .Until}}until later{{end}}`: "",
 		`{{.Euro .Price}}`:      "",
