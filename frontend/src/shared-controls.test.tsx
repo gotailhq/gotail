@@ -30,6 +30,15 @@ test("a number is passed on at every key, and tidied up at the end", async () =>
   expect(passed.at(-1)).toBe(1200.5);
 });
 
+test("Home and End are for the caret, and leave the number alone", async () => {
+  const { input, passed } = open(1250, { min: 0 });
+  const user = userEvent.setup();
+  await user.click(input);
+  await user.keyboard("{Home}{End}");
+  expect(passed).toEqual([]);
+  expect(input.value).toBe("1,250");
+});
+
 test("the wheel scrolls the page, and leaves the number alone", async () => {
   const { input, passed } = open(100);
   await userEvent.setup().click(input);

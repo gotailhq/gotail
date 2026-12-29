@@ -119,7 +119,7 @@ export function NumberControl({
           {/* At Enter, and when a number is pasted, the field would write its own. The browser does what is needed without it. */}
           <NumberField.Group
             onBlur={() => setTyped(undefined)}
-            onKeyDownCapture={(e) => isLarge && e.key === "Enter" && e.stopPropagation()}
+            onKeyDownCapture={(e) => ((isLarge && e.key === "Enter") || e.key === "Home" || e.key === "End") && e.stopPropagation()} // Home would set the smallest value
             onPasteCapture={(e) => typeof exactNumber(inOne(e.clipboardData.getData("text"))) === "bigint" && e.stopPropagation()}
           >
             <NumberField.DecrementButton />
