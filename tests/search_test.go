@@ -364,7 +364,7 @@ func TestTheSearchFindsWhatItHasMissed(t *testing.T) {
 		must(store.DeletePage(ctx, trains, false))
 		mkPage(t, store, home, "Harbour planes", "planes")
 		app = start(t, db, &e2ePage{})
-		finds("Before the jobs run", "Harbour boats", "Harbour trains")
+		finds("Before the jobs run", "Harbour boats") // and nothing that is not there any more
 		app.StartJobs()
 		time.Sleep(time.Second)
 		finds("After the next start", "Harbour planes", "Harbour ships")

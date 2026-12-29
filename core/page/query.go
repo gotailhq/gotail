@@ -11,13 +11,13 @@ import (
 	"gotail.org/internal/lookup"
 )
 
-// Places returns the pages with these IDs, by ID. They only know where they are: URL and Site.
+// Places returns the pages with these IDs, by ID. They only know where they are, URL and Site, and whether they are Live.
 func (s *Store) Places(ctx context.Context, ids ...uint) (map[uint]BasePage, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
 	var pages []BasePage
-	if err := s.db.WithContext(ctx).Select("id", "path").Where("id IN ?", ids).Find(&pages).Error; err != nil {
+	if err := s.db.WithContext(ctx).Select("id", "path", "live").Where("id IN ?", ids).Find(&pages).Error; err != nil {
 		return nil, err
 	}
 	s.stampURLs(ctx, pages)

@@ -49,12 +49,14 @@ func (x *Indexer) Search(ctx context.Context, query string, opts SearchOptions) 
 		return nil, err
 	}
 	for i := range found {
-		if found[i].Page {
-			p := pages[found[i].ID]
-			found[i].URL, found[i].Site = p.URL(), p.Site()
+		if p, isThere := pages[found[i].ID]; found[i].Page && isThere {
+			found[i].URL, found[i].Site, found[i].Live = p.URL(), p.Site(), p.Live
 		}
 	}
-	return found, nil
+	return slices.DeleteFunc(found, func(r SearchResult) bool { // a backend of the project may not have heard of every change
+		p, isThere := pages[r.ID]
+		return r.Page && (!isThere || opts.Live && !p.Live)
+	}), nil
 }
 
 // Index writes objects into the index. It removes those without any text.

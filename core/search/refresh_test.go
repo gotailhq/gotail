@@ -381,6 +381,23 @@ func TestABackendOfAProjectIsNotRefreshed(t *testing.T) {
 	}
 }
 
+// Such a backend was away when a page was deleted, and has not heard of it.
+func TestAPageThatIsNotThereIsNotFound(t *testing.T) {
+	u := newUnheard(t)
+	there, offline := u.publish(u.root, "Fog"), u.publish(u.root, "Foghorn")
+	backend := search.NewSimpleBackend(u.db)
+	for _, id := range []uint{there.ID, offline.ID, 999} {
+		u.must(backend.Index(t.Context(), search.Entry{Type: there.ContentType(), ID: id, Title: "Fog", Page: true, Live: true}))
+	}
+	u.must(u.db.Model(&page.BasePage{}).Where("id = ?", offline.ID).UpdateColumn("live", false).Error)
+	for live, want := range map[bool]int{true: 1, false: 2} {
+		found, err := search.NewIndexer(u.Store, backend).Search(t.Context(), "fog", search.SearchOptions{Live: live})
+		if err != nil || len(found) != want {
+			t.Errorf("a search for live pages (%v) finds %+v, %v, want %d", live, found, err, want)
+		}
+	}
+}
+
 type brokenText string
 
 func (b brokenText) Text() string {
