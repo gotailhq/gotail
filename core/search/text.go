@@ -48,7 +48,7 @@ func walkText(v reflect.Value, parts *[]string, depth int) {
 		t := v.Type()
 		for i := 0; i < t.NumField(); i++ {
 			f := t.Field(i)
-			if !f.IsExported() || isBookkeeping(f.Name) {
+			if !f.IsExported() || isBookkeeping(f) {
 				continue
 			}
 			walkText(v.Field(i), parts, depth+1)
@@ -127,9 +127,11 @@ func titleField(rv reflect.Value) string {
 	return ""
 }
 
-// isBookkeeping reports whether a field with this name is left out of the index.
-func isBookkeeping(name string) bool {
-	switch name {
+// isBookkeeping reports whether a field is left out of the index, by its name.
+func isBookkeeping(f reflect.StructField) bool {
+	switch f.Name {
+	case "Document", "Image":
+		return !f.Anonymous // a model of the project embeds that of GoTail, with all its texts
 	case "ID", "BaseID", "ObjectID", "IsSuperuser", "IsActive", "PasswordHash",
 		"CreatedAt", "UpdatedAt", "DeletedAt", "LastLoginAt",
 		"FirstPublishedAt", "LastPublishedAt", "LatestRevisionID",
@@ -138,7 +140,7 @@ func isBookkeeping(name string) bool {
 		"HasUnpublishedChanges", "NoIndex", "CanonicalURL",
 		"OGImageID", "FocalPointX", "FocalPointY", "UploadedBy",
 		"Width", "Height", "FileSize", "MimeType", "File",
-		"ImageID", "DocumentID", "PageID", "Document", "Image", "BasePage", "SEOFields":
+		"ImageID", "DocumentID", "PageID", "BasePage", "SEOFields":
 		return true
 	}
 	return false

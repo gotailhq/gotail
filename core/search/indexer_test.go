@@ -370,6 +370,28 @@ func TestPlainTextIsIndexedAsItIs(t *testing.T) {
 	}
 }
 
+// credited and dated are models of a project, as in the guide about users and files.
+type credited struct {
+	media.Image `gorm:"embedded"`
+	Credit      string `gorm:"-"`
+}
+
+type dated struct {
+	media.Document `gorm:"embedded"`
+	Season         string `gorm:"-"`
+}
+
+func TestAnImageOfTheProjectIsFoundByItsAltText(t *testing.T) {
+	photo := &credited{media.Image{Title: "Quay", AltText: "A zebra on a boat", OriginalFilename: "dsc42.jpg"}, "Yann"}
+	if got := search.ImageEntry(photo); got.Title != "Quay" || got.Body != "A zebra on a boat dsc42.jpg Yann" {
+		t.Errorf("an image: %+v", got)
+	}
+	menu := &dated{media.Document{Title: "Menu", DownloadFilename: "menu.pdf"}, "Winter"}
+	if got := search.DocumentEntry(menu); got.Title != "Menu" || got.Body != "menu.pdf Winter" {
+		t.Errorf("a document: %+v", got)
+	}
+}
+
 func TestSettingEntrySkipsEmptyRows(t *testing.T) {
 	setting.ResetSettings()
 	setting.RegisterSetting(&idxSettings{})
