@@ -194,6 +194,10 @@ func TestTheCodeInTheDocsWorks(t *testing.T) {
 			}
 			if r.modules == nil {
 				follow(t, copied, r.name, everything...)
+				if err := os.CopyFS(copied, os.DirFS("testdata/harbour")); err != nil { // vet does not see all that can go wrong
+					t.Fatal(err)
+				}
+				goIn(t, copied, "test", "-run", "^TestOldAddresses", ".")
 				follow(t, copied, r.name, docs+"start/install.md")
 				return
 			}

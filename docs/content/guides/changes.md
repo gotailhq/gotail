@@ -100,7 +100,7 @@ package main
 import (
 	"context"
 	"errors"
-	"strings"
+	"net/url"
 
 	"gotail.org"
 	"gotail.org/core/hooks"
@@ -112,6 +112,17 @@ func keepAddresses(app *gotail.App) {
 	hooks.AfterMove(func(
 		ctx context.Context, p *page.BasePage, from, to string,
 	) error {
+		if from == "" {
+			return nil // it was not online anywhere
+		}
+		old, err := url.Parse(from)
+		if err != nil {
+			return err
+		}
+		site, err := app.Pages().SiteForHost(ctx, old.Host)
+		if err != nil {
+			return err
+		}
 		moved, err := app.Pages().GetDescendants(ctx, p)
 		if err != nil {
 			return err
@@ -120,8 +131,8 @@ func keepAddresses(app *gotail.App) {
 			if !m.Live {
 				continue
 			}
-			lead := &redirect.Redirect{SiteID: p.Site().ID, PageID: &m.ID}
-			lead.OldPath = from + strings.TrimPrefix(m.URL(), to)
+			lead := &redirect.Redirect{SiteID: site.ID, PageID: &m.ID}
+			lead.OldPath = from + page.RelativeURL(p.Path, m.Path)
 			err := app.Redirects().Create(ctx, lead)
 			if err != nil && !errors.Is(err, redirect.ErrExists) {
 				return err
@@ -137,4 +148,4 @@ func keepAddresses(app *gotail.App) {
 
 ```
 
-The signal comes once, for the page that somebody has moved, and `GetDescendants` finds the pages below it. A redirect leads to its page, wherever that goes next. If a new page gets an old address, visitors see the new page.
+The signal comes once, for the page that somebody has moved, and `GetDescendants` finds the pages below it. `RelativeURL` is the way from one to the other. With [several sites](sites.md), `from` is a whole address, and `SiteForHost` finds the site that the page has left. A redirect leads to its page, wherever that goes next. If a new page gets an old address, visitors see the new page.
