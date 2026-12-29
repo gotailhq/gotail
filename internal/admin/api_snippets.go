@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -56,23 +57,26 @@ func (s *Server) apiSnippetTypes(w http.ResponseWriter, r *http.Request) {
 }
 
 // snippetFormFields builds the edit form. When the model declares EditFields, the form
-// follows those panels and hides every other field.
+// follows those panels and hides every other field. What GORM would not store is left out.
 func snippetFormFields(reg *snippet.Registration, inst any) []FieldView {
+	isNew := reg.ID(inst) == 0
+	written := slices.DeleteFunc(modelFields(inst), func(f modelField) bool { return isNew && !f.inNew || !isNew && !f.inStored })
+	fields := make([]FieldView, 0)
+	for _, f := range written {
+		fields = append(fields, f.FieldView)
+	}
 	groups := reg.EditFields()
 	if len(groups) == 0 {
-		return modelExtraFields(inst, nil)
+		return fields
 	}
-	byName := map[string]FieldView{}
-	for _, f := range modelFields(inst) {
-		byName[f.Name] = f.FieldView
-		byName[f.GoName] = f.FieldView
-	}
-	fields := make([]FieldView, 0)
+	fields = fields[:0:0]
 	for _, g := range groups {
 		for _, name := range g.Fields {
-			fv := byName[name] // checked at registration
-			fv.Group = g.Title
-			fields = append(fields, fv)
+			if i := slices.IndexFunc(written, func(f modelField) bool { return f.Name == name || f.GoName == name }); i >= 0 {
+				fv := written[i].FieldView
+				fv.Group = g.Title
+				fields = append(fields, fv)
+			}
 		}
 	}
 	return fields

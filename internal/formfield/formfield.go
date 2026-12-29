@@ -203,6 +203,18 @@ func hasColumn(f reflect.StructField) bool {
 	return option != "-" && option != "-:all"
 }
 
+// Writes reports whether GORM stores what a form has for f: in a new row, and in one that is there already. A tag such as <-:create or
+// -> says so.
+func Writes(f reflect.StructField) (isNew, isThere bool) {
+	settings := schema.ParseTagSetting(f.Tag.Get("gorm"), ";")
+	_, onlyReads := settings["->"]
+	when, isSet := settings["<-"]
+	if !isSet || when == "<-" {
+		return isSet || !onlyReads, isSet || !onlyReads
+	}
+	return strings.Contains(when, "create"), strings.Contains(when, "update")
+}
+
 func editable(t reflect.Type) bool {
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()

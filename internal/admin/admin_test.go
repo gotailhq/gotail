@@ -194,6 +194,7 @@ func TestMain(m *testing.M) {
 	snippet.RegisterSnippet(letter{})
 	snippet.RegisterSnippet(poster{})
 	snippet.RegisterSnippet(loan{})
+	snippet.RegisterSnippet(receipt{})
 	setting.ResetSettings()
 	setting.RegisterSetting(testSiteSettings{})
 	setting.RegisterSetting(testIconSettings{})
@@ -222,7 +223,7 @@ func (e *testEnv) setMaxUploadSize(n int64) {
 func newEnv(t *testing.T) *testEnv {
 	t.Helper()
 	t.Parallel()
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &search.ContentIndex{}, &redirect.Redirect{}, &trash.Entry{}, &author{}, &testDirectSnippet{}, &testProduct{}, &testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{}, &fieldSettings{}, &clubSettings{}, &shelf{}, &book{}, &event{}, &letter{}, &poster{}, &loan{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &search.ContentIndex{}, &redirect.Redirect{}, &trash.Entry{}, &author{}, &testDirectSnippet{}, &testProduct{}, &testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{}, &fieldSettings{}, &clubSettings{}, &shelf{}, &book{}, &event{}, &letter{}, &poster{}, &loan{}, &receipt{})
 	if err := errors.Join(page.MigrateExtras(db), page.CreateViews(db), page.ReadTypes(db), audit.Migrate(db), auth.Migrate(db)); err != nil {
 		t.Fatal(err)
 	}

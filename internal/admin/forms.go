@@ -72,7 +72,8 @@ type snippetRef interface {
 // modelField is a form field of a model, which panels may also name by its Go name.
 type modelField struct {
 	FieldView
-	GoName string
+	GoName          string
+	inNew, inStored bool // see formfield.Writes
 }
 
 func modelFields(model any) []modelField {
@@ -116,7 +117,10 @@ func modelFields(model any) []modelField {
 				fv.AllowedBlocks = append(fv.AllowedBlocks, streamfield.DescribeBlock(b))
 			}
 		}
-		out = append(out, modelField{FieldView: fv, GoName: f.Name})
+		inNew, inStored := formfield.Writes(f)
+		if inNew || inStored {
+			out = append(out, modelField{fv, f.Name, inNew, inStored})
+		}
 	}
 	return out
 }
