@@ -128,6 +128,25 @@ test.each([
   }
 });
 
+test.each([
+  [1234, "5", 12345],
+  [1234, "{Backspace}", 123],
+  [1234, "{Backspace}{Backspace}{Backspace}5", 15],
+  [-1234567, "{Backspace}{Backspace}", -12345],
+  [1234.5, "6", 1234.56],
+  [1234, "{Control>}a{/Control}1,5", 1.5], // typed by somebody, and not shown by the field
+  [1, ",5", 1.5],
+])("%d and then the keys %s is %d", async (start, keys, number) => {
+  const { input, passed } = open(start);
+  const user = userEvent.setup();
+  await user.click(input);
+  input.setSelectionRange(input.value.length, input.value.length);
+  await user.keyboard(keys);
+  expect(passed.at(-1)).toBe(number);
+  await user.tab();
+  expect(passed.at(-1)).toBe(number);
+});
+
 test("a number just below zero keeps its sign", async () => {
   function Form() {
     const [text, setText] = useState(""); // as a form has it

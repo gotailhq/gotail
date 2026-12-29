@@ -67,7 +67,7 @@ export function NumberControl({
   const num = value == null || value === "" ? NaN : exactNumber(String(value));
   // While somebody types, the input goes on with the number from before: with a new one it would
   // tidy up what is not finished, and "12." would lose its point.
-  const [typed, setTyped] = useState<{ number: number | bigint; read: number; before: number }>();
+  const [typed, setTyped] = useState<{ number: number | bigint; read: number; before: number; hasOwnSigns: boolean }>();
   const isPlain = useRef(false);
   if (typeof num === "bigint" && !typed) isPlain.current = true; // for good: another box would take the keyboard away
   if (isPlain.current) {
@@ -83,12 +83,15 @@ export function NumberControl({
   const whole = Number.isInteger(step) && (Number.isNaN(before) || Number.isInteger(before));
   const pass = (n: number | bigint) => onChange(typeof n === "bigint" || Number.isFinite(n) ? n : null);
   const isLarge = typeof typed?.number === "bigint"; // the field itself sees it rounded
-  const type = (text: string, read: number) => {
+  const type = (text: string, read: number, previous: string) => {
+    const { group = "" } = signs();
     const exact = exactNumber(inOne(text));
-    const number = (!whole && withDecimals(text)) || read;
+    // The field itself has written the first comma of "1,234". One that comes when there is none is from whoever types.
+    const hasOwnSigns = typed?.hasOwnSigns || !group || !previous.includes(group);
+    const number = (!whole && hasOwnSigns && withDecimals(text)) || read;
     // "-" is none yet, and "-0" is a plain 0: a form that has it as a text knows no other.
     const next = typeof exact === "bigint" ? exact : text === "" || !Number.isNaN(number) ? number + 0 : before;
-    setTyped({ number: next, read, before });
+    setTyped({ number: next, read, before, hasOwnSigns });
     if (!Object.is(next, num)) pass(next);
   };
   return (
@@ -161,13 +164,15 @@ function commaForPoint(e: InputEvent) {
 }
 
 // TypedNumber tells about every key. The field itself passes on a number when it loses the focus.
-function TypedNumber({ text, number, onType }: { text: string; number: number; onType: (text: string, number: number) => void }) {
+function TypedNumber({ text, number, onType }: { text: string; number: number; onType: (text: string, number: number, previous: string) => void }) {
   const isTyping = useRef(false);
+  const previous = useRef(text);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current!.addEventListener("beforeinput", commaForPoint, true), []);
   useEffect(() => {
-    if (isTyping.current) onType(text, number);
+    if (isTyping.current) onType(text, number, previous.current);
     isTyping.current = false;
+    previous.current = text;
   }, [text]);
   return <NumberField.Input ref={input} onInput={() => (isTyping.current = true)} />;
 }
