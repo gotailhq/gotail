@@ -254,14 +254,7 @@ func TestALargeSectionIsNeverInMemoryAsAWhole(t *testing.T) {
 func TestALargeSectionTakesTheRowsOfTheProjectAlong(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx, db := context.Background(), s.DB()
-	if db.Dialector.Name() == "sqlite" {
-		pool, err := db.DB()
-		if err != nil {
-			t.Fatal(err)
-		}
-		pool.SetMaxOpenConns(1) // the next line is for one connection
-		db.Exec("PRAGMA foreign_keys = ON")
-	}
+	testutil.KeepForeignKeys(t, db)
 	news := mustCreate(t, s, root, "news")
 	manyPosts(t, db, news.GetBasePage(), 450)
 	posts := "FROM gotail_pages WHERE content_type = 'blog.BlogPostPage'"
@@ -313,14 +306,7 @@ func TestALargeSectionTakesTheRowsOfTheProjectAlong(t *testing.T) {
 func TestTheRowsOfAProjectComeBackAsTheyWouldBeByNow(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx, db := context.Background(), s.DB()
-	if db.Dialector.Name() == "sqlite" {
-		pool, err := db.DB()
-		if err != nil {
-			t.Fatal(err)
-		}
-		pool.SetMaxOpenConns(1) // the next line is for one connection
-		db.Exec("PRAGMA foreign_keys = ON")
-	}
+	testutil.KeepForeignKeys(t, db)
 	news := mustCreate(t, s, root, "news")
 	post := &BlogPostPage{BasePage: page.BasePage{Title: "The ferry", Slug: "ferry"}, Date: time.Now()}
 	if err := s.CreatePage(ctx, news.GetBasePage(), post); err != nil {
@@ -375,14 +361,7 @@ func TestRepliesToSomebodyWhoIsGoneComeBack(t *testing.T) {
 		t.Run(action, func(t *testing.T) {
 			s, root := newTestStore(t)
 			ctx, db := context.Background(), s.DB()
-			if db.Dialector.Name() == "sqlite" {
-				pool, err := db.DB()
-				if err != nil {
-					t.Fatal(err)
-				}
-				pool.SetMaxOpenConns(1) // the next line is for one connection
-				db.Exec("PRAGMA foreign_keys = ON")
-			}
+			testutil.KeepForeignKeys(t, db)
 			news := mustCreate(t, s, root, "news")
 			run := func(statements ...string) {
 				t.Helper()
@@ -414,6 +393,11 @@ func TestRepliesToSomebodyWhoIsGoneComeBack(t *testing.T) {
 	}
 }
 
+// keyType is what GORM makes of a uint. It would change another type, and on SQLite the column would lose its foreign key.
+func keyType(s *page.Store) string {
+	return map[string]string{"sqlite": "integer", "postgres": "bigint"}[s.DB().Dialector.Name()]
+}
+
 type gallery struct {
 	page.BasePage
 	Cover *uint `json:"cover"`
@@ -432,11 +416,8 @@ func TestAGalleryComesBackWithItsCover(t *testing.T) {
 	} {
 		t.Run(tc.of+" "+tc.cover, func(t *testing.T) {
 			s, root := newTestStore(t)
-			ctx, db, key := context.Background(), s.DB(), "bigint"
+			ctx, db, key := context.Background(), s.DB(), keyType(s)
 			testutil.KeepForeignKeys(t, db)
-			if db.Dialector.Name() == "sqlite" {
-				key = "integer" // GORM would change another type, and the column would lose its foreign key
-			}
 			page.RegisterPageType(&gallery{})
 			run := func(statements ...string) {
 				t.Helper()
@@ -608,16 +589,8 @@ func (linkedWriter) TemplatePath() string         { return "" }
 // are in the section.
 func TestPagesOfASectionStillReferToEachOther(t *testing.T) {
 	s, root := newTestStore(t)
-	ctx, db, key := context.Background(), s.DB(), "bigint"
-	if db.Dialector.Name() == "sqlite" {
-		key = "integer" // GORM would change another type, and the column would lose its foreign key
-		pool, err := db.DB()
-		if err != nil {
-			t.Fatal(err)
-		}
-		pool.SetMaxOpenConns(1) // the next line is for one connection
-		db.Exec("PRAGMA foreign_keys = ON")
-	}
+	ctx, db, key := context.Background(), s.DB(), keyType(s)
+	testutil.KeepForeignKeys(t, db)
 	page.RegisterPageType(&linkedStory{})
 	page.RegisterPageType(&linkedWriter{})
 	run := func(sql string) {
@@ -672,16 +645,8 @@ func TestPagesOfASectionStillReferToEachOther(t *testing.T) {
 // Their writer is deleted while the section is in the trash bin.
 func TestASectionWhosePagesLackTheSameThing(t *testing.T) {
 	s, root := newTestStore(t)
-	ctx, db, key := context.Background(), s.DB(), "bigint"
-	if db.Dialector.Name() == "sqlite" {
-		key = "integer"
-		pool, err := db.DB()
-		if err != nil {
-			t.Fatal(err)
-		}
-		pool.SetMaxOpenConns(1) // the next line is for one connection
-		db.Exec("PRAGMA foreign_keys = ON")
-	}
+	ctx, db, key := context.Background(), s.DB(), keyType(s)
+	testutil.KeepForeignKeys(t, db)
 	page.RegisterPageType(&linkedStory{})
 	page.RegisterPageType(&linkedWriter{})
 	for _, sql := range []string{"CREATE TABLE linked_writer (base_id KEY_TYPE PRIMARY KEY, name text)",

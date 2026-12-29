@@ -406,11 +406,7 @@ func TestNothingIsDeletedThatTheTrashCannotTake(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if db.Dialector.Name() == "sqlite" {
-				pool, _ := db.DB()
-				pool.SetMaxOpenConns(1) // the next line is for one connection
-				db.Exec("PRAGMA foreign_keys = ON")
-			}
+			testutil.KeepForeignKeys(t, db)
 			for _, sql := range []string{"CREATE TABLE menus (document_id bigint REFERENCES gotail_documents (id) ON DELETE " + c.menus + ")", fmt.Sprintf("INSERT INTO menus VALUES (%d)", doc.ID)} {
 				if err := db.Exec(sql).Error; err != nil {
 					t.Fatal(err)

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"gotail.org/core/page"
+	"gotail.org/internal/testutil"
 )
 
 // Tour is embedded, so that both versions of the type have the same table.
@@ -47,9 +48,7 @@ func TestAColumnWithAnotherTypeTakesNothingAlong(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if db.Dialector.Name() == "sqlite" {
-		db.Exec("PRAGMA foreign_keys = ON")
-	}
+	testutil.KeepForeignKeys(t, db)
 	page.ResetPageTypes()
 	page.RegisterPageType(&tourNow{})
 	if err := page.MigrateExtras(db); err != nil {

@@ -382,12 +382,7 @@ func TestAValueThatIsTakenHasItsName(t *testing.T) {
 // Many things are deleted in portions, and most of what is about them is in entries of its own.
 func TestManyRowsThatWereReferredTo(t *testing.T) {
 	db, ctx := newDB(t), context.Background()
-	if db.Dialector.Name() == "sqlite" {
-		if pool, err := db.DB(); err == nil {
-			pool.SetMaxOpenConns(1)
-		}
-		db.Exec("PRAGMA foreign_keys = ON")
-	}
+	testutil.KeepForeignKeys(t, db)
 	const many = 2*trash.Portion + 50
 	parcels := make([]parcel, many)
 	for i := range parcels {
@@ -520,12 +515,7 @@ func (c crate) String() string {
 // newCrates makes a crate that refers to something in one of its columns, and another one with another maker.
 func newCrates(t *testing.T, column string) *gorm.DB {
 	db := newDB(t)
-	if db.Dialector.Name() == "sqlite" {
-		if pool, err := db.DB(); err == nil {
-			pool.SetMaxOpenConns(1)
-		}
-		db.Exec("PRAGMA foreign_keys = ON")
-	}
+	testutil.KeepForeignKeys(t, db)
 	columns := map[string]string{"maker_id": "integer", "maker_code": "text", "shelf_id": "integer"}
 	name, _, _ := strings.Cut(column, " ")
 	columns[name] = strings.TrimPrefix(column, name+" ")
