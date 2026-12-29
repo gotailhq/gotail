@@ -2,11 +2,11 @@
 // "YYYY-MM-DDTHH:mm:ss", "YYYY-MM-DD" or "HH:mm".
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Autocomplete, Button, Calendar, DateField, DatePicker, Description, Label, ListBox, ListLayout, NumberField, Popover, RangeCalendar, SearchField, TimeField, Virtualizer } from "@heroui/react";
+import { Autocomplete, Button, Calendar, DateField, DatePicker, Description, Input, Label, ListBox, ListLayout, NumberField, Popover, RangeCalendar, SearchField, TextField, TimeField, Virtualizer } from "@heroui/react";
 import { CalendarDate, type CalendarIdentifier, CalendarDateTime, createCalendar, DateFormatter, Time, toCalendar } from "@internationalized/date";
 import { useLocale } from "react-aria";
 import { boundsOf, DAY_RANGE_DAYS, dayRange, dayRangeLabel, endDay, matchesPreset, presetLabel, startDay, type DayRange } from "./dayrange";
-import { formatTime, slugify } from "./format";
+import { exactNumber, formatTime, slugify } from "./format";
 import { useClock } from "./hooks";
 import { CalendarIcon } from "./icons";
 import { MutedText } from "./ui";
@@ -41,7 +41,8 @@ const inZone = (calendar: ReactNode) => ({ state }: { state: { timeZone: string 
   return calendar;
 };
 
-// onChange gets null when the input is cleared. name labels a control without a label.
+// onChange gets null when the input is cleared, a bigint for a whole number that JavaScript would round, and a text for what
+// is no number. name labels a control without a label.
 export function NumberControl({
   value,
   onChange,
@@ -54,7 +55,7 @@ export function NumberControl({
   isInvalid,
 }: {
   value: any;
-  onChange: (n: number | null) => void;
+  onChange: (n: number | bigint | string | null) => void;
   min?: number;
   max?: number;
   step?: number;
@@ -63,17 +64,30 @@ export function NumberControl({
   help?: ReactNode;
   isInvalid?: boolean;
 }) {
-  const num = value == null || value === "" ? NaN : Number(value);
+  const num = value == null || value === "" ? NaN : exactNumber(String(value));
   // While somebody types, the input goes on with the number from before: with a new one it would
   // tidy up what is not finished, and "12." would lose its point.
-  const [typed, setTyped] = useState<{ number: number; read: number; before: number }>();
-  const before = typed && Object.is(typed.number, num) ? typed.before : num;
+  const [typed, setTyped] = useState<{ number: number | bigint; read: number; before: number }>();
+  const isPlain = useRef(false);
+  if (typeof num === "bigint" && !typed) isPlain.current = true; // for good: another box would take the keyboard away
+  if (isPlain.current) {
+    return (
+      <TextField className="w-full" aria-label={name} isInvalid={isInvalid} validationBehavior="aria" value={String(value ?? "")} onChange={(text) => onChange(written(text))}>
+        {label}
+        <Input inputMode="numeric" autoComplete="off" />
+        {help}
+      </TextField>
+    );
+  }
+  const before = typed && Object.is(typed.number, num) ? typed.before : Number(num);
   const whole = Number.isInteger(step) && (Number.isNaN(before) || Number.isInteger(before));
-  const pass = (n: number) => onChange(Number.isFinite(n) ? n : null);
+  const pass = (n: number | bigint) => onChange(typeof n === "bigint" || Number.isFinite(n) ? n : null);
+  const isLarge = typeof typed?.number === "bigint"; // the field itself sees it rounded
   const type = (text: string, read: number) => {
+    const exact = exactNumber(inOne(text));
     const number = (!whole && withDecimals(text)) || read;
     // "-" is none yet, and "-0" is a plain 0: a form that has it as a text knows no other.
-    const next = text === "" || !Number.isNaN(number) ? number + 0 : before;
+    const next = typeof exact === "bigint" ? exact : text === "" || !Number.isNaN(number) ? number + 0 : before;
     setTyped({ number: next, read, before });
     if (!Object.is(next, num)) pass(next);
   };
@@ -90,6 +104,7 @@ export function NumberControl({
       aria-label={name}
       value={before}
       onChange={(n) => {
+        if (isLarge) return;
         setTyped(undefined);
         pass(typed && Object.is(n, typed.read) ? typed.number : n);
       }}
@@ -97,7 +112,12 @@ export function NumberControl({
       {({ state }) => (
         <>
           {label}
-          <NumberField.Group onBlur={() => setTyped(undefined)}>
+          {/* At Enter, and when a number is pasted, the field would write its own. The browser does what is needed without it. */}
+          <NumberField.Group
+            onBlur={() => setTyped(undefined)}
+            onKeyDownCapture={(e) => isLarge && e.key === "Enter" && e.stopPropagation()}
+            onPasteCapture={(e) => typeof exactNumber(inOne(e.clipboardData.getData("text"))) === "bigint" && e.stopPropagation()}
+          >
             <NumberField.DecrementButton />
             <TypedNumber text={state.inputValue} number={state.numberValue} onType={type} />
             <NumberField.IncrementButton />
@@ -109,7 +129,17 @@ export function NumberControl({
   );
 }
 
+// written is the number that somebody has written in a plain box, or the text while it is none, such as "-".
+function written(text: string) {
+  const [n, large] = [exactNumber(text), exactNumber(inOne(text))];
+  if (typeof large === "bigint") return large;
+  return text === "" ? null : String(n) === text ? n : text;
+}
+
 const signs = () => Object.fromEntries(new Intl.NumberFormat().formatToParts(12345.6).map(({ type, value }) => [type, value]));
+
+// inOne takes out what stands between the thousands: the sign of this browser, or a space or an apostrophe from elsewhere.
+const inOne = (text: string) => text.replace(/[\s'’]/g, "").replaceAll(signs().group ?? "", "");
 
 // withDecimals reads "1,5" in an English browser and "1.5" in a German one, where the field sees 15: that sign stands
 // between the thousands there. It is what somebody means who is used to the other one. "1,500" stays as it is.

@@ -81,6 +81,12 @@ export function humanizeContentType(contentType: string): string {
   return lower.charAt(0).toUpperCase() + lower.slice(1);
 }
 
+// exactNumber reads a number. A whole one that JavaScript would round, such as the id of a post at X, becomes a bigint.
+export function exactNumber(text: string): number | bigint {
+  const n = Number(text);
+  return Number.isSafeInteger(n) || !/^-?\d+$/.test(text) ? n : BigInt(text);
+}
+
 export function count(n: number, noun: string, nouns = `${noun}s`): string {
   return `${n} ${n === 1 ? noun : nouns}`;
 }

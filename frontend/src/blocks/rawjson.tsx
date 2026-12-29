@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { TextArea } from "@heroui/react";
 import { useOutside } from "../hooks";
+import { inOrder, parseJSON } from "./streamfield";
 
 type Props = { value: any; onChange: (v: any) => void };
 
@@ -16,7 +17,7 @@ export function RawJsonEditor({ value, onChange }: Props) {
 }
 
 function JsonText({ value, onChange }: Props) {
-  const [text, setText] = useState(() => JSON.stringify(value ?? {}, null, 2));
+  const [text, setText] = useState(() => JSON.stringify(value ?? {}, inOrder, 2));
   const [bad, setBad] = useState(false);
   return (
     <div className="mt-1">
@@ -27,7 +28,7 @@ function JsonText({ value, onChange }: Props) {
         onChange={(e) => {
           setText(e.target.value);
           try {
-            onChange(JSON.parse(e.target.value));
+            onChange(parseJSON(e.target.value));
             setBad(false);
           } catch {
             setBad(true);

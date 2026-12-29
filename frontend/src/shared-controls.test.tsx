@@ -2,18 +2,19 @@ import { useState } from "react";
 import { Label } from "@heroui/react";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { I18nProvider } from "react-aria";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { DateControl, DateRangeControl, NumberControl, ZoneControl } from "./shared-controls";
 import { setZone } from "./zone";
 
 // open shows a number field, and returns it with all that it has passed on.
-function open(start: number, limits: { min?: number; step?: number } = {}) {
-  const passed: (number | null)[] = [];
+function open(start: unknown, limits: { min?: number; step?: number } = {}, locale = "en-US") {
+  const passed: unknown[] = [];
   function Form() {
-    const [value, setValue] = useState<number | null>(start);
+    const [value, setValue] = useState<unknown>(start);
     return <NumberControl name="Year" value={value} onChange={(n) => (passed.push(n), setValue(n))} {...limits} />;
   }
-  render(<Form />);
+  render(<Form />, { wrapper: ({ children }) => <I18nProvider locale={locale}>{children}</I18nProvider> });
   return { input: screen.getByRole<HTMLInputElement>("textbox", { name: "Year" }), passed };
 }
 
@@ -27,6 +28,70 @@ test("a number is passed on at every key, and tidied up at the end", async () =>
   await user.tab();
   expect(input.value).toBe("1,200.5");
   expect(passed.at(-1)).toBe(1200.5);
+});
+
+test("a whole number that JavaScript would round keeps all of its digits", async () => {
+  const { input, passed } = open(10, { step: 1 });
+  const user = userEvent.setup();
+  await user.clear(input);
+  await user.type(input, "1,234,567,890,123,456,788");
+  expect(input.value).toBe("1,234,567,890,123,456,788");
+  expect(passed.at(-1)).toBe(1234567890123456788n);
+  await user.tab();
+  const plain = screen.getByRole<HTMLInputElement>("textbox", { name: "Year" });
+  expect(plain.value).toBe("1234567890123456788");
+  await user.type(plain, "{Backspace}9");
+  expect(passed.at(-1)).toBe(1234567890123456789n);
+  await user.clear(plain);
+  expect(passed.at(-1)).toBeNull();
+  await user.type(plain, "-12");
+  expect(passed.at(-1)).toBe(-12);
+  expect(plain).toHaveFocus();
+});
+
+test.each([
+  ["uk-UA", "1 234 567 890 123 456 788"],
+  ["fr-FR", "-1 234 567 890 123 456 788"],
+  ["de-CH", "1’234’567’890’123’456’788"],
+])("in %s it may be %s", async (locale, text) => {
+  const user = userEvent.setup();
+  for (const start of [null, 9007199254740993n]) {
+    for (const isPasted of [false, true]) {
+      const { input, passed } = open(start, { step: 1 }, locale);
+      await user.clear(input);
+      if (isPasted) await user.paste(text);
+      else await user.type(input, text);
+      expect(passed.at(-1)).toBe(BigInt(text.replace(/[ ’]/g, "")));
+      cleanup();
+    }
+  }
+});
+
+test("after a large number Enter sends the form, and the keyboard stays", async () => {
+  const [passed, sent]: unknown[][] = [[], []];
+  function Form() {
+    const [value, setValue] = useState<unknown>(5);
+    return (
+      <form onSubmit={(e) => (e.preventDefault(), sent.push(value))}>
+        <NumberControl name="Post" step={1} value={value} onChange={(n) => (passed.push(n), setValue(n))} />
+        <button>Save</button>
+      </form>
+    );
+  }
+  render(<Form />);
+  const input = screen.getByRole<HTMLInputElement>("textbox", { name: "Post" });
+  const user = userEvent.setup();
+  await user.tripleClick(input);
+  await user.keyboard("1234567890123456788{Enter}");
+  expect(sent).toEqual([1234567890123456788n]);
+  await user.keyboard("{ArrowUp}{ArrowDown}{ArrowDown}");
+  expect(input).toHaveFocus();
+  expect(input.value).toBe("1234567890123456788");
+  await user.keyboard("{Backspace}9{Enter}");
+  expect(sent.at(-1)).toBe(1234567890123456789n);
+  await user.tab();
+  expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Post" }).value).toBe("1234567890123456789");
+  expect(passed.at(-1)).toBe(1234567890123456789n);
 });
 
 test("what is not a number yet leaves the one from before", async () => {

@@ -39,7 +39,7 @@ export function wordsOf(view: BlockView, value: any): string {
     case "multi_choice":
       return (view.options ?? []).filter((o) => Array.isArray(value) && value.includes(o.value)).map((o) => o.label).join(", ");
     case "number":
-      return typeof value === "number" ? String(value) : "";
+      return String(value ?? "");
     default:
       return typeof value === "string" ? value.trim() : "";
   }
