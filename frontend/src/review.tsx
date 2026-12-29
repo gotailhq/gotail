@@ -114,9 +114,9 @@ export function ReviewStory({ pageId }: { pageId: string }) {
             <span className="font-medium">{r.submitted_by || "Somebody"}</span> asked for a review <When at={r.submitted_at} />
             {r.note && <span className="text-muted">: “{r.note}”</span>}
           </p>
-          {r.decided_by && (
+          {r.decided_at && (
             <p>
-              <span className="font-medium">{r.decided_by}</span> {DECIDED[r.comment ? "rejected" : r.status]} <When at={r.decided_at} />
+              <span className="font-medium">{r.decided_by || "Somebody"}</span> {DECIDED[r.comment ? "rejected" : r.status]} <When at={r.decided_at} />
               {r.comment && <span className="text-muted">: “{r.comment}”</span>}
             </p>
           )}

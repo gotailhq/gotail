@@ -46,6 +46,24 @@ it("says which version is current and which one is on the site, and what a save 
   expect(asked.map((r) => r.query)).toEqual(["?from=previous&to=14"]);
 });
 
+it("keeps what a reviewer has decided when their account is gone", async () => {
+  serve();
+  const day = (d: number) => `2026-12-${d}T09:00:00Z`;
+  answer("get", "/pages/5/reviews", {
+    reviews: [
+      { status: "waiting", submitted_by: "Yann", submitted_at: day(14), own: false },
+      { status: "approved", submitted_by: "Yann", submitted_at: day(13), decided_at: day(13), own: false },
+      { status: "withdrawn", submitted_by: "", submitted_at: day(12), decided_at: day(12), comment: "Name the source.", own: false },
+    ],
+  });
+  await openAdmin("/pages/5/revisions");
+  const story = within(await screen.findByRole("list", { name: "Reviews" })).getAllByRole("listitem");
+  expect(story).toHaveLength(3);
+  expect(story[0]).not.toHaveTextContent("Somebody");
+  expect(story[1]).toHaveTextContent(/^Yann asked for a review.*Somebody approved it/);
+  expect(story[2]).toHaveTextContent(/^Somebody asked for a review.*Somebody sent it back.*“Name the source.”/);
+});
+
 it("says how many versions it keeps, and compares the last one of a page with the one on the next", async () => {
   serve({ total: 50, per_page: 3, limit: 50 });
   await openAdmin("/pages/5/revisions");
