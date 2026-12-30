@@ -32,7 +32,7 @@ func ValidateItems(allowed []Block, items []TypedBlock) error {
 			return unusable{fmt.Errorf("block %d: the type “%s” cannot be used here", i+1, item.Type)}
 		}
 		if err := ValidatePayload(declared, item.Value); err != nil {
-			err = fmt.Errorf("block %d (%s): %w", i+1, declared.Meta().Label, err)
+			err = fmt.Errorf("block %d (%s): %w", i+1, MetaOf(declared).Label, err)
 			if Unusable(err) {
 				return err
 			}
@@ -44,7 +44,7 @@ func ValidateItems(allowed []Block, items []TypedBlock) error {
 		return unfinished
 	}
 	for _, b := range allowed {
-		meta, n := b.Meta(), counts[b.Type()]
+		meta, n := MetaOf(b), counts[b.Type()]
 		if n < meta.MinCount {
 			return wrongCount{fmt.Errorf("the number of “%s” blocks is %d, and the minimum is %d", meta.Label, n, meta.MinCount)}
 		}
@@ -102,6 +102,12 @@ func KnownItems(allowed []Block, items []TypedBlock) []TypedBlock {
 // KnownPart returns a payload without the blocks inside of it that are not allowed there any more. A block with others
 // inside has a method KeepKnown for that.
 func KnownPart(declared Block, payload json.RawMessage) json.RawMessage {
+	if own := formOf(declared); own != nil {
+		if known, ok := own.keep(declared, payload, func(b Block, value json.RawMessage) (json.RawMessage, bool) { return KnownPart(b, value), true }); ok {
+			return known
+		}
+		return payload
+	}
 	b := cloneBlock(declared)
 	holder, ok := b.(interface{ KeepKnown() })
 	if !ok {
@@ -117,13 +123,21 @@ func KnownPart(declared Block, payload json.RawMessage) json.RawMessage {
 	return payload
 }
 
-// ValidPart returns what is valid of a payload. ok is false when nothing of it can be shown.
+// ValidPart returns what is valid of a payload. ok is false when nothing of it can be shown. A field that is still empty is no
+// reason for that.
 func ValidPart(declared Block, payload json.RawMessage) (part json.RawMessage, ok bool) {
+	if own := formOf(declared); own != nil {
+		if part, ok = own.keep(declared, payload, ValidPart); !ok {
+			return nil, false
+		}
+		b, err := Decode(declared, part)
+		return part, err == nil && Validate(b) == nil
+	}
 	b, err := Decode(declared, payload)
 	if err != nil {
 		return nil, false
 	}
-	if b.Validate() == nil {
+	if Validate(b) == nil {
 		return payload, true
 	}
 	unfinished, ok := b.(Unfinished)
@@ -131,29 +145,46 @@ func ValidPart(declared Block, payload json.RawMessage) (part json.RawMessage, o
 		return nil, false
 	}
 	unfinished.KeepValid()
-	if err := b.Validate(); err != nil && !errors.As(err, new(wrongCount)) {
+	if err := Validate(b); err != nil && !errors.As(err, new(wrongCount)) {
 		return nil, false
 	}
 	part, err = json.Marshal(b)
 	return part, err == nil
 }
 
+// Validate asks the block itself, if it has a rule. For all that is wrong with a stored one see ValidatePayload.
+func Validate(b Block) error {
+	if own, ok := b.(WithValidate); ok {
+		return own.Validate()
+	}
+	return nil
+}
+
 // ValidatePayload checks a stored payload against the block that is declared for it.
 func ValidatePayload(declared Block, payload json.RawMessage) error {
+	if own := formOf(declared); own != nil {
+		return own.check(declared, payload)
+	}
 	b, err := Decode(declared, payload)
+	if err != nil {
+		return unusable{inWords(err)}
+	}
+	if err := refuseHalf(declared, payload); err != nil {
+		return err
+	}
+	return Validate(b)
+}
+
+// inWords is an error of the JSON decoder for editors.
+func inWords(err error) error {
 	var wrong *json.UnmarshalTypeError
 	switch {
-	case err == nil:
-		if err := refuseHalf(declared, payload); err != nil {
-			return err
-		}
-		return b.Validate()
 	case !errors.As(err, &wrong):
-		return unusable{err}
+		return err
 	case wrong.Type.Kind() >= reflect.Int && wrong.Type.Kind() <= reflect.Uint64:
-		return unusable{errors.New("the value is not a whole number")}
+		return errors.New("the value is not a whole number")
 	}
-	return unusable{errors.New("the value is of the wrong kind")}
+	return errors.New("the value is of the wrong kind")
 }
 
 // half is what the admin sends for a date without a year or a time without minutes. A draft must not take it: it is nothing that

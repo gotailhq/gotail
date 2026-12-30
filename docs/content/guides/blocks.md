@@ -1,60 +1,45 @@
 ---
 title: Blocks of your own
-description: When a form with fields is not enough, write a block in Go.
+description: A block that counts the days, and one that looks up the newest stories.
 meta:
   title: Write your own StreamField block in Go
-  description: Write a block for the page editor as a Go type, when a few fields are not enough. This guide builds a countdown and a list of the newest stories.
+  description: Write a block for the page editor as a Go struct. This guide builds a countdown and a list of the newest stories that fills itself.
 weight: 2
 also: rename remove delete change type old content
 thing: block
-things: [braces, paint, clipboard, block, magnifier, label]
+things: [braces, paint, clipboard, label, magnifier, label]
 ---
 
-Most blocks are a few fields and a template, and for those a [struct block](../reference/blocks.md#struct) is all you need. When a block has to think, for example count the days until the harbour festival, you write it in Go.
+A block is a struct: its fields are its form, as in the [tutorial](../tutorial/blocks/index.md#say-which-blocks-there-are). It can do more than hold what somebody has typed. In this guide one block counts the days until the harbour festival, and another one looks up the newest stories.
 
 ## Write the type
 
-A block is a Go type with four methods. Its fields are what an editor fills in.
+A block has fields and two methods, its name and its template. Any other method is yours:
 
 ```go {file="models/countdown.go"}
 package models
 
-import (
-	"errors"
-	"time"
-
-	"gotail.org/core/streamfield"
-)
+import "time"
 
 type Countdown struct {
-	Event string `json:"event"`
-	Day   string `json:"day"`
+	Event string    `label:"What happens"`
+	Day   time.Time `label:"On which day" gotail:"date"`
 }
 
 func (Countdown) Type() string { return "countdown" }
 
-func (Countdown) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "Countdown", Icon: "clock", Description: "The days until something happens"}
+func (Countdown) TemplatePath() string {
+	return "templates/blocks/countdown.html"
 }
-
-func (c Countdown) Validate() error {
-	if _, err := time.Parse(time.DateOnly, c.Day); err != nil {
-		return errors.New("the day is missing")
-	}
-	return nil
-}
-
-func (Countdown) TemplatePath() string { return "templates/blocks/countdown.html" }
 
 func (c Countdown) DaysLeft() int {
-	day, _ := time.Parse(time.DateOnly, c.Day)
 	year, month, date := time.Now().Date()
 	today := time.Date(year, month, date, 0, 0, 0, 0, time.UTC)
-	return max(0, int(day.Sub(today).Hours()/24))
+	return max(0, int(c.Day.Sub(today).Hours()/24))
 }
 ```
 
-`Type` is the name that is stored with your content. `Meta` is what an editor sees when choosing a block. `Icon` is one of GoTail's own, such as `clock`, `calendar`, `image`, `link`, `list`, `quote` or `video`, or a file in your `static` folder, such as `icons/clock.svg`. `Validate` refuses what makes no sense, and whoever submits or publishes the page reads the error. A draft may be unfinished. `TemplatePath` names its template, like that of a page.
+A field can be [whatever a page can have](../reference/fields-and-tags.md), with the same struct tags, and [a little more](../reference/blocks.md#struct). It has to be filled in before the page goes online. A pointer, such as `*string`, may stay empty.
 
 ## Give it a template
 
@@ -78,32 +63,37 @@ In the template `{{.}}` is your type, with its fields and its methods:
 > }
 > ```
 
-## Give it a form
+## Offer it
 
-One more method tells the admin which fields to show:
+Add it to the list in `StoryBody`:
+
+```go {file="models/blocks.go" at="below FactBox{},"}
+		Countdown{},
+```
+
+What a block has in this list is what a new one starts with, such as `Countdown{Event: "The harbour festival"}`.
+
+## Say what it is for
+
+Editors choose a block by its name, its icon and a few words. GoTail makes them from your type. With a method `Meta` you write them yourself:
+
+```go {file="models/countdown.go" at="in place of import \"time\""}
+import (
+	"time"
+
+	"gotail.org/core/streamfield"
+)
+```
 
 ```go {file="models/countdown.go" at="at the end"}
-func (Countdown) Describe() streamfield.BlockView {
-	return streamfield.BlockView{Kind: "struct", Fields: []streamfield.BlockField{
-		{Name: "event", Label: "What happens", Kind: "text"},
-		{Name: "day", Label: "On which day", Kind: "date"},
-	}}
+func (Countdown) Meta() streamfield.BlockMeta {
+	return streamfield.BlockMeta{Icon: "clock", Description: "The days until something happens"}
 }
 ```
 
-A field can be `text`, `textarea`, `number`, `checkbox`, `date`, `time`, `datetime`, `email` or `url`. Without `Describe` the editor gets a box for JSON, which is fine for yourself and for nobody else. For something completely different, a map for example, [a script](../reference/admin-scripts.md#registerblockeditor) can draw the editor.
+`Icon` is one of GoTail's own, such as `clock`, `calendar`, `image`, `link`, `list`, `quote` or `video`, or a file in your `static` folder, such as `icons/clock.svg`. `Label` is another name, and `MaxCount: 1` allows only one of them on a page.
 
-## Offer it
-
-Register the block once, and add it to the list in `StoryBody`:
-
-```go {file="models/countdown.go" at="at the end"}
-func init() { streamfield.RegisterBlock(Countdown{}) }
-```
-
-```go {file="models/blocks.go" at="below factBox,"}
-		Countdown{},
-```
+If two fields have to fit together, give the block a method `Validate() error`. Whoever publishes the page reads its error. For something completely different, a map for example, [a script](../reference/admin-scripts.md#registerblockeditor) can draw the form.
 
 ## Let it look around
 
@@ -112,36 +102,16 @@ A block can have a [GetContext](request.md) just like a page. This one lists the
 ```go {file="models/newest.go"}
 package models
 
-import (
-	"errors"
-
-	"gotail.org"
-	"gotail.org/core/streamfield"
-)
+import "gotail.org"
 
 type NewestStories struct {
-	Count int `json:"count"`
+	Count int `label:"How many" gotail:"min=1,max=20"`
 }
 
 func (NewestStories) Type() string { return "newest_stories" }
 
-func (NewestStories) TemplatePath() string { return "templates/blocks/newest_stories.html" }
-
-func (n NewestStories) Validate() error {
-	if n.Count < 1 || n.Count > 20 {
-		return errors.New("choose a number from 1 to 20")
-	}
-	return nil
-}
-
-func (NewestStories) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: "Newest stories", Description: "A list that fills itself"}
-}
-
-func (NewestStories) Describe() streamfield.BlockView {
-	return streamfield.BlockView{Kind: "struct", Fields: []streamfield.BlockField{
-		{Name: "count", Label: "How many", Kind: "number"},
-	}}
+func (NewestStories) TemplatePath() string {
+	return "templates/blocks/newest_stories.html"
 }
 
 func (n NewestStories) GetContext(request *gotail.Request) (any, error) {
@@ -150,12 +120,10 @@ func (n NewestStories) GetContext(request *gotail.Request) (any, error) {
 	err := newest.Limit(n.Count).Find(&stories).Error
 	return stories, err
 }
-
-func init() { streamfield.RegisterBlock(NewestStories{}) }
 ```
 
-```go {file="models/blocks.go" at="below factBox,"}
-		NewestStories{},
+```go {file="models/blocks.go" at="below FactBox{},"}
+		NewestStories{Count: 5},
 ```
 
 ```go-html-template {file="templates/blocks/newest_stories.html"}
@@ -173,4 +141,8 @@ func init() { streamfield.RegisterBlock(NewestStories{}) }
 
 Every page stores the names of its blocks. When you rename a block, or delete it from your code, the old blocks are no longer shown, neither on your site nor in the admin. The data is still there until somebody saves the page. The log tells you which pages these are.
 
-A field of a struct block that gets another name begins empty.
+A field may get another name if its tag says the old one. After `Event` has become `Occasion`:
+
+```go
+Occasion string `label:"What happens" gotail:"was=event"`
+```

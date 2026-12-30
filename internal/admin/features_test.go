@@ -13,15 +13,18 @@ import (
 	"gotail.org/core/streamfield/blocks"
 )
 
-var (
-	plainText = blocks.RegisterRichTextBlock("rich_text.plain", richtext.Only("bold", "link"))
-	quoteCard = blocks.RegisterStructBlock("struct.quote_card", blocks.StructField{Name: "text", Block: plainText})
-)
+var plainText = blocks.RegisterRichTextBlock("rich_text.plain", richtext.Only("bold", "link"))
+
+type quoteCard struct {
+	Text richtext.RichText `gotail:"features=bold|link"`
+}
+
+func (quoteCard) Type() string { return "struct.quote_card" }
 
 type essayBlocks struct{}
 
 func (essayBlocks) Blocks() []streamfield.Block {
-	return []streamfield.Block{blocks.RichTextBlock{}, plainText, quoteCard}
+	return []streamfield.Block{blocks.RichTextBlock{}, plainText, quoteCard{}}
 }
 
 type essayPage struct {

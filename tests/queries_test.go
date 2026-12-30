@@ -77,6 +77,15 @@ type post struct {
 	queries atomic.Int64
 }
 
+type stamp struct {
+	Photo media.ImageRef
+	By    snippet.Ref[sender]
+	More  page.Ref[page.Any]
+}
+
+func (stamp) Type() string         { return "struct.stamp" }
+func (stamp) TemplatePath() string { return "templates/blocks/struct.stamp.html" }
+
 func newPost(t *testing.T, cfg gotail.Config) *post {
 	t.Helper()
 	snippet.ResetSnippets()
@@ -85,14 +94,12 @@ func newPost(t *testing.T, cfg gotail.Config) *post {
 	t.Cleanup(func() { snippet.ResetSnippets(); streamfield.ResetBlocks() })
 	blocks.RegisterAll()
 	byline := blocks.RegisterSnippetChooser("byline", &sender{})
-	stamp := blocks.RegisterStructBlock("struct.stamp", blocks.StructField{Name: "photo", Block: blocks.ImageChooserBlock{}},
-		blocks.StructField{Name: "by", Block: byline}, blocks.StructField{Name: "more", Block: blocks.PageChooserBlock{}})
-	longreadBlocks = []streamfield.Block{blocks.ImageChooserBlock{}, blocks.PageChooserBlock{}, blocks.DocumentChooserBlock{}, blocks.RichTextBlock{}, byline, stamp,
-		blocks.RegisterStreamBlock("stream.stamps", stamp), blocks.RegisterImageChooser("image_chooser.png", "png"), blocks.RegisterPageChooser("page_chooser.card", &postcard{})}
+	longreadBlocks = []streamfield.Block{blocks.ImageChooserBlock{}, blocks.PageChooserBlock{}, blocks.DocumentChooserBlock{}, blocks.RichTextBlock{}, byline, stamp{},
+		blocks.RegisterStreamBlock("stream.stamps", stamp{}), blocks.RegisterImageChooser("image_chooser.png", "png"), blocks.RegisterPageChooser("page_chooser.card", &postcard{})}
 	p := &post{project: newProject(t, cfg, map[string]string{
 		"album.html":               `{{range .Cards}}{{.Title}}: {{.Cover.HTML "width-10"}}{{.Cover.Get.AltText}} {{.Cover.URL "fill-10x10"}}, {{.Map.HTML}}{{.Map.Get.Title}}, {{.Sender.Get.Name}} {{.Sender.Get.Portrait.URL "width-10"}}{{.Sender.HTML}}, {{.Parent.Subtitle}} in {{.Home.Title}}{{range .Ancestors}}/{{.Slug}}{{end}}` + "\n{{end}}",
 		"postcard.html":            `{{.Body.HTML}}|{{.Text.HTML}}`,
-		"blocks/struct.stamp.html": `<i>{{.photo.HTML "width-10"}}{{.by.Name}}{{.more.Title}}</i>`,
+		"blocks/struct.stamp.html": `<i>{{.Photo.HTML "width-10"}}{{.By.Get.Name}}{{.More.Get.Title}}</i>`,
 	}, &album{}, &postcard{})}
 	p.album = p.publish(p.home, "album", &album{Subtitle: "From the sea"})
 	err := p.DB().Callback().Query().After("gorm:query").Register("test:count", func(*gorm.DB) { p.queries.Add(1) })

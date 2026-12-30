@@ -161,10 +161,21 @@ func TestSchemaMinMaxCounts(t *testing.T) {
 	}
 }
 
+type cardWithColumn struct {
+	Content streamfield.Schema[columnBlocks]
+}
+
+func (cardWithColumn) Type() string { return "card" }
+
+type columnBlocks struct{}
+
+func (columnBlocks) Blocks() []streamfield.Block {
+	return []streamfield.Block{limitedBlock{}, blocks.URLBlock{}}
+}
+
 func TestCountsInAStreamInsideABlock(t *testing.T) {
 	setupRegistry(t)
 	column := blocks.RegisterStreamBlock("column", limitedBlock{}, blocks.URLBlock{})
-	card := blocks.RegisterStructBlock("card", blocks.StructField{Name: "content", Block: column})
 	const item, bad = `{"type":"limited","value":{"text":"a"}}`, `{"type":"url","value":"javascript:x"}`
 	for items, want := range map[string]string{
 		"":                             "the number of “Limited” blocks is 0, and the minimum is 1",
@@ -175,7 +186,7 @@ func TestCountsInAStreamInsideABlock(t *testing.T) {
 		if err := streamfield.ValidatePayload(column, json.RawMessage(content)); want == "" && err != nil || want != "" && (err == nil || err.Error() != want) {
 			t.Errorf("%s: %v, want %s", content, err, want)
 		}
-		err := streamfield.ValidatePayload(card, json.RawMessage(`{"content":`+content+`}`))
+		err := streamfield.ValidatePayload(cardWithColumn{}, json.RawMessage(`{"content":`+content+`}`))
 		if want == "" && err != nil || want != "" && (err == nil || err.Error() != "Content: "+want) {
 			t.Errorf("%s in a struct: %v, want %s", content, err, want)
 		}
@@ -397,14 +408,27 @@ func TestAStoredBlockDoesNotChangeTheSettingsOfTheNext(t *testing.T) {
 	}
 }
 
+type benchCard struct {
+	Title string
+	Stars int `gotail:"min=1,max=5"`
+	Look  look
+}
+
+type look string
+
+func (look) Choices() []look { return []look{"a", "b"} }
+
+func (benchCard) Type() string { return "bench.card" }
+func (c benchCard) RenderPublic(context.Context) (template.HTML, error) {
+	return template.HTML("<div>" + template.HTMLEscapeString(c.Title) + "</div>"), nil
+}
+
 // BenchmarkManyBlocks shows a page with 300 blocks. Each of them is a copy of a registered one.
 func BenchmarkManyBlocks(b *testing.B) {
 	streamfield.ResetBlocks()
 	choice := blocks.RegisterChoiceBlock("bench.choice", blocks.ChoiceOption{Value: "a", Label: "A"}, blocks.ChoiceOption{Value: "b", Label: "B"})
 	stars := blocks.RegisterNumberBlock("bench.stars", blocks.NumberInt, blocks.NumberParams{Min: blocks.F64(1), Max: blocks.F64(5)})
-	card := blocks.RegisterStructBlock("bench.card", blocks.StructField{Name: "title", Block: blocks.CharBlock{}},
-		blocks.StructField{Name: "stars", Block: stars}, blocks.StructField{Name: "look", Block: choice})
-	allowed := []streamfield.Block{blocks.CharBlock{}, blocks.IntegerBlock{}, choice, stars, card}
+	allowed := []streamfield.Block{blocks.CharBlock{}, blocks.IntegerBlock{}, choice, stars, benchCard{}}
 	var items []streamfield.TypedBlock
 	for range 60 {
 		items = append(items,

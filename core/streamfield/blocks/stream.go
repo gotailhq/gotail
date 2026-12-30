@@ -61,6 +61,8 @@ func (s streamInstance) MarshalJSON() ([]byte, error) {
 
 func (s *streamInstance) Type() string { return s.typeID }
 
+func (s *streamInstance) AllowedBlocks() []streamfield.Block { return s.allowed }
+
 func (s *streamInstance) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: humanize(s.typeID), Icon: "list-tree", Description: "Several blocks"}
 }

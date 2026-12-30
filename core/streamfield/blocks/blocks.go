@@ -1,15 +1,13 @@
 // Package blocks provides the built-in StreamField block types.
 //
 // RegisterAll registers those that need no configuration. The others are registered
-// by name, with functions such as RegisterStructBlock, RegisterStreamBlock,
-// RegisterChoiceBlock and RegisterPageChooser.
+// by name, with functions such as RegisterStreamBlock, RegisterChoiceBlock and
+// RegisterPageChooser. A block with several fields is a struct of yours.
 package blocks
 
 import (
-	"strings"
-	"unicode"
-
 	"gotail.org/core/streamfield"
+	"gotail.org/internal/formfield"
 )
 
 // All returns every built-in block that needs no configuration.
@@ -32,16 +30,4 @@ func RegisterAll() {
 }
 
 // humanize turns a type ID like "struct.blog_card" into "Blog card".
-func humanize(typeID string) string {
-	s := typeID
-	if i := strings.LastIndexByte(s, '.'); i >= 0 {
-		s = s[i+1:]
-	}
-	s = strings.ReplaceAll(s, "_", " ")
-	if s == "" {
-		return typeID
-	}
-	r := []rune(s)
-	r[0] = unicode.ToUpper(r[0])
-	return string(r)
-}
+func humanize(typeID string) string { return formfield.Title(typeID) }

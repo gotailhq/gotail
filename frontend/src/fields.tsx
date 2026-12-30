@@ -13,7 +13,7 @@ import { Refusal, StreamEditor } from "./blocks/stream-editor";
 import { ReadOnly, RichTextEditor } from "./blocks/richtext";
 import { parseStreamValue, serializeStreamItems, type StreamItem } from "./blocks/streamfield";
 import { ExtensionEditor, useFieldEditor } from "./extension-hosts";
-import { SelectList } from "./form-layout";
+import { SelectList, FieldName } from "./form-layout";
 import { ZoneControl } from "./lazy-controls";
 import { ValueControl } from "./value-control";
 
@@ -102,18 +102,7 @@ function FieldControl({ field, form, onValueChange, hint, refusal }: FieldProps)
     onValueChange?.(field.name, value);
   };
 
-  // HeroUI's isRequired would add an asterisk of its own.
-  const labelText = (
-    <>
-      {field.label}
-      {field.required && (
-        <>
-          <span aria-hidden="true" className="text-danger-soft-foreground"> *</span>
-          <span className="sr-only"> (required)</span>
-        </>
-      )}
-    </>
-  );
+  const labelText = <FieldName of={field} />;
   // A control looks for its description only once, so it is there in any case. HeroUI hides a "description" when something is
   // wrong.
   const help = (

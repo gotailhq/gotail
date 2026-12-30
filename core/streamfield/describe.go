@@ -2,7 +2,8 @@ package streamfield
 
 import (
 	"cmp"
-	"slices"
+
+	"gotail.org/internal/formfield"
 )
 
 type BlockOption struct {
@@ -17,6 +18,9 @@ type BlockField struct {
 	Label string    `json:"label"`
 	Kind  string    `json:"kind,omitempty"` // primitive kind; empty = nested block
 	Block BlockView `json:"block,omitzero"`
+	Help  string    `json:"help,omitempty"`
+	// Required puts a star at the field. The block checks the value itself.
+	Required bool `json:"required,omitempty"`
 	// Default pre-fills this field when a new block is added.
 	Default any `json:"default,omitempty"`
 }
@@ -51,38 +55,41 @@ type BlockView struct {
 }
 
 // Features is what the editor of a rich text offers: everything, unless Only is set, but nothing of Without.
-type Features struct {
-	Only    []string `json:"only,omitzero"`
-	Without []string `json:"without,omitempty"`
-}
-
-func (f Features) IsAll() bool { return f.Only == nil && len(f.Without) == 0 }
-
-func (f Features) Allows(name string) bool {
-	return (f.Only == nil || slices.Contains(f.Only, name)) && !slices.Contains(f.Without, name)
-}
+type Features = formfield.Offers
 
 // Describer is implemented by blocks that describe their own editor for the admin UI.
 type Describer interface {
 	Describe() BlockView
 }
 
-// DescribeBlock returns the admin description of a block. Blocks without a Describer
-// get a raw JSON editor.
+// DescribeBlock returns the admin description of a block: its own, or else a form for its fields. If the admin cannot show
+// any of them, it has an editor for the JSON.
 func DescribeBlock(b Block) BlockView {
 	d, ok := b.(Describer)
 	if !ok {
+		if own := formOf(b); own != nil {
+			return own.describe(b)
+		}
 		return ViewOf(b, "raw_json")
 	}
 	v := d.Describe()
 	v.Type = cmp.Or(v.Type, b.Type())
-	v.Label = cmp.Or(v.Label, b.Meta().Label)
+	v.Label = cmp.Or(v.Label, MetaOf(b).Label)
 	return v
+}
+
+// MetaOf is what the block says about itself. Its label is its type in words, unless it has another one.
+func MetaOf(b Block) (m BlockMeta) {
+	if own, ok := b.(WithMeta); ok {
+		m = own.Meta()
+	}
+	m.Label = cmp.Or(m.Label, formfield.Title(b.Type()))
+	return m
 }
 
 // ViewOf is a BlockView with the metadata of b, and the editor for kind.
 func ViewOf(b Block, kind string) BlockView {
-	m := b.Meta()
+	m := MetaOf(b)
 	return BlockView{
 		Type: b.Type(), Label: m.Label, Icon: m.Icon, Description: m.Description, Category: m.Category,
 		Kind: kind,

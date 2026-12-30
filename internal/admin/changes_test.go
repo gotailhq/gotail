@@ -4,18 +4,27 @@ import (
 	"encoding/json"
 	"testing"
 
+	"gotail.org/core/richtext"
 	"gotail.org/core/streamfield"
 	"gotail.org/core/streamfield/blocks"
 )
 
+type wordingCard struct {
+	Title    string
+	BodyText richtext.RichText
+	Colour   colour
+	Wide     bool
+}
+
+func (wordingCard) Type() string { return "wording_card" }
+
+type colour string
+
+func (colour) Choices() []colour { return []colour{"r", "b"} }
+func (c colour) String() string  { return map[colour]string{"r": "Red", "b": "Blue"}[c] }
+
 func TestValuesInWords(t *testing.T) {
 	choice := blocks.RegisterChoiceBlock("wording_colour", blocks.ChoiceOption{Value: "r", Label: "Red"}, blocks.ChoiceOption{Value: "b", Label: "Blue"})
-	card := blocks.RegisterStructBlock("wording_card",
-		blocks.StructField{Name: "title", Block: blocks.CharBlock{}},
-		blocks.StructField{Name: "body_text", Block: blocks.RichTextBlock{}},
-		blocks.StructField{Name: "colour", Block: choice},
-		blocks.StructField{Name: "wide", Block: blocks.BooleanBlock{}},
-	)
 	describe := streamfield.DescribeBlock
 	for _, tc := range []struct {
 		name, value string
@@ -33,7 +42,7 @@ func TestValuesInWords(t *testing.T) {
 		{"a choice", `"b"`, describe(choice), "Blue"},
 		{"a choice that is gone", `"g"`, describe(choice), "g"},
 		{"a select", `"2"`, viewOf(FieldView{Kind: "select", Options: []Option{{Value: "2", Label: "Two"}}}), "Two"},
-		{"a struct", `{"title": "Hi", "body_text": "<p>One</p><p>Two</p>", "colour": "r", "gone": 1}`, describe(card), "Title: Hi\nBody text: One\nTwo\nColour: Red"},
+		{"a struct", `{"title": "Hi", "body_text": "<p>One</p><p>Two</p>", "colour": "r", "gone": 1}`, describe(wordingCard{}), "Title: Hi\nBody Text: One\nTwo\nColour: Red"},
 		{"a stream", `[{"type": "char", "value": "One"}, {"type": "gone", "value": {"a": 1}}]`,
 			streamfield.BlockView{Kind: "stream", Allowed: []streamfield.BlockView{describe(blocks.CharBlock{})}}, "Short text: One\ngone: {\"a\":1}"},
 		{"rich text", `"<h2>Head</h2>\n<p>One <b>bold</b>\nword, <a href=\"/news\">news</a> &amp; <a>more</a>.<br>Next</p><ul><li>a</li><li>b</li></ul><img src=\"/x.png\" alt=\"A crane\">"`,

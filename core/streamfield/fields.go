@@ -1,0 +1,470 @@
+package streamfield
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+	"strings"
+	"sync"
+	"time"
+
+	"gotail.org/internal/formfield"
+)
+
+// A block can be a struct of the project, whose fields are its form, like those of a page:
+//
+//	type FactBox struct {
+//		Title     string
+//		Text      string `gorm:"type:text"`
+//		Important bool
+//	}
+//
+//	func (FactBox) Type() string         { return "fact_box" }
+//	func (FactBox) TemplatePath() string { return "templates/blocks/fact_box.html" }
+//
+// It is stored as {"title":…,"text":…,"important":…}. A block with a method Describe, or with JSON of its own, sees to all that itself.
+type form struct{ fields []field }
+
+type field struct {
+	reflect.StructField
+	name   string // in the stored JSON
+	was    string // its name before, from the tag gotail:"was=…"
+	isIn   bool   // the field is a block itself
+	look   Block  // how the admin edits and checks any other value, or nil if it cannot
+	refers string // what the number in it stands for, such as "image"
+}
+
+// Look returns the block that the admin edits a field of such a struct with, and what the number in it stands for, if it stands for a
+// record. It returns nil for a type that has no form.
+type Look func(f reflect.StructField) (b Block, refers string)
+
+var lookOf Look
+
+// UseLooks is for the package of GoTail's own blocks, which needs this one.
+func UseLooks(look Look) { lookOf = look }
+
+func init() { formfield.Stream = reflect.TypeFor[DescribableSchema]() }
+
+var forms sync.Map // reflect.Type -> *form
+
+// formOf returns nil when b is no such struct.
+func formOf(b Block) *form {
+	t := reflect.Indirect(reflect.ValueOf(b)).Type()
+	if known, ok := forms.Load(t); ok {
+		return known.(*form)
+	}
+	var made *form
+	if t.Kind() == reflect.Struct && t.PkgPath() != ours && !hasOwnWay(t) {
+		made = newForm(t)
+	}
+	if lookOf != nil {
+		forms.Store(t, made)
+	}
+	return made
+}
+
+func hasOwnWay(t reflect.Type) bool {
+	at := reflect.PointerTo(t)
+	for _, own := range []reflect.Type{
+		reflect.TypeFor[Describer](), reflect.TypeFor[ScalarBlock](), reflect.TypeFor[NestedCanonicaliser](),
+		reflect.TypeFor[json.Marshaler](), reflect.TypeFor[json.Unmarshaler](),
+	} {
+		if at.Implements(own) {
+			return true
+		}
+	}
+	return false
+}
+
+var block = reflect.TypeFor[Block]()
+
+func newForm(t reflect.Type) *form {
+	fields := formfield.OfBlock(t)
+	made, shown := &form{make([]field, 0, len(fields))}, len(fields) == 0
+	for _, f := range fields {
+		known := field{StructField: f, name: formfield.BlockName(f), was: formfield.Was(f.Tag), isIn: reflect.PointerTo(formfield.Base(f.Type)).Implements(block)}
+		if !known.isIn && lookOf != nil {
+			known.look, known.refers = lookOf(f)
+		}
+		shown = shown || known.isIn || known.look != nil
+		made.fields = append(made.fields, known)
+	}
+	if !shown {
+		return nil // the admin has a box for its JSON
+	}
+	return made
+}
+
+// in returns the block that stands for field f of b, or nil if the admin cannot show it.
+func (f *field) in(b Block) Block {
+	if !f.isIn {
+		return f.look
+	}
+	v := reflect.Indirect(reflect.ValueOf(b)).FieldByIndex(f.Index)
+	if v.Kind() == reflect.Pointer && !v.IsNil() {
+		return v.Interface().(Block)
+	}
+	at := reflect.New(formfield.Base(f.Type))
+	if v.Kind() != reflect.Pointer {
+		at.Elem().Set(v)
+	}
+	return at.Interface().(Block)
+}
+
+func (f *field) isOptional() bool { return f.Type.Kind() == reflect.Pointer }
+
+// split takes stored JSON apart, and gives every value the name that its field has now.
+func (o *form) split(payload json.RawMessage) (values map[string]json.RawMessage, renamed bool, err error) {
+	if isNothing(payload) {
+		return map[string]json.RawMessage{}, false, nil
+	}
+	if err := json.Unmarshal(payload, &values); err != nil {
+		return nil, false, err
+	}
+	for _, f := range o.fields {
+		if value, isThere := values[f.was]; isThere && f.was != "" {
+			if _, isNew := values[f.name]; !isNew {
+				values[f.name] = value
+			}
+			delete(values, f.was)
+			renamed = true
+		}
+	}
+	return values, renamed, nil
+}
+
+// isNothing is true for what the admin sends for an empty text, number or date.
+func isNothing(value json.RawMessage) bool {
+	return len(value) == 0 || string(value) == "null" || string(value) == `""`
+}
+
+// read fills in b, a pointer to such a struct. What is not in the JSON is empty: a value in the list of blocks is for new ones. So is what
+// cannot be read, and the error says why.
+func (o *form) read(b Block, payload json.RawMessage) error {
+	values, _, err := o.split(payload)
+	if err != nil {
+		return err
+	}
+	at := reflect.ValueOf(b).Elem()
+	var failed []error
+	for i := range o.fields {
+		f := &o.fields[i]
+		if err := f.read(b, at.FieldByIndex(f.Index), values[f.name]); err != nil {
+			failed = append(failed, fmt.Errorf("%s: %w", formfield.Label(f.StructField), inWords(err)))
+		}
+	}
+	return errors.Join(failed...)
+}
+
+func (f *field) read(b Block, v reflect.Value, value json.RawMessage) error {
+	if f.isIn {
+		declared := f.in(b)
+		inner, err := Decode(declared, value)
+		if v.SetZero(); inner == nil {
+			return err
+		}
+		if !f.isOptional() {
+			v.Set(reflect.ValueOf(inner).Elem())
+		} else if !isBlank(declared, value) {
+			v.Set(reflect.ValueOf(inner))
+		}
+		return err
+	}
+	v.SetZero()
+	if isNothing(value) {
+		return nil
+	}
+	to := v
+	if f.isOptional() {
+		to = reflect.New(f.Type.Elem()).Elem()
+	}
+	if err := f.readValue(to, value); err != nil {
+		return err
+	}
+	if f.isOptional() && (f.refers == "" || !to.IsZero()) {
+		v.Set(to.Addr())
+	}
+	return nil
+}
+
+func (f *field) readValue(to reflect.Value, value json.RawMessage) error {
+	switch {
+	case to.Type() == reflect.TypeFor[time.Time]():
+		var text string
+		if err := json.Unmarshal(value, &text); err != nil {
+			return err
+		}
+		t, err := formfield.ParseTime(formfield.DateMode(f.Tag), text)
+		to.Set(reflect.ValueOf(t))
+		return err
+	case f.refers != "" && value[0] == '{': // a snippet
+		var ref struct {
+			ID uint `json:"snippet_id"`
+		}
+		err := json.Unmarshal(value, &ref)
+		to.SetUint(uint64(ref.ID))
+		return err
+	}
+	return json.Unmarshal(f.plain(value), to.Addr().Interface())
+}
+
+// plain makes numbers of what the admin has chosen from a menu: "3".
+func (f *field) plain(value json.RawMessage) json.RawMessage {
+	t := formfield.Base(f.Type)
+	if t.Kind() == reflect.Slice {
+		t = t.Elem()
+	}
+	if k := t.Kind(); f.look == nil || k == reflect.String || len(formfield.ChoicesOf(t)) == 0 || !bytes.ContainsRune(value, '"') {
+		return value
+	}
+	return bytes.ReplaceAll(value, []byte(`"`), nil)
+}
+
+// write is the JSON of b.
+func (o *form) write(b Block) (json.RawMessage, error) {
+	at := reflect.Indirect(reflect.ValueOf(b))
+	values := make(map[string]json.RawMessage, len(o.fields))
+	for i := range o.fields {
+		f := &o.fields[i]
+		v := at.FieldByIndex(f.Index)
+		if f.isOptional() {
+			if v.IsNil() {
+				continue
+			}
+			v = v.Elem()
+		}
+		value, err := f.write(v)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", f.Name, err)
+		}
+		values[f.name] = value
+	}
+	return json.Marshal(values)
+}
+
+func (f *field) write(v reflect.Value) (json.RawMessage, error) {
+	if f.isIn {
+		at := reflect.New(v.Type())
+		at.Elem().Set(v)
+		return Encode(at.Interface().(Block))
+	}
+	switch x := v.Interface().(type) {
+	case time.Time:
+		if x.IsZero() {
+			return json.RawMessage(`""`), nil
+		}
+		mode := formfield.DateMode(f.Tag)
+		if mode == "datetime" {
+			x = x.Local()
+		}
+		return json.Marshal(x.Format(formfield.TimeLayouts[mode][0]))
+	case interface{ SnippetTable() string }:
+		return json.Marshal(map[string]any{"snippet_type": x.SnippetTable(), "snippet_id": v.Uint()})
+	}
+	return json.Marshal(v.Interface())
+}
+
+// Encode is the JSON of a block as it is stored. Decode reads it.
+func Encode(b Block) (json.RawMessage, error) {
+	if own := formOf(b); own != nil {
+		return own.write(b)
+	}
+	value, err := json.Marshal(b)
+	return FlatPayload(b, value), err
+}
+
+// Inside lets change work on the values inside a block, together with the block that stands for each of them. ok is false when b has none.
+func Inside(b Block, payload json.RawMessage, change CanonicaliseFunc) (changed json.RawMessage, ok bool) {
+	if nested, is := b.(NestedCanonicaliser); is {
+		return nested.CanonicaliseNested(payload, change), true
+	}
+	if own := formOf(b); own != nil {
+		return own.change(b, payload, change), true
+	}
+	return payload, false
+}
+
+func (o *form) change(b Block, payload json.RawMessage, change CanonicaliseFunc) json.RawMessage {
+	values, changed, err := o.split(payload)
+	if err != nil {
+		return payload
+	}
+	for i := range o.fields {
+		f := &o.fields[i]
+		inner := f.in(b)
+		value, isThere := values[f.name]
+		if !isThere || inner == nil {
+			continue
+		}
+		if next := f.plain(change(inner, value)); !bytes.Equal(next, value) {
+			values[f.name], changed = next, true
+		}
+	}
+	if !changed {
+		return payload
+	}
+	out, err := json.Marshal(values)
+	if err != nil {
+		return payload
+	}
+	return out
+}
+
+// isBlank reports whether nobody has filled in a field that is a block itself.
+func isBlank(declared Block, value json.RawMessage) bool {
+	if isNothing(value) || string(value) == "0" {
+		return true
+	}
+	b, err := Decode(declared, value)
+	return err == nil && reflect.DeepEqual(b, cloneBlock(declared))
+}
+
+// isMissing reports whether a page with this value cannot go online yet. The rule is that of the fields of a page.
+func (f *field) isMissing(inner Block, value json.RawMessage) bool {
+	if f.isIn {
+		if _, isOne := scalarKey(inner); !isOne || f.isOptional() || !isBlank(inner, value) {
+			return false
+		}
+		kind := DescribeBlock(inner).Kind
+		return kind != "checkbox" && kind != "multi_choice"
+	}
+	if f.isOptional() || !formfield.Required(f.StructField, true) {
+		return false
+	}
+	v := reflect.New(f.Type).Elem()
+	return isNothing(value) || f.readValue(v, value) == nil && formfield.Missing(f.StructField, v)
+}
+
+// check is ValidatePayload.
+func (o *form) check(b Block, payload json.RawMessage) error {
+	values, _, err := o.split(payload)
+	if err != nil {
+		return unusable{errors.New("the value is of the wrong kind")}
+	}
+	var unfinished error
+	for i := range o.fields {
+		f := &o.fields[i]
+		inner, value := f.in(b), values[f.name]
+		if inner == nil {
+			continue
+		}
+		var err error
+		switch {
+		case f.isMissing(inner, value):
+			err = errors.New("it is required")
+		case f.isIn && !f.isOptional() || !f.isIn && !isNothing(value) || f.isIn && !isBlank(inner, value):
+			err = ValidatePayload(inner, value)
+		}
+		if err != nil {
+			err = fmt.Errorf("%s: %w", formfield.Label(f.StructField), err)
+			if Unusable(err) {
+				return err
+			}
+			unfinished = cmp.Or(unfinished, err)
+		}
+	}
+	if unfinished != nil {
+		return unfinished
+	}
+	full := cloneBlock(b)
+	if err := o.read(full, payload); err != nil {
+		return unusable{err}
+	}
+	return Validate(full)
+}
+
+// keep takes of each field what part returns, and leaves out the others.
+func (o *form) keep(b Block, payload json.RawMessage, part func(Block, json.RawMessage) (json.RawMessage, bool)) (json.RawMessage, bool) {
+	values, _, err := o.split(payload)
+	if err != nil {
+		return nil, false
+	}
+	for i := range o.fields {
+		f := &o.fields[i]
+		value, isThere := values[f.name]
+		inner := f.in(b)
+		if !isThere || inner == nil {
+			continue
+		}
+		if kept, ok := part(inner, value); ok {
+			values[f.name] = kept
+		} else {
+			delete(values, f.name)
+		}
+	}
+	out, err := json.Marshal(values)
+	return out, err == nil
+}
+
+// refer names the records in b, see ReferringBlock.
+func (o *form) refer(b Block, add func(kind string, id uint)) {
+	at := reflect.Indirect(reflect.ValueOf(b))
+	for i := range o.fields {
+		f := &o.fields[i]
+		v := reflect.Indirect(at.FieldByIndex(f.Index))
+		switch {
+		case !v.IsValid():
+		case f.refers != "":
+			add(f.refers, uint(v.Uint()))
+		case f.isIn:
+			refer(v.Interface().(Block), add)
+		default:
+			if known, ok := v.Interface().(ReferringBlock); ok {
+				known.References(add)
+			}
+		}
+	}
+}
+
+func refer(b Block, add func(kind string, id uint)) {
+	if known, ok := b.(ReferringBlock); ok {
+		known.References(add)
+	} else if b != nil {
+		if own := formOf(b); own != nil {
+			own.refer(b, add)
+		}
+	}
+}
+
+// describe is DescribeBlock. A value that b has in the list of blocks is what a new one starts with.
+func (o *form) describe(b Block) BlockView {
+	v := ViewOf(b, "struct")
+	v.Fields = []BlockField{}
+	at := reflect.Indirect(reflect.ValueOf(b))
+	var labels []string
+	kinds := map[string]int{}
+	for i := range o.fields {
+		f := &o.fields[i]
+		inner := f.in(b)
+		if inner == nil {
+			continue
+		}
+		in := BlockField{Name: f.name, Label: formfield.Label(f.StructField), Help: f.Tag.Get("help"), Block: DescribeBlock(inner)}
+		in.Required = f.isMissing(inner, nil)
+		if start := reflect.Indirect(at.FieldByIndex(f.Index)); start.IsValid() && !start.IsZero() {
+			in.Default, _ = f.write(start)
+		} else if start.IsValid() && in.Block.Kind == "number" && !f.isIn && !formfield.Missing(f.StructField, start) {
+			in.Default = 0
+		}
+		v.Fields = append(v.Fields, in)
+		labels = append(labels, in.Label)
+		kinds[in.Block.Kind]++
+	}
+	if v.Description == "" && len(labels) > 0 {
+		v.Description = labels[0] + strings.ToLower(strings.Join(append([]string{""}, labels[1:]...), ", "))
+	}
+	if v.Icon == "" {
+		switch v.Icon = "panel"; {
+		case kinds["image_chooser"] > 0:
+			v.Icon = "image"
+		case kinds["stream"] > 1:
+			v.Icon = "columns"
+		case kinds["url"]+kinds["page_chooser"] > 0:
+			v.Icon = "button"
+		}
+	}
+	return v
+}

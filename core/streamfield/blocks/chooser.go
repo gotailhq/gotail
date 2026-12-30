@@ -353,7 +353,10 @@ func normalizeList(typeID string, in []string) []string {
 
 // own is the wording of a chooser with a name of the project, and says what it accepts: "Price list" and "Only
 // PDF" for "price_list". One that is called "image_chooser.png" is "Image (PNG)".
-func own(chooser streamfield.Block, typeID, says string, accepts []string) streamfield.BlockMeta {
+func own(chooser interface {
+	streamfield.Block
+	streamfield.WithMeta
+}, typeID, says string, accepts []string) streamfield.BlockMeta {
 	m := chooser.Meta()
 	only := strings.Join(accepts, ", ")
 	if last := len(accepts) - 1; last > 0 {

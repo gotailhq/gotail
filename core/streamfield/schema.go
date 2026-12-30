@@ -37,6 +37,9 @@ type TypedBlock struct {
 
 // decodeBlock unmarshals a stored payload, in either shape, into b.
 func decodeBlock(b Block, raw json.RawMessage) (Block, error) {
+	if own := formOf(b); own != nil {
+		return b, own.read(b, raw)
+	}
 	if len(raw) == 0 || string(raw) == "null" {
 		return b, nil
 	}
@@ -46,7 +49,8 @@ func decodeBlock(b Block, raw json.RawMessage) (Block, error) {
 	return b, nil
 }
 
-// Decode reads a payload into a copy of declared, which keeps limits such as MaxLength.
+// Decode reads a payload into a copy of declared, which keeps limits such as MaxLength. It returns a pointer. With an error it is nil, or
+// a struct without the fields that could not be read.
 func Decode(declared Block, payload json.RawMessage) (Block, error) {
 	return decodeBlock(cloneBlock(declared), payload)
 }
@@ -62,7 +66,7 @@ func DecodeItem(declared []Block, item TypedBlock) (Block, error) {
 	}
 	b, err := decodeBlock(b, item.Value)
 	if err != nil {
-		return nil, fmt.Errorf("streamfield: decoding block %q: %w", item.Type, err)
+		return b, fmt.Errorf("streamfield: decoding block %q: %w", item.Type, err)
 	}
 	return b, nil
 }
@@ -155,10 +159,10 @@ func (s *Schema[T]) Append(b Block) error {
 	if !s.Allowed(b.Type()) {
 		return fmt.Errorf("streamfield: disallowed block type %q", b.Type())
 	}
-	v, err := json.Marshal(b)
+	v, err := Encode(b)
 	if err != nil {
 		return err
 	}
-	s.Items = append(s.Items, TypedBlock{Type: b.Type(), Value: FlatPayload(b, v)})
+	s.Items = append(s.Items, TypedBlock{Type: b.Type(), Value: v})
 	return nil
 }

@@ -25,6 +25,9 @@ type CharBlock struct {
 func (b CharBlock) Type() string      { return "char" }
 func (b CharBlock) ScalarKey() string { return "value" }
 
+// String is for a template that has the block in a field: {{.Shop}}.
+func (b CharBlock) String() string { return b.Value }
+
 func (b CharBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Short text", Icon: "text", Description: "One line", Category: "Text"}
 }
@@ -62,6 +65,7 @@ type TextBlock struct {
 
 func (b TextBlock) Type() string      { return "text" }
 func (b TextBlock) ScalarKey() string { return "value" }
+func (b TextBlock) String() string    { return b.Value }
 
 func (b TextBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Plain text", Icon: "align-left", Description: "Several lines, no formatting", Category: "Text"}
@@ -87,6 +91,7 @@ type EmailBlock struct {
 
 func (b EmailBlock) Type() string      { return "email" }
 func (b EmailBlock) ScalarKey() string { return "value" }
+func (b EmailBlock) String() string    { return b.Value }
 
 func (b EmailBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Email", Icon: "at", Description: "An email address", Category: "Links"}
@@ -129,6 +134,7 @@ func (b RegexBlock) Type() string {
 }
 
 func (b RegexBlock) ScalarKey() string { return "value" }
+func (b RegexBlock) String() string    { return b.Value }
 
 func (b RegexBlock) Meta() streamfield.BlockMeta {
 	meta := streamfield.BlockMeta{Label: humanize(b.Type()), Icon: "bracket", Description: b.Hint, Category: "Values"}
@@ -192,6 +198,7 @@ type URLBlock struct {
 
 func (b URLBlock) Type() string      { return "url" }
 func (b URLBlock) ScalarKey() string { return "value" }
+func (b URLBlock) String() string    { return b.Value }
 
 func (b URLBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Web address", Icon: "link", Description: "A link to another website", Category: "Links"}

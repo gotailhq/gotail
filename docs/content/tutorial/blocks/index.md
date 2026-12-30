@@ -31,18 +31,24 @@ func (StoryBody) Blocks() []streamfield.Block {
 		blocks.RichTextBlock{},
 		blocks.ImageChooserBlock{},
 		blocks.BlockQuoteBlock{},
-		factBox,
+		FactBox{},
 	}
 }
 
-var factBox = blocks.RegisterStructBlock("fact_box",
-	blocks.StructField{Name: "title", Block: blocks.CharBlock{}},
-	blocks.StructField{Name: "text", Block: blocks.TextBlock{}},
-	blocks.StructField{Name: "important", Block: blocks.BooleanBlock{}},
-)
+type FactBox struct {
+	Title     string
+	Text      string `gorm:"type:text"`
+	Important bool
+}
+
+func (FactBox) Type() string { return "fact_box" }
+
+func (FactBox) TemplatePath() string {
+	return "templates/blocks/fact_box.html"
+}
 ```
 
-A struct block is a small form of its own. Its name, `fact_box`, is stored with every story, so choose one that you want to keep.
+You write a block like a page: its fields are its form, and `TemplatePath` says how it looks. What `Type` returns is stored with every story, so choose a name that you want to keep.
 
 ## Use them in the story
 
@@ -72,16 +78,16 @@ Start the program again and open your first story: in **Pages**, the small link 
 
 Your template needs no change. `{{.Body.HTML}}` prints every block, one after the other.
 
-To decide how one of them looks, make a file in `templates/blocks` with the name of the block:
+Only the fact box still needs the template that you have named:
 
 ```go-html-template {file="templates/blocks/fact_box.html"}
-<aside class="facts{{if .important}} facts--loud{{end}}">
-<h2>{{.title}}</h2>
-<p>{{.text}}</p>
+<aside class="facts{{if .Important}} facts--loud{{end}}">
+<h2>{{.Title}}</h2>
+<p>{{.Text}}</p>
 </aside>
 ```
 
-That works for the blocks of GoTail, too. This is the quote, `block_quote`:
+The blocks of GoTail have plain HTML of their own. To change it, make a file in `templates/blocks` with the name of the block. This is the quote, `block_quote`:
 
 ```go-html-template {file="templates/blocks/block_quote.html"}
 <blockquote>
@@ -102,7 +108,7 @@ Then publish, and look at the story:
 
 ![The story on the site, with a quote and a box of facts.](site-blocks.webp)
 
-Which blocks there are, and what their templates get, is in the [list of all blocks](../../reference/blocks.md). When a struct is not enough, you can [write a block in Go](../../guides/blocks.md).
+Which blocks there are, and what their templates get, is in the [list of all blocks](../../reference/blocks.md). A block can also count, or look something up: that is in [Blocks of your own](../../guides/blocks.md).
 
 ## What you have now
 

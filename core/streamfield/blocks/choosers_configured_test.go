@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
 
@@ -231,24 +230,4 @@ func TestRegisterChooserRefusesBadRegistration(t *testing.T) {
 			blocks.RegisterDocumentChooser("document_chooser."+wrong, wrong)
 		})
 	}
-
-	t.Run("default", func(t *testing.T) {
-		ch := blocks.RegisterPageChooser("page_chooser.defaulted", &productPage{})
-		defer func() {
-			if recover() == nil {
-				t.Error("a chooser default should panic")
-			}
-		}()
-		blocks.RegisterStructBlock("struct.card", blocks.StructField{Name: "target", Block: ch, Default: 3})
-	})
-
-	t.Run("two fields with one name", func(t *testing.T) {
-		defer func() {
-			if said := fmt.Sprint(recover()); !strings.Contains(said, `"struct.twice" has two fields "text"`) {
-				t.Errorf("registering it says %q", said)
-			}
-		}()
-		text := blocks.StructField{Name: "text", Block: blocks.CharBlock{}}
-		blocks.RegisterStructBlock("struct.twice", text, text)
-	})
 }

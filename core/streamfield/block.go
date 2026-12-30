@@ -9,12 +9,20 @@ import (
 	"strings"
 )
 
-// Block is implemented by every StreamField block type. To be on the site, it is also a WithTemplate or a WithHTML.
+// Block is implemented by every StreamField block type. To be on the site, it is also a WithTemplate or a WithHTML. It can be a
+// WithMeta and a WithValidate as well.
 type Block interface {
-	// Type returns the unique string identifier, e.g. "rich_text".
+	// Type returns the unique string identifier, e.g. "rich_text". It is stored with the content.
 	Type() string
-	// Meta returns display metadata for the admin UI.
+}
+
+// WithMeta is a block that has something to say in the admin, such as another label or an icon.
+type WithMeta interface {
 	Meta() BlockMeta
+}
+
+// WithValidate is a block with a rule of its own. Its error is for editors.
+type WithValidate interface {
 	Validate() error
 }
 
@@ -42,7 +50,7 @@ func TemplateOf(b Block) string {
 	return ""
 }
 
-// BlockMeta holds display metadata for the admin UI.
+// BlockMeta holds display metadata for the admin UI. All of it may be empty.
 type BlockMeta struct {
 	Label       string
 	Icon        string // "clock" or another name in frontend/src/blocks/block-icons.tsx, or a file in the static folder

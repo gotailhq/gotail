@@ -196,4 +196,4 @@ For an address without a page, and for errors. They get everything a page has, s
 
 `templates/blocks/TYPE.html`
 
-The HTML of a [block](blocks.md) that comes with GoTail, or that you make with one of its functions, such as a struct block. A block that you [write as a Go type](../guides/blocks.md) names its template itself.
+The HTML of a [block](blocks.md) that comes with GoTail, or that you make with one of its functions. A block that you [write yourself](../guides/blocks.md) names its template, as a page does.

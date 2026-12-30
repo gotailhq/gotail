@@ -192,11 +192,11 @@ func changeTexts(old string, change func(text string, allowed streamfield.Featur
 
 	var rewrite streamfield.CanonicaliseFunc
 	rewrite = func(b streamfield.Block, raw json.RawMessage) json.RawMessage {
-		if nested, ok := b.(streamfield.NestedCanonicaliser); ok {
-			return nested.CanonicaliseNested(raw, rewrite)
-		}
 		if b == nil {
 			return raw
+		}
+		if changed, ok := streamfield.Inside(b, raw, rewrite); ok {
+			return changed
 		}
 		var text string
 		view := streamfield.DescribeBlock(b)

@@ -34,27 +34,29 @@ import (
 type articleParts struct{}
 
 func (articleParts) Blocks() []streamfield.Block {
-	return []streamfield.Block{blocks.CharBlock{}, blocks.RichTextBlock{}, shortText, anySnippet{}, card, box, blocks.BlockQuoteBlock{}, columns}
+	return []streamfield.Block{blocks.CharBlock{}, blocks.RichTextBlock{}, shortText, anySnippet{}, card{Tone: new("calm")}, box{}, blocks.BlockQuoteBlock{}, columns{}}
 }
 
 var shortText = blocks.RegisterRichTextBlock("rich_text.short", richtext.Only("bold", "link", "ul", "sign", "shout"))
 
-var card = blocks.RegisterStructBlock("struct.card",
-	blocks.StructField{Name: "title", Block: blocks.CharBlock{}},
-	blocks.StructField{Name: "tone", Block: blocks.CharBlock{}, Default: "calm"},
-)
+type card struct{ Title, Tone *string }
 
-var group = blocks.RegisterStreamBlock("stream.group", blocks.CharBlock{})
+func (card) Type() string { return "struct.card" }
 
-var box = blocks.RegisterStructBlock("struct.box",
-	blocks.StructField{Name: "title", Block: blocks.CharBlock{}},
-	blocks.StructField{Name: "parts", Block: group},
-)
+type words struct{}
 
-var columns = blocks.RegisterStructBlock("struct.columns",
-	blocks.StructField{Name: "left", Block: group},
-	blocks.StructField{Name: "right", Block: group},
-)
+func (words) Blocks() []streamfield.Block { return []streamfield.Block{blocks.CharBlock{}} }
+
+type box struct {
+	Title *string
+	Parts streamfield.Schema[words]
+}
+
+func (box) Type() string { return "struct.box" }
+
+type columns struct{ Left, Right streamfield.Schema[words] }
+
+func (columns) Type() string { return "struct.columns" }
 
 // anySnippet is a project's own block, edited with one of the admin's editors.
 type anySnippet struct {
@@ -64,7 +66,6 @@ type anySnippet struct {
 
 func (anySnippet) Type() string                                        { return "any_snippet" }
 func (anySnippet) Meta() streamfield.BlockMeta                         { return streamfield.BlockMeta{Label: "Any snippet"} }
-func (anySnippet) Validate() error                                     { return nil }
 func (anySnippet) RenderPublic(context.Context) (template.HTML, error) { return "", nil }
 func (anySnippet) Describe() streamfield.BlockView {
 	return streamfield.BlockView{Kind: "snippet_chooser", SnippetTypes: []string{"authors", "movies"}}
@@ -212,7 +213,6 @@ func main() {
 		DisableTrash: *noTrash,
 	})
 	check(err)
-	streamfield.RegisterBlock(anySnippet{})
 	app.RegisterPageType(&article{})
 	app.RegisterSetting(&options{})
 	app.RegisterSnippet(&author{})

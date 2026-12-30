@@ -11,6 +11,7 @@ New in the admin:
 
 New for developers:
 
+- You write a block like a page now: a struct whose fields are its form, and a template. It can have everything that a page can have, such as a picture, a menu or a link to a page. In Go you add one with `story.Body.Append(FactBox{Title: "The Marie"})`. [Here is how](https://gotail.org/tutorial/blocks/#say-which-blocks-there-are).
 - A field can be a menu of fixed values: give its type a method `Choices()`. [Here is how](https://gotail.org/reference/fields-and-tags/#a-type-with-choices).
 - A field can be a link to another page: `Related *page.Ref[Story]`. The editor picks the page, and the link disappears when that page goes offline. [Here is how](https://gotail.org/reference/fields-and-tags/#pagerefstory).
 
@@ -20,6 +21,9 @@ Faster:
 
 What to change in your code:
 
+- `blocks.RegisterStructBlock` is gone. Write a struct with the same fields instead, and let it name its template. There `{{.title}}` becomes `{{.Title}}`. Your content stays, because `Title` is stored as `title`.
+- In a block, a field has to be filled in before the page goes online, as on a page. If it may stay empty, make it a pointer, such as `*string`.
+- `streamfield.Block` has only the method `Type()` now. For any block, `streamfield.MetaOf(block)` and `streamfield.Validate(block)` give you what `Meta` and `Validate` say. Your own blocks can keep both, and they no longer need `Describe` or `streamfield.RegisterBlock`.
 - `streamfield.BlockView` has no `LiveOnly` any more, because blocks offer only published pages now. Take it out if a block of yours sets it.
 
 ## v0.1.3

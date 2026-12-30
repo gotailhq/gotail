@@ -110,11 +110,14 @@ func (Story) TemplatePath() string { return "templates/story.html" }
 type StoryBody struct{}
 
 func (StoryBody) Blocks() []streamfield.Block {
-	return []streamfield.Block{blocks.RichTextBlock{}, blocks.ImageChooserBlock{}, blocks.BlockQuoteBlock{}, factBox}
+	return []streamfield.Block{blocks.RichTextBlock{}, blocks.ImageChooserBlock{}, blocks.BlockQuoteBlock{}, FactBox{}}
 }
 
-var factBox = blocks.RegisterStructBlock("fact_box",
-	blocks.StructField{Name: "title", Block: blocks.CharBlock{}},
-	blocks.StructField{Name: "text", Block: blocks.TextBlock{}},
-	blocks.StructField{Name: "important", Block: blocks.BooleanBlock{}},
-)
+type FactBox struct {
+	Title     string
+	Text      string `gorm:"type:text"`
+	Important bool
+}
+
+func (FactBox) Type() string         { return "fact_box" }
+func (FactBox) TemplatePath() string { return "templates/blocks/fact_box.html" }

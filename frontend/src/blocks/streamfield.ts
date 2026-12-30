@@ -42,8 +42,7 @@ export function defaultBlockValue(kind: string): any {
   }
 }
 
-// initialBlockValue is what a new block starts with, including the defaults declared in Go
-// (StructField.Default).
+// initialBlockValue is what a new block starts with, including the values that it has in Go in the list of blocks.
 export function initialBlockValue(view: { kind: string; fields?: BlockField[]; snippet_types?: string[] }): any {
   if (view.kind === "struct") {
     const v: Record<string, any> = {};

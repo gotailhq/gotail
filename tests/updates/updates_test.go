@@ -11,10 +11,12 @@ import (
 	"archive/zip"
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"html/template"
 	"io"
 	"log/slog"
 	"maps"
@@ -120,7 +122,7 @@ func (parts) Blocks() []streamfield.Block {
 		blocks.RichTextBlock{}, blocks.CharBlock{}, blocks.TextBlock{}, blocks.BlockQuoteBlock{}, blocks.RawHTMLBlock{}, blocks.IntegerBlock{},
 		blocks.FloatBlock{}, blocks.DecimalBlock{}, blocks.BooleanBlock{}, blocks.DateBlock{}, blocks.TimeBlock{}, blocks.DateTimeBlock{},
 		blocks.EmailBlock{}, blocks.URLBlock{}, blocks.EmbedBlock{}, blocks.ImageChooserBlock{}, blocks.DocumentChooserBlock{},
-		blocks.PageChooserBlock{}, align, topics, writer, box,
+		blocks.PageChooserBlock{}, align, topics, writer, box{},
 	}
 }
 
@@ -128,9 +130,24 @@ var (
 	align  = blocks.RegisterChoiceBlock("align", blocks.ChoiceOption{Value: "left", Label: "On the left"}, blocks.ChoiceOption{Value: "right", Label: "On the right"})
 	topics = blocks.RegisterMultipleChoiceBlock("topics", blocks.ChoiceOption{Value: "sea", Label: "The sea"}, blocks.ChoiceOption{Value: "town", Label: "The town"})
 	writer = blocks.RegisterSnippetChooser("writer", &author{})
-	facts  = blocks.RegisterStreamBlock("facts", blocks.CharBlock{}, blocks.ImageChooserBlock{})
-	box    = blocks.RegisterStructBlock("box", blocks.StructField{Name: "title", Block: blocks.CharBlock{}}, blocks.StructField{Name: "facts", Block: facts})
 )
+
+// box was made with blocks.RegisterStructBlock until v0.1.3.
+type box struct {
+	Title string
+	Facts streamfield.Schema[facts]
+}
+
+func (box) Type() string { return "box" }
+func (b box) RenderPublic(context.Context) (template.HTML, error) {
+	return template.HTML("<b>"+template.HTMLEscapeString(b.Title)+"</b>") + b.Facts.HTML(), nil
+}
+
+type facts struct{}
+
+func (facts) Blocks() []streamfield.Block {
+	return []streamfield.Block{blocks.CharBlock{}, blocks.ImageChooserBlock{}}
+}
 
 type author struct {
 	ID       uint              `gorm:"primaryKey"`

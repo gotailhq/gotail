@@ -14,7 +14,7 @@ find:
   like: date, optional, picture
 ---
 
-Which Go type becomes which field in the admin, and the struct tags that change it. This is the same for page types, snippets, settings, and your own account, image and document models.
+Which Go type becomes which field in the admin, and the struct tags that change it. This is the same for page types, [blocks](blocks.md#struct), snippets, settings, and your own account, image and document models.
 
 **A field has to be filled in, and a pointer makes it optional:** a `media.ImageRef` has to be chosen, a `*media.ImageRef` may stay empty. The form marks what has to be there with a star. The draft of a page may be unfinished; publishing asks for what is missing.
 

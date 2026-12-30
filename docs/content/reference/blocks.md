@@ -149,7 +149,7 @@ A published page of your site. `{{.}}` is that page: `{{.URL}}` and `{{.Title}}`
 
 `blocks.RegisterSnippetChooser("byline", &models.Author{})`
 
-One entry of a snippet type of yours. `{{.}}` is that entry: `{{.Name}}`. Inside a struct block, `{{if .byline.Name}}` asks whether one was chosen.
+One entry of a snippet type of yours. `{{.}}` is that entry: `{{.Name}}`.
 
 The entry can show others in its own blocks, up to five inside each other. No entry is shown inside itself.
 
@@ -159,17 +159,31 @@ The entry can show others in its own blocks, up to five inside each other. No en
 
 ### struct
 
-`blocks.RegisterStructBlock("fact_box", blocks.StructField{Name: "title", Block: blocks.CharBlock{}}, ...)`
+`FactBox{}`
 
-A small form of its own. The template gets every field by its name: `{{.title}}`. Each of them may stay empty. `Default` gives a field a value to start with.
+Several fields in one block. You write it as a struct, like the [fact box of the tutorial](../tutorial/blocks/index.md#say-which-blocks-there-are), and `{{.}}` is that struct: `{{.Title}}`.
 
 ![A title, a text and a switch in one block.](pictures/blocks/struct.webp)
+
+A field can be of any type [that a page can have](fields-and-tags.md), with the same tags. In a block there are two more:
+
+```go
+type Teaser struct {
+	Title  string
+	Topics []Section
+	Video  *blocks.EmbedBlock
+}
+```
+
+`[]Section` is several values of a [type with Choices](fields-and-tags.md#a-type-with-choices), each with a box to tick. And a field can be any other block: `{{with .Video}}{{.Player}}{{end}}`.
+
+A value in the list of blocks is what a new block starts with. With `FactBox{Important: true}` its switch is on.
 
 ### stream
 
 `blocks.RegisterStreamBlock("column", blocks.RichTextBlock{}, blocks.ImageChooserBlock{})`
 
-A list of blocks inside a block. `{{.}}` is the HTML of all of them.
+A list of blocks inside a block. `{{.}}` is the HTML of all of them. In a struct it is a field such as `Side streamfield.Schema[SideBlocks]`, and `{{.Side.HTML}}` shows it.
 
 ![Two blocks inside a block, and a button to add another.](pictures/blocks/stream.webp)
 
@@ -179,4 +193,4 @@ A list of blocks inside a block. `{{.}}` is the HTML of all of them.
 
 `streamfield.Block`
 
-When these are not enough, any Go type with four methods is a block. The guide [Blocks of your own](../guides/blocks.md) builds one.
+Any Go type with a method `Type() string` can be a block. The guide [Blocks of your own](../guides/blocks.md) shows what else it can have.

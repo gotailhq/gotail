@@ -260,6 +260,21 @@ export function SelectList({ options }: { options: { value: string; label: strin
   );
 }
 
+// FieldName is the name of a field, with a star if it has to be filled in. HeroUI's isRequired would add an asterisk of its own.
+export function FieldName({ of: { label, required } }: { of: { label: string; required?: boolean } }) {
+  return (
+    <>
+      {label}
+      {required && (
+        <>
+          <span aria-hidden="true" className="text-danger-soft-foreground"> *</span>
+          <span className="sr-only"> (required)</span>
+        </>
+      )}
+    </>
+  );
+}
+
 // Tick is the box of a Checkbox, and what is said beside it.
 export function Tick({ children }: { children?: ReactNode }) {
   return (

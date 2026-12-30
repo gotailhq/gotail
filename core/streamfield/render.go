@@ -30,15 +30,12 @@ func RenderItems(ctx context.Context, allowed []Block, items []TypedBlock) (temp
 		b, err := DecodeItem(allowed, item)
 		if err != nil {
 			fail(i, err)
-			continue
 		}
 		blocks[i] = b
 	}
 	ctx = together.Announce(ctx, ResolversFrom(ctx).Announce, func(add func(kind string, id uint)) {
 		for _, b := range blocks {
-			if r, ok := b.(ReferringBlock); ok {
-				r.References(add)
-			}
+			refer(b, add)
 		}
 	})
 	for i, b := range blocks {
@@ -57,6 +54,7 @@ func RenderItems(ctx context.Context, allowed []Block, items []TypedBlock) (temp
 
 // ReferringBlock is a block that shows stored records. The kind is "image", "document", "page" or the
 // table of a snippet. The records of all blocks on a page are then read together, and not one by one.
+// A struct whose fields are its form does not need the method.
 type ReferringBlock interface {
 	References(add func(kind string, id uint))
 }
@@ -64,10 +62,8 @@ type ReferringBlock interface {
 // ItemReferences is for any block that holds others.
 func ItemReferences(allowed []Block, items []TypedBlock, add func(kind string, id uint)) {
 	for _, item := range items {
-		b, err := DecodeItem(allowed, item)
-		if r, ok := b.(ReferringBlock); ok && err == nil {
-			r.References(add)
-		}
+		b, _ := DecodeItem(allowed, item)
+		refer(b, add)
 	}
 }
 
@@ -78,6 +74,12 @@ func (s Schema[T]) References(add func(kind string, id uint)) {
 
 // Render is the HTML of a block: from its template, or else its own.
 func Render(ctx context.Context, b Block) (template.HTML, error) {
+	if formOf(b) != nil {
+		if reflect.ValueOf(b).Kind() != reflect.Pointer {
+			b = cloneBlock(b)
+		}
+		bind(ctx, reflect.ValueOf(b).Elem()) // for the lists of blocks in it
+	}
 	if own := ResolversFrom(ctx).Block; own != nil {
 		if out, found, err := own(ctx, b); found {
 			return out, err
@@ -122,7 +124,7 @@ func bind(ctx context.Context, v reflect.Value) {
 		if s, ok := field.Addr().Interface().(interface{ In(context.Context) }); ok {
 			s.In(ctx)
 		}
-		if f.Anonymous && field.Kind() == reflect.Struct {
+		if field.Kind() == reflect.Struct && (f.Anonymous || field.Addr().Type().Implements(block)) {
 			bind(ctx, field) // the method above may be only that of a page inside
 		}
 	}

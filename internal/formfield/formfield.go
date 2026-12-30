@@ -13,8 +13,6 @@ import (
 
 	"gorm.io/gorm/schema"
 	"gorm.io/gorm/utils"
-
-	"gotail.org/core/streamfield"
 )
 
 var timeType = reflect.TypeOf(time.Time{})
@@ -98,8 +96,20 @@ func DateMode(tag reflect.StructTag) string {
 	return "datetime"
 }
 
+// Offers is what the editor of a rich text offers: everything, unless Only is set, but nothing of Without.
+type Offers struct {
+	Only    []string `json:"only,omitzero"`
+	Without []string `json:"without,omitempty"`
+}
+
+func (o Offers) IsAll() bool { return o.Only == nil && len(o.Without) == 0 }
+
+func (o Offers) Allows(name string) bool {
+	return (o.Only == nil || slices.Contains(o.Only, name)) && !slices.Contains(o.Without, name)
+}
+
 // Features reads the gotail tag of a rich text: "features=bold|link", or "without=table" for all but that.
-func Features(f reflect.StructField) (allowed streamfield.Features) {
+func Features(f reflect.StructField) (allowed Offers) {
 	if only, has := names(f.Tag, "features"); has {
 		allowed.Only = append([]string{}, only...)
 	}
@@ -115,7 +125,7 @@ var Photos = []string{"png", "jpeg", "gif", "webp"}
 func Formats(tag reflect.StructTag) (formats []string) {
 	list, _ := names(tag, "formats")
 	for _, name := range list {
-		formats = append(formats, streamfield.CanonicalExt(name))
+		formats = append(formats, CanonicalExt(name))
 	}
 	return formats
 }
@@ -158,16 +168,24 @@ func CheckFields(t reflect.Type, taken ...string) {
 			panic(fmt.Sprintf("gotail: %s: the fields %s and %s are both called %q: give one of them another json tag", t, other, f.Name, name))
 		}
 		called[name] = f.Name
-		checkChoices(t, f)
-		if ref, ok := reflect.Zero(Base(f.Type)).Interface().(interface{ Check() error }); ok {
-			if err := ref.Check(); err != nil {
-				panic(fmt.Sprintf("gotail: %s: the field %s cannot be a %v", t, f.Name, err))
-			}
+		CheckField(t, f)
+		if stream, ok := reflect.Zero(Base(f.Type)).Interface().(interface{ RegisterBlocks() }); ok {
+			stream.RegisterBlocks()
 		}
-		if option, wrong := ignored(f.Tag.Get("gotail")); wrong {
-			panic(fmt.Sprintf("gotail: %s: the field %s has the tag gotail:%q, and GoTail does not know %q: "+
-				"a tag is date or time, or has min=, max=, step=, features=, without=, formats=, or was= with one name, with commas in between", t, f.Name, f.Tag.Get("gotail"), option))
+	}
+}
+
+// CheckField panics when no form could show field f of struct type t, or when its gotail tag would be ignored.
+func CheckField(t reflect.Type, f reflect.StructField) {
+	checkChoices(t, f)
+	if ref, ok := reflect.Zero(Base(f.Type)).Interface().(interface{ Check() error }); ok {
+		if err := ref.Check(); err != nil {
+			panic(fmt.Sprintf("gotail: %s: the field %s cannot be a %v", t, f.Name, err))
 		}
+	}
+	if option, wrong := ignored(f.Tag.Get("gotail")); wrong {
+		panic(fmt.Sprintf("gotail: %s: the field %s has the tag gotail:%q, and GoTail does not know %q: "+
+			"a tag is date or time, or has min=, max=, step=, features=, without=, formats=, or was= with one name, with commas in between", t, f.Name, f.Tag.Get("gotail"), option))
 	}
 }
 
@@ -237,9 +255,12 @@ func editable(t reflect.Type) bool {
 	return t.Kind() == reflect.String || t.Kind() == reflect.Bool || isNumber(t.Kind()) || t == timeType || isStream(t)
 }
 
+// Stream is streamfield.DescribableSchema. That package has set it, because it needs this one.
+var Stream reflect.Type
+
 // isStream reports whether t is a list of blocks: a streamfield.Schema, or a type that embeds one.
 func isStream(t reflect.Type) bool {
-	return t.Kind() == reflect.Struct && t.Implements(reflect.TypeFor[streamfield.DescribableSchema]())
+	return Stream != nil && t.Kind() == reflect.Struct && t.Implements(Stream)
 }
 
 func isNumber(k reflect.Kind) bool {

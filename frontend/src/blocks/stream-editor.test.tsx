@@ -65,3 +65,41 @@ it("a folded block says its first words, whatever holds them", () => {
   expect(words("multi_choice", ["r", "l"], { options })).toBe("Left, Right");
   for (const [kind, value] of [["checkbox", true], ["image_chooser", 7], ["snippet_chooser", { snippet_type: "authors", snippet_id: 1 }], ["raw_json", { a: "b" }], ["choice", "gone"]] as const) expect(words(kind, value)).toBe("");
 });
+
+it("a field of a block has a star, a help line and a menu, as a field of a page has", async () => {
+  const side = [{ value: "left", label: "On the left" }, { value: "right", label: "On the right" }];
+  const teaser = {
+    type: "teaser",
+    label: "Teaser",
+    kind: "struct",
+    fields: [
+      { name: "title", label: "Title", required: true, help: "In a few words.", block: { type: "title", label: "Title", kind: "text", max_length: 20 } },
+      { name: "side", label: "Side", required: true, block: { type: "side", label: "Side", kind: "choice", options: side } },
+      { name: "level", label: "Level", help: "For the list.", block: { type: "level", label: "Level", kind: "choice", options: [{ value: "1", label: "One" }, { value: "2", label: "Two" }] } },
+      { name: "days", label: "Days", block: { type: "days", label: "Days", kind: "multi_choice", options: [{ value: "6", label: "Saturday" }, { value: "7", label: "Sunday" }] } },
+    ],
+  };
+  const sent = answer("put", "/pages/5", { version: "v2" });
+  await openStory([teaser, { type: "line", label: "Line", kind: "struct", fields: [] }], [{ type: "teaser", value: { title: "", side: "", level: 2, days: [7] } }, { type: "line", value: {} }]);
+  const user = userEvent.setup();
+  expect(await screen.findByRole("textbox", { name: /^Title/ })).toBeInTheDocument();
+  expect(screen.getAllByText("(required)")).toHaveLength(2);
+  expect(screen.getByText("In a few words.")).toBeInTheDocument();
+  expect(screen.getByText("For the list.")).toBeInTheDocument();
+  expect(screen.getByText("There is nothing to fill in here.")).toBeInTheDocument();
+  const menu = async (name: string) => {
+    await user.click(screen.getByRole("button", { name: new RegExp(name) }));
+    return (await screen.findAllByRole("option")).map((o) => o.textContent);
+  };
+  expect(await menu("Side")).toEqual(["On the left", "On the right"]); // nobody can choose nothing
+  await user.click(screen.getByRole("option", { name: "On the right" }));
+  expect(screen.getByRole("button", { name: /Level/ })).toHaveTextContent("Two");
+  expect(await menu("Level")).toEqual(["None", "One", "Two"]);
+  await user.click(screen.getByRole("option", { name: "One" }));
+  expect(screen.getByRole("checkbox", { name: "Sunday" })).toBeChecked();
+  await user.click(screen.getByRole("checkbox", { name: "Saturday" }));
+  await user.type(screen.getByRole("textbox", { name: /^Title/ }), "The Marie");
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(JSON.parse(sent[0].body.body).items[0].value).toEqual({ title: "The Marie", side: "right", level: "1", days: ["7", "6"] });
+});

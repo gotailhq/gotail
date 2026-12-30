@@ -1,11 +1,14 @@
 package streamfield
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"reflect"
 	"slices"
 	"sync"
+
+	"gotail.org/internal/formfield"
 )
 
 var (
@@ -13,11 +16,29 @@ var (
 	blockReg = map[string]Block{}
 )
 
-// RegisterBlock registers a block under its Type(), with its settings, and returns it.
+// RegisterBlock registers a block under its Type(), with its settings, and returns it. A struct of the project does not need it: GoTail
+// registers what the lists of blocks have.
 func RegisterBlock(b Block) Block {
 	if b == nil {
 		panic("streamfield: cannot register nil block")
 	}
+	checkMethods(b)
+	regMu.Lock()
+	defer regMu.Unlock()
+	if there, exists := blockReg[b.Type()]; exists && !isSame(there, b) {
+		panic(fmt.Sprintf("streamfield: block type %q already registered", b.Type()))
+	}
+	blockReg[b.Type()] = b
+	return b
+}
+
+// isSame reports whether both are the same struct of the project.
+func isSame(a, b Block) bool {
+	t := reflect.Indirect(reflect.ValueOf(a)).Type()
+	return t == reflect.Indirect(reflect.ValueOf(b)).Type() && t.PkgPath() != ours
+}
+
+func checkMethods(b Block) {
 	typeID := b.Type()
 	if typeID == "" {
 		panic("streamfield: block has empty Type()")
@@ -28,20 +49,80 @@ func RegisterBlock(b Block) Block {
 	}
 	for name, wanted := range map[string]string{ // by their names, because the package of the first one imports this one
 		"GetContext":   "func(*gotail.Request) (interface {}, error)",
+		"Meta":         "func() streamfield.BlockMeta",
 		"RenderPublic": "func(context.Context) (template.HTML, error)",
 		"TemplatePath": "func() string",
+		"Validate":     "func() error",
 	} {
 		if m := v.MethodByName(name); m.IsValid() && m.Type().String() != wanted {
 			panic(fmt.Sprintf("streamfield: %T: the method %s has to be %s", b, name, wanted))
 		}
 	}
-	regMu.Lock()
-	defer regMu.Unlock()
-	if _, exists := blockReg[typeID]; exists {
-		panic(fmt.Sprintf("streamfield: block type %q already registered", typeID))
+}
+
+// RegisterBlocks registers the blocks that the schema allows, and those inside of them. GoTail calls it for the fields of every type that
+// is registered. It panics when one of the blocks cannot work.
+func (s Schema[T]) RegisterBlocks() { registerAll(s.AllowedBlocks(), nil) }
+
+func registerAll(list []Block, above []reflect.Type) {
+	for _, b := range list {
+		if b == nil {
+			panic("streamfield: a list of blocks has nil in it")
+		}
+		regMu.RLock()
+		there, exists := blockReg[b.Type()]
+		regMu.RUnlock()
+		if t := reflect.TypeOf(b); !exists {
+			RegisterBlock(b)
+		} else if reflect.Indirect(reflect.ValueOf(there)).Type() != reflect.Indirect(reflect.ValueOf(b)).Type() {
+			panic(fmt.Sprintf("streamfield: %T and %s have both the Type() %q, which is stored with the content: give one of them another", there, t, b.Type()))
+		}
+		checkInside(b, above)
 	}
-	blockReg[typeID] = b
-	return b
+}
+
+// checkInside does the same with what is inside of b. above are the structs that b is in.
+func checkInside(b Block, above []reflect.Type) {
+	if holder, ok := b.(interface{ AllowedBlocks() []Block }); ok {
+		registerAll(holder.AllowedBlocks(), above)
+	}
+	own := formOf(b)
+	if own == nil {
+		return
+	}
+	v := reflect.Indirect(reflect.ValueOf(b))
+	t := v.Type()
+	if slices.Contains(above, t) {
+		panic(fmt.Sprintf("gotail: %s can be put inside of itself, and that has no end: give the inner list other blocks", t))
+	}
+	above, called := append(slices.Clip(above), t), map[string]string{}
+	for i := range own.fields {
+		f := &own.fields[i]
+		if other, twice := called[f.name]; twice {
+			panic(fmt.Sprintf("gotail: %s: the fields %s and %s are both stored as %q: give one of them another json tag", t, other, f.Name, f.name))
+		}
+		called[f.name] = f.Name
+		one := f.StructField
+		if one.Type.Kind() == reflect.Slice {
+			one.Type = one.Type.Elem()
+		}
+		formfield.CheckField(t, one)
+		inner := f.in(b)
+		if inner == nil {
+			continue
+		}
+		checkInside(inner, above)
+		start := reflect.Indirect(v.FieldByIndex(f.Index))
+		if f.isIn || !start.IsValid() || start.IsZero() {
+			continue
+		}
+		if f.refers != "" {
+			panic(fmt.Sprintf("gotail: %s: a new block cannot start with %s %d in the field %s, which may not be there", t, f.refers, start.Uint(), f.Name))
+		}
+		if value, err := f.write(start); err != nil || ValidatePayload(inner, value) != nil {
+			panic(fmt.Sprintf("gotail: %s: a new block cannot start with %s in the field %s: %v", t, value, f.Name, cmp.Or(err, ValidatePayload(inner, value))))
+		}
+	}
 }
 
 // LookupBlock returns a copy of the registered block.

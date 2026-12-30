@@ -100,6 +100,7 @@ func (b *DecimalBlock) UnmarshalJSON(data []byte) error {
 
 func (b DecimalBlock) Type() string      { return "decimal" }
 func (b DecimalBlock) ScalarKey() string { return "value" }
+func (b DecimalBlock) String() string    { return b.Value }
 
 func (b DecimalBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Exact number", Icon: "circle-dot", Description: "Keeps every digit, such as a price", Category: "Values"}

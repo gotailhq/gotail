@@ -18,6 +18,7 @@ type DateBlock struct {
 
 func (b DateBlock) Type() string      { return "date" }
 func (b DateBlock) ScalarKey() string { return "value" }
+func (b DateBlock) String() string    { return b.Value }
 
 func (b DateBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Date", Icon: "calendar", Description: "A day", Category: "Values"}
@@ -50,6 +51,7 @@ type TimeBlock struct {
 
 func (b TimeBlock) Type() string      { return "time" }
 func (b TimeBlock) ScalarKey() string { return "value" }
+func (b TimeBlock) String() string    { return b.Value }
 
 func (b TimeBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Time", Icon: "clock", Description: "A time of day", Category: "Values"}
@@ -82,6 +84,7 @@ type DateTimeBlock struct {
 
 func (b DateTimeBlock) Type() string      { return "datetime" }
 func (b DateTimeBlock) ScalarKey() string { return "value" }
+func (b DateTimeBlock) String() string    { return b.Value }
 
 func (b DateTimeBlock) Meta() streamfield.BlockMeta {
 	return streamfield.BlockMeta{Label: "Date and time", Icon: "calendar-clock", Description: "A day and a time", Category: "Values"}

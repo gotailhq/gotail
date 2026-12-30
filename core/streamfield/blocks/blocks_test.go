@@ -7,7 +7,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
+	"gotail.org/core/richtext"
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
 	"gotail.org/core/streamfield/blocks"
@@ -76,7 +78,7 @@ func TestNumberBlockDecimalAcceptsNumber(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"value":20}`), proto); err != nil {
 		t.Fatalf("number value: %v", err)
 	}
-	if err := proto.Validate(); err != nil {
+	if err := streamfield.Validate(proto); err != nil {
 		t.Fatalf("validate: %v", err)
 	}
 	out, err := streamfield.Render(context.Background(), proto)
@@ -149,7 +151,7 @@ func TestFieldValidationTable(t *testing.T) {
 		{"regex bad pattern", blocks.RegexBlock{Pattern: `(`, Value: "x"}, true},
 	}
 	for _, c := range cases {
-		err := c.b.Validate()
+		err := streamfield.Validate(c.b)
 		if c.wantErr && err == nil {
 			t.Errorf("%s: expected error", c.name)
 		}
@@ -209,7 +211,7 @@ func TestChoiceBlocksRegistered(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"value":"r"}`), proto); err != nil {
 		t.Fatal(err)
 	}
-	if err := proto.Validate(); err != nil {
+	if err := streamfield.Validate(proto); err != nil {
 		t.Errorf("valid choice rejected: %v", err)
 	}
 	out, err := streamfield.Render(context.Background(), proto)
@@ -219,7 +221,7 @@ func TestChoiceBlocksRegistered(t *testing.T) {
 
 	bad, _ := streamfield.LookupBlock("color")
 	_ = json.Unmarshal([]byte(`{"value":"g"}`), bad)
-	if err := bad.Validate(); err == nil {
+	if err := streamfield.Validate(bad); err == nil {
 		t.Error("unknown choice value should be invalid")
 	}
 
@@ -228,52 +230,12 @@ func TestChoiceBlocksRegistered(t *testing.T) {
 		t.Fatal("tags not registered")
 	}
 	_ = json.Unmarshal([]byte(`{"values":["a","b"]}`), multi)
-	if err := multi.Validate(); err != nil {
+	if err := streamfield.Validate(multi); err != nil {
 		t.Errorf("valid multiple choice rejected: %v", err)
 	}
 	out2, err := streamfield.Render(context.Background(), multi)
 	if err != nil || out2 != "Alpha, Beta" {
 		t.Errorf("multiple render = %q, %v", out2, err)
-	}
-}
-
-func TestStructBlock(t *testing.T) {
-	setup(t)
-	blocks.RegisterStructBlock("blog_card",
-		blocks.StructField{Name: "title", Block: blocks.CharBlock{}},
-		blocks.StructField{Name: "published", Block: blocks.DateTimeBlock{}},
-	)
-
-	proto, ok := streamfield.LookupBlock("blog_card")
-	if !ok {
-		t.Fatal("blog_card not registered")
-	}
-	// Field values use the same wire format as their block type in a stream.
-	raw := []byte(`{"title":{"value":"Hello"},"published":{"value":"2024-05-01T10:00:00Z"}}`)
-	if err := json.Unmarshal(raw, proto); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if err := proto.Validate(); err != nil {
-		t.Errorf("valid struct rejected: %v", err)
-	}
-	out, err := streamfield.Render(context.Background(), proto)
-	if want := `<div class="blog_card"><div class="title">Hello</div><div class="published">2024-05-01T10:00:00Z</div></div>`; err != nil || string(out) != want {
-		t.Errorf("a struct gives %s, %v", out, err)
-	}
-
-	bad, _ := streamfield.LookupBlock("blog_card")
-	_ = json.Unmarshal([]byte(`{"title":{"value":"x"},"published":{"value":"nope"}}`), bad)
-	if err := bad.Validate(); err == nil {
-		t.Error("invalid datetime inside struct should fail")
-	}
-
-	// A field holding a single-value block is emitted bare.
-	b, err := json.Marshal(proto)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(b), `"title":"Hello"`) || !strings.Contains(string(b), `"published":"2024-05-01T10:00:00Z"`) {
-		t.Errorf("marshal = %s", b)
 	}
 }
 
@@ -289,7 +251,7 @@ func TestStreamBlock(t *testing.T) {
 	if err := json.Unmarshal(raw, proto); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if err := proto.Validate(); err != nil {
+	if err := streamfield.Validate(proto); err != nil {
 		t.Errorf("valid stream rejected: %v", err)
 	}
 	out, err := streamfield.Render(context.Background(), proto)
@@ -302,7 +264,7 @@ func TestStreamBlock(t *testing.T) {
 
 	bad, _ := streamfield.LookupBlock("body")
 	_ = json.Unmarshal([]byte(`{"items":[{"type":"image","value":{"image_id":1}}]}`), bad)
-	if err := bad.Validate(); err == nil {
+	if err := streamfield.Validate(bad); err == nil {
 		t.Error("disallowed block in stream should fail validation")
 	}
 
@@ -319,13 +281,14 @@ func TestStreamBlock(t *testing.T) {
 func TestNestedPayloadsAreCanonical(t *testing.T) {
 	setup(t)
 
-	structBlock := blocks.RegisterStructBlock("card",
-		blocks.StructField{Name: "title", Block: blocks.CharBlock{}},
-		blocks.StructField{Name: "quote", Block: blocks.BlockQuoteBlock{}},
-	)
+	type quoted struct {
+		boxed
+		Title string
+		Quote blocks.BlockQuoteBlock
+	}
 	raw := json.RawMessage(`{"title":{"value":"Hello"},"quote":{"content":"Q","citation":"c"}}`)
 	want := `{"quote":{"content":"Q","citation":"c"},"title":"Hello"}`
-	if got := string(streamfield.FlatPayload(structBlock, raw)); got != want {
+	if got := string(streamfield.FlatPayload(quoted{}, raw)); got != want {
 		t.Errorf("struct payload = %s, want %s", got, want)
 	}
 
@@ -336,12 +299,13 @@ func TestNestedPayloadsAreCanonical(t *testing.T) {
 		t.Errorf("stream payload = %s, want %s", got, want)
 	}
 
-	outer := blocks.RegisterStructBlock("wrapper",
-		blocks.StructField{Name: "card", Block: structBlock},
-	)
+	type wrapper struct {
+		boxed
+		Card quoted
+	}
 	raw = json.RawMessage(`{"card":{"title":{"value":"Hi"},"quote":{"content":"Q","citation":"c"}}}`)
 	want = `{"card":{"quote":{"content":"Q","citation":"c"},"title":"Hi"}}`
-	if got := string(streamfield.FlatPayload(outer, raw)); got != want {
+	if got := string(streamfield.FlatPayload(wrapper{}, raw)); got != want {
 		t.Errorf("nested struct payload = %s, want %s", got, want)
 	}
 }
@@ -414,7 +378,7 @@ func TestChooserBlocks(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"snippet_type":"other","snippet_id":1}`), wrongType); err != nil {
 		t.Fatal(err)
 	}
-	if err := wrongType.Validate(); err == nil {
+	if err := streamfield.Validate(wrongType); err == nil {
 		t.Error("snippet type outside the registered table should be invalid")
 	}
 	var renderedType string
@@ -432,7 +396,7 @@ func TestChooserBlocks(t *testing.T) {
 			t.Fatal(err)
 		}
 		out, err := streamfield.Render(snCtx, none)
-		if invalid := none.Validate(); invalid != nil || out != "" || err != nil {
+		if invalid := streamfield.Validate(none); invalid != nil || out != "" || err != nil {
 			t.Errorf("an empty chooser %s: %v, renders %q, %v", empty, invalid, out, err)
 		}
 	}
@@ -558,7 +522,7 @@ func TestNumberBlockBounds(t *testing.T) {
 			t.Errorf("%s: unmarshal %s: %v", c.block.Type(), c.raw, uerr)
 			continue
 		}
-		err := b.Validate()
+		err := streamfield.Validate(b)
 		if c.want == "" {
 			if err != nil {
 				t.Errorf("%s: %s should validate, got %v", c.block.Type(), c.raw, err)
@@ -574,13 +538,13 @@ func TestNumberBlockBounds(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"value":"0.5"}`), b); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Validate(); err == nil || !strings.Contains(err.Error(), "the minimum is 1") {
+	if err := streamfield.Validate(b); err == nil || !strings.Contains(err.Error(), "the minimum is 1") {
 		t.Errorf("decimal below min: got %v", err)
 	}
 	if err := json.Unmarshal([]byte(`{"value":"abc"}`), b); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Validate(); err == nil || !strings.Contains(err.Error(), "is not a number") {
+	if err := streamfield.Validate(b); err == nil || !strings.Contains(err.Error(), "is not a number") {
 		t.Errorf("decimal bad shape: got %v", err)
 	}
 }
@@ -622,25 +586,8 @@ func TestANumberThatNobodyFilledIn(t *testing.T) {
 		if out, err := streamfield.Render(ctx, typed); out != "0" || err != nil {
 			t.Errorf("%s: a 0 that somebody typed shows %q, %v", name, out, err)
 		}
-		if err := typed.Validate(); (err != nil) != strings.HasPrefix(name, "empty.") {
+		if err := streamfield.Validate(typed); (err != nil) != strings.HasPrefix(name, "empty.") {
 			t.Errorf("%s: a 0 that somebody typed: %v", name, err)
-		}
-	}
-
-	card := blocks.RegisterStructBlock("empty.card",
-		blocks.StructField{Name: "title", Block: blocks.CharBlock{}},
-		blocks.StructField{Name: "stars", Block: blocks.IntegerBlock{}},
-		blocks.StructField{Name: "price", Block: blocks.FloatBlock{}})
-	for stored, want := range map[string]string{
-		`{"title":"A","stars":null}`:           `<div class="card"><div class="title">A</div></div>`,
-		`{"title":"A","stars":0,"price":null}`: `<div class="card"><div class="title">A</div><div class="stars">0</div></div>`,
-	} {
-		b, err := streamfield.Decode(card, json.RawMessage(stored))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if out, err := streamfield.Render(context.Background(), b); string(out) != want || err != nil {
-			t.Errorf("%s shows %s, %v", stored, out, err)
 		}
 	}
 }
@@ -687,6 +634,11 @@ func TestDateTimeBlockTakesWhatTheAdminSends(t *testing.T) {
 	}
 }
 
+type coded struct {
+	boxed
+	Code blocks.CharBlock
+}
+
 func TestNestedBlocksKeepTheirSettings(t *testing.T) {
 	setup(t)
 	short := blocks.CharBlock{MaxLength: 3}
@@ -694,7 +646,7 @@ func TestNestedBlocksKeepTheirSettings(t *testing.T) {
 		block          streamfield.Block
 		fits, tooLarge string
 	}{
-		"struct.short": {blocks.RegisterStructBlock("struct.short", blocks.StructField{Name: "code", Block: short}), `{"code":"abc"}`, `{"code":"abcd"}`},
+		"struct.short": {coded{Code: short}, `{"code":"abc"}`, `{"code":"abcd"}`},
 		"stream.short": {blocks.RegisterStreamBlock("stream.short", short), `{"items":[{"type":"char","value":"abc"}]}`, `{"items":[{"type":"char","value":"abcd"}]}`},
 	} {
 		if err := streamfield.ValidatePayload(c.block, json.RawMessage(c.fits)); err != nil {
@@ -726,7 +678,7 @@ func TestRegexBlocks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = b.Validate()
+		err = streamfield.Validate(b)
 		if (err != nil) != (tc.refusal != "") || err != nil && !strings.Contains(err.Error(), tc.refusal) {
 			t.Errorf("%s: %v, want %q", tc.name, err, tc.refusal)
 		}
@@ -734,7 +686,7 @@ func TestRegexBlocks(t *testing.T) {
 			t.Errorf("%s is stored as %s, %v", tc.name, stored, err)
 		}
 	}
-	if meta := postcode.Meta(); meta.Label != "Postcode" || meta.Description != "five digits" {
+	if meta := streamfield.MetaOf(postcode); meta.Label != "Postcode" || meta.Description != "five digits" {
 		t.Errorf("meta = %+v", meta)
 	}
 
@@ -750,33 +702,20 @@ func TestRegexBlocks(t *testing.T) {
 	}
 }
 
-func TestTheFieldsOfAStructMayStayEmpty(t *testing.T) {
-	setup(t)
-	chapter := blocks.RegisterStructBlock("chapter",
-		blocks.StructField{Name: "title", Block: blocks.CharBlock{}},
-		blocks.StructField{Name: "film", Block: blocks.EmbedBlock{}},
-		blocks.StructField{Name: "ship", Block: blocks.RegisterRegexBlock("ship", "[A-Z]{2}-[0-9]{4}", "")},
-		blocks.StructField{Name: "quote", Block: blocks.BlockQuoteBlock{}},
-		blocks.StructField{Name: "more", Block: blocks.URLBlock{}},
-	)
-	// As the form of a new block has them.
-	untouched := json.RawMessage(`{"title":"One","film":"","ship":"","quote":{"content":"","citation":""},"more":""}`)
-	b, err := streamfield.Decode(chapter, untouched)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := b.Validate(); err != nil {
-		t.Errorf("only a title: %v", err)
-	}
-	if out, err := streamfield.Render(context.Background(), b); err != nil || out != `<div class="chapter"><div class="title">One</div></div>` {
-		t.Errorf("only a title is %s, %v", out, err)
-	}
-	for _, wrong := range []string{`{"film":"soon"}`, `{"ship":"HP"}`, `{"quote":{"content":"","citation":"Ada"}}`} {
-		if err := streamfield.ValidatePayload(chapter, json.RawMessage(wrong)); err == nil {
-			t.Errorf("%s is accepted", wrong)
-		}
-	}
+type event struct {
+	StartsOn time.Time `gotail:"date"`
 }
+
+func (event) Type() string { return "struct.event" }
+
+type stop struct {
+	Link     *blocks.URLBlock
+	Minutes  *int
+	LeavesAt *time.Time `gotail:"time"`
+	Note     *string
+}
+
+func (stop) Type() string { return "struct.stop" }
 
 func TestErrorsAreWrittenForEditors(t *testing.T) {
 	setup(t)
@@ -784,7 +723,7 @@ func TestErrorsAreWrittenForEditors(t *testing.T) {
 		blocks.CharBlock{MaxLength: 3}, blocks.EmailBlock{}, blocks.IntegerBlock{}, blocks.BooleanBlock{}, blocks.EmbedBlock{},
 		blocks.RegisterNumberBlock("number.rating", blocks.NumberInt, blocks.NumberParams{Max: blocks.F64(5)}),
 		blocks.RegisterNumberBlock("number.budget", blocks.NumberFloat, blocks.NumberParams{Min: blocks.F64(0.00001), Max: blocks.F64(2500000)}),
-		blocks.RegisterStructBlock("struct.event", blocks.StructField{Name: "starts_on", Block: blocks.DateBlock{}}),
+		event{},
 		blocks.RegisterStreamBlock("stream.links", blocks.URLBlock{}),
 	}
 	for _, tc := range []struct{ blockType, value, want string }{
@@ -797,7 +736,7 @@ func TestErrorsAreWrittenForEditors(t *testing.T) {
 		{"number.budget", `3000000`, "block 2 (Budget): the maximum is 2500000"},
 		{"number.budget", `0`, "block 2 (Budget): the minimum is 0.00001"},
 		{"number.rating", `2.5`, "block 2 (Rating): 2.5 is not a whole number"},
-		{"struct.event", `{"starts_on":"soon"}`, "block 2 (Event): Starts on: “soon” is not a date such as 2026-01-31"},
+		{"struct.event", `{"starts_on":"soon"}`, "block 2 (Event): Starts On: “soon” is not a date such as 2026-01-31"},
 		{"stream.links", `{"items":[{"type":"url","value":"news"}]}`, "block 2 (Links): block 1 (Web address): “news” is not a URL such as https://example.com or a path such as /news"},
 		{"stream.links", `{"items":[{"type":"char","value":"a"}]}`, "block 2 (Links): block 1: the type “char” cannot be used here"},
 		{"stream.links", `{"first":"/news","second":"/shop"}`, "block 2 (Links): the value is of the wrong kind"}, // it was a struct once
@@ -823,9 +762,7 @@ func TestAnUnusableBlockIsToldOfFirst(t *testing.T) {
 	allowed := []streamfield.Block{
 		blocks.BlockQuoteBlock{}, blocks.IntegerBlock{},
 		blocks.RegisterStreamBlock("stream.links", blocks.URLBlock{}),
-		blocks.RegisterStructBlock("struct.stop",
-			blocks.StructField{Name: "link", Block: blocks.URLBlock{}},
-			blocks.StructField{Name: "minutes", Block: blocks.IntegerBlock{}}),
+		stop{},
 	}
 	const quote = `{"type":"block_quote","value":{"content":""}}`
 	for _, tc := range []struct {
@@ -838,7 +775,7 @@ func TestAnUnusableBlockIsToldOfFirst(t *testing.T) {
 		{quote + `,{"type":"integer","value":1.5}`, "block 2 (Number): the value is not a whole number", true},
 		{`{"type":"stream.links","value":{"items":[{"type":"url","value":"news"},{"type":"gone","value":1}]}}`, "block 1 (Links): block 2: the type “gone” cannot be used here", true},
 		{`{"type":"struct.stop","value":{"link":"news","minutes":3}}`, "block 1 (Stop): Link: “news” is not a URL such as https://example.com or a path such as /news", false},
-		{`{"type":"struct.stop","value":{"link":"news","minutes":"three"}}`, "block 1 (Stop): Minutes: the value is not a whole number", true},
+		{`{"type":"struct.stop","value":{"link":"news","minutes":"three"}}`, `block 1 (Stop): Minutes: "three" is not a whole number`, true},
 	} {
 		var items []streamfield.TypedBlock
 		if err := json.Unmarshal([]byte("["+tc.items+"]"), &items); err != nil {
@@ -868,16 +805,15 @@ func (harbourFestival) Describe() streamfield.BlockView {
 func TestADraftDoesNotTakeHalfADate(t *testing.T) {
 	streamfield.ResetBlocks()
 	t.Cleanup(streamfield.ResetBlocks)
-	stop := blocks.RegisterStructBlock("stop", blocks.StructField{Name: "leaves_at", Block: blocks.TimeBlock{}}, blocks.StructField{Name: "note", Block: blocks.CharBlock{}})
-	allowed := []streamfield.Block{blocks.CharBlock{}, blocks.DateBlock{}, blocks.TimeBlock{}, blocks.DateTimeBlock{}, stop, harbourFestival{}}
+	allowed := []streamfield.Block{blocks.CharBlock{}, blocks.DateBlock{}, blocks.TimeBlock{}, blocks.DateTimeBlock{}, stop{}, harbourFestival{}}
 	for item, want := range map[string]string{
 		`{"type":"date","value":"unfinished"}`:                        "block 1 (Date): the date is not complete",
 		`{"type":"time","value":"unfinished"}`:                        "block 1 (Time): the time is not complete",
 		`{"type":"datetime","value":"unfinished"}`:                    "block 1 (Date and time): the date or the time is not complete",
-		`{"type":"stop","value":{"leaves_at":"unfinished"}}`:          "block 1 (Stop): Leaves at: the time is not complete",
+		`{"type":"struct.stop","value":{"leaves_at":"unfinished"}}`:   "block 1 (Stop): Leaves At: the time is not complete",
 		`{"type":"festival","value":{"name":"x","day":"unfinished"}}`: "block 1 (Festival): On which day: the date is not complete",
 		`{"type":"char","value":"unfinished"}`:                        "",
-		`{"type":"stop","value":{"note":"unfinished"}}`:               "",
+		`{"type":"struct.stop","value":{"note":"unfinished"}}`:        "",
 		`{"type":"festival","value":{"name":"unfinished"}}`:           "",
 		`{"type":"date","value":""}`:                                  "",
 	} {
@@ -898,16 +834,29 @@ type wordsSchema struct{}
 
 func (wordsSchema) Blocks() []streamfield.Block { return wordsBlocks }
 
+type shade string
+
+func (shade) Choices() []shade { return []shade{"dark"} }
+
+type hero struct {
+	Title string
+	Mode  shade
+	Body  richtext.RichText
+}
+
+func (hero) Type() string { return "words_hero" }
+
+type notice struct {
+	Text string `gorm:"type:text"`
+}
+
+func (notice) Type() string { return "words_notice" }
+
 func TestWordsOfAStream(t *testing.T) {
 	setup(t)
 	mode := blocks.RegisterChoiceBlock("words_mode", blocks.ChoiceOption{Value: "dark", Label: "Night mode"})
 	tags := blocks.RegisterMultipleChoiceBlock("words_tags", blocks.ChoiceOption{Value: "wide", Label: "Wide"})
-	hero := blocks.RegisterStructBlock("words_hero",
-		blocks.StructField{Name: "title", Block: blocks.CharBlock{}},
-		blocks.StructField{Name: "mode", Block: mode},
-		blocks.StructField{Name: "body", Block: blocks.RichTextBlock{}},
-	)
-	wordsBlocks = []streamfield.Block{hero, mode, tags, blocks.BlockQuoteBlock{}, blocks.RegisterStreamBlock("words_nested", hero, mode)}
+	wordsBlocks = []streamfield.Block{hero{}, mode, tags, blocks.BlockQuoteBlock{}, blocks.RegisterStreamBlock("words_nested", hero{}, mode)}
 	var s streamfield.Schema[wordsSchema]
 	const value = `{"mode":"dark","body":"<p>and <b>welcome</b></p>","title":"Hello"}`
 	stored := `{"items":[
@@ -929,9 +878,8 @@ func TestWordsOfAStream(t *testing.T) {
 
 func TestPlainTextGoesIntoTheSearchAsItIs(t *testing.T) {
 	setup(t)
-	notice := blocks.RegisterStructBlock("words_notice", blocks.StructField{Name: "text", Block: blocks.TextBlock{}})
 	wordsBlocks = []streamfield.Block{
-		notice, blocks.TextBlock{}, blocks.RawHTMLBlock{}, blocks.RichTextBlock{}, blocks.RegisterStreamBlock("words_in", blocks.TextBlock{}),
+		notice{}, blocks.TextBlock{}, blocks.RawHTMLBlock{}, blocks.RichTextBlock{}, blocks.RegisterStreamBlock("words_in", blocks.TextBlock{}),
 	}
 	const plain = `if a <b and c> d, children < 12 pay nothing &amp; so on`
 	for stored, want := range map[string]string{
@@ -956,10 +904,6 @@ func TestPlainTextGoesIntoTheSearchAsItIs(t *testing.T) {
 func TestKeepValidLeavesOutUnfinishedBlocks(t *testing.T) {
 	setup(t)
 	keepSection = blocks.RegisterStreamBlock("keep.section", blocks.URLBlock{}, blocks.BlockQuoteBlock{})
-	keepCard = blocks.RegisterStructBlock("keep.card",
-		blocks.StructField{Name: "title", Block: blocks.CharBlock{}},
-		blocks.StructField{Name: "link", Block: blocks.URLBlock{}},
-		blocks.StructField{Name: "inner", Block: keepSection})
 	const (
 		bad   = `{"type":"url","value":"javascript:alert(1)"}`
 		good  = `{"type":"url","value":"/ok"}`
@@ -1002,7 +946,6 @@ func TestKeepValidLeavesOutUnfinishedBlocks(t *testing.T) {
 func TestKeepKnownLeavesOutBlocksThatAreGone(t *testing.T) {
 	setup(t)
 	keepSection = blocks.RegisterStreamBlock("keep.section", blocks.URLBlock{})
-	keepCard = blocks.RegisterStructBlock("keep.card", blocks.StructField{Name: "title", Block: blocks.CharBlock{}}, blocks.StructField{Name: "inner", Block: keepSection})
 	const (
 		gone = `{"type":"nobody.knows","value":{"a":1}}`
 		bad  = `{"type":"url","value":"javascript:alert(1)"}` // whoever saves it learns what is wrong
@@ -1031,8 +974,22 @@ func TestKeepKnownLeavesOutBlocksThatAreGone(t *testing.T) {
 
 type keepBlocks struct{}
 
-var keepSection, keepCard streamfield.Block
+var keepSection streamfield.Block
 
 func (keepBlocks) Blocks() []streamfield.Block {
-	return []streamfield.Block{blocks.BlockQuoteBlock{}, blocks.URLBlock{}, keepSection, keepCard}
+	return []streamfield.Block{blocks.BlockQuoteBlock{}, blocks.URLBlock{}, keepSection, keepCard{}}
+}
+
+type keepCard struct {
+	Title string
+	Link  *blocks.URLBlock
+	Inner streamfield.Schema[keepParts]
+}
+
+func (keepCard) Type() string { return "keep.card" }
+
+type keepParts struct{}
+
+func (keepParts) Blocks() []streamfield.Block {
+	return []streamfield.Block{blocks.URLBlock{}, blocks.BlockQuoteBlock{}}
 }

@@ -96,11 +96,24 @@ type body struct{}
 
 var (
 	writer  = blocks.RegisterSnippetChooser("usage_author", author{})
-	figure  = blocks.RegisterStructBlock("usage_figure", blocks.StructField{Name: "picture", Block: blocks.ImageChooserBlock{}}, blocks.StructField{Name: "width", Block: blocks.IntegerBlock{}})
-	figures = blocks.RegisterStreamBlock("usage_figures", figure)
-	owns    = blocks.RegisterStructBlock("usage_owns", blocks.StructField{Name: "one", Block: own{}})
-	teams   = blocks.RegisterStreamBlock("usage_teams", blocks.RegisterStructBlock("usage_team", blocks.StructField{Name: "lead", Block: writer}))
+	figures = blocks.RegisterStreamBlock("usage_figures", figure{})
+	teams   = blocks.RegisterStreamBlock("usage_teams", team{})
 )
+
+type figure struct {
+	Picture media.ImageRef
+	Width   *int
+}
+
+func (figure) Type() string { return "usage_figure" }
+
+type owns struct{ One own }
+
+func (owns) Type() string { return "usage_owns" }
+
+type team struct{ Lead *snippet.Ref[author] }
+
+func (team) Type() string { return "usage_team" }
 
 // own is a project's own block, which uses editors of the admin and does not say to what it refers.
 type own struct {
@@ -146,7 +159,7 @@ func (film) TableName() string   { return "films" }
 func (film) DisplayName() string { return "Films" }
 
 func (body) Blocks() []streamfield.Block {
-	return []streamfield.Block{blocks.RichTextBlock{}, blocks.ImageChooserBlock{}, blocks.DocumentChooserBlock{}, blocks.PageChooserBlock{}, blocks.IntegerBlock{}, blocks.URLBlock{}, blocks.RawHTMLBlock{}, writer, figures, own{}, owns, silent{}}
+	return []streamfield.Block{blocks.RichTextBlock{}, blocks.ImageChooserBlock{}, blocks.DocumentChooserBlock{}, blocks.PageChooserBlock{}, blocks.IntegerBlock{}, blocks.URLBlock{}, blocks.RawHTMLBlock{}, writer, figures, own{}, owns{}, silent{}}
 }
 
 func items(t *testing.T, typesAndValues ...string) (s streamfield.Schema[body]) {

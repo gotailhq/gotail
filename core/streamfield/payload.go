@@ -42,9 +42,7 @@ func FlatPayload(b Block, raw json.RawMessage) json.RawMessage {
 			}
 		}
 	}
-	if nester, ok := b.(NestedCanonicaliser); ok {
-		trimmed = nester.CanonicaliseNested(trimmed, FlatPayload)
-	}
+	trimmed, _ = Inside(b, trimmed, FlatPayload)
 	if bytes.Equal(trimmed, raw) {
 		return raw
 	}

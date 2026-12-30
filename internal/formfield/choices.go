@@ -17,8 +17,9 @@ type Choice struct {
 //	type Section string
 //
 //	func (Section) Choices() []Section { return []Section{News, Sport} }
-func Choices(f reflect.StructField) (choices []Choice) {
-	t := Base(f.Type)
+func Choices(f reflect.StructField) (choices []Choice) { return ChoicesOf(Base(f.Type)) }
+
+func ChoicesOf(t reflect.Type) (choices []Choice) {
 	if !hasChoices(t) {
 		return nil
 	}

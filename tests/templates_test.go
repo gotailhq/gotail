@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"html/template"
@@ -534,6 +535,21 @@ var longreadBlocks []streamfield.Block
 
 func (longreadBody) Blocks() []streamfield.Block { return longreadBlocks }
 
+type card struct {
+	Text  string
+	IsBig bool      `json:"big"`
+	Stars int       `gotail:"max=5"`
+	Day   time.Time `gotail:"date"`
+	By    *snippet.Ref[author]
+	Photo *media.ImageRef
+	More  *page.Ref[page.Any]
+	Video *blocks.EmbedBlock
+	Shop  *blocks.URLBlock
+}
+
+func (card) Type() string         { return "struct.card" }
+func (card) TemplatePath() string { return "templates/blocks/struct.card.html" }
+
 func TestBlocksWithTemplates(t *testing.T) {
 	snippet.ResetSnippets()
 	defer snippet.ResetSnippets()
@@ -542,22 +558,12 @@ func TestBlocksWithTemplates(t *testing.T) {
 	defer streamfield.ResetBlocks()
 	blocks.RegisterAll()
 	byline := blocks.RegisterSnippetChooser("byline", &author{})
-	card := blocks.RegisterStructBlock("struct.card",
-		blocks.StructField{Name: "text", Block: blocks.CharBlock{}},
-		blocks.StructField{Name: "big", Block: blocks.BooleanBlock{}},
-		blocks.StructField{Name: "stars", Block: blocks.RegisterNumberBlock("stars", blocks.NumberInt, blocks.NumberParams{Max: blocks.F64(5)})},
-		blocks.StructField{Name: "day", Block: blocks.DateBlock{}},
-		blocks.StructField{Name: "by", Block: byline},
-		blocks.StructField{Name: "photo", Block: blocks.ImageChooserBlock{}},
-		blocks.StructField{Name: "more", Block: blocks.PageChooserBlock{}},
-	)
-	plain := blocks.RegisterStructBlock("struct.fact", blocks.StructField{Name: "text", Block: blocks.CharBlock{}}, blocks.StructField{Name: "big", Block: blocks.BooleanBlock{}})
-	longreadBlocks = []streamfield.Block{blocks.BlockQuoteBlock{}, blocks.CharBlock{}, blocks.ImageChooserBlock{}, byline, card, plain, blocks.DateBlock{}}
+	longreadBlocks = []streamfield.Block{blocks.BlockQuoteBlock{}, blocks.CharBlock{}, blocks.ImageChooserBlock{}, byline, card{}, blocks.DateBlock{}}
 
 	project := newProject(t, gotail.Config{TemplateFuncs: template.FuncMap{"shout": strings.ToUpper}}, map[string]string{
 		"longread.html":             `{{.Body.HTML}}`,
 		"blocks/block_quote.html":   `<q>{{shout .Content}}</q>`,
-		"blocks/struct.card.html":   `<i{{if .big}} big{{end}}>{{.text}} {{if gt .stars 3}}{{.stars}} {{end}}{{.day.Format "2 January"}} {{.by.Name}} {{with .more}}{{.URL}}{{end}}{{.photo.HTML "width-10"}}</i>`,
+		"blocks/struct.card.html":   `<i{{if .IsBig}} big{{end}}>{{.Text}} {{if gt .Stars 3}}{{.Stars}} {{end}}{{.Day.Format "2 January"}} {{.By.Get.Name}} {{with .More.Get}}{{.URL}}{{end}}{{.Photo.HTML "width-10"}}{{with .Video}} {{.Player}}{{end}}{{with .Shop}} <a href="{{.}}">{{.}}</a>{{end}}</i>`,
 		"blocks/date.html":          `[{{with .}}{{.}} {{.Format "2 January"}} {{.Time.Year}}{{end}}{{.Format "2006"}}]`,
 		"snippets/authors.html":     `<b>{{.Name}}</b>`,
 		"blocks/image_chooser.html": `<figure>{{.HTML}}</figure>`,
@@ -573,16 +579,15 @@ func TestBlocksWithTemplates(t *testing.T) {
 		{"type":"image_chooser","value":0},
 		{"type":"byline","value":{"snippet_type":"authors","snippet_id":%d}},
 		{"type":"struct.card","value":{"text":"<Hi>","big":true,"stars":4,"day":"2026-10-30","by":{"snippet_type":"authors","snippet_id":%d},"more":%d}},
-		{"type":"struct.card","value":{"text":"Ho","day":"2026-10-31"}},
-		{"type":"struct.fact","value":{"text":"42 & more","big":true}},
+		{"type":"struct.card","value":{"text":"Ho","day":"2026-10-31","video":"https://vimeo.com/1","shop":"/shop?a=1&b=2"}},
 		{"type":"date","value":"2026-10-30"},
 		{"type":"date","value":""}
 	]}`, ada.ID, ada.ID, project.home.ID), &story.Body); err != nil {
 		t.Fatal(err)
 	}
 	project.publish(project.home, "long", story)
-	want := `<q>AHOY</q>` + `a &amp; b` + `<b>Ada</b>` + `<i big>&lt;Hi&gt; 4 30 October Ada /</i>` + `<i>Ho 31 October  </i>` +
-		`<div class="fact"><div class="text">42 &amp; more</div></div>` + `[2026-10-30 30 October 20262026][]`
+	want := `<q>AHOY</q>` + `a &amp; b` + `<b>Ada</b>` + `<i big>&lt;Hi&gt; 4 30 October Ada /</i>` + `<i>Ho 31 October   https://player.vimeo.com/video/1 <a href="/shop?a=1&amp;b=2">/shop?a=1&amp;b=2</a></i>` +
+		`[2026-10-30 30 October 20262026][]`
 	if code, body := project.visit("/long"); code != 200 || body != want {
 		t.Errorf("a visitor gets %d\n%s, want\n%s", code, body, want)
 	}
@@ -661,28 +666,47 @@ func TestABlockNamesItsTemplate(t *testing.T) {
 	}
 }
 
+type (
+	careful struct {
+		Text string
+		Link *page.Ref[section]
+	}
+	careless   struct{ careful }
+	typo       struct{ Text string }
+	everything struct {
+		Text    string
+		Content streamfield.Schema[everyBlock]
+	}
+	everyBlock struct{}
+)
+
+func (careful) Type() string            { return "struct.careful" }
+func (careful) TemplatePath() string    { return "templates/blocks/struct.careful.html" }
+func (careless) Type() string           { return "struct.careless" }
+func (careless) TemplatePath() string   { return "templates/blocks/struct.careless.html" }
+func (typo) Type() string               { return "struct.typo" }
+func (typo) TemplatePath() string       { return "templates/blocks/struct.typo.html" }
+func (everything) Type() string         { return "struct.all" }
+func (everything) TemplatePath() string { return "templates/blocks/struct.all.html" }
+
+func (everyBlock) Blocks() []streamfield.Block {
+	return []streamfield.Block{blocks.CharBlock{}, blocks.PageChooserBlock{}, blocks.ImageChooserBlock{}}
+}
+
 func TestABlockThatFailsLeavesThePageWhole(t *testing.T) {
 	streamfield.ResetBlocks()
 	defer streamfield.ResetBlocks()
 	blocks.RegisterAll()
-	link := blocks.StructField{Name: "link", Block: blocks.RegisterPageChooser("page_chooser.any", &section{})}
-	stream := blocks.RegisterStreamBlock("stream.all", blocks.CharBlock{}, link.Block, blocks.ImageChooserBlock{})
-	text := blocks.StructField{Name: "text", Block: blocks.CharBlock{}}
-	longreadBlocks = []streamfield.Block{
-		blocks.RegisterStructBlock("struct.careful", text, link),
-		blocks.RegisterStructBlock("struct.careless", text, link),
-		blocks.RegisterStructBlock("struct.typo", text),
-		blocks.RegisterStructBlock("struct.all", text, blocks.StructField{Name: "content", Block: stream}),
-	}
+	longreadBlocks = []streamfield.Block{careful{}, careless{}, typo{}, everything{}}
 	project := newProject(t, gotail.Config{TemplateFuncs: template.FuncMap{"shout": strings.ToUpper, "join": strings.Join}}, map[string]string{
 		"section.html":               `{{.Title}}`,
 		"longread.html":              `<main>{{.Body.HTML}}</main>`,
-		"blocks/struct.careful.html": `<p>{{.text}}{{with .link}} {{.URL}}{{end}}</p>`,
-		"blocks/struct.careless.html": `<p>{{.text}} <a href="{{.link.URL}}">more</a>{{.link.Intro}}{{.link.LastPublishedAt.Format "/"}}{{with .link.LastPublishedAt.Year}}!{{end}}</p>` +
-			`{{$to := .link}}{{$to.Title}}{{shout .link.Intro}}{{range .link.Ancestors}}{{.Title}}{{end}}{{range $n, $p := .link.Children}}{{$n}}{{end}}` +
-			`{{template "to" .link}}{{if ne .link.URL ""}}.{{end}}{{define "to"}}<i>{{.Intro}}{{.URL}}</i>{{end}}`,
-		"blocks/struct.typo.html": `<p>{{.txet}}</p>`,
-		"blocks/struct.all.html":  `<div>{{.text}} {{.content}}</div>`,
+		"blocks/struct.careful.html": `<p>{{.Text}}{{with .Link.Get}} {{.URL}}{{end}}</p>`,
+		"blocks/struct.careless.html": `{{$to := .Link.Get}}<p>{{.Text}} <a href="{{$to.URL}}">more</a>{{.Link.Get.Intro}}{{$to.LastPublishedAt.Format "/"}}{{with $to.LastPublishedAt.Year}}!{{end}}</p>` +
+			`{{$to.Title}}{{shout $to.Intro}}{{range $to.Ancestors}}{{.Title}}{{end}}{{range $n, $p := $to.Children}}{{$n}}{{end}}` +
+			`{{template "to" .Link.Get}}{{if ne .Link.Get.URL ""}}.{{end}}{{define "to"}}<i>{{.Intro}}{{.URL}}</i>{{end}}`,
+		"blocks/struct.typo.html": `<p>{{.Txet}}</p>`,
+		"blocks/struct.all.html":  `<div>{{.Text}} {{.Content.HTML}}</div>`,
 	}, &longread{}, &section{})
 	other := &section{Intro: "Far"}
 	project.publish(project.home, "other", other)
@@ -691,7 +715,7 @@ func TestABlockThatFailsLeavesThePageWhole(t *testing.T) {
 		{"type":"struct.careful","value":{"text":"A","link":%[1]d}},
 		{"type":"struct.careless","value":{"text":"B","link":%[1]d}},
 		{"type":"struct.typo","value":{"text":"C"}},
-		{"type":"struct.all","value":{"text":"D","content":{"items":[{"type":"char","value":"E"},{"type":"page_chooser.any","value":%[1]d},{"type":"image_chooser","value":99}]}}}
+		{"type":"struct.all","value":{"text":"D","content":{"items":[{"type":"char","value":"E"},{"type":"page_chooser","value":%[1]d},{"type":"image_chooser","value":99}]}}}
 	]}`, other.ID), &story.Body); err != nil {
 		t.Fatal(err)
 	}
@@ -703,7 +727,7 @@ func TestABlockThatFailsLeavesThePageWhole(t *testing.T) {
 	if code, body := project.visit("/long"); code != 200 || body != want {
 		t.Errorf("a visitor gets %d\n%s, want\n%s", code, body, want)
 	}
-	if !strings.Contains(log.String(), "txet") {
+	if !strings.Contains(log.String(), "Txet") {
 		t.Errorf("the log does not name the wrong field:\n%s", &log)
 	}
 	if err := project.Pages().Unpublish(context.Background(), other); err != nil {
@@ -904,6 +928,11 @@ func TestEntriesThatShowEachOther(t *testing.T) {
 	}
 }
 
+type facts struct{ Text string }
+
+func (facts) Type() string         { return "facts" }
+func (facts) TemplatePath() string { return "templates/blocks/facts.html" }
+
 func TestTheLogNamesThePageThatLacksABlock(t *testing.T) {
 	snippet.ResetSnippets()
 	defer snippet.ResetSnippets()
@@ -911,11 +940,10 @@ func TestTheLogNamesThePageThatLacksABlock(t *testing.T) {
 	streamfield.ResetBlocks()
 	defer streamfield.ResetBlocks()
 	blocks.RegisterAll()
-	facts := blocks.RegisterStructBlock("facts", blocks.StructField{Name: "text", Block: blocks.CharBlock{}})
-	longreadBlocks = []streamfield.Block{facts, blocks.RegisterPageChooser("page_chooser.show", &longread{}), blocks.RegisterSnippetChooser("teaser", &teaser{})}
+	longreadBlocks = []streamfield.Block{facts{}, blocks.RegisterPageChooser("page_chooser.show", &longread{}), blocks.RegisterSnippetChooser("teaser", &teaser{})}
 	project := newProject(t, gotail.Config{}, map[string]string{
 		"longread.html":         `{{.Body.HTML}}`,
-		"blocks/facts.html":     `{{.text}}`,
+		"blocks/facts.html":     `{{.Text}}`,
 		"snippets/teasers.html": `{{.Body.HTML}}`,
 		"section.html":          `{{.Title}}`,
 	}, &longread{}, &section{})
@@ -947,7 +975,7 @@ func TestTheLogNamesThePageThatLacksABlock(t *testing.T) {
 	})
 	project.visit("/own")
 	page, entry := fmt.Sprintf("page=%d", broken.ID), fmt.Sprintf("snippet=teasers/%d", teased.ID)
-	if n := strings.Count(log.String(), "\n"); n != 8 || strings.Count(log.String(), page) != 6 || strings.Count(log.String(), entry) != 2 {
+	if n := strings.Count(log.String(), "\n"); n != 6 || strings.Count(log.String(), page) != 4 || strings.Count(log.String(), entry) != 2 {
 		t.Errorf("the log does not say for each block where it is: %s", &log)
 	}
 }
@@ -1111,5 +1139,34 @@ func TestARouteKnowsWhoIsSignedIn(t *testing.T) {
 		if w.Body.String() != want {
 			t.Errorf("with the cookie %q: %q, want %q", value, w.Body.String(), want)
 		}
+	}
+}
+
+type quoted struct{ From *page.Ref[longread] }
+
+func (quoted) Type() string         { return "quoted" }
+func (quoted) TemplatePath() string { return "templates/blocks/quoted.html" }
+
+func TestTwoPagesWhoseBlocksShowEachOther(t *testing.T) {
+	streamfield.ResetBlocks()
+	defer streamfield.ResetBlocks()
+	longreadBlocks = []streamfield.Block{blocks.CharBlock{}, quoted{}}
+	project := newProject(t, gotail.Config{}, map[string]string{
+		"longread.html":      `{{.Title}}:{{.Body.HTML}}`,
+		"blocks/quoted.html": `({{with .From.Get}}{{.Title}} {{.Body.HTML}}{{end}})`,
+	}, &longread{})
+	pages := [2]*longread{{}, {}}
+	for i, p := range pages {
+		project.publish(project.home, fmt.Sprint("page-", i), p)
+	}
+	for i, p := range pages {
+		if err := errors.Join(p.Body.Append(blocks.CharBlock{Value: fmt.Sprint("text ", i)}), p.Body.Append(quoted{From: new(page.Ref[longread](pages[1-i].ID))}), project.DB().Save(p).Error); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var log bytes.Buffer
+	defer captureDefaultLog(&log)()
+	if code, body := project.visit("/page-0"); code != http.StatusOK || body != "PAGE-0:text 0" || !strings.Contains(log.String(), "it is inside itself") {
+		t.Errorf("a visitor gets %d with %d bytes: %.300s\nand the log says %.600s", code, len(body), body, &log)
 	}
 }
