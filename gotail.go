@@ -118,6 +118,7 @@ func New(cfg Config) (*App, error) {
 		return nil, fmt.Errorf("gotail: opening database: %w", err)
 	}
 	useWAL(cfg.DB)
+	keepConnections(cfg.DB)
 	cleancommit.Use(cfg.DB)
 	if err := errors.Join(page.ReadTypes(cfg.DB), together.Use(cfg.DB, tables.Of)); err != nil {
 		return nil, fmt.Errorf("gotail: %w", err)
@@ -213,6 +214,18 @@ func useWAL(db *gorm.DB) {
 	var tables int64
 	if err := quiet.Raw("SELECT COUNT(*) FROM sqlite_master").Scan(&tables).Error; err == nil && tables == 0 {
 		quiet.Exec("PRAGMA journal_mode = WAL")
+	}
+}
+
+// keepConnections lets ten connections wait for the next visitors. Go keeps two of them, so with more visitors at once it closes and opens
+// them all the time, and to open one takes longer than to read a page. A number that the project has set itself stays.
+func keepConnections(db *gorm.DB) {
+	pool, err := db.DB()
+	if err != nil {
+		return
+	}
+	if set := reflect.ValueOf(pool).Elem().FieldByName("maxIdleCount"); set.IsValid() && set.CanInt() && set.Int() == 0 { // nobody else tells
+		pool.SetMaxIdleConns(10)
 	}
 }
 
