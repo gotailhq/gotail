@@ -34,7 +34,9 @@
 .setting dt a:focus-visible { border-radius: 5px; outline-offset: 0; box-shadow: none; }
 .setting dd { min-width: 0; padding-right: 70px; font-size: 18px; line-height: 1.5; }
 .setting dd p { margin: 0; }
+.setting :is(.code, .shot) + p { margin-top: 20px; }
 .setting .shot { margin: 16px -60px 6px 0; } /* a field in the admin; there are no switches beside it */
+.docs .setting .code { margin-right: -60px; } /* below the switch, where there is one */
 .setting .shot img { max-width: 100%; margin: 0; border: 0; border-radius: 12px; box-shadow: 0 0 0 2px var(--navy); }
 .setting .default { margin-top: 4px; font-weight: 700; }
 .setting .default code, .layer dd code { padding: 0; background: none; }
@@ -110,6 +112,7 @@
   .layers { margin: 60px -20px 0; } .layer { padding: 40px 20px 60px; }
   .setting dt a { left: -17px; width: 14px; font-size: 15px; line-height: 27px; }
   .l1 { border-radius: 0; }
+  .docs .setting .code { margin-right: -80px; } /* up to the edge of the screen */
   .layer .grown { width: 130px; top: -56px; right: 16px; }
 }
 

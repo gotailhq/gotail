@@ -32,6 +32,33 @@ A line of text.
 
 A line of text that may stay empty. The same goes for a pointer to any other type here, unless its `gorm` tag says `not null`.
 
+### A type with Choices
+
+A menu from which an editor picks one value. List the values in a method `Choices`:
+
+```go
+type Section string
+
+const (
+	News  Section = "News"
+	Sport Section = "Sport"
+)
+
+func (Section) Choices() []Section {
+	return []Section{News, Sport}
+}
+
+type Story struct {
+	page.BasePage
+	Section Section  // has to be chosen
+	Second  *Section // may stay empty
+}
+```
+
+In a template: `{{.Section}}`, or `{{if eq .Section "Sport"}}` to compare it. To show other words than the value itself, give the type a `String()` method. Numbers work the same way: `type Stars int`. If you take a value out of the list, pages that have it keep it until an editor picks another.
+
+![The open menu, with News and Sport in it.](pictures/fields/choices.webp)
+
 ### richtext.RichText
 
 A text editor with headings, lists, links, pictures and tables. Editors can also drop a picture into the text, or paste a screenshot, and it is stored with the other images. In a template: `{{.Body.HTML}}`. Large pictures become smaller there, 1600 pixels wide at most.
@@ -77,6 +104,29 @@ A document from the library. `{{.Menu.HTML}}` is a link to it, and `{{.Menu.Get.
 One entry of a snippet type of yours. `{{.Author.Get.Name}}` prints one of its fields. `{{.Author.HTML}}` prints the whole entry, with the template that a method `TemplatePath() string` of `Author` names. There `{{.}}` is the entry.
 
 ![The chosen author and a button to change it.](pictures/fields/snippet.webp)
+
+### page.Ref[Story]
+
+A link to another page of your site. An editor picks a published page of the type in brackets. `{{.Related.HTML}}` is a link with the title of that page. For a link of your own: `{{with .Related.Get}}<a href="{{.URL}}">{{.Title}}</a>{{end}}`. When the page goes offline or is deleted, nothing is shown.
+
+![The chosen page with its address and a button to change it.](pictures/fields/page.webp)
+
+For pages of any type, write `page.Ref[page.Any]`. For a few types, list them:
+
+```go
+type Linked struct{}
+
+func (Linked) Pages() []page.PageInterface {
+	return []page.PageInterface{
+		&Story{}, &Contact{},
+	}
+}
+
+type Home struct {
+	page.BasePage
+	Teaser *page.Ref[Linked]
+}
+```
 
 ### streamfield.Schema[StoryBody]
 

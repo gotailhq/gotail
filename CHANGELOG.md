@@ -9,6 +9,11 @@ New in the admin:
 - When you choose a page, the list starts in the section of the page you are editing.
 - The block "Link to a page" offers only published pages. A draft that you have already chosen stays.
 
+New for developers:
+
+- A field can be a menu of fixed values: give its type a method `Choices()`. [Here is how](https://gotail.org/reference/fields-and-tags/#a-type-with-choices).
+- A field can be a link to another page: `Related *page.Ref[Story]`. The editor picks the page, and the link disappears when that page goes offline. [Here is how](https://gotail.org/reference/fields-and-tags/#pagerefstory).
+
 What to change in your code:
 
 - `streamfield.BlockView` has no `LiveOnly` any more, because blocks offer only published pages now. Take it out if a block of yours sets it.
