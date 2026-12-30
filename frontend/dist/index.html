@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="GoTail content management admin" />
+    <meta name="robots" content="noindex" />
+    <!-- The Go server fills these in (internal/spa), because the sign-in screen has no
+         session to ask the API with. -->
+    <meta name="gotail-site" content="" />
+    <meta name="gotail-brand" content="" data-logo="" />
+    <link rel="icon" href="/admin/favicon.ico" />
+    <title>GoTail admin</title>
+    <script src="/admin/assets/theme.js"></script>
+    <!-- Who is signed in, asked while the scripts are still on their way: every screen waits for it. -->
+    <link rel="preload" href="/admin/api/me" as="fetch" crossorigin />
+    <script type="module" crossorigin src="/admin/assets/index.js"></script>
+    <link rel="stylesheet" crossorigin href="/admin/assets/index.css">
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="/admin/assets/reload.js"></script>
+    <noscript>
+      <div style="font-family: system-ui, sans-serif; padding: 2rem; max-width: 32rem; margin: 0 auto">
+        <h1 style="font-size: 1.25rem">GoTail admin needs JavaScript</h1>
+        <p>The admin interface is a client-side application. Enable JavaScript to sign in and edit content.</p>
+      </div>
+    </noscript>
+  </body>
+</html>
