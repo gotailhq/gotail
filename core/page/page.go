@@ -41,13 +41,19 @@ type BasePage struct {
 	NumChild    int    `gorm:"column:numchild;not null;default:0" json:"numchild"`
 	Title       string `gorm:"not null" json:"title"`
 	Slug        string `gorm:"not null" json:"slug"`
-	ContentType string `gorm:"not null;index:idx_gotail_pages_newest" json:"content_type"`
+	ContentType string `gorm:"not null;index:idx_gotail_pages_published" json:"content_type"`
+	// ParentID is the page above.
+	ParentID uint `gorm:"not null;default:0;index" json:"parent_id"`
 
-	Live                  bool       `gorm:"not null;default:false" json:"live"`
-	HasUnpublishedChanges bool       `gorm:"not null;default:false" json:"has_unpublished_changes"`
-	FirstPublishedAt      *time.Time `gorm:"index:idx_gotail_pages_newest" json:"first_published_at"`
-	LastPublishedAt       *time.Time `json:"last_published_at"`
-	LatestRevisionID      *uint      `gorm:"index" json:"latest_revision_id"`
+	// PublishedAt is since when the page is online, or when it goes online. A draft has none.
+	PublishedAt *time.Time `gorm:"index:idx_gotail_pages_published" json:"published_at"`
+	// Live tells whether visitors see the page.
+	Live                  bool `gorm:"not null;default:false" json:"live"`
+	HasUnpublishedChanges bool `gorm:"not null;default:false" json:"has_unpublished_changes"`
+	// FirstPublishedAt stays when a page goes offline, and LastPublishedAt is when visitors got its last changes.
+	FirstPublishedAt *time.Time `json:"first_published_at"`
+	LastPublishedAt  *time.Time `json:"last_published_at"`
+	LatestRevisionID *uint      `gorm:"index" json:"latest_revision_id"`
 
 	seo.SEOFields
 

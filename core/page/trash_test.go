@@ -149,9 +149,9 @@ func manyPosts(t *testing.T, db *gorm.DB, below *page.BasePage, n int) {
 	t.Helper()
 	posts := " FROM gotail_pages WHERE content_type = 'blog.BlogPostPage'"
 	for _, sql := range []string{
-		fmt.Sprintf(`INSERT INTO gotail_pages (path, depth, title, slug, content_type)
+		fmt.Sprintf(`INSERT INTO gotail_pages (path, depth, parent_id, title, slug, content_type)
 			WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < %d)
-			SELECT '%s.p' || i, 2, 'Post ' || i, 'p' || i, 'blog.BlogPostPage' FROM n`, n, below.Path),
+			SELECT '%s.p' || i, 2, %d, 'Post ' || i, 'p' || i, 'blog.BlogPostPage' FROM n`, n, below.Path, below.ID),
 		"INSERT INTO blog_blog_post_page (base_id, date, excerpt, author_id) SELECT id, '2026-05-01', 'Text of ' || slug, id" + posts,
 		`INSERT INTO gotail_page_drafts (page_id, slug, data, updated_at) SELECT id, slug, '{"Title":"Draft of ' || slug || '"}', '2026-05-01'` + posts,
 		"INSERT INTO gotail_redirects (site_id, old_path, page_id) SELECT 1, '/old/' || slug, id" + posts,

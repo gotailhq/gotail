@@ -134,7 +134,7 @@ func isBookkeeping(f reflect.StructField) bool {
 		return !f.Anonymous // a model of the project embeds that of GoTail, with all its texts
 	case "ID", "BaseID", "ObjectID", "IsSuperuser", "IsActive", "PasswordHash",
 		"CreatedAt", "UpdatedAt", "DeletedAt", "LastLoginAt",
-		"FirstPublishedAt", "LastPublishedAt", "LatestRevisionID",
+		"PublishedAt", "FirstPublishedAt", "LastPublishedAt", "LatestRevisionID", "ParentID",
 		"SortOrder", "NumChild", "Depth",
 		"Path", "Slug", "ContentType", "Live",
 		"HasUnpublishedChanges", "NoIndex", "CanonicalURL",

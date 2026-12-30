@@ -232,7 +232,15 @@ func loadExtras(ctx context.Context, db *gorm.DB, contentType string, pages []Pa
 
 // Migrate creates or updates the tables of pages and sites. MigrateExtras has to follow.
 func Migrate(db *gorm.DB) error {
-	return migrateUnderViews(db, func(db *gorm.DB) error { return migrate.Tables(db, &BasePage{}, &Site{}) })
+	return migrateUnderViews(db, func(db *gorm.DB) error {
+		const old = "idx_gotail_pages_newest" // by the first date, before v0.1.3
+		if db.Migrator().HasTable(&BasePage{}) && db.Migrator().HasIndex(&BasePage{}, old) {
+			if err := db.Migrator().DropIndex(&BasePage{}, old); err != nil {
+				return err
+			}
+		}
+		return migrate.Tables(db, &BasePage{}, &Site{})
+	})
 }
 
 // MigrateExtras migrates the tables of the registered page types, drafts, previews, reviews
@@ -247,6 +255,9 @@ func MigrateExtras(db *gorm.DB) error {
 			if err := migrate.Model(db.Table(ExtrasTableName(ct)), model, changed); err != nil {
 				return fmt.Errorf("page: migrating extras for %s: %w", ct, err)
 			}
+		}
+		if err := fillColumns(db, func(q *gorm.DB) *gorm.DB { return q }); err != nil {
+			return fmt.Errorf("page: filling the new columns: %w", err)
 		}
 		return nil
 	}

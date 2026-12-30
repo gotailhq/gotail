@@ -78,16 +78,17 @@ func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, 
 
 	renamed, event := false, hooks.HookAfterPublish
 	now := time.Now()
-	first := &now
+	first, since := &now, &now
 	err = s.changePage(ctx, base.ID, when, func(tx *gorm.DB, existing *BasePage) (err error) {
 		base.takePlace(existing)
 		if existing.Live {
 			event = hooks.HookAfterUpdate
 		}
-		first = cmp.Or(existing.FirstPublishedAt, first)
+		first, since = cmp.Or(existing.FirstPublishedAt, first), existing.onlineSince(now)
 		updates := map[string]any{
 			"live":                    true,
 			"has_unpublished_changes": false,
+			"published_at":            since,
 			"first_published_at":      first,
 			"last_published_at":       now,
 		}
@@ -111,7 +112,7 @@ func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, 
 
 	base.Live = true
 	base.HasUnpublishedChanges = false
-	base.FirstPublishedAt, base.LastPublishedAt = first, &now
+	base.PublishedAt, base.FirstPublishedAt, base.LastPublishedAt = since, first, &now
 	base.unscheduled = nil
 	s.siteChanged(ctx)
 	s.stampURL(ctx, base)
@@ -152,7 +153,7 @@ func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
 	if err != nil {
 		return err
 	}
-	base.Live = false
+	base.Live, base.PublishedAt = false, nil
 	base.HasUnpublishedChanges = false
 	s.siteChanged(ctx)
 	s.stampURL(ctx, base)
@@ -161,7 +162,9 @@ func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
 }
 
 func (s *Store) takeOffline(ctx context.Context, tx *gorm.DB, existing *BasePage) error {
-	offline := func() map[string]any { return map[string]any{"live": false, "has_unpublished_changes": false} }
+	offline := func() map[string]any {
+		return map[string]any{"live": false, "published_at": nil, "has_unpublished_changes": false}
+	}
 	if existing.HasUnpublishedChanges {
 		draft, err := draftOf(ctx, tx, existing)
 		if err != nil && !errors.Is(err, ErrUnknownType) {
@@ -221,10 +224,11 @@ func validateBase(base *BasePage) error {
 	return ValidateSlug(base.Slug)
 }
 
-// takePlace gives p the place in the tree that is stored now. It may have moved since p
+// takePlace gives p the place in the tree that is stored now, and says whether it is online. That may have changed since p
 // was read.
 func (p *BasePage) takePlace(stored *BasePage) {
-	p.Path, p.Depth, p.NumChild, p.SortOrder, p.Live = stored.Path, stored.Depth, stored.NumChild, stored.SortOrder, stored.Live
+	p.Path, p.Depth, p.ParentID, p.NumChild, p.SortOrder = stored.Path, stored.Depth, stored.ParentID, stored.NumChild, stored.SortOrder
+	p.Live, p.PublishedAt, p.FirstPublishedAt, p.LastPublishedAt = stored.Live, stored.PublishedAt, stored.FirstPublishedAt, stored.LastPublishedAt
 }
 
 // seoColumns must list every SEO field: writePage writes only these.

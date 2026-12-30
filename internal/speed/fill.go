@@ -96,8 +96,8 @@ func (s *site) fill(scale float64) {
 	insert(people)
 
 	made := func(id uint, parent *page.BasePage, contentType, title, slug string, order int) page.BasePage {
-		return page.BasePage{ID: id, Path: parent.Path.ChildPath(slug), Depth: parent.Depth + 1, Title: title, Slug: slug, ContentType: contentType, Live: true,
-			SortOrder: order, CreatedAt: now, UpdatedAt: now, FirstPublishedAt: &now, LastPublishedAt: &now}
+		return page.BasePage{ID: id, ParentID: parent.ID, Path: parent.Path.ChildPath(slug), Depth: parent.Depth + 1, Title: title, Slug: slug, ContentType: contentType, Live: true,
+			SortOrder: order, CreatedAt: now, UpdatedAt: now, PublishedAt: &now, FirstPublishedAt: &now, LastPublishedAt: &now}
 	}
 	var sections []page.BasePage
 	for i, name := range strings.Fields("News Business Culture Sport Travel Food Weather Letters Archive Fresh") {
@@ -124,6 +124,9 @@ func (s *site) fill(scale float64) {
 		day := now.AddDate(0, 0, -w.IntN(3000)-1)
 		p := made(firstStory+uint(i), &sections[at], "models.Story", w.some(4+w.IntN(5)), fmt.Sprint("story-", i), i)
 		p.Live, p.CreatedAt, p.UpdatedAt, p.FirstPublishedAt, p.LastPublishedAt, p.MetaDescription = i%20 != 7, day, day, &day, &day, w.some(15)
+		if p.PublishedAt = nil; p.Live {
+			p.PublishedAt = &day
+		}
 		row := storyRow{BaseID: p.ID, Summary: w.some(18), Author: snippet.Ref[Author](1 + w.IntN(authors)), Cover: cover, Date: day.Truncate(24 * time.Hour),
 			Featured: i%97 == 0, Body: w.body(blocks, stories, images-fresh)}
 		if i%2000 == 5 {

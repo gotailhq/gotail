@@ -50,9 +50,7 @@ func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterfac
 	base.Depth = parent.Depth + 1
 	base.ContentType = p.ContentType()
 	base.NumChild, base.LatestRevisionID, base.HasUnpublishedChanges = 0, nil, false
-	if base.Live { // p is a copy of a page that is online
-		base.Live, base.FirstPublishedAt, base.LastPublishedAt = false, nil, nil
-	}
+	base.Live, base.PublishedAt, base.FirstPublishedAt, base.LastPublishedAt = false, nil, nil, nil // p may be a copy of a page that is online
 
 	// The hook may fill in the title or the slug, so both are checked after it.
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, p); err != nil {
@@ -66,7 +64,7 @@ func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterfac
 		if err != nil {
 			return err
 		}
-		base.Path, base.Depth = above.Path.ChildPath(base.Slug), above.Depth+1
+		base.Path, base.Depth, base.ParentID = above.Path.ChildPath(base.Slug), above.Depth+1, above.ID
 		if err := checkPathFree(tx, base.Path, 0); err != nil {
 			return err
 		}
@@ -178,7 +176,7 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 		if err != nil {
 			return err
 		}
-		if err := tx.Model(stored).UpdateColumn("sort_order", last).Error; err != nil {
+		if err := tx.Model(stored).UpdateColumns(map[string]any{"sort_order": last, "parent_id": dest.ID}).Error; err != nil {
 			return err
 		}
 		if err := countChild(tx, parentPathOf(stored.Path), -1); err != nil {
@@ -199,7 +197,7 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 	if err != nil {
 		return err
 	}
-	p.Path, p.Depth, p.SortOrder = stored.Path, stored.Depth, stored.SortOrder
+	p.Path, p.Depth, p.ParentID, p.SortOrder = stored.Path, stored.Depth, stored.ParentID, stored.SortOrder
 	if moved != nil {
 		*moved.GetBasePage() = *stored
 		s.reportMove(ctx, moved, oldURL)

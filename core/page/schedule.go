@@ -2,6 +2,7 @@ package page
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -38,23 +39,37 @@ func (s *Store) SchedulePublish(ctx context.Context, p PageInterface, at time.Ti
 	if schedule.At.Year() > 9999 { // SQLite could not read it back
 		return refusal.New("This time is too far away.")
 	}
-	return s.changePage(ctx, schedule.PageID, when, func(tx *gorm.DB, stored *BasePage) error {
+	err := s.changePage(ctx, schedule.PageID, when, func(tx *gorm.DB, stored *BasePage) error {
 		if stored.Live && !stored.HasUnpublishedChanges {
 			return refusal.New("There is nothing to publish: visitors see this version already.")
 		}
-		return tx.Save(&schedule).Error
+		if err := tx.Save(&schedule).Error; err != nil {
+			return err
+		}
+		return plan(tx, schedule.PageID, &schedule.At)
 	})
+	if base := p.GetBasePage(); err == nil && !base.Live {
+		base.PublishedAt = new(schedule.At.Local())
+	}
+	return err
 }
 
 // CancelSchedule leaves the page as it is.
 func (s *Store) CancelSchedule(ctx context.Context, p PageInterface) error {
-	return s.changePage(ctx, p.GetBasePage().ID, nil, func(tx *gorm.DB, stored *BasePage) error {
+	err := s.changePage(ctx, p.GetBasePage().ID, nil, func(tx *gorm.DB, stored *BasePage) error {
 		cancelled := deleteSchedules(tx, stored.ID)
 		if cancelled.Error == nil && cancelled.RowsAffected == 0 {
 			return ErrNotScheduled
 		}
-		return cancelled.Error
+		if cancelled.Error != nil {
+			return cancelled.Error
+		}
+		return plan(tx, stored.ID, nil)
 	})
+	if base := p.GetBasePage(); err == nil && !base.Live {
+		base.PublishedAt = nil
+	}
+	return err
 }
 
 // Unscheduled is the schedule that the last change of p has cancelled, or nil: SavePage,
@@ -72,7 +87,10 @@ func (p *BasePage) unschedule(tx *gorm.DB) error {
 	if found[0].Failure == "" {
 		p.unscheduled = &found[0]
 	}
-	return deleteSchedules(tx, p.ID).Error
+	if !p.Live {
+		p.PublishedAt = nil
+	}
+	return errors.Join(deleteSchedules(tx, p.ID).Error, plan(tx, p.ID, nil))
 }
 
 func deleteSchedules(tx *gorm.DB, ids any) *gorm.DB {
@@ -134,6 +152,13 @@ func (s *Store) PublishScheduled(ctx context.Context, p PageInterface, due Sched
 // FailSchedule keeps the reason why the page could not go online, for its editors. It is false
 // when there is no such schedule any more.
 func (s *Store) FailSchedule(ctx context.Context, due Schedule, reason string) (bool, error) {
-	failed := due.same(s.db.WithContext(ctx).Model(&Schedule{})).Update("failure", reason)
-	return failed.RowsAffected > 0, failed.Error
+	var isThere bool
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		failed := due.same(tx.Model(&Schedule{})).Update("failure", reason)
+		if isThere = failed.RowsAffected > 0; !isThere || failed.Error != nil {
+			return failed.Error
+		}
+		return plan(tx, due.PageID, nil)
+	})
+	return isThere, err
 }

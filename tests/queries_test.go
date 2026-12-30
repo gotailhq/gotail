@@ -369,7 +369,7 @@ func TestTheNewestPagesAreReadInOrder(t *testing.T) {
 		}
 	}
 	const numbers = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000) "
-	run(numbers + "INSERT INTO gotail_pages (id, path, title, slug, content_type, live, first_published_at) " +
+	run(numbers + "INSERT INTO gotail_pages (id, path, title, slug, content_type, live, published_at) " +
 		"SELECT 100 + i, 'root.home.d' || i, 'Entry', 'd' || i, 'tests.LogEntry', true, CURRENT_TIMESTAMP FROM n")
 	run(numbers + "INSERT INTO tests_log_entry (base_id, day) SELECT 100 + i, CURRENT_TIMESTAMP FROM n")
 	app.StartJobs()
@@ -378,7 +378,7 @@ func TestTheNewestPagesAreReadInOrder(t *testing.T) {
 		explain, sorting = "EXPLAIN ", "Sort"
 		run("ANALYZE")
 	}
-	for _, order := range []string{"first_published_at DESC", "day DESC"} {
+	for _, order := range []string{"published_at DESC", "day DESC"} {
 		sql := db.ToSQL(func(tx *gorm.DB) *gorm.DB { return tx.Where("live").Order(order).Limit(10).Find(&[]logEntry{}) })
 		var plan []map[string]any
 		if err := db.Raw(explain + sql).Scan(&plan).Error; err != nil {
