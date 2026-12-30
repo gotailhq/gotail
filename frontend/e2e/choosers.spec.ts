@@ -127,8 +127,10 @@ test("the images to choose from are a grid, and the keyboard alone finds and tak
   await page.getByRole("button", { name: "Choose image" }).press("Enter");
   const image = (name: string) => dialog.getByRole("option", { name });
   await expect(image("anchor")).toBeVisible();
-  const [first, second, below] = await Promise.all([0, 1, 4].map(async (i) => (await dialog.getByRole("option").nth(i).boundingBox())!));
-  expect([second.y, below.x].map(Math.round)).toEqual([first.y, first.x].map(Math.round));
+  await expect(async () => { // the dialog grows while it opens
+    const [first, second, below] = await Promise.all([0, 1, 4].map(async (i) => (await dialog.getByRole("option").nth(i).boundingBox())!));
+    expect([second.y, below.x].map(Math.round)).toEqual([first.y, first.x].map(Math.round));
+  }).toPass({ timeout: 5000 });
 
   // The newest comes first: ferry, eel, dock, crane, and below them beach and anchor.
   await expect(dialog.getByRole("searchbox")).toBeFocused();
