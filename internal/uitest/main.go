@@ -71,24 +71,22 @@ func (anySnippet) Describe() streamfield.BlockView {
 }
 
 type article struct {
-	page.BasePage `gorm:"embedded"`
-	Headline      string                           `json:"headline"`
-	Notes         string                           `json:"notes" gorm:"type:text"`
-	Body          richtext.RichText                `json:"body"`
-	Parts         streamfield.Schema[articleParts] `json:"parts"`
-	Cover         *media.ImageRef                  `json:"cover"`
-	Rating        int                              `json:"rating" gotail:"min=1,max=5"`
-	Price         float64                          `json:"price"`
-	Starts        *time.Time                       `json:"starts" gotail:"date"`
+	page.BasePage
+	Headline string                           `json:"headline"`
+	Notes    string                           `json:"notes" gorm:"type:text"`
+	Body     richtext.RichText                `json:"body"`
+	Parts    streamfield.Schema[articleParts] `json:"parts"`
+	Cover    *media.ImageRef                  `json:"cover"`
+	Rating   int                              `json:"rating" gotail:"min=1,max=5"`
+	Price    float64                          `json:"price"`
+	Starts   *time.Time                       `json:"starts" gotail:"date"`
 }
 
 // articleTemplate is empty, unless GoTail shows the articles itself.
 var articleTemplate string
 
-func (article) ContentType() string          { return "models.Article" }
-func (article) TemplatePath() string         { return articleTemplate }
-func (article) AllowedParentTypes() []string { return nil }
-func (article) AllowedChildTypes() []string  { return nil }
+func (article) ContentType() string  { return "models.Article" }
+func (article) TemplatePath() string { return articleTemplate }
 
 type options struct {
 	ID    uint `gorm:"primaryKey"`

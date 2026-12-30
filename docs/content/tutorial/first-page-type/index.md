@@ -28,7 +28,7 @@ import (
 )
 
 type Story struct {
-	page.BasePage `gorm:"embedded"`
+	page.BasePage
 
 	Summary  string            `json:"summary"`
 	Cover    media.ImageRef    `json:"cover"`
@@ -45,10 +45,8 @@ type Story struct {
 Four small methods in the same file:
 
 ```go {file="models/story.go" at="at the end"}
-func (Story) ContentType() string          { return "models.Story" }
-func (Story) TemplatePath() string         { return "templates/story.html" }
-func (Story) AllowedParentTypes() []string { return nil }
-func (Story) AllowedChildTypes() []string  { return nil }
+func (Story) ContentType() string  { return "models.Story" }
+func (Story) TemplatePath() string { return "templates/story.html" }
 ```
 
 The first is the name under which stories are stored, the second is their HTML. The other two say what a story may stand below in the page tree, and what may stand below a story: `nil` means anything, and `[]string{"models.HomePage"}` would mean only the front page.

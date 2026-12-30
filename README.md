@@ -72,7 +72,7 @@ You declare your content as a struct:
 
 ```go
 type Story struct {
-	page.BasePage `gorm:"embedded"`
+	page.BasePage
 
 	Summary  string                        `json:"summary"`
 	Author   snippet.Ref[Author]           `json:"author"`

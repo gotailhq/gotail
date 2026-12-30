@@ -27,15 +27,13 @@ import (
 )
 
 type ContactPage struct {
-	page.BasePage `gorm:"embedded"`
+	page.BasePage
 
 	Thanks string `json:"thanks" help:"What people read after they have written to us."`
 }
 
-func (ContactPage) ContentType() string          { return "models.ContactPage" }
-func (ContactPage) TemplatePath() string         { return "templates/contact.html" }
-func (ContactPage) AllowedParentTypes() []string { return nil }
-func (ContactPage) AllowedChildTypes() []string  { return nil }
+func (ContactPage) ContentType() string  { return "models.ContactPage" }
+func (ContactPage) TemplatePath() string { return "templates/contact.html" }
 
 type contactContext struct {
 	ContactPage
@@ -163,13 +161,12 @@ import (
 )
 
 type FeedPage struct {
-	page.BasePage `gorm:"embedded"`
+	page.BasePage
 }
 
-func (FeedPage) ContentType() string          { return "models.FeedPage" }
-func (FeedPage) TemplatePath() string         { return "" }
-func (FeedPage) AllowedParentTypes() []string { return nil }
-func (FeedPage) AllowedChildTypes() []string  { return page.NoTypes }
+func (FeedPage) ContentType() string         { return "models.FeedPage" }
+func (FeedPage) TemplatePath() string        { return "" }
+func (FeedPage) AllowedChildTypes() []string { return page.NoTypes }
 
 type rss struct {
 	XMLName xml.Name `xml:"rss"`

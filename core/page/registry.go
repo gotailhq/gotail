@@ -56,6 +56,7 @@ func RegisterPageType(proto PageInterface) {
 	}
 	formfield.CheckEmbedded(protoType(proto))
 	formfield.CheckMethods(proto, reflect.TypeFor[optional]())
+	checkAllowed(proto)
 	checkPanels(proto)
 	extras := deriveExtras(proto)
 	if extras != nil && extras.sharedColumn() != "" {
@@ -76,6 +77,18 @@ func RegisterPageType(proto PageInterface) {
 	}
 	pageTypes[ct] = pageTypeEntry{proto: proto, extras: extras}
 	registrationOrder = append(registrationOrder, ct)
+}
+
+// checkAllowed panics on a method such as AllowedChildType, which would do nothing.
+func checkAllowed(proto PageInterface) {
+	t := reflect.TypeOf(proto)
+	for i := range t.NumMethod() {
+		name := t.Method(i).Name
+		isMeant := strings.HasPrefix(name, "Allowed") && (strings.Contains(name, "Parent") || strings.Contains(name, "Child"))
+		if isMeant && name != "AllowedParentTypes" && name != "AllowedChildTypes" {
+			panic(fmt.Sprintf("page: %T has the method %s, which nobody calls: it has to be AllowedParentTypes or AllowedChildTypes", proto, name))
+		}
+	}
 }
 
 // ResetPageTypes clears the registry. Intended for tests.

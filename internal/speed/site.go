@@ -20,13 +20,11 @@ import (
 var files embed.FS
 
 type HomePage struct {
-	page.BasePage `gorm:"embedded"`
+	page.BasePage
 }
 
-func (HomePage) ContentType() string          { return "models.HomePage" }
-func (HomePage) TemplatePath() string         { return "templates/home_page.html" }
-func (HomePage) AllowedParentTypes() []string { return nil }
-func (HomePage) AllowedChildTypes() []string  { return nil }
+func (HomePage) ContentType() string  { return "models.HomePage" }
+func (HomePage) TemplatePath() string { return "templates/home_page.html" }
 
 func (p HomePage) GetContext(request *gotail.Request) (any, error) {
 	context := struct {
@@ -37,15 +35,13 @@ func (p HomePage) GetContext(request *gotail.Request) (any, error) {
 }
 
 type Section struct {
-	page.BasePage `gorm:"embedded"`
+	page.BasePage
 
 	Intro string `json:"intro"`
 }
 
-func (Section) ContentType() string          { return "models.Section" }
-func (Section) TemplatePath() string         { return "templates/section.html" }
-func (Section) AllowedParentTypes() []string { return nil }
-func (Section) AllowedChildTypes() []string  { return nil }
+func (Section) ContentType() string  { return "models.Section" }
+func (Section) TemplatePath() string { return "templates/section.html" }
 
 const cards = 24
 
@@ -67,13 +63,12 @@ func (s Section) GetContext(request *gotail.Request) (any, error) {
 }
 
 type SearchPage struct {
-	page.BasePage `gorm:"embedded"`
+	page.BasePage
 }
 
-func (SearchPage) ContentType() string          { return "models.SearchPage" }
-func (SearchPage) TemplatePath() string         { return "templates/search.html" }
-func (SearchPage) AllowedParentTypes() []string { return nil }
-func (SearchPage) AllowedChildTypes() []string  { return page.NoTypes }
+func (SearchPage) ContentType() string         { return "models.SearchPage" }
+func (SearchPage) TemplatePath() string        { return "templates/search.html" }
+func (SearchPage) AllowedChildTypes() []string { return page.NoTypes }
 
 // GetContext is the one of guides/code.md.
 func (s SearchPage) GetContext(request *gotail.Request) (any, error) {
@@ -99,7 +94,7 @@ func (Author) TableName() string   { return "authors" }
 func (Author) DisplayName() string { return "Authors" }
 
 type Story struct {
-	page.BasePage `gorm:"embedded"`
+	page.BasePage
 
 	Summary  string                        `json:"summary"`
 	Author   snippet.Ref[Author]           `json:"author"`
@@ -109,10 +104,8 @@ type Story struct {
 	Body     streamfield.Schema[StoryBody] `json:"body"`
 }
 
-func (Story) ContentType() string          { return "models.Story" }
-func (Story) TemplatePath() string         { return "templates/story.html" }
-func (Story) AllowedParentTypes() []string { return nil }
-func (Story) AllowedChildTypes() []string  { return nil }
+func (Story) ContentType() string  { return "models.Story" }
+func (Story) TemplatePath() string { return "templates/story.html" }
 
 type StoryBody struct{}
 

@@ -98,13 +98,12 @@ import (
 )
 
 type SearchPage struct {
-	page.BasePage `gorm:"embedded"`
+	page.BasePage
 }
 
-func (SearchPage) ContentType() string          { return "models.SearchPage" }
-func (SearchPage) TemplatePath() string         { return "templates/search.html" }
-func (SearchPage) AllowedParentTypes() []string { return nil }
-func (SearchPage) AllowedChildTypes() []string  { return page.NoTypes }
+func (SearchPage) ContentType() string         { return "models.SearchPage" }
+func (SearchPage) TemplatePath() string        { return "templates/search.html" }
+func (SearchPage) AllowedChildTypes() []string { return page.NoTypes }
 
 type searchContext struct {
 	SearchPage

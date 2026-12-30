@@ -19,9 +19,9 @@ const RootPath = "root"
 type PageInterface interface {
 	// ContentType returns the unique identifier, e.g. "blog.BlogPage".
 	ContentType() string
-	// AllowedParentTypes lists the allowed parent content types; empty allows any.
+	// AllowedParentTypes lists the allowed parent content types. It is provided by BasePage: empty, which allows any.
 	AllowedParentTypes() []string
-	// AllowedChildTypes lists the allowed child content types; empty allows any, NoTypes none.
+	// AllowedChildTypes lists the allowed child content types. It is provided by BasePage: empty, which allows any. NoTypes allows none.
 	AllowedChildTypes() []string
 	// GetBasePage is provided by the embedded BasePage.
 	GetBasePage() *BasePage
@@ -69,6 +69,10 @@ type BasePage struct {
 }
 
 func (BasePage) TableName() string { return "gotail_pages" }
+
+// AllowedParentTypes and AllowedChildTypes are the answers of a page type that has no such methods itself: it may be anywhere.
+func (BasePage) AllowedParentTypes() []string { return nil }
+func (BasePage) AllowedChildTypes() []string  { return nil }
 
 // GetBasePage returns the embedded BasePage itself, not a copy.
 func (p *BasePage) GetBasePage() *BasePage { return p }
@@ -137,20 +141,16 @@ const RootPageContentType = "root.RootPage"
 
 // RootPage is the abstract page at the top of the tree. It is never served.
 type RootPage struct {
-	BasePage `gorm:"embedded"`
+	BasePage
 }
 
-func (RootPage) ContentType() string            { return RootPageContentType }
-func (p RootPage) AllowedParentTypes() []string { return nil }
-func (p RootPage) AllowedChildTypes() []string  { return nil } // any type may be a top-level page
-func (RootPage) TemplatePath() string           { return "" }
+func (RootPage) ContentType() string  { return RootPageContentType }
+func (RootPage) TemplatePath() string { return "" }
 
 func IsRoot(p *BasePage) bool { return p.Path == RootPath }
 
 // OrphanPage stands in for a page whose type the project no longer has.
 type OrphanPage struct{ BasePage }
 
-func (p OrphanPage) ContentType() string        { return p.BasePage.ContentType }
-func (OrphanPage) AllowedParentTypes() []string { return nil }
-func (OrphanPage) AllowedChildTypes() []string  { return nil }
-func (OrphanPage) TemplatePath() string         { return "" }
+func (p OrphanPage) ContentType() string { return p.BasePage.ContentType }
+func (OrphanPage) TemplatePath() string  { return "" }

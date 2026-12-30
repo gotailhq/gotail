@@ -23,7 +23,7 @@ package models
 import "gotail.org/core/media"
 
 type Photo struct {
-	media.Image `gorm:"embedded"`
+	media.Image
 
 	Credit  *string `json:"credit" help:"Who took it."`
 	Licence *string `json:"licence"`
@@ -82,7 +82,7 @@ import (
 )
 
 type Account struct {
-	auth.User `gorm:"embedded"`
+	auth.User
 
 	JobTitle *string         `json:"job_title"`
 	Phone    *string         `json:"phone"`
@@ -119,7 +119,7 @@ package models
 import "gotail.org/core/media"
 
 type File struct {
-	media.Document `gorm:"embedded"`
+	media.Document
 
 	Season *string `json:"season"`
 }

@@ -5,10 +5,8 @@ import (
 )
 
 type HomePage struct {
-	page.BasePage `gorm:"embedded"`
+	page.BasePage
 }
 
-func (p HomePage) ContentType() string          { return "models.HomePage" }
-func (p HomePage) TemplatePath() string         { return "templates/home_page.html" }
-func (p HomePage) AllowedParentTypes() []string { return nil }
-func (p HomePage) AllowedChildTypes() []string  { return nil }
+func (p HomePage) ContentType() string  { return "models.HomePage" }
+func (p HomePage) TemplatePath() string { return "templates/home_page.html" }

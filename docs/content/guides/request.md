@@ -96,13 +96,11 @@ import (
 )
 
 type ArchivePage struct {
-	page.BasePage `gorm:"embedded"`
+	page.BasePage
 }
 
-func (ArchivePage) ContentType() string          { return "models.ArchivePage" }
-func (ArchivePage) TemplatePath() string         { return "templates/archive.html" }
-func (ArchivePage) AllowedParentTypes() []string { return nil }
-func (ArchivePage) AllowedChildTypes() []string  { return nil }
+func (ArchivePage) ContentType() string  { return "models.ArchivePage" }
+func (ArchivePage) TemplatePath() string { return "templates/archive.html" }
 
 type archiveContext struct {
 	ArchivePage

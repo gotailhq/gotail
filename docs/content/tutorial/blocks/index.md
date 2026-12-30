@@ -50,7 +50,7 @@ In `models/story.go` the body gets another type:
 
 ```go {file="models/story.go" at="in place of type Story struct"}
 type Story struct {
-	page.BasePage `gorm:"embedded"`
+	page.BasePage
 
 	Summary  string                        `json:"summary"`
 	Cover    media.ImageRef                `json:"cover"`

@@ -44,7 +44,7 @@ A story refers to its author with one more field, `Author`. It is no pointer, so
 
 ```go {file="models/story.go" at="in place of type Story struct"}
 type Story struct {
-	page.BasePage `gorm:"embedded"`
+	page.BasePage
 
 	Summary  string                        `json:"summary"`
 	Author   snippet.Ref[Author]           `json:"author"`
