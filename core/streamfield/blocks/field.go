@@ -39,12 +39,10 @@ func lookOf(f reflect.StructField) (b streamfield.Block, refers string) {
 	if options := formfield.ChoicesOf(t); len(options) > 0 {
 		return &fieldChoice{name: name, options: options}, ""
 	}
-	if t.Kind() == reflect.Slice {
-		if options := formfield.ChoicesOf(t.Elem()); len(options) > 0 {
-			return &fieldChoice{name: name, options: options, isMany: true}, ""
-		}
-	}
 	min, max, step := formfield.Limits(f)
+	if formfield.IsList(f.Type) {
+		return &fieldChoice{name: name, options: formfield.ChoicesOf(t.Elem()), isMany: true, min: min, max: max}, ""
+	}
 	switch kind := t.Kind(); {
 	case kind == reflect.String:
 		return &fieldText{name: name, max: formfield.MaxLength(f), isLong: formfield.IsLong(f)}, ""
@@ -111,10 +109,11 @@ func (t *fieldText) Describe() streamfield.BlockView {
 
 // fieldChoice is one value of a type with Choices, or a list of them. The admin sends a number as a text.
 type fieldChoice struct {
-	name    string
-	options []formfield.Choice
-	isMany  bool
-	chosen  []string
+	name     string
+	options  []formfield.Choice
+	isMany   bool
+	min, max *float64 // how many
+	chosen   []string
 }
 
 func (c *fieldChoice) Type() string { return c.name }
@@ -162,13 +161,18 @@ func (c *fieldChoice) Validate() error {
 			return fmt.Errorf("“%s” is not one of the choices", value)
 		}
 	}
+	if n := float64(len(c.chosen)); c.max != nil && n > *c.max {
+		return fmt.Errorf("at most %v can be chosen", *c.max)
+	} else if c.min != nil && n > 0 && n < *c.min {
+		return fmt.Errorf("at least %v have to be chosen", *c.min)
+	}
 	return nil
 }
 
 func (c *fieldChoice) Describe() streamfield.BlockView {
 	v := streamfield.ViewOf(c, "choice")
 	if c.isMany {
-		v.Kind = "multi_choice"
+		v.Kind, v.Min, v.Max = "multi_choice", c.min, c.max
 	}
 	for _, o := range c.options {
 		v.Options = append(v.Options, streamfield.BlockOption{Value: o.Value, Label: o.Label})

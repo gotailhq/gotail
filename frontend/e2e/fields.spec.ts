@@ -1,4 +1,4 @@
-import { editor, expect, test } from "./site";
+import { editor, expect, parts, test } from "./site";
 
 test("a field with choices is a menu, and an optional one can be empty again", async ({ page, cms }) => {
   const path = await cms.page();
@@ -15,6 +15,29 @@ test("a field with choices is a menu, and an optional one can be empty again", a
   await column.click();
   await page.getByRole("option", { name: "None" }).click();
   await expect(column).toContainText("None");
+});
+
+test("a field with several choices has a box for each, on a page and in a block", async ({ page, cms }) => {
+  const path = await cms.page({ parts: parts({ type: "struct.columns", value: { left: { items: [] }, right: { items: [] }, days: [] } }) });
+  await page.goto(`.${path}`);
+  for (const [group, first, second] of [["Columns", "Weather", "News"], ["Days", "Sunday", "Saturday"]] as const) {
+    const field = page.getByRole("group", { name: group, exact: true });
+    await field.getByText(first).click();
+    await field.getByText(second).click();
+    await expect(field.getByRole("checkbox", { checked: true })).toHaveCount(2);
+  }
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByText("Draft saved").first()).toBeVisible();
+  expect(await cms.field(path, "columns")).toBe('["News","Weather"]'); // in the order in which they are offered
+  expect(await cms.field(path, "parts")).toContain('"days":[6,7]');
+  await page.reload();
+  const columns = page.getByRole("group", { name: "Columns", exact: true });
+  await expect(columns.getByRole("checkbox", { name: "Weather" })).toBeChecked();
+  await expect(columns.getByRole("checkbox", { name: "Sport" })).toBeDisabled(); // there are two already
+  await expect(columns.getByText("at most 2")).toBeVisible();
+  await columns.getByText("News").click();
+  await expect(columns.getByRole("checkbox", { name: "Sport" })).toBeEnabled();
+  await expect(page.getByRole("group", { name: "Days", exact: true }).getByRole("checkbox", { name: "Sunday" })).toBeChecked();
 });
 
 test("a field for a page offers those that are online, and not the page itself", async ({ page, cms }) => {

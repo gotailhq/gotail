@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -108,6 +109,13 @@ func cellText(f reflect.StructField, v reflect.Value) string {
 		return x.Local().Format("2006-01-02 15:04")
 	case fmt.Stringer:
 		return fmt.Sprint(x) // which gets along with a number that has no name
+	}
+	if formfield.IsList(v.Type()) {
+		labels := make([]string, v.Len())
+		for i := range labels {
+			labels[i] = fmt.Sprint(v.Index(i).Interface())
+		}
+		return strings.Join(labels, ", ")
 	}
 	if v.Kind() == reflect.Bool {
 		if v.Bool() {

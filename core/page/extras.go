@@ -74,7 +74,7 @@ func deriveExtras(proto PageInterface) *extrasModel {
 		return nil
 	}
 	m := &extrasModel{table: extrasTable(proto.ContentType())}
-	fields := []reflect.StructField{{Name: "BaseID", Type: reflect.TypeFor[uint](), Tag: `gorm:"primaryKey"`}}
+	fields := []reflect.StructField{{Name: "BaseID", Type: reflect.TypeFor[ownerID](), Tag: `gorm:"primaryKey"`}}
 	for _, f := range own {
 		tag := f.Tag
 		if f.Anonymous { // reflect cannot embed a struct with methods, but GORM can be told

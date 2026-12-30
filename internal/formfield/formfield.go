@@ -169,6 +169,7 @@ func CheckFields(t reflect.Type, taken ...string) {
 		}
 		called[name] = f.Name
 		CheckField(t, f)
+		checkList(t, f)
 		if stream, ok := reflect.Zero(Base(f.Type)).Interface().(interface{ RegisterBlocks() }); ok {
 			stream.RegisterBlocks()
 		}
@@ -249,6 +250,9 @@ func Writes(f reflect.StructField) (isNew, isThere bool) {
 }
 
 func editable(t reflect.Type) bool {
+	if IsList(t) {
+		return true
+	}
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
@@ -329,14 +333,17 @@ func find(fields []reflect.StructField, name string) (reflect.StructField, bool)
 }
 
 // Required reports whether a field must have a value. A pointer makes any field optional, unless
-// its column allows no null. A switch and a list of blocks always have one, and a new time with a
-// default gets it from the database.
+// its column allows no null. A switch and a list of blocks always have one, a list of choices may be
+// empty unless its tag says min=1, and a new time with a default gets it from the database.
 func Required(f reflect.StructField, empty bool) bool {
 	switch kind := f.Type.Kind(); {
 	case kind == reflect.Pointer:
 		return utils.CheckTruth(option(f, "NOT NULL"), option(f, "NOTNULL"))
 	case f.Type == timeType:
 		return !empty || option(f, "DEFAULT") == ""
+	case IsList(f.Type):
+		min, _, _ := Limits(f)
+		return min != nil && *min > 0
 	default:
 		return kind == reflect.String || isNumber(kind)
 	}
@@ -346,6 +353,9 @@ func Required(f reflect.StructField, empty bool) bool {
 func Missing(f reflect.StructField, v reflect.Value) bool {
 	if choices := Choices(f); len(choices) > 0 && v.IsZero() {
 		return !slices.ContainsFunc(choices, func(c Choice) bool { return c.Value == ChoiceValue(v) })
+	}
+	if IsList(f.Type) {
+		return v.Len() == 0
 	}
 	return v.IsZero() && !isCount(f)
 }
@@ -377,8 +387,11 @@ func CheckHidden(owner string, f reflect.StructField) {
 		return
 	}
 	way := "make it a *" + f.Type.String()
-	if f.Type.Kind() == reflect.Pointer {
+	switch f.Type.Kind() {
+	case reflect.Pointer:
 		way = "allow null"
+	case reflect.Slice:
+		way = "leave out min="
 	}
 	panic(fmt.Sprintf("%s EditFields hides required field %q: show it, or %s", owner, f.Name, way))
 }

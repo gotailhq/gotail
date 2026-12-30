@@ -275,6 +275,24 @@ export function FieldName({ of: { label, required } }: { of: { label: string; re
   );
 }
 
+// Ticks has a box for each of the options. It keeps their order, whichever is ticked first. One that is not offered any more is there
+// as long as it is ticked, or nobody could untick it.
+export function Ticks({ options, values, limits, onChange }: { options: { value: string; label: string }[]; values: string[]; limits: { min?: number; max?: number }; onChange: (values: string[]) => void }) {
+  const { min = 0, max = Infinity } = limits;
+  const gone = values.filter((value) => !options.some((o) => o.value === value)).map((value) => ({ value, label: value }));
+  const all = [...options, ...gone];
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-x-5 gap-y-2">
+      {all.map((o) => (
+        <Checkbox key={o.value} isSelected={values.includes(o.value)} isDisabled={values.length >= max && !values.includes(o.value)} onChange={(isOn) => onChange(all.map((a) => a.value).filter((value) => (value === o.value ? isOn : values.includes(value))))}>
+          <Tick>{o.label}</Tick>
+        </Checkbox>
+      ))}
+      {(min > 1 || max < all.length) && <span className="text-xs text-muted">{[min > 1 && `at least ${min}`, max < all.length && `at most ${max}`].filter(Boolean).join(", ")}</span>}
+    </div>
+  );
+}
+
 // Tick is the box of a Checkbox, and what is said beside it.
 export function Tick({ children }: { children?: ReactNode }) {
   return (

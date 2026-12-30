@@ -65,6 +65,7 @@ const (
 	kindSnippet  = "snippet"
 	kindPage     = "page"
 	kindSelect   = "select"
+	kindList     = "multi_choice"
 )
 
 // snippetRef is implemented by every snippet.Ref.
@@ -125,6 +126,11 @@ func modelFields(model any) []modelField {
 			fv.PageTypes, fv.LiveOnly = zero.(pageRef).PageTypes(), true
 		case kindSelect:
 			fv.Options = optionsOf(f, fv.Value, fv.Required)
+		case kindList:
+			fv.MinValue, fv.MaxValue, _ = formfield.Limits(f)
+			for _, c := range formfield.ChoicesOf(f.Type.Elem()) {
+				fv.Options = append(fv.Options, Option{Value: c.Value, Label: c.Label})
+			}
 		case kindStream:
 			fv.AllowedBlocks = []streamfield.BlockView{}
 			for _, b := range zero.(streamfield.DescribableSchema).AllowedBlocks() {
@@ -172,6 +178,9 @@ func controlOf(f reflect.StructField) string {
 	}
 	if len(formfield.Choices(f)) > 0 {
 		return kindSelect
+	}
+	if formfield.IsList(t) {
+		return kindList
 	}
 	switch t {
 	case reflect.TypeOf(richtext.RichText("")):
@@ -227,6 +236,8 @@ func valueText(f reflect.StructField, v reflect.Value) string {
 		return x.Format(formfield.TimeLayouts[mode][0])
 	}
 	switch { // by the kind: a type of the project may have a String method, such as one that says "open" for 1
+	case formfield.IsList(v.Type()):
+		return formfield.ListText(v)
 	case v.Kind() == reflect.String:
 		return v.String()
 	case v.Kind() == reflect.Bool:

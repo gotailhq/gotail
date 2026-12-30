@@ -284,6 +284,31 @@ func TestWhatIsWrongInAStruct(t *testing.T) {
 }
 
 // Somebody still writes it: the preview shows what there is. The rule of the block itself decides whether it can be shown at all.
+func TestHowManyChoicesInAStruct(t *testing.T) {
+	setup(t)
+	type some struct {
+		boxed
+		Sides []side `gotail:"min=1,max=1"`
+		Free  []side
+		Two   []level `gotail:"min=2"`
+	}
+	v := streamfield.DescribeBlock(some{})
+	if !v.Fields[0].Required || v.Fields[1].Required || !v.Fields[2].Required || *v.Fields[0].Block.Max != 1 || v.Fields[1].Block.Max != nil {
+		t.Errorf("the form has %+v", v.Fields)
+	}
+	for payload, want := range map[string]string{
+		`{"sides":[],"two":[1,2]}`:               "Sides: it is required",
+		`{"two":[1,2]}`:                          "Sides: it is required",
+		`{"sides":["left","right"],"two":[1,2]}`: "Sides: at most 1 can be chosen",
+		`{"sides":["left"],"two":[1]}`:           "Two: at least 2 have to be chosen",
+		`{"sides":["left"],"two":[1,2]}`:         "",
+	} {
+		if err := streamfield.ValidatePayload(some{}, json.RawMessage(payload)); want == "" && err != nil || want != "" && (err == nil || err.Error() != want || streamfield.Unusable(err)) {
+			t.Errorf("%s: %v, want %s", payload, err, want)
+		}
+	}
+}
+
 func TestAPreviewOfAnUnfinishedStruct(t *testing.T) {
 	setup(t)
 	for given, want := range map[string]string{

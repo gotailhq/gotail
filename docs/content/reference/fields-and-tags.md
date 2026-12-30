@@ -59,6 +59,14 @@ In a template: `{{.Section}}`, or `{{if eq .Section "Sport"}}` to compare it. To
 
 ![The open menu, with News and Sport in it.](pictures/fields/choices.webp)
 
+For several values, make it a list: `Topics []Section`. An editor ticks as many as fit, or none. With `gotail:"min=1"` there has to be one, and `gotail:"min=1,max=3"` takes three at most.
+
+![Three boxes, two of them ticked.](pictures/fields/several.webp)
+
+In a template: `{{range .Topics}}{{.}} {{end}}`. In Go, ``db.Where("topics LIKE ?", `%"News"%`)`` finds all stories with that topic.
+
+This works in page types and blocks as it is. In a snippet, a setting or an account of yours, GORM needs a tag to store a list: `gorm:"json"`. Change it there with `Save` or `Updates`, because `Update` of GORM forgets that tag.
+
 ### richtext.RichText
 
 A text editor with headings, lists, links, pictures and tables. Editors can also drop a picture into the text, or paste a screenshot, and it is stored with the other images. In a template: `{{.Body.HTML}}`. Large pictures become smaller there, 1600 pixels wide at most.
@@ -182,7 +190,7 @@ For a `time.Time`: only a day, or with `gotail:"time"` only a time of day.
 
 `gotail:"min=1,max=5,step=0.5"`
 
-The limits of a number. If they leave out 0, a new field is empty and has to be filled in. `step` is only for the arrows beside it.
+The limits of a number, or how many values a [list of choices](#a-type-with-choices) can have. If they leave out 0, a new field is empty and has to be filled in. `step` is only for the arrows beside it.
 
 ### features, without
 

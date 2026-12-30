@@ -197,6 +197,9 @@ func setFromForm(f reflect.StructField, v reflect.Value, raw json.RawMessage) er
 	if !isText {
 		return json.Unmarshal(raw, v.Addr().Interface())
 	}
+	if formfield.IsList(v.Type()) {
+		return formfield.SetList(v, text)
+	}
 	if _, isTime := v.Interface().(time.Time); isTime {
 		t, err := formfield.ParseTime(formfield.DateMode(f.Tag), text)
 		v.Set(reflect.ValueOf(t))
@@ -324,6 +327,8 @@ func toForm(f reflect.StructField, v reflect.Value) any {
 		}
 	}
 	switch {
+	case formfield.IsList(v.Type()):
+		return formfield.ListText(v)
 	case v.Kind() == reflect.String:
 		return v.String()
 	case v.Kind() == reflect.Bool:

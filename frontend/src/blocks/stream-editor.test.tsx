@@ -101,5 +101,5 @@ it("a field of a block has a star, a help line and a menu, as a field of a page 
   await user.type(screen.getByRole("textbox", { name: /^Title/ }), "The Marie");
   await user.click(screen.getByRole("button", { name: "Save draft" }));
   await waitFor(() => expect(sent).toHaveLength(1));
-  expect(JSON.parse(sent[0].body.body).items[0].value).toEqual({ title: "The Marie", side: "right", level: "1", days: ["7", "6"] });
+  expect(JSON.parse(sent[0].body.body).items[0].value).toEqual({ title: "The Marie", side: "right", level: "1", days: ["6", "7"] }); // in the order in which they are offered
 });

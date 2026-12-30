@@ -62,8 +62,10 @@ func (s *Server) changes(r *http.Request, fields []FieldView, old, new map[strin
 func viewOf(f FieldView) streamfield.BlockView {
 	view := streamfield.BlockView{Kind: f.Kind, Allowed: f.AllowedBlocks}
 	switch f.Kind {
-	case "select":
-		view.Kind = "choice"
+	case "select", "multi_choice":
+		if f.Kind == "select" {
+			view.Kind = "choice"
+		}
 		for _, o := range f.Options {
 			view.Options = append(view.Options, streamfield.BlockOption{Value: o.Value, Label: o.Label})
 		}
@@ -112,6 +114,8 @@ func (w wording) of(view streamfield.BlockView, v any) string {
 	case "multi_choice":
 		if isObj {
 			list, isList = obj["values"].([]any)
+		} else if isText { // of a field
+			isList = json.Unmarshal([]byte(text), &list) == nil
 		}
 		if !isList {
 			break

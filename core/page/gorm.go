@@ -20,8 +20,11 @@ import (
 // it does itself what GORM would do, with everything that belongs to it, and leaves GORM only a statement without any effect. So all
 // ways to change something with GORM work for pages, with any handle.
 
-func (Path) QueryClauses(*schema.Field) []clause.Interface  { return []clause.Interface{reads} }
-func (Path) CreateClauses(*schema.Field) []clause.Interface { return []clause.Interface{creates} }
+func (Path) QueryClauses(*schema.Field) []clause.Interface { return []clause.Interface{reads} }
+func (Path) CreateClauses(f *schema.Field) []clause.Interface {
+	giveColumns(f.Schema)
+	return []clause.Interface{creates}
+}
 func (Path) UpdateClauses(*schema.Field) []clause.Interface { return []clause.Interface{updates} }
 func (Path) DeleteClauses(*schema.Field) []clause.Interface { return []clause.Interface{deletes} }
 

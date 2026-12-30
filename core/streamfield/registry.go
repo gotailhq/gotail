@@ -102,11 +102,7 @@ func checkInside(b Block, above []reflect.Type) {
 			panic(fmt.Sprintf("gotail: %s: the fields %s and %s are both stored as %q: give one of them another json tag", t, other, f.Name, f.name))
 		}
 		called[f.name] = f.Name
-		one := f.StructField
-		if one.Type.Kind() == reflect.Slice {
-			one.Type = one.Type.Elem()
-		}
-		formfield.CheckField(t, one)
+		formfield.CheckField(t, f.StructField)
 		inner := f.in(b)
 		if inner == nil {
 			continue

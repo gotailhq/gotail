@@ -13,7 +13,7 @@ import { Refusal, StreamEditor } from "./blocks/stream-editor";
 import { ReadOnly, RichTextEditor } from "./blocks/richtext";
 import { parseStreamValue, serializeStreamItems, type StreamItem } from "./blocks/streamfield";
 import { ExtensionEditor, useFieldEditor } from "./extension-hosts";
-import { SelectList, FieldName } from "./form-layout";
+import { FieldName, SelectList, Ticks } from "./form-layout";
 import { ZoneControl } from "./lazy-controls";
 import { ValueControl } from "./value-control";
 
@@ -141,6 +141,8 @@ function FieldControl({ field, form, onValueChange, hint, refusal }: FieldProps)
           {help}
         </Select>
       );
+    case "multi_choice":
+      return labelled(<Ticks options={field.options ?? []} limits={field} values={value ? JSON.parse(value) : []} onChange={(values) => set(JSON.stringify(values))} />);
     case "checkbox":
       return withHint(<ValueControl kind="checkbox" value={value === "1"} onChange={(isOn) => set(isOn ? "1" : "")} label={field.label} help={help} />);
     case "stream":

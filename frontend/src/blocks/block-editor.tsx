@@ -1,6 +1,6 @@
 // The editor of one block, or of a field inside one, by its kind.
 
-import { Checkbox, Description, Input, Label, Select } from "@heroui/react";
+import { Description, Input, Label, Select } from "@heroui/react";
 import { MediaChooser } from "./media-chooser";
 import { PageChooser } from "./page-chooser";
 import { RawJsonEditor } from "./rawjson";
@@ -9,7 +9,7 @@ import { SnippetChooser } from "./snippet-chooser";
 import { RefusedPart, StreamEditor } from "./stream-editor";
 import { defaultBlockValue } from "./streamfield";
 import { ExtensionEditor, useBlockEditor } from "../extension-hosts";
-import { FieldName, SelectList, Tick } from "../form-layout";
+import { FieldName, SelectList, Ticks } from "../form-layout";
 import { useLatest } from "../hooks";
 import type { BlockField, BlockView } from "../types";
 import { MutedText } from "../ui";
@@ -89,24 +89,8 @@ function KindEditor({ view, value, onChange, field }: Props) {
         </Select>
       );
     }
-    case "multi_choice": {
-      const values = Array.isArray(v) ? v.map(String) : [];
-      const offered = view.options ?? [];
-      // The server refuses what is not offered any more, so one has to see it to untick it.
-      const gone = values.filter((value) => !offered.some((o) => o.value === value)).map((value) => ({ value, label: value }));
-      return (
-        <div className="mt-1 flex flex-wrap gap-x-5 gap-y-2">
-          {[...offered, ...gone].map((o) => (
-            <Checkbox key={o.value} isSelected={values.includes(o.value)} onChange={(b) => {
-              const next = b ? [...values, o.value] : values.filter((x) => x !== o.value);
-              onChange(next);
-            }}>
-              <Tick>{o.label}</Tick>
-            </Checkbox>
-          ))}
-        </div>
-      );
-    }
+    case "multi_choice":
+      return <Ticks options={view.options ?? []} limits={view} values={Array.isArray(v) ? v.map(String) : []} onChange={onChange} />;
     case "page_chooser":
       return <PageChooser value={typeof v === "number" ? v : 0} onChange={onChange} types={view.page_types} liveOnly />;
     case "document_chooser":

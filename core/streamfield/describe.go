@@ -44,11 +44,11 @@ type BlockView struct {
 	PageTypes     []string `json:"page_types,omitempty"`     // page_chooser: allowed content types
 	DocumentTypes []string `json:"document_types,omitempty"` // document_chooser: allowed extensions
 	ImageTypes    []string `json:"image_types,omitempty"`    // image_chooser: allowed formats, or any
-	Min           *float64 `json:"min,omitempty"`            // number blocks: declared bounds (server-enforced)
-	Max           *float64 `json:"max,omitempty"`            // number blocks: declared bounds (server-enforced)
-	Step          *float64 `json:"step,omitempty"`           // number blocks: stepper step (UI-only)
-	MaxLength     int      `json:"max_length,omitempty"`     // text blocks: the most characters (server-enforced)
-	Features      Features `json:"features,omitzero"`        // rich text blocks: what the editor offers
+	Min           *float64 `json:"min,omitempty"`            // number blocks: declared bounds (server-enforced); multi_choice: how many
+	Max           *float64 `json:"max,omitempty"`
+	Step          *float64 `json:"step,omitempty"`       // number blocks: stepper step (UI-only)
+	MaxLength     int      `json:"max_length,omitempty"` // text blocks: the most characters (server-enforced)
+	Features      Features `json:"features,omitzero"`    // rich text blocks: what the editor offers
 
 	// Words returns what the search finds in a stored text, when that is no plain text.
 	Words func(stored string) string `json:"-"`

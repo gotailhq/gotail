@@ -110,6 +110,8 @@ func parseValue(f reflect.StructField, kind string, v reflect.Value, text, old s
 	switch {
 	case kind == kindSelect && text != "" && text != old && !slices.ContainsFunc(formfield.Choices(f), func(c formfield.Choice) bool { return c.Value == text }):
 		return fmt.Errorf("cannot be “%s”", text)
+	case kind == kindList:
+		return parseList(f, v, text, old, to)
 	case kind == kindTime:
 		t, err := formfield.ParseTime(formfield.DateMode(f.Tag), text)
 		if err == nil {
@@ -148,6 +150,24 @@ func parseValue(f reflect.StructField, kind string, v reflect.Value, text, old s
 		return parseNumber(f, v, strings.TrimSpace(text))
 	}
 	return nil
+}
+
+// parseList takes a choice that is gone from the code only if the field has had it. A draft may still have too few.
+func parseList(f reflect.StructField, v reflect.Value, text, old string, to purpose) error {
+	var chosen, had []string
+	_, _ = json.Unmarshal([]byte(text), &chosen), json.Unmarshal([]byte(old), &had)
+	for _, value := range chosen {
+		if !slices.Contains(had, value) && !slices.ContainsFunc(formfield.ChoicesOf(f.Type.Elem()), func(c formfield.Choice) bool { return c.Value == value }) {
+			return fmt.Errorf("cannot be “%s”", value)
+		}
+	}
+	min, max, _ := formfield.Limits(f)
+	if n := float64(len(chosen)); max != nil && n > *max {
+		return fmt.Errorf("cannot have more than %v", *max)
+	} else if min != nil && n > 0 && n < *min && to == toPublish {
+		return fmt.Errorf("needs at least %v", *min)
+	}
+	return formfield.SetList(v, text)
 }
 
 func checkStream(stream any, to purpose) error {

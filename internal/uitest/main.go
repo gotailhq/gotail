@@ -54,7 +54,15 @@ type box struct {
 
 func (box) Type() string { return "struct.box" }
 
-type columns struct{ Left, Right streamfield.Schema[words] }
+type columns struct {
+	Left, Right streamfield.Schema[words]
+	Days        []day
+}
+
+type day int
+
+func (day) Choices() []day   { return []day{6, 7} }
+func (d day) String() string { return map[day]string{6: "Saturday", 7: "Sunday"}[d] }
 
 func (columns) Type() string { return "struct.columns" }
 
@@ -82,6 +90,7 @@ type article struct {
 	Price    float64                          `json:"price"`
 	Starts   *time.Time                       `json:"starts" gotail:"date"`
 	Column   *column                          `json:"column"`
+	Columns  []column                         `json:"columns" gotail:"max=2"`
 	Related  *page.Ref[article]               `json:"related"`
 }
 
