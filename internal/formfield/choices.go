@@ -1,11 +1,13 @@
 package formfield
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
 	"strconv"
+	"strings"
 )
 
 // Choice is one of the values that a field can have, when its type has a list of them.
@@ -33,29 +35,51 @@ func ChoicesOf(t reflect.Type) (choices []Choice) {
 	return choices
 }
 
-// IsList reports whether a field of type t has several values of a type with Choices: []Section.
-func IsList(t reflect.Type) bool { return t.Kind() == reflect.Slice && hasChoices(t.Elem()) }
+// IsList reports whether a field of type t has several values: []Section of a type with Choices, or references such as []media.ImageRef.
+func IsList(t reflect.Type) bool {
+	return t.Kind() == reflect.Slice && (hasChoices(t.Elem()) || IsRef(t.Elem()))
+}
 
-// ListText is such a list as a form has it: ["News","Sport"], and a number is a text there too.
+// IsRef reports whether t is a media.ImageRef, a media.DocumentRef, a snippet.Ref or a page.Ref.
+func IsRef(t reflect.Type) bool {
+	_, ok := t.MethodByName("Get")
+	return ok && t.Kind() == reflect.Uint && strings.HasPrefix(t.PkgPath(), "gotail.org/core/")
+}
+
+// One is the type of a single value of t: what t points to, or what is in the list.
+func One(t reflect.Type) reflect.Type {
+	if t.Kind() == reflect.Slice {
+		return t.Elem()
+	}
+	return Base(t)
+}
+
+// ListText is such a list as a form and the column of a page have it: ["News","Sport"], and a number is a text there too, so that a query
+// can look for "7" and does not find 17.
 func ListText(list reflect.Value) string {
 	values := make([]string, list.Len())
 	for i := range values {
 		values[i] = ChoiceValue(list.Index(i))
 	}
-	text, _ := json.Marshal(values)
-	return string(text)
+	var out bytes.Buffer
+	text := json.NewEncoder(&out)
+	text.SetEscapeHTML(false) // or a query for "Sea & sun" would not find it
+	_ = text.Encode(values)
+	return strings.TrimSpace(out.String())
 }
 
-// SetList sets list to what a form has sent.
+// SetList sets list to the values of such a text. They may also be numbers.
 func SetList(list reflect.Value, text string) error {
-	var values []string
+	var values []json.RawMessage
 	if text != "" {
 		if err := json.Unmarshal([]byte(text), &values); err != nil {
 			return errors.New("must be a list")
 		}
 	}
 	all := reflect.Zero(list.Type())
-	for _, value := range values {
+	for _, raw := range values {
+		value := string(raw)
+		_ = json.Unmarshal(raw, &value)
 		one := reflect.New(list.Type().Elem()).Elem()
 		if one.Kind() == reflect.String {
 			one.SetString(value)
@@ -68,7 +92,52 @@ func SetList(list reflect.Value, text string) error {
 	return nil
 }
 
-// checkList panics when GORM would refuse a list of choices. In a page type GoTail gives it a column, see core/page/lists.go.
+// TagBy is the field in which an editor types the entries of f, a list of snippets, instead of choosing them:
+//
+//	Tags []snippet.Ref[Tag] `gotail:"tagby=Title"`
+func TagBy(f reflect.StructField) (by reflect.StructField, ok bool) {
+	name, has := Option(f.Tag, "tagby")
+	if of := entryOf(f.Type); has && of != nil {
+		by, ok = Find(of, name)
+	}
+	return by, ok
+}
+
+// entryOf is the struct behind a list of snippet.Ref, or nil.
+func entryOf(t reflect.Type) reflect.Type {
+	if t.Kind() != reflect.Slice || !IsRef(t.Elem()) {
+		return nil
+	}
+	if _, ok := reflect.Zero(t.Elem()).Interface().(interface{ SnippetTable() string }); !ok {
+		return nil
+	}
+	get, _ := t.Elem().MethodByName("Get")
+	if of := Base(get.Type.Out(0)); of.Kind() == reflect.Struct {
+		return of
+	}
+	return nil
+}
+
+// checkTagBy panics when no editor could type the entries of f.
+func checkTagBy(t reflect.Type, f reflect.StructField) {
+	name, has := Option(f.Tag, "tagby")
+	if !has {
+		return
+	}
+	of := entryOf(f.Type)
+	if of == nil {
+		panic(fmt.Sprintf("gotail: %s: the field %s has the tag gotail:%q, which is for a list of snippets, such as []snippet.Ref[Tag]", t, f.Name, f.Tag.Get("gotail")))
+	}
+	if len(strings.FieldsFunc(name, func(r rune) bool { return r == '|' || r == ' ' })) != 1 {
+		panic(fmt.Sprintf("gotail: %s: the field %s has the tag gotail:%q, and tagby= takes the name of one field of %s", t, f.Name, f.Tag.Get("gotail"), of))
+	}
+	by, ok := Find(of, name)
+	if !ok || Base(by.Type).Kind() != reflect.String || hasChoices(Base(by.Type)) || strings.HasPrefix(Base(by.Type).PkgPath(), "gotail.org/core/") {
+		panic(fmt.Sprintf("gotail: %s: the field %s has the tag gotail:%q, but %s has no text field %q", t, f.Name, f.Tag.Get("gotail"), of, name))
+	}
+}
+
+// checkList panics when GORM would refuse a list. In a page type GoTail gives it a column, see core/page/lists.go.
 func checkList(t reflect.Type, f reflect.StructField) {
 	if !IsList(f.Type) || option(f, "JSON") != "" || option(f, "SERIALIZER") != "" {
 		return
@@ -102,10 +171,7 @@ func ChoiceValue(v reflect.Value) string {
 
 // checkChoices panics when no editor could choose something of f, or could not tell two of them apart.
 func checkChoices(t reflect.Type, f reflect.StructField) {
-	of := Base(f.Type)
-	if of.Kind() == reflect.Slice {
-		of = of.Elem()
-	}
+	of := One(f.Type)
 	m, ok := of.MethodByName("Choices")
 	if !ok {
 		if _, ok := reflect.PointerTo(of).MethodByName("Choices"); ok && of.Kind() != reflect.Struct {

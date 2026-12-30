@@ -232,7 +232,7 @@ func checkPublishable(obj page.PageInterface) error {
 	vals := snapshotStrings(contentSnapshot(pageFormFields(obj)))
 	empty := reflect.New(reflect.TypeOf(obj).Elem())
 	for _, f := range formfield.Of(empty.Type().Elem()) {
-		if kind := controlOf(f); kind == kindSelect || kind == kindList { // the page may have had a choice since before the code lost it
+		if kind := controlOf(f); kind == kindSelect || kind == kindChoices { // the page may have had a choice since before the code lost it
 			empty.Elem().FieldByIndex(f.Index).Set(reflect.ValueOf(obj).Elem().FieldByIndex(f.Index))
 		}
 	}

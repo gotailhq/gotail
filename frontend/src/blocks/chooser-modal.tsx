@@ -36,9 +36,16 @@ const withoutPage = (path: unknown) => String(path).replace(/([?&])page=\d+/, "$
 
 const nameOf = (item: ChooserItem, noun: string) => item.title || `${noun} #${item.id}`;
 
-// ChooserRows is one stop for the Tab key. The arrow keys go from row to row, or from picture to picture. A double click and the
-// Enter key take what they are on.
-function ChooserRows({ noun, items, selected, onSelect, onTake }: { noun: string; items: ChooserItem[]; selected: number | null; onSelect: (id: number) => void; onTake: (id: number) => void }) {
+// Chosen is what is chosen in the dialog. Of several there is only room for so many, and those that are in the list already are ticked.
+type Chosen = { ids: number[]; inList?: number[]; isFull?: boolean; toggle: (id: number) => void };
+
+const canChoose = (item: ChooserItem, { ids, inList, isFull }: Chosen) => item.selectable !== false && !inList?.includes(item.id) && (!isFull || ids.includes(item.id));
+
+// ChooserRows is one stop for the Tab key. The arrow keys go from row to row, or from picture to picture. The Enter key takes what it is
+// on, and so does a double click, unless one can choose several.
+function ChooserRows({ noun, items, chosen, onTake }: { noun: string; items: ChooserItem[]; chosen: Chosen; onTake: (id: number) => void }) {
+  const { ids, inList, toggle } = chosen;
+  const ticked = [...(inList ?? []), ...ids];
   const hasPictures = items.some((item) => item.thumbnail);
   return (
     <div
@@ -54,10 +61,11 @@ function ChooserRows({ noun, items, selected, onSelect, onTake }: { noun: string
         aria-label={`${noun} choices`}
         items={items}
         layout={hasPictures ? "grid" : "stack"}
-        selectionMode="single"
-        disallowEmptySelection
-        selectedKeys={selected === null ? [] : [selected]}
-        onSelectionChange={(keys) => onSelect(Number([...keys][0]))}
+        selectionMode={inList ? "multiple" : "single"}
+        disallowEmptySelection={!inList}
+        selectedKeys={ticked}
+        disabledKeys={items.filter((item) => !canChoose(item, chosen)).map((item) => item.id)}
+        onSelectionChange={(keys) => items.filter(({ id }) => (keys as Set<number>).has(id) !== ticked.includes(id) && (inList || !ids.includes(id))).forEach(({ id }) => toggle(id))}
         className={`low:max-h-none overflow-y-auto pr-1 ${hasPictures ? "grid max-h-[460px] grid-cols-2 gap-3 p-0.5 *:mt-0! sm:grid-cols-4" : "max-h-[420px] space-y-1.5 p-0"}`}
       >
         {(item) => (
@@ -69,7 +77,7 @@ function ChooserRows({ noun, items, selected, onSelect, onTake }: { noun: string
               <>
                 {item.thumbnail && <Thumbnail of={item.thumbnail} className="aspect-[4/3] w-full bg-surface-secondary" />}
                 {/* This text stretches over the whole choice. */}
-                <span onDoubleClick={() => onTake(item.id)} className={`after:absolute after:inset-0 ${hasPictures ? "px-2.5 py-2" : "min-w-0 flex-1"}`}>
+                <span onDoubleClick={() => inList || onTake(item.id)} className={`after:absolute after:inset-0 ${hasPictures ? "px-2.5 py-2" : "min-w-0 flex-1"}`}>
                   <span className={`text-sm font-medium text-foreground ${hasPictures ? "block truncate" : "line-clamp-2 wrap-anywhere"}`}>{nameOf(item, noun)}</span>
                   {item.subtitle && <span className={`text-xs text-muted ${hasPictures ? "block truncate" : "line-clamp-2 wrap-anywhere"}`}>{item.subtitle}</span>}
                 </span>
@@ -93,15 +101,13 @@ function ChooserRows({ noun, items, selected, onSelect, onTake }: { noun: string
 function ChooserTable({
   noun,
   items,
-  selected,
-  onSelect,
+  chosen,
   onOpen,
   topLevel,
 }: {
   noun: string;
   items: ChooserItem[];
-  selected: number | null;
-  onSelect: (id: number) => void;
+  chosen: Chosen;
   onOpen?: (item: ChooserItem) => void;
   // The top of the tree as a pick, which no listing returns.
   topLevel?: { value: number; label: string; hint?: string };
@@ -112,13 +118,14 @@ function ChooserTable({
       rows={topLevel ? [{ id: topLevel.value, title: topLevel.label, subtitle: topLevel.hint }, ...items] : items}
       error={null}
       id={(item) => item.id}
-      rowClass={(item) => `group relative ${selected === item.id ? "bg-accent-soft" : item.selectable === false ? "" : "hover:bg-surface-hover"}`}
+      rowClass={(item) => `group relative ${chosen.ids.includes(item.id) ? "bg-accent-soft" : item.selectable === false ? "" : "hover:bg-surface-hover"}`}
       columns={[
         {
           title: "Title",
           cell: (item) => {
-            const unchoosable = item.selectable === false;
-            const isSelected = selected === item.id;
+            const isThere = !!chosen.inList?.includes(item.id);
+            const unchoosable = !canChoose(item, chosen);
+            const isSelected = isThere || chosen.ids.includes(item.id);
             const name = nameOf(item, noun);
             return (
               <>
@@ -126,14 +133,15 @@ function ChooserTable({
                   {/* This button stretches over the whole row. */}
                   <button
                     type="button"
-                    onClick={unchoosable ? undefined : () => onSelect(item.id)}
+                    onClick={unchoosable ? undefined : () => chosen.toggle(item.id)}
                     aria-pressed={isSelected}
                     aria-disabled={unchoosable || undefined}
-                    title={item.why || undefined}
+                    title={isThere ? "It is in the list already." : item.why || undefined}
                     className={`text-left font-medium after:absolute after:inset-0 after:content-[''] ${
                       unchoosable ? "cursor-default text-muted" : `cursor-pointer ${isSelected ? "text-accent-soft-foreground" : "group-hover:text-accent-soft-foreground"}`
                     }`}
                   >
+                    {chosen.inList && isSelected && <CheckIcon className="mr-1.5 inline size-4 align-[-3px] text-accent-soft-foreground" />}
                     {name}
                   </button>
                   {onOpen && !!item.subpages && (
@@ -226,6 +234,7 @@ export function ChooseModal<T>({
   actionLabel,
   actionPending,
   topLevel,
+  several,
   onPick,
 }: {
   open: boolean;
@@ -250,14 +259,15 @@ export function ChooseModal<T>({
   actionLabel?: string;
   actionPending?: boolean;
   topLevel?: { value: number; label: string; hint?: string };
-  // The dialog stays open when this answers false.
-  onPick: (id: number) => void | Promise<boolean>;
+  several?: { inList: number[]; room: number }; // one can choose more than one: what there is already, and how many there may be besides
+  // The dialog stays open when this answers false. Without several there is one id.
+  onPick: (id: number, ids: number[]) => void | Promise<boolean>;
 }) {
   const [query, setQuery] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
   const formId = useId();
-  const [selected, setSelected] = useState<number | null>(null);
+  const [ids, setIds] = useState<number[]>([]); // in the order in which they were chosen
   const [creating, setCreating] = useState(false);
   const [isAdding, setAdding] = useState(false);
   const [uploaded, setUploaded] = useState(0); // the last one from here
@@ -285,7 +295,7 @@ export function ChooseModal<T>({
       setQuery("");
       setQ("");
       setPage(1);
-      setSelected(null);
+      setIds([]);
       setCreating(false);
       setUploaded(0);
       setTrail(start);
@@ -320,17 +330,20 @@ export function ChooseModal<T>({
   const failure = useFailure(browsing ? levelError : listError, `The ${noun}s could not be loaded.`);
   const total = Number.isFinite(loaded.total) ? loaded.total : items.length;
   const loading = open && (browsing ? levelPending : path !== "" && isPending);
+  const room = several?.room ?? 1;
+  const select = (id: number) => setIds((all) => (!several || room === 1 ? [id] : all.includes(id) ? all.filter((other) => other !== id) : all.length < room ? [...all, id] : all));
+  const chosen: Chosen = { ids, inList: several?.inList, isFull: room > 1 && ids.length >= room, toggle: select };
   const greyed = items.filter((i) => i.selectable === false);
   // A search has to match the top level's label to show it.
   const topLevelShown = topLevel && (browsing || topLevel.label.toLowerCase().includes(q.toLowerCase()));
 
-  const pick = async (id: number | null) => {
-    if (id === null || (await onPick(id)) !== false) onOpenChange(false);
+  const pick = async (...ids: number[]) => {
+    if (ids.length === 0 || (await onPick(ids[0], ids)) !== false) onOpenChange(false);
   };
 
   const handleNew = (id: number) => {
     void invalidateApi(resource);
-    void pick(id);
+    void pick(...(several ? ids.slice(0, room - 1) : []), id);
   };
 
   // Select what was uploaded, and clear the search that may hide it.
@@ -341,21 +354,21 @@ export function ChooseModal<T>({
       setQuery("");
       setQ("");
       setPage(1);
-      setSelected(id);
+      select(id);
       setUploaded(id);
       void invalidateApi(resource);
     },
-    [resource]
+    [resource, room]
   );
   useEffect(() => {
     if (uploaded) selectButton.current?.focus(); // the button that has uploaded it is gone
   }, [uploaded]);
 
   useEffect(() => {
-    if (initialId && selected === null && items.some((i) => i.id === initialId)) {
-      setSelected(initialId);
+    if (initialId && ids.length === 0 && items.some((i) => i.id === initialId)) {
+      setIds([initialId]);
     }
-  }, [items, initialId, selected]);
+  }, [items, initialId, ids]);
 
   const totalPages = Math.max(1, Math.ceil(total / CHOOSER_PER_PAGE));
   const isEmpty = !loading && !failure.message && items.length === 0 && !topLevelShown;
@@ -374,7 +387,7 @@ export function ChooseModal<T>({
           {/* A table and a grid of pictures do not fit the dialog's lg width. */}
           <Modal.Dialog className={browse || noun === "image" ? "max-w-3xl" : undefined}>
             <Modal.Header>
-              <Modal.Heading>{heading ?? `Choose ${noun}`}</Modal.Heading>
+              <Modal.Heading>{heading ?? `Choose ${noun}${several ? "s" : ""}`}</Modal.Heading>
             </Modal.Header>
 
             <Modal.Body className="flex flex-col gap-3 p-4">
@@ -384,7 +397,7 @@ export function ChooseModal<T>({
                 <div>
                   <Button size="sm" variant="secondary" onPress={() => setCreating(true)}>
                     <PlusIcon className="size-4" />
-                    {create.label}
+                    {several ? `New ${noun}` : create.label}
                   </Button>
                 </div>
               )}
@@ -449,15 +462,14 @@ export function ChooseModal<T>({
                     <ChooserTable
                       noun={noun}
                       items={items}
-                      selected={selected}
-                      onSelect={setSelected}
+                      chosen={chosen}
                       onOpen={browsing ? drill : undefined}
                       topLevel={topLevelShown ? topLevel : undefined}
                     />
                   </div>
                 ) : (
                   <div ref={choices}>
-                    <ChooserRows noun={noun} items={items} selected={selected} onSelect={setSelected} onTake={(id) => void pick(id)} />
+                    <ChooserRows noun={noun} items={items} chosen={chosen} onTake={(id) => (ids.length > 0 && several ? void pick(...ids) : chosen.inList?.includes(id) || void pick(id))} />
                   </div>
                 )}
 
@@ -465,6 +477,12 @@ export function ChooseModal<T>({
                   <MutedText className="text-xs">
                     Greyed {noun}s cannot be chosen here{browsing && greyed.some((i) => i.subpages) && ", but you can open them"}.
                   </MutedText>
+                )}
+
+                {several && Number.isFinite(room) && (
+                  <p role="status" className="text-xs text-muted">
+                    {ids.length >= room ? "There is no room for more." : `There is room for ${count(room - ids.length, several.inList.length + ids.length > 0 ? `more ${noun}` : noun)}.`}
+                  </p>
                 )}
 
                 {!loading && <Pager page={page} totalPages={totalPages} onPage={setPage} />}
@@ -496,10 +514,10 @@ export function ChooseModal<T>({
                       ref={selectButton}
                       variant="primary"
                       isPending={actionPending}
-                      isDisabled={selected === null}
-                      onPress={() => pick(selected)}
+                      isDisabled={ids.length === 0}
+                      onPress={() => pick(...ids)}
                     >
-                      {actionLabel ?? `Select ${noun}`}
+                      {actionLabel ?? (several ? `Add ${ids.length > 0 ? count(ids.length, noun) : `${noun}s`}` : `Select ${noun}`)}
                     </Button>
                   )}
                 </>

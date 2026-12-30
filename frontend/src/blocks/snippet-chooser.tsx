@@ -4,7 +4,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollShadow, Select } from "@heroui/react";
 import { api } from "../api";
 import { PERM, useCan } from "../auth";
-import { ChooserCard, useSelected } from "./chooser-card";
+import { type Choices, ChooserCard, useSelected } from "./chooser-card";
 import { ChooseModal } from "./chooser-modal";
 import { snippetChoice, snippetChoices, snippetItemPath, snippetRowsPath, useSnippetTypes } from "./chooserdata";
 import { EditedPage } from "./page-chooser";
@@ -40,7 +40,6 @@ export function SnippetChooser({
 
   const allTypes = useSnippetTypes();
   const offered = allTypes.filter((t) => !types?.length || types.includes(t.table));
-  const canAdd = useCan()(PERM.snippetCreate);
 
   const typeName = allTypes.find((t) => t.table === value.type)?.display_name;
 
@@ -61,11 +60,7 @@ export function SnippetChooser({
       <ChooseModal
         open={open}
         onOpenChange={setOpen}
-        noun="snippet"
-        list={{
-          path: (q, page) => (type ? snippetRowsPath(type, q, page) : ""),
-          items: snippetChoices,
-        }}
+        {...useSnippetsToChoose(type)}
         initialId={type === value.type ? value.id : 0}
         toolbar={
           only ? undefined : (
@@ -74,29 +69,41 @@ export function SnippetChooser({
             </Select>
           )
         }
-        create={
-          type && canAdd
-            ? {
-                label: "Add snippet",
-                render: (formId, onCreated, onBusy) => <SnippetCreatePanel formId={formId} table={type} onCreated={onCreated} onBusy={onBusy} />,
-              }
-            : undefined
-        }
-        emptyHint={<span className="mt-1 block">{type ? "No snippets of this type yet." : "Pick a snippet type above."}</span>}
         onPick={(id) => onChange(type, id)}
       />
     </div>
   );
 }
 
-function SnippetCreatePanel({ formId, table, onCreated, onBusy }: { formId: string; table: string; onCreated: (id: number) => void; onBusy: (isBusy: boolean) => void }) {
+export function useSnippetsToChoose(type: string): Choices {
+  const canAdd = useCan()(PERM.snippetCreate);
+  return {
+    noun: "snippet",
+    list: {
+      path: (q, page) => (type ? snippetRowsPath(type, q, page) : ""),
+      items: (d: any) => snippetChoices(d),
+    },
+    create:
+      type && canAdd
+        ? {
+            label: "Add snippet",
+            render: (formId, onCreated, onBusy) => <SnippetCreatePanel formId={formId} table={type} onCreated={onCreated} onBusy={onBusy} />,
+          }
+        : undefined,
+    emptyHint: <span className="mt-1 block">{type ? "No snippets of this type yet." : "Pick a snippet type above."}</span>,
+  };
+}
+
+// start has values that are known already, by the names of the fields.
+export function SnippetCreatePanel({ formId, table, start, onCreated, onBusy }: { formId: string; table: string; start?: Record<string, string>; onCreated: (id: number) => void; onBusy: (isBusy: boolean) => void }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => onBusy(busy), [busy]);
   const { data, error } = useApiQuery<{ type_name: string; fields: FieldView[] }>(
     `/snippets/${table}/new`,
     { staleTime: 5 * 60_000 }
   );
-  const form = useFormState(data?.fields ?? []);
+  const fields = useMemo(() => data?.fields.map((f) => (start?.[f.name] === undefined ? f : { ...f, value: start[f.name] })), [data]);
+  const form = useFormState(fields ?? []);
   const failure = useFailure(error, "Failed to load the form");
   const waiting = useWaiting(form);
   const box = useRef<HTMLFormElement>(null);

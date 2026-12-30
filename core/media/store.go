@@ -345,6 +345,8 @@ func (s *Store) deleteFile(ctx context.Context, dir, path string) {
 
 // LibraryFilter narrows the images or the documents for a picker or a list screen.
 type LibraryFilter struct {
+	// IDs keeps these files; none keeps every one.
+	IDs []uint
 	// Query searches the title, and the alt text of an image.
 	Query string
 	// Formats keeps only the files of these formats, such as "pdf" or "jpeg"; none keeps every one.
@@ -356,6 +358,9 @@ type LibraryFilter struct {
 
 // find fills out, and returns how many rows match in total.
 func (f LibraryFilter) find(q *gorm.DB, out any, searched ...string) (int, error) {
+	if len(f.IDs) > 0 {
+		q = q.Where("id IN ?", f.IDs)
+	}
 	if f.Query != "" {
 		q = q.Where(lookup.Contains(f.Query, searched...))
 	}

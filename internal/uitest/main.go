@@ -57,6 +57,8 @@ func (box) Type() string { return "struct.box" }
 type columns struct {
 	Left, Right streamfield.Schema[words]
 	Days        []day
+	Pictures    []media.ImageRef
+	Tags        []snippet.Ref[tag] `gotail:"tagby=Title,max=3"`
 }
 
 type day int
@@ -92,7 +94,32 @@ type article struct {
 	Column   *column                          `json:"column"`
 	Columns  []column                         `json:"columns" gotail:"max=2"`
 	Related  *page.Ref[article]               `json:"related"`
+	Gallery  []media.ImageRef                 `json:"gallery" gotail:"max=6"`
+	Authors  []snippet.Ref[author]            `json:"authors"`
+	See      []page.Ref[article]              `json:"see" label:"See also"`
+	Tags     []snippet.Ref[tag]               `json:"tags" gotail:"tagby=Title"`
+	Places   []snippet.Ref[place]             `json:"places" gotail:"tagby=Name"`
 }
+
+type tag struct {
+	ID    uint   `gorm:"primaryKey"`
+	Title string `gorm:"uniqueIndex"`
+}
+
+func (tag) TableName() string    { return "tags" }
+func (tag) DisplayName() string  { return "Tags" }
+func (tag) ListFields() []string { return []string{"Title"} }
+
+// place needs more than its name.
+type place struct {
+	ID   uint `gorm:"primaryKey"`
+	Name string
+	Town string
+}
+
+func (place) TableName() string    { return "places" }
+func (place) DisplayName() string  { return "Places" }
+func (place) ListFields() []string { return []string{"Name", "Town"} }
 
 type column string
 
@@ -226,6 +253,8 @@ func main() {
 	app.RegisterSetting(&options{})
 	app.RegisterSnippet(&author{})
 	app.RegisterSnippet(&movie{})
+	app.RegisterSnippet(&tag{})
+	app.RegisterSnippet(&place{})
 	script, err := os.ReadFile("frontend/e2e/admin-extension.js")
 	check(err)
 	app.RegisterAdminScript("admin-extension.js", script)

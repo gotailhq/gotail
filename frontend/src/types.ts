@@ -26,12 +26,14 @@ export type BlockView = {
   options?: Option[];
   fields?: BlockField[]; // kind == "struct"
   allowed?: BlockView[]; // kind == "stream"
+  of?: string; // kind == "list": the kind of the chooser for each of its values, such as "image_chooser"
+  tag_by?: string; // kind == "list", of snippets: the field of theirs in which one types them
   snippet_types?: string[]; // kind == "snippet_chooser": the registered snippet table(s)
   // What a chooser accepts (Go: blocks.RegisterPageChooser). Absent means anything.
   page_types?: string[]; // kind == "page_chooser": allowed content types
   document_types?: string[]; // kind == "document_chooser": allowed file types
   image_types?: string[]; // kind == "image_chooser": allowed image formats
-  min?: number; // kind == "number": declared bounds (server-enforced on save)
+  min?: number; // kind == "number": declared bounds (server-enforced on save); a list: how many
   max?: number;
   step?: number; // stepper step (UI-only)
   max_length?: number; // kind == "text"
@@ -48,6 +50,8 @@ export type FieldView = {
   help_text?: string;
   required?: boolean;
   allowed_blocks?: BlockView[]; // kind == "stream"
+  of?: string; // kind == "list": "image", "document", "page" or "snippet"
+  tag_by?: string; // kind == "list", of snippets: the field of theirs in which one types them
   snippet_table?: string; // kind == "snippet": the fixed snippet type's table
   formats?: string[]; // kind == "image" or "document": only these, such as "jpeg"
   page_types?: string[]; // kind == "page": only these content types
@@ -58,7 +62,7 @@ export type FieldView = {
   tab?: string; // editor tab; only a page's form sets it (Content or Promote)
   group?: string; // panel heading; consecutive fields share one
   date_mode?: "date" | "time" | "datetime"; // kind == "datetime"; the default is datetime
-  min?: number; // kind == "number": declared bounds/step from the gotail tag
+  min?: number; // kind == "number": declared bounds/step from the gotail tag; a list: how many
   max?: number;
   step?: number;
 };

@@ -25,6 +25,7 @@ import (
 	"gotail.org/core/setting"
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
+	"gotail.org/internal/formfield"
 	"gotail.org/internal/tables"
 	"gotail.org/internal/together"
 )
@@ -207,11 +208,11 @@ func (c content) columns(db *gorm.DB, w wanted) (exact, rough []clause.Expressio
 }
 
 // mentionedIn finds the numbers where the JSON of blocks and the HTML of rich text have those of references:
-// `"image":12`, `[4,12]` or `src="image:12"`. t is the type of the column. The answer is rough, isIn reads the content.
+// `"image":12`, `[4,12]`, `["4","12"]` or `src="image:12"`. t is the type of the column. The answer is rough, isIn reads the content.
 func (w wanted) mentionedIn(db *gorm.DB, column string, t reflect.Type) clause.Expression {
 	if db.Name() == "postgres" { // many times faster than one LIKE after the other
 		ids := strings.Trim(strings.ReplaceAll(fmt.Sprint(w.ids), " ", "|"), "[]")
-		number := gorm.Expr("CAST(? AS text) ~ ?", clause.Column{Name: column}, "[:,[] ?("+ids+")([^0-9]|$)")
+		number := gorm.Expr("CAST(? AS text) ~ ?", clause.Column{Name: column}, "[:,[\"] ?("+ids+")([^0-9]|$)")
 		if len(w.files) == 0 {
 			return number
 		}
@@ -220,6 +221,8 @@ func (w wanted) mentionedIn(db *gorm.DB, column string, t reflect.Type) clause.E
 	before := []string{":", "[", ","}
 	if t == reflect.TypeFor[richtext.RichText]() {
 		before = before[:1]
+	} else if t == nil || formfield.IsList(t) { // a draft has the columns of its page as texts
+		before = append(before, `"`)
 	}
 	texts := slices.Clone(w.parts)
 	for _, id := range w.ids {
@@ -318,6 +321,15 @@ func editedReferences(v streamfield.BlockView, stored json.RawMessage, add func(
 		}
 		if json.Unmarshal(stored, &ref) == nil {
 			add(ref.Table, ref.ID)
+		} else if json.Unmarshal(stored, &ref.ID) == nil && len(v.SnippetTypes) == 1 { // in a list
+			add(v.SnippetTypes[0], ref.ID)
+		}
+	case "list":
+		var list []json.RawMessage
+		if v.Kind = v.Of; json.Unmarshal(stored, &list) == nil {
+			for _, one := range list {
+				editedReferences(v, one, add)
+			}
 		}
 	case "rich_text", "raw_html":
 		var text string
@@ -376,6 +388,9 @@ func holds(t reflect.Type, kind string, own bool) (found bool) {
 }
 
 func takes(v streamfield.BlockView, kind string, own bool) bool {
+	if v.Kind == "list" {
+		v.Kind = v.Of
+	}
 	switch v.Kind {
 	case "image_chooser", "document_chooser", "page_chooser":
 		return v.Kind == kind+"_chooser"

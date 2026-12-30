@@ -187,7 +187,8 @@ func (s *Store) GetMaterialized(ctx context.Context, id uint) (PageInterface, er
 
 // PageQuery filters and pages PageList. The zero value lists the whole tree.
 type PageQuery struct {
-	ID uint
+	// IDs keeps these pages; nil keeps every one.
+	IDs []uint
 	// ChildrenOf keeps the pages right below this path, in the order that editors gave them.
 	ChildrenOf Path
 	// Below keeps every page below this path, whatever its level.
@@ -245,8 +246,8 @@ func (s *Store) PageList(ctx context.Context, q PageQuery) ([]BasePage, int, err
 	}
 	tx := withoutSubtreesWhere(s.db.WithContext(ctx).Model(&BasePage{}), excluded)
 	order := "path"
-	if q.ID != 0 {
-		tx = tx.Where("id = ?", q.ID)
+	if len(q.IDs) > 0 {
+		tx = tx.Where("id IN ?", q.IDs)
 	}
 	if q.ChildrenOf != "" {
 		tx = childrenWhere(tx, q.ChildrenOf)

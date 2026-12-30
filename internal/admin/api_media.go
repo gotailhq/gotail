@@ -158,6 +158,7 @@ func (s *Server) apiMediaList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	imgs, total, err := s.Media.ImagesPage(r.Context(), media.LibraryFilter{
+		IDs:     p.IDs,
 		Query:   p.Query,
 		Formats: formatsOf(r),
 		Limit:   p.PerPage,

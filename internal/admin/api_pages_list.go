@@ -48,9 +48,11 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 	q := page.PageQuery{Search: p.Query, Show: page.Show(params.Get("show")), NoSubtree: p.Exclude, Limit: p.PerPage, Offset: (p.Page - 1) * p.PerPage}
 	flat, section := params.Get("flat") == "true", root
 	if flat {
-		q.ID, q.Live = p.ID, params.Get("live_only") == "true"
+		q.IDs, q.Live = p.IDs, params.Get("live_only") == "true"
 		// The move dialog asks for the hidden root by id, to name the top level.
-		if p.ID == 0 {
+		if p.ID != 0 {
+			q.IDs = []uint{p.ID}
+		} else {
 			q.NotIn = []uint{root.ID}
 		}
 		if types := params.Get("types"); types != "" {

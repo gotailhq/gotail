@@ -1,0 +1,319 @@
+// A list of snippets that one types, such as tags: what is there already is offered, and anything else is added as a new one.
+
+import { type KeyboardEvent, useContext, useEffect, useId, useRef, useState } from "react";
+import { Button, Modal } from "@heroui/react";
+import { Link } from "react-router-dom";
+import { api, ApiError } from "../api";
+import { PERM, useCan } from "../auth";
+import { NEW_TAB } from "../buttons";
+import { snippetChoices, tagsPath } from "./chooserdata";
+import { type RefListProps, useItems } from "./ref-list";
+import { ReadOnly } from "./richtext";
+import { SnippetCreatePanel } from "./snippet-chooser";
+import { howMany } from "../form-layout";
+import { reasonOf, useLatest } from "../hooks";
+import { CloseIcon, PlusIcon } from "../icons";
+import { fetchApiQuery, invalidateApi, useApiQuery } from "../query";
+
+const TYPING_MS = 150;
+
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+type Tag = { id: number; title: string };
+type Found = { rows: { id: number; cells: string[] }[]; total: number };
+
+export function TagField({ ids, onChange, label, limits, table, by }: RefListProps & { table: string; by: string }) {
+  const isReadOnly = useContext(ReadOnly);
+  const canAdd = useCan()(PERM.snippetCreate);
+  const { mayView, itemOf, isGone, learn } = useItems("snippet", table, ids, snippetChoices, by);
+  const [text, setText] = useState("");
+  const [q, setQ] = useState("");
+  const [isOpen, setOpen] = useState(false);
+  const [at, setAt] = useState(0);
+  const [coming, setComing] = useState<string[]>([]); // the words that the server has not answered yet
+  const [refused, setRefused] = useState("");
+  const [form, setForm] = useState(""); // the title of a new entry that needs more than that
+  const [said, say] = useState("");
+  const listId = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const latest = useLatest(ids);
+  const words = text.trim();
+  const isFull = ids.length >= (limits.max ?? Infinity);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setQ(words), TYPING_MS);
+    return () => clearTimeout(timer);
+  }, [words]);
+  const { data, isPlaceholderData } = useApiQuery<Found>(tagsPath(table, by, q), { enabled: isOpen && mayView, placeholderData: (rows) => rows });
+  const isCurrent = !!data && !isPlaceholderData && q === words; // and no answer to fewer letters
+  const found = data ? snippetChoices(data).items : [];
+  const offered: (Tag | { id: 0; title: string })[] = found.filter(({ id }) => !ids.includes(id));
+  const exact = isCurrent ? found.find(({ title }) => same(title, words)) : undefined;
+  if (words && isCurrent && !exact && canAdd) offered.push({ id: 0, title: words });
+  const active = Math.min(at, offered.length - 1);
+  const isShown = isOpen && mayView && !isFull && offered.length > 0;
+
+  const nameOf = (id: number) => itemOf(id)?.title ?? (isGone(id) ? "Deleted" : mayView ? "…" : `#${id}`);
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (isShown) list.current?.scrollIntoView({ block: "nearest" });
+  }, [isShown, offered.length]);
+
+  const clear = () => {
+    setText("");
+    setQ("");
+    setAt(0);
+    setRefused("");
+    setOpen(false);
+  };
+  const put = (tag: Tag) => {
+    learn(tag);
+    if (latest.current.includes(tag.id)) return;
+    if (latest.current.length >= (limits.max ?? Infinity)) return setRefused(`There is no room for “${tag.title}”.`);
+    onChange((latest.current = [...latest.current, tag.id]));
+    say(`${tag.title} added`);
+  };
+  const find = async (title: string, isNew = false) => {
+    const { rows, total } = isNew ? await api.get<Found>(tagsPath(table, by, title)) : await fetchApiQuery<Found>(tagsPath(table, by, title));
+    return snippetChoices({ rows, total }).items.find((item) => same(item.title, title));
+  };
+  async function add(title: string) {
+    try {
+      const { id } = await api.post<{ id: number }>(`/snippets/${table}`, { [by]: title });
+      put({ id, title });
+      void invalidateApi(`/snippets/${table}`);
+    } catch (err) {
+      if (err instanceof ApiError && err.fields.some((name) => name !== by)) return setForm(title);
+      const there = err instanceof ApiError && err.fields.length > 0 && (await find(title, true).catch(() => undefined)); // somebody else has added it a moment ago
+      if (!there) throw err;
+      put(there);
+    }
+  }
+  // bring clears the field, so that one can type on, and gives the words back when they are refused. One after the other, or they would
+  // change places.
+  const queue = useRef(Promise.resolve());
+  const bring = (title: string, get: () => Promise<void>) => {
+    clear();
+    setComing((all) => [...all, title]);
+    queue.current = queue.current.then(get).catch((err) => {
+      setText((now) => now || title);
+      setRefused(reasonOf(err, "It could not be added."));
+    });
+    void queue.current.then(() => setComing((all) => all.filter((other) => other !== title)));
+  };
+  const choose = (tag: Tag) => {
+    if (!tag.id) return bring(tag.title, () => add(tag.title));
+    clear();
+    put(tag);
+  };
+  const remove = (id: number) => {
+    onChange((latest.current = latest.current.filter((other) => other !== id)));
+    say(`${nameOf(id)} removed`);
+    requestAnimationFrame(() => input.current?.focus()); // a full list has none until then
+  };
+
+  // Enter takes what is marked. Whoever is quicker than the answer sees nothing marked, and gets just what is typed.
+  const enter = () => {
+    if (exact) choose(exact);
+    else if (isCurrent && offered.length > 0) choose(offered[active]);
+    else
+      bring(words, async () => {
+        const there = await find(words);
+        if (there) put(there);
+        else if (canAdd) await add(words);
+        else throw new ApiError(404, `There is no “${words}”.`);
+      });
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === "Enter" || e.key === ",") {
+      e.preventDefault(); // or Enter would send the form
+      if (words) enter();
+      else if (e.key === "Enter" && isShown) choose(offered[active]);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!isShown) return setOpen(true);
+      setAt((active + (e.key === "ArrowDown" ? 1 : -1) + offered.length) % offered.length);
+    } else if (e.key === "Escape" && isShown) {
+      e.preventDefault();
+      e.stopPropagation(); // and a dialog around it stays
+      setOpen(false);
+    } else if (e.key === "Backspace" && !text && ids.length > 0) {
+      remove(ids[ids.length - 1]);
+    }
+  };
+
+  return (
+    <div className="relative mt-1">
+      <div
+        onMouseDown={(e) => {
+          if ((e.target as Element).closest("button, a, input")) return;
+          e.preventDefault();
+          input.current?.focus();
+        }}
+        className={`tag-field flex min-h-10 flex-wrap items-center gap-1.5 rounded-lg border bg-field px-2 py-1.5 ${isReadOnly ? "border-border" : "cursor-text border-border focus-within:border-focus focus-within:ring-1 focus-within:ring-focus"}`}
+      >
+        <ul aria-label={label} className="contents">
+          {ids.map((id) => (
+            <li key={id} className={`flex max-w-full items-center gap-0.5 rounded-md py-0.5 pl-2 text-sm font-medium ${isReadOnly ? "pr-2" : "pr-0.5"} ${isGone(id) ? "bg-danger-soft text-danger-soft-foreground" : "bg-accent-soft text-accent-soft-foreground"}`}>
+              {itemOf(id) ? (
+                <Link to={`/snippets/${table}/${id}`} {...NEW_TAB} tabIndex={-1} className="truncate hover:underline">
+                  {nameOf(id)}
+                </Link>
+              ) : (
+                <span className="truncate">{nameOf(id)}</span>
+              )}
+              {!isReadOnly && (
+                <button type="button" aria-label={`Remove: ${nameOf(id)}`} title="Remove" onClick={() => remove(id)} className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md hover:bg-surface/60 focus-visible:outline-2 focus-visible:outline-focus">
+                  <CloseIcon className="size-3.5" />
+                </button>
+              )}
+            </li>
+          ))}
+          {coming.map((title) => (
+            <li key={title} className="max-w-full truncate rounded-md bg-surface-secondary px-2 py-0.5 text-sm/6 font-medium text-muted">
+              {title}
+            </li>
+          ))}
+        </ul>
+        {isReadOnly && ids.length === 0 && <span className="text-sm text-muted">None yet.</span>}
+        {!isReadOnly && !isFull && (
+          <input
+            ref={input}
+            role="combobox"
+            aria-label={label}
+            aria-expanded={isShown}
+            aria-controls={isShown ? listId : undefined}
+            aria-autocomplete="list"
+            aria-activedescendant={isShown ? `${listId}-${active}` : undefined}
+            aria-invalid={!!refused || undefined}
+            value={text}
+            disabled={!mayView}
+            placeholder={ids.length === 0 ? "Type to find or add" : ""}
+            onChange={(e) => {
+              setText(e.target.value);
+              setAt(0);
+              setRefused("");
+              say("");
+              setOpen(e.target.value.trim() !== "");
+            }}
+            onKeyDown={onKeyDown}
+            onBlur={() => setOpen(false)}
+            autoComplete="off"
+            autoCapitalize="none"
+            enterKeyHint="done"
+            className="h-7 min-w-16 flex-1 bg-transparent px-1 text-sm text-foreground outline-none placeholder:text-muted"
+          />
+        )}
+      </div>
+      {isShown && (
+        <div
+          ref={list}
+          id={listId}
+          role="listbox"
+          aria-label={label}
+          onMouseDown={(e) => e.preventDefault()} // the field keeps the keyboard
+          className="tag-offers absolute top-full left-0 z-20 mt-1 w-full max-w-80 scroll-my-2 rounded-xl border border-border bg-overlay p-1.5 shadow-overlay"
+        >
+          {offered.map((tag, i) => (
+            <div
+              key={tag.id}
+              id={`${listId}-${i}`}
+              role="option"
+              aria-selected={i === active}
+              onMouseMove={() => setAt(i)}
+              onClick={() => choose(tag)}
+              className={`flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm aria-selected:bg-default ${tag.id ? "" : "font-medium text-accent-soft-foreground"} ${!tag.id && i > 0 ? "mt-1" : ""}`}
+            >
+              {tag.id ? (
+                <span className="truncate">
+                  <Marked text={tag.title} q={words} />
+                </span>
+              ) : (
+                <>
+                  <PlusIcon className="size-4 shrink-0" />
+                  <span className="truncate">Add “{tag.title}”</span>
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      <p className={`mt-1.5 text-xs first-letter:uppercase empty:hidden ${refused ? "text-danger-soft-foreground" : "text-muted"}`}>
+        {refused || (words && !isOpen ? `Press Enter to add “${words}”.` : howMany(limits.min, limits.max))}
+      </p>
+      {!mayView && <p className="mt-1.5 text-xs text-muted">Your group may not see snippets.</p>}
+      <p role="status" className="sr-only">
+        {said || (isShown ? `${offered.length} to choose from` : words && isCurrent && isOpen ? "Nothing like that" : "")}
+      </p>
+      {form && (
+        <NewTag
+          table={table}
+          start={{ [by]: form }}
+          onClose={() => {
+            setForm("");
+            requestAnimationFrame(() => input.current?.focus());
+          }}
+          onCreated={(id) => {
+            put({ id, title: form });
+            void invalidateApi(`/snippets/${table}`);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// Marked shows where what is typed is in a title.
+function Marked({ text, q }: { text: string; q: string }) {
+  const at = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1;
+  if (at < 0) return text;
+  return (
+    <>
+      {text.slice(0, at)}
+      <strong className="font-semibold">{text.slice(at, at + q.length)}</strong>
+      {text.slice(at + q.length)}
+    </>
+  );
+}
+
+// NewTag is the form of an entry that needs more than its title.
+function NewTag({ table, start, onClose, onCreated }: { table: string; start: Record<string, string>; onClose: () => void; onCreated: (id: number) => void }) {
+  const formId = useId();
+  const [isBusy, setBusy] = useState(false);
+  return (
+    <Modal isOpen onOpenChange={onClose}>
+      <Modal.Backdrop isDismissable={false}>
+        <Modal.Container placement="center">
+          <Modal.Dialog className="sm:max-w-md">
+            <Modal.Header>
+              <Modal.Heading>Add “{Object.values(start)[0]}”</Modal.Heading>
+              <Modal.CloseTrigger aria-label="Close" />
+            </Modal.Header>
+            <Modal.Body>
+              <SnippetCreatePanel
+                formId={formId}
+                table={table}
+                start={start}
+                onBusy={setBusy}
+                onCreated={(id) => {
+                  onCreated(id);
+                  onClose();
+                }}
+              />
+            </Modal.Body>
+            <Modal.Footer>
+              <Button variant="ghost" onPress={onClose}>
+                Cancel
+              </Button>
+              <Button type="submit" form={formId} isPending={isBusy}>
+                Add
+              </Button>
+            </Modal.Footer>
+          </Modal.Dialog>
+        </Modal.Container>
+      </Modal.Backdrop>
+    </Modal>
+  );
+}

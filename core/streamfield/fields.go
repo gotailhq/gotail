@@ -34,7 +34,7 @@ type field struct {
 	was    string // its name before, from the tag gotail:"was=…"
 	isIn   bool   // the field is a block itself
 	look   Block  // how the admin edits and checks any other value, or nil if it cannot
-	refers string // what the number in it stands for, such as "image"
+	refers string // what the number in it stands for, or each one of a list, such as "image"
 }
 
 // Look returns the block that the admin edits a field of such a struct with, and what the number in it stands for, if it stands for a
@@ -407,6 +407,10 @@ func (o *form) refer(b Block, add func(kind string, id uint)) {
 		v := reflect.Indirect(at.FieldByIndex(f.Index))
 		switch {
 		case !v.IsValid():
+		case f.refers != "" && v.Kind() == reflect.Slice:
+			for i := range v.Len() {
+				add(f.refers, uint(v.Index(i).Uint()))
+			}
 		case f.refers != "":
 			add(f.refers, uint(v.Uint()))
 		case f.isIn:
@@ -451,7 +455,7 @@ func (o *form) describe(b Block) BlockView {
 		}
 		v.Fields = append(v.Fields, in)
 		labels = append(labels, in.Label)
-		kinds[in.Block.Kind]++
+		kinds[cmp.Or(in.Block.Of, in.Block.Kind)]++
 	}
 	if v.Description == "" && len(labels) > 0 {
 		v.Description = labels[0] + strings.ToLower(strings.Join(append([]string{""}, labels[1:]...), ", "))

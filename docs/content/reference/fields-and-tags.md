@@ -6,7 +6,7 @@ meta:
   description: Which Go type becomes which field in the admin, from string to StreamField, and the struct tags that set labels, help texts, limits and sizes.
 layout: reference
 weight: 3
-also: types required optional validation
+also: types required optional validation gallery tags relation many
 thing: label
 things: [pencil, switch, frame, label, cog, clipboard]
 find:
@@ -136,6 +136,42 @@ type Home struct {
 }
 ```
 
+### Lists of pictures, snippets or pages
+
+Each of these can be a list. That gives you a gallery, a story with several authors, or links to related pages:
+
+```go
+type Story struct {
+	page.BasePage
+	Gallery []media.ImageRef `gotail:"max=12"`
+	Authors []snippet.Ref[Author]
+	Related []page.Ref[Story] `gotail:"max=3"`
+}
+```
+
+An editor adds several at once and drags them into order. The list may stay empty, unless its tag says `min=1`.
+
+![Three pictures side by side, and a button to add more.](pictures/fields/gallery.webp)
+
+![Two authors, one below the other, with handles to drag them.](pictures/fields/rows.webp)
+
+In a template, go through the list:
+
+```go-html-template
+{{range .Gallery}}
+	{{.HTML "fill-400x300"}}
+{{end}}
+<p>By {{range .Authors}}{{.Get.Name}} {{end}}</p>
+```
+
+In Go, this finds all stories by one author:
+
+```go
+db.Where("authors LIKE ?", fmt.Sprintf(`%%"%d"%%`, author.ID)).Find(&stories)
+```
+
+This works in page types and blocks as it is. In a snippet, a setting or an account of yours, a list needs the tag `gorm:"json"`, just like [a list of choices](#a-type-with-choices).
+
 ### streamfield.Schema[StoryBody]
 
 A list of blocks that editors put together. It may have none. In a template: `{{.Body.HTML}}`. Which blocks it offers is up to `StoryBody`; all of them are in [Blocks](blocks.md).
@@ -190,7 +226,39 @@ For a `time.Time`: only a day, or with `gotail:"time"` only a time of day.
 
 `gotail:"min=1,max=5,step=0.5"`
 
-The limits of a number, or how many values a [list of choices](#a-type-with-choices) can have. If they leave out 0, a new field is empty and has to be filled in. `step` is only for the arrows beside it.
+The limits of a number. If they leave out 0, a new field is empty and has to be filled in. `step` is only for the arrows beside it.
+
+For a list, `min` and `max` say how many values it can have: [choices](#a-type-with-choices), or [pictures, snippets or pages](#lists-of-pictures-snippets-or-pages).
+
+### tagby
+
+`gotail:"tagby=Title"`
+
+For tags. An editor types into a field instead of choosing from a dialog, and gets suggestions along the way. Enter takes the marked one, or adds a new tag.
+
+![A field with two tags in it, and suggestions for what is being typed.](pictures/fields/tags.webp)
+
+A tag is a snippet, so you decide what it is made of. `tagby` names the field that an editor types:
+
+```go
+type Tag struct {
+	ID    uint
+	Title string `gorm:"uniqueIndex"`
+}
+
+func (Tag) TableName() string    { return "tags" }
+func (Tag) DisplayName() string  { return "Tags" }
+func (Tag) ListFields() []string { return []string{"Title"} }
+
+type Story struct {
+	page.BasePage
+	Tags []snippet.Ref[Tag] `gotail:"tagby=Title"`
+}
+```
+
+With `uniqueIndex`, two editors cannot add the same tag at the same time. If a tag of yours has more fields that have to be filled in, their form opens when somebody adds a new one.
+
+In a template: `{{range .Tags}}#{{.Get.Title}} {{end}}`. For all stories with a tag, look for its ID in the column, [as with authors](#lists-of-pictures-snippets-or-pages).
 
 ### features, without
 

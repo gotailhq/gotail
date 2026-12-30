@@ -228,10 +228,7 @@ func (a *App) warnUnregistered() error {
 func (a *App) warnOfReferences(model any) {
 	t := reflect.Indirect(reflect.ValueOf(model)).Type()
 	for _, f := range formfield.Of(t) {
-		to := f.Type
-		if to.Kind() == reflect.Pointer {
-			to = to.Elem()
-		}
+		to := formfield.One(f.Type)
 		if ref, ok := reflect.Zero(to).Interface().(interface{ SnippetTable() string }); ok {
 			if _, known := snippet.LookupSnippet(ref.SnippetTable()); !known {
 				a.logger.Warn("gotail: a field refers to a snippet type that is not registered", "field", t.String()+"."+f.Name, "type", to)

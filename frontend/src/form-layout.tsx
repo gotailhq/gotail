@@ -275,6 +275,9 @@ export function FieldName({ of: { label, required } }: { of: { label: string; re
   );
 }
 
+// howMany says how many values a list has to have, if anybody has to know: "at least 2, at most 5".
+export const howMany = (min = 0, max = Infinity) => [min > 1 && `at least ${min}`, max < Infinity && `at most ${max}`].filter(Boolean).join(", ");
+
 // Ticks has a box for each of the options. It keeps their order, whichever is ticked first. One that is not offered any more is there
 // as long as it is ticked, or nobody could untick it.
 export function Ticks({ options, values, limits, onChange }: { options: { value: string; label: string }[]; values: string[]; limits: { min?: number; max?: number }; onChange: (values: string[]) => void }) {
@@ -288,7 +291,7 @@ export function Ticks({ options, values, limits, onChange }: { options: { value:
           <Tick>{o.label}</Tick>
         </Checkbox>
       ))}
-      {(min > 1 || max < all.length) && <span className="text-xs text-muted">{[min > 1 && `at least ${min}`, max < all.length && `at most ${max}`].filter(Boolean).join(", ")}</span>}
+      {(min > 1 || max < all.length) && <span className="text-xs text-muted">{howMany(min, max < all.length ? max : undefined)}</span>}
     </div>
   );
 }

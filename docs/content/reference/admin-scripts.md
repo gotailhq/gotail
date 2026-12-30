@@ -100,7 +100,7 @@ Your own editor for one type of block.
 
 `gotailAdmin.registerFieldEditor("number", { render: (el, { value, onChange, view }) => { … } })`
 
-Your own editor for one kind of field, in every form: `text`, `textarea`, `number`, `checkbox`, `select`, `multi_choice`, `datetime`, `rich_text`, `image`, `document`, `snippet`, `page` or `stream`. `view.name` and `view.label` say which field it is.
+Your own editor for one kind of field, in every form: `text`, `textarea`, `number`, `checkbox`, `select`, `multi_choice`, `datetime`, `rich_text`, `image`, `document`, `snippet`, `page`, `list` or `stream`. `view.name` and `view.label` say which field it is.
 
 ### registerRichTextEditor
 

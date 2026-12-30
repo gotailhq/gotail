@@ -18,7 +18,8 @@ import (
 	"gotail.org/internal/lookup"
 )
 
-// apiSnippetList returns the table headers and one page of rows that match q, or one id.
+// apiSnippetList returns the table headers and one page of rows that match q, or one id, or several ids. For the entries that somebody types
+// by one of their fields, by names it: q is looked for there, that is the only column, and those that begin with q come first.
 func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	reg, ok := s.snippetReg(w, r)
 	if !ok {
@@ -31,15 +32,34 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	listFields := make([]reflect.StructField, len(reg.ListFields()))
-	for i, name := range reg.ListFields() {
+	listed, searched := reg.ListFields(), reg.SearchFields()
+	if len(searched) == 0 {
+		searched = listed
+	}
+	order := clause.OrderBy{Columns: []clause.OrderByColumn{{Column: clause.PrimaryColumn}}}
+	if by, ok := formfield.Find(t, r.URL.Query().Get("by")); ok && formfield.Base(by.Type).Kind() == reflect.String {
+		listed, searched = []string{by.Name}, []string{by.Name}
+		stmt := &gorm.Statement{DB: s.DB}
+		if err := stmt.Parse(reg.Proto); err != nil {
+			s.fail(w, r, "listing snippets", err)
+			return
+		}
+		column := stmt.Schema.LookUpField(by.Name).DBName
+		order = clause.OrderBy{Expression: clause.Expr{SQL: "CASE WHEN ? THEN 0 ELSE 1 END, ?, ?",
+			Vars: []any{lookup.Begins(p.Query, column), clause.Column{Name: column}, clause.PrimaryColumn}}}
+	}
+	listFields := make([]reflect.StructField, len(listed))
+	for i, name := range listed {
 		listFields[i], _ = formfield.FindAny(t, name) // checked at registration
 	}
 	query := s.DB.WithContext(ctx).Model(reg.Proto)
-	if p.ID != 0 {
+	switch {
+	case p.ID != 0:
 		query = query.Where(clause.Eq{Column: clause.PrimaryColumn, Value: p.ID})
-	} else if p.Query != "" {
-		query = query.Where(s.searchIn(reg, p.Query))
+	case len(p.IDs) > 0:
+		query = query.Where(clause.Eq{Column: clause.PrimaryColumn, Value: p.IDs})
+	case p.Query != "":
+		query = query.Where(s.searchIn(reg, searched, p.Query))
 	}
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -47,7 +67,7 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slicePtr := reflect.New(reflect.SliceOf(t)) // *[]T
-	page := query.Order(clause.OrderByColumn{Column: clause.PrimaryColumn})
+	page := query.Clauses(order)
 	if p.PerPage > 0 {
 		page = page.Limit(p.PerPage).Offset((p.Page - 1) * p.PerPage)
 	}
@@ -77,8 +97,14 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 		r := row{ID: reg.ID(e.Interface()), Cells: []string{}}
 		for i, f := range listFields {
 			text := cellText(f, e.FieldByIndex(f.Index))
-			if name, found := names[i][parseID(text)]; found {
-				text = name
+			if names[i] != nil {
+				parts := strings.Split(text, ", ")
+				for at, id := range parts {
+					if name, found := names[i][parseID(id)]; found {
+						parts[at] = name
+					}
+				}
+				text = strings.Join(parts, ", ")
 			}
 			r.Cells = append(r.Cells, text)
 		}
@@ -126,16 +152,15 @@ func cellText(f reflect.StructField, v reflect.Value) string {
 	return valueText(f, v)
 }
 
-// searchIn looks for text in SearchFields, or in ListFields when there are none.
-func (s *Server) searchIn(reg *snippet.Registration, text string) *gorm.DB {
+// inList finds an ID in a column with a list of them, [7,12] or ["7","12"].
+const inList = `EXISTS (SELECT 1 FROM (?) AS found WHERE ',' || REPLACE(REPLACE(REPLACE(CAST(? AS TEXT), '"', ''), '[', ''), ']', '') || ',' LIKE '%,' || CAST(found.id AS TEXT) || ',%')`
+
+// searchIn looks for text in the fields with these names.
+func (s *Server) searchIn(reg *snippet.Registration, names []string, text string) *gorm.DB {
 	found := s.DB.Where("1 = 0")
 	stmt := &gorm.Statement{DB: s.DB}
 	if err := stmt.Parse(reg.Proto); err != nil {
 		return found
-	}
-	names := reg.SearchFields()
-	if len(names) == 0 {
-		names = reg.ListFields()
 	}
 	for _, name := range names {
 		f, _ := formfield.FindAny(stmt.Schema.ModelType, name)
@@ -144,7 +169,12 @@ func (s *Server) searchIn(reg *snippet.Registration, text string) *gorm.DB {
 			continue
 		}
 		if model, key, name := s.refersTo(f); model != nil {
-			found = found.Or("? IN (?)", clause.Column{Name: col.DBName}, s.DB.Model(model).Select(key).Where(lookup.Contains(text, name)))
+			matching := s.DB.Model(model).Select("? AS id", clause.Column{Name: key}).Where(lookup.Contains(text, name))
+			if formfield.IsList(f.Type) {
+				found = found.Or(inList, matching, clause.Column{Table: stmt.Schema.Table, Name: col.DBName})
+			} else {
+				found = found.Or("? IN (?)", clause.Column{Name: col.DBName}, matching)
+			}
 			continue
 		}
 		switch kind, mode := controlOf(f), formfield.DateMode(f.Tag); {
@@ -176,9 +206,9 @@ func timeSpan(mode, text string) (from, to time.Time, ok bool) {
 	return from, from.Add(time.Minute), err == nil
 }
 
-// refersTo returns the model behind a field of references, and its columns for the key and the name.
+// refersTo returns the model behind a field with a reference or a list of them, and its columns for the key and the name.
 func (s *Server) refersTo(f reflect.StructField) (model any, key, name string) {
-	switch ref := reflect.Zero(baseType(f.Type)).Interface().(type) {
+	switch ref := reflect.Zero(formfield.One(f.Type)).Interface().(type) {
 	case media.ImageRef:
 		return media.NewImage(), "id", "title"
 	case media.DocumentRef:
@@ -206,13 +236,15 @@ func (s *Server) namesIn(r *http.Request, rows reflect.Value, f reflect.StructFi
 	}
 	names := map[uint]string{0: ""}
 	mayView := map[string]rbac.Perm{kindImage: rbac.PermMediaView, kindDocument: rbac.PermMediaView, kindPage: rbac.PermPageView}
-	if perm := mayView[controlOf(f)]; perm != "" && !s.can(r, perm) {
+	if perm := mayView[kindOfRef(formfield.One(f.Type))]; perm != "" && !s.can(r, perm) {
 		return names, nil
 	}
 	var ids []uint
 	for i := range rows.Len() {
-		if id := parseID(cellText(f, rows.Index(i).FieldByIndex(f.Index))); id != 0 {
-			ids = append(ids, id)
+		for text := range strings.SplitSeq(cellText(f, rows.Index(i).FieldByIndex(f.Index)), ", ") {
+			if id := parseID(text); id != 0 {
+				ids = append(ids, id)
+			}
 		}
 	}
 	var found []struct {

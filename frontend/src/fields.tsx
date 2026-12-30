@@ -8,6 +8,7 @@ import { useFieldValue, type FormState } from "./formstate";
 import type { BlockView, FieldView } from "./types";
 import { MediaChooser } from "./blocks/media-chooser";
 import { PageChooser } from "./blocks/page-chooser";
+import { RefList } from "./blocks/ref-list";
 import { SnippetChooser } from "./blocks/snippet-chooser";
 import { Refusal, StreamEditor } from "./blocks/stream-editor";
 import { ReadOnly, RichTextEditor } from "./blocks/richtext";
@@ -143,6 +144,20 @@ function FieldControl({ field, form, onValueChange, hint, refusal }: FieldProps)
       );
     case "multi_choice":
       return labelled(<Ticks options={field.options ?? []} limits={field} values={value ? JSON.parse(value) : []} onChange={(values) => set(JSON.stringify(values))} />);
+    case "list":
+      return labelled(
+        <RefList
+          of={field.of ?? ""}
+          ids={value ? JSON.parse(value).map(Number) : []}
+          onChange={(ids) => set(JSON.stringify(ids.map(String)))}
+          label={field.label}
+          limits={field}
+          formats={field.formats}
+          types={field.page_types}
+          table={field.snippet_table}
+          tagBy={field.tag_by}
+        />
+      );
     case "checkbox":
       return withHint(<ValueControl kind="checkbox" value={value === "1"} onChange={(isOn) => set(isOn ? "1" : "")} label={field.label} help={help} />);
     case "stream":

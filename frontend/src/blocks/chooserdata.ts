@@ -74,6 +74,17 @@ export function pageItemPath(id: number): string {
   return `/pages?flat=true&id=${id}`;
 }
 
+// itemsPath asks for these alone, and for snippets with the field that names them.
+export function itemsPath(of: string, table: string, ids: number[], by = ""): string {
+  const where = { image: "/media?", document: "/documents?", page: "/pages?flat=true&" }[of] ?? `/snippets/${table}?`;
+  return `${where}ids=${ids.join(",")}${by && `&by=${by}`}`;
+}
+
+// tagsPath asks for the entries whose field by has q in it, those first that begin with it.
+export function tagsPath(table: string, by: string, q: string): string {
+  return `/snippets/${table}?${new URLSearchParams({ by, q, page: "1", per_page: "8" })}`;
+}
+
 export function mediaPath(q: string, page: number, formats?: string[]): string {
   return `/media?${listParams(q, page, restrictionParams({ formats }))}`;
 }

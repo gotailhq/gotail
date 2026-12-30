@@ -179,15 +179,16 @@ func CheckFields(t reflect.Type, taken ...string) {
 // CheckField panics when no form could show field f of struct type t, or when its gotail tag would be ignored.
 func CheckField(t reflect.Type, f reflect.StructField) {
 	checkChoices(t, f)
-	if ref, ok := reflect.Zero(Base(f.Type)).Interface().(interface{ Check() error }); ok {
+	if ref, ok := reflect.Zero(One(f.Type)).Interface().(interface{ Check() error }); ok {
 		if err := ref.Check(); err != nil {
 			panic(fmt.Sprintf("gotail: %s: the field %s cannot be a %v", t, f.Name, err))
 		}
 	}
 	if option, wrong := ignored(f.Tag.Get("gotail")); wrong {
 		panic(fmt.Sprintf("gotail: %s: the field %s has the tag gotail:%q, and GoTail does not know %q: "+
-			"a tag is date or time, or has min=, max=, step=, features=, without=, formats=, or was= with one name, with commas in between", t, f.Name, f.Tag.Get("gotail"), option))
+			"a tag is date or time, or has min=, max=, step=, features=, without=, formats=, tagby=, or was= with one name, with commas in between", t, f.Name, f.Tag.Get("gotail"), option))
 	}
+	checkTagBy(t, f)
 }
 
 func ignored(tag string) (option string, wrong bool) {
@@ -207,6 +208,7 @@ func ignored(tag string) (option string, wrong bool) {
 			wrong = isTime
 		case "formats":
 			wrong = isTime || strings.Trim(value, "| ") == ""
+		case "tagby": // see checkTagBy
 		case "was":
 			wrong = len(strings.Fields(value)) != 1 || strings.Contains(value, "|")
 		default:
@@ -333,7 +335,7 @@ func find(fields []reflect.StructField, name string) (reflect.StructField, bool)
 }
 
 // Required reports whether a field must have a value. A pointer makes any field optional, unless
-// its column allows no null. A switch and a list of blocks always have one, a list of choices may be
+// its column allows no null. A switch and a list of blocks always have one, any other list may be
 // empty unless its tag says min=1, and a new time with a default gets it from the database.
 func Required(f reflect.StructField, empty bool) bool {
 	switch kind := f.Type.Kind(); {
@@ -363,9 +365,8 @@ func Missing(f reflect.StructField, v reflect.Value) bool {
 // isCount reports whether f is a number for which 0 is a value. In a media.ImageRef or the like it
 // means that nothing is chosen, and outside of the limits that nobody has typed a number yet.
 func isCount(f reflect.StructField) bool {
-	_, refers := f.Type.MethodByName("Get")
 	min, max, _ := Limits(f)
-	return isNumber(f.Type.Kind()) && !refers && (min == nil || *min <= 0) && (max == nil || *max >= 0)
+	return isNumber(f.Type.Kind()) && !IsRef(f.Type) && (min == nil || *min <= 0) && (max == nil || *max >= 0)
 }
 
 // Limits reads a gotail tag like "min=0,max=5,step=0.01". min and max are enforced

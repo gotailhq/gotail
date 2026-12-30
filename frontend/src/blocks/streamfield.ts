@@ -28,6 +28,7 @@ export function defaultBlockValue(kind: string): any {
     case "checkbox":
       return false;
     case "multi_choice":
+    case "list":
       return [];
     case "page_chooser":
     case "document_chooser":

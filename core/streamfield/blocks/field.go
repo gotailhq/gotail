@@ -19,6 +19,17 @@ func init() { streamfield.UseLooks(lookOf) }
 
 // lookOf returns the block that the admin edits a field of a struct with. A field of a page of the same type looks the same.
 func lookOf(f reflect.StructField) (b streamfield.Block, refers string) {
+	if formfield.IsList(f.Type) && formfield.IsRef(f.Type.Elem()) {
+		one := f
+		one.Type = f.Type.Elem()
+		list := &refList{name: formfield.BlockName(f)}
+		list.one, refers = lookOf(one)
+		list.min, list.max, _ = formfield.Limits(f)
+		if by, ok := formfield.TagBy(f); ok {
+			list.tagBy = formfield.Name(by)
+		}
+		return list, refers
+	}
 	t, name := formfield.Base(f.Type), formfield.BlockName(f)
 	switch ref := reflect.Zero(t).Interface().(type) {
 	case interface{ SnippetTable() string }:
@@ -161,12 +172,36 @@ func (c *fieldChoice) Validate() error {
 			return fmt.Errorf("“%s” is not one of the choices", value)
 		}
 	}
-	if n := float64(len(c.chosen)); c.max != nil && n > *c.max {
-		return fmt.Errorf("at most %v can be chosen", *c.max)
-	} else if c.min != nil && n > 0 && n < *c.min {
-		return fmt.Errorf("at least %v have to be chosen", *c.min)
+	return checkCount(len(c.chosen), c.min, c.max)
+}
+
+// checkCount allows none as well: whether something has to be chosen at all is for the whole block to say.
+func checkCount(chosen int, min, max *float64) error {
+	if n := float64(chosen); max != nil && n > *max {
+		return fmt.Errorf("at most %v can be chosen", *max)
+	} else if min != nil && n > 0 && n < *min {
+		return fmt.Errorf("at least %v have to be chosen", *min)
 	}
 	return nil
+}
+
+// refList is a list of images, documents, pages or snippets. It is stored as their numbers: [7,12].
+type refList struct {
+	name     string
+	one      streamfield.Block // chooses one of them
+	min, max *float64
+	tagBy    string
+	IDs      []uint `json:"ids"`
+}
+
+func (l *refList) Type() string    { return l.name }
+func (*refList) ScalarKey() string { return "ids" }
+func (l *refList) Validate() error { return checkCount(len(l.IDs), l.min, l.max) }
+
+func (l *refList) Describe() streamfield.BlockView {
+	v := streamfield.DescribeBlock(l.one)
+	v.Of, v.Kind, v.Min, v.Max, v.TagBy = v.Kind, "list", l.min, l.max, l.tagBy
+	return v
 }
 
 func (c *fieldChoice) Describe() streamfield.BlockView {

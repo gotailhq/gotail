@@ -43,12 +43,18 @@ func Phrase(words []string) (begins, goesOn, all string) {
 
 // Contains is true where one of the columns has text in it, in capitals or not.
 func Contains(text string, columns ...string) clause.Expression {
-	return contains{text, columns}
+	return contains{text: text, columns: columns}
+}
+
+// Begins is Contains for one column, whose beginning it looks at.
+func Begins(text, column string) clause.Expression {
+	return contains{text: text, columns: []string{column}, begins: true}
 }
 
 type contains struct {
 	text    string
 	columns []string
+	begins  bool
 }
 
 var globText = strings.NewReplacer("*", "[*]", "?", "[?]", "[", "[[]")
@@ -59,6 +65,15 @@ func (c contains) Build(b clause.Builder) {
 	operator, patterns := " GLOB ", globs(c.text)
 	if b.(*gorm.Statement).Dialector.Name() == "postgres" {
 		operator, patterns = " ~ ", []string{anyCase(c.text, regexp.QuoteMeta)}
+	}
+	for i := range patterns {
+		switch {
+		case !c.begins:
+		case operator == " ~ ":
+			patterns[i] = "^" + patterns[i]
+		default:
+			patterns[i] = strings.TrimPrefix(patterns[i], "*")
+		}
 	}
 	b.WriteByte('(')
 	for i, column := range c.columns {

@@ -54,6 +54,7 @@ func (s *Server) apiDocumentList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	docs, total, err := s.Media.DocumentsPage(r.Context(), media.LibraryFilter{
+		IDs:     p.IDs,
 		Query:   p.Query,
 		Formats: formatsOf(r),
 		Limit:   p.PerPage,

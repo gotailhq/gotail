@@ -97,4 +97,4 @@ export function useSelected<T, R>(path: string, perm: string, pick: (data: T) =>
   return { sel, isGone: enabled && (isMissing || !!data) && !sel, mayChoose };
 }
 
-export type Choices = Pick<ComponentProps<typeof ChooseModal>, "noun" | "list" | "inlineCreate" | "emptyHint" | "takes">;
+export type Choices = Pick<ComponentProps<typeof ChooseModal>, "noun" | "list" | "create" | "inlineCreate" | "emptyHint" | "takes">;

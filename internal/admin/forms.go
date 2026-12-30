@@ -26,6 +26,8 @@ type FieldView struct {
 	HelpText      string                  `json:"help_text,omitempty"`
 	Required      bool                    `json:"required,omitempty"`
 	AllowedBlocks []streamfield.BlockView `json:"allowed_blocks,omitempty"`
+	Of            string                  `json:"of,omitempty"`            // a list: "image", "document", "page" or "snippet"
+	TagBy         string                  `json:"tag_by,omitempty"`        // a list of snippets: the field of theirs in which one types them
 	SnippetTable  string                  `json:"snippet_table,omitempty"` // typed snippet refs
 	PageTypes     []string                `json:"page_types,omitempty"`    // typed page refs, empty for any type
 	LiveOnly      bool                    `json:"live_only,omitempty"`     // pages: only those that are online
@@ -36,7 +38,7 @@ type FieldView struct {
 	Tab      string   `json:"tab,omitempty"`
 	Group    string   `json:"group,omitempty"`     // panel heading; consecutive fields share one
 	DateMode string   `json:"date_mode,omitempty"` // time fields: date | datetime (default) | time
-	MinValue *float64 `json:"min,omitempty"`       // number fields: declared bounds/step
+	MinValue *float64 `json:"min,omitempty"`       // number fields: declared bounds/step; lists: how many
 	MaxValue *float64 `json:"max,omitempty"`
 	Step     *float64 `json:"step,omitempty"`
 	// MaxLength is how many characters a text may have, or 0 for any number.
@@ -65,7 +67,8 @@ const (
 	kindSnippet  = "snippet"
 	kindPage     = "page"
 	kindSelect   = "select"
-	kindList     = "multi_choice"
+	kindChoices  = "multi_choice"
+	kindList     = "list"
 )
 
 // snippetRef is implemented by every snippet.Ref.
@@ -102,6 +105,13 @@ func modelFields(model any) []modelField {
 		}
 		zero := reflect.Zero(baseType(f.Type)).Interface()
 		switch fv.Kind {
+		case kindList:
+			fv.Of = kindOfRef(f.Type.Elem())
+			fv.describeRefs(f, fv.Of)
+			fv.MinValue, fv.MaxValue, _ = formfield.Limits(f)
+			if by, ok := formfield.TagBy(f); ok {
+				fv.TagBy = formfield.Name(by)
+			}
 		case kindText, kindTextarea:
 			fv.MaxLength = columnOf(f).size
 		case kindCheckbox:
@@ -115,18 +125,11 @@ func modelFields(model any) []modelField {
 			fv.DateMode = formfield.DateMode(f.Tag)
 		case kindRichText:
 			fv.Features = formfield.Features(f)
-		case kindImage, kindDocument:
-			fv.Formats = formfield.Formats(f.Tag)
-			if fv.Formats == nil && fv.Kind == kindImage {
-				fv.Formats = formfield.Photos
-			}
-		case kindSnippet:
-			fv.SnippetTable = zero.(snippetRef).SnippetTable()
-		case kindPage:
-			fv.PageTypes, fv.LiveOnly = zero.(pageRef).PageTypes(), true
+		case kindImage, kindDocument, kindSnippet, kindPage:
+			fv.describeRefs(f, fv.Kind)
 		case kindSelect:
 			fv.Options = optionsOf(f, fv.Value, fv.Required)
-		case kindList:
+		case kindChoices:
 			fv.MinValue, fv.MaxValue, _ = formfield.Limits(f)
 			for _, c := range formfield.ChoicesOf(f.Type.Elem()) {
 				fv.Options = append(fv.Options, Option{Value: c.Value, Label: c.Label})
@@ -143,6 +146,21 @@ func modelFields(model any) []modelField {
 		}
 	}
 	return out
+}
+
+// describeRefs says what can be chosen for f, a reference of this kind or a list of them.
+func (fv *FieldView) describeRefs(f reflect.StructField, kind string) {
+	switch ref := reflect.Zero(formfield.One(f.Type)).Interface().(type) {
+	case snippetRef:
+		fv.SnippetTable = ref.SnippetTable()
+	case pageRef:
+		fv.PageTypes, fv.LiveOnly = ref.PageTypes(), true
+	default:
+		fv.Formats = formfield.Formats(f.Tag)
+		if fv.Formats == nil && kind == kindImage {
+			fv.Formats = formfield.Photos
+		}
+	}
 }
 
 func baseType(t reflect.Type) reflect.Type {
@@ -170,26 +188,19 @@ func optionsOf(f reflect.StructField, value string, isRequired bool) (options []
 
 func controlOf(f reflect.StructField) string {
 	t := baseType(f.Type)
-	switch reflect.Zero(t).Interface().(type) {
-	case snippetRef:
-		return kindSnippet
-	case pageRef:
-		return kindPage
+	if kind := kindOfRef(t); kind != "" {
+		return kind
 	}
-	if len(formfield.Choices(f)) > 0 {
+	switch {
+	case len(formfield.Choices(f)) > 0:
 		return kindSelect
-	}
-	if formfield.IsList(t) {
+	case formfield.IsList(t) && formfield.IsRef(t.Elem()):
 		return kindList
-	}
-	switch t {
-	case reflect.TypeOf(richtext.RichText("")):
+	case formfield.IsList(t):
+		return kindChoices
+	case t == reflect.TypeFor[richtext.RichText]():
 		return kindRichText
-	case reflect.TypeOf(media.ImageRef(0)):
-		return kindImage
-	case reflect.TypeOf(media.DocumentRef(0)):
-		return kindDocument
-	case reflect.TypeOf(time.Time{}):
+	case t == reflect.TypeFor[time.Time]():
 		return kindTime
 	}
 	switch t.Kind() {
@@ -204,6 +215,21 @@ func controlOf(f reflect.StructField) string {
 		return kindStream
 	}
 	return kindNumber
+}
+
+// kindOfRef is the control for a reference, or "" when t is none.
+func kindOfRef(t reflect.Type) string {
+	switch reflect.Zero(t).Interface().(type) {
+	case snippetRef:
+		return kindSnippet
+	case pageRef:
+		return kindPage
+	case media.ImageRef:
+		return kindImage
+	case media.DocumentRef:
+		return kindDocument
+	}
+	return ""
 }
 
 // valueText is a field's value the way its control sends it back.

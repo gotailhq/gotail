@@ -4,6 +4,7 @@ import { Description, Input, Label, Select } from "@heroui/react";
 import { MediaChooser } from "./media-chooser";
 import { PageChooser } from "./page-chooser";
 import { RawJsonEditor } from "./rawjson";
+import { RefList } from "./ref-list";
 import { RichTextEditor } from "./richtext";
 import { SnippetChooser } from "./snippet-chooser";
 import { RefusedPart, StreamEditor } from "./stream-editor";
@@ -91,6 +92,20 @@ function KindEditor({ view, value, onChange, field }: Props) {
     }
     case "multi_choice":
       return <Ticks options={view.options ?? []} limits={view} values={Array.isArray(v) ? v.map(String) : []} onChange={onChange} />;
+    case "list":
+      return (
+        <RefList
+          of={view.of?.replace("_chooser", "") ?? ""}
+          ids={Array.isArray(v) ? v.map(Number) : []}
+          onChange={onChange}
+          label={view.label}
+          limits={view}
+          formats={view.document_types ?? view.image_types}
+          types={view.page_types}
+          table={view.snippet_types?.[0]}
+          tagBy={view.tag_by}
+        />
+      );
     case "page_chooser":
       return <PageChooser value={typeof v === "number" ? v : 0} onChange={onChange} types={view.page_types} liveOnly />;
     case "document_chooser":

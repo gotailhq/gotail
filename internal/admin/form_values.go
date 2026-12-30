@@ -110,7 +110,7 @@ func parseValue(f reflect.StructField, kind string, v reflect.Value, text, old s
 	switch {
 	case kind == kindSelect && text != "" && text != old && !slices.ContainsFunc(formfield.Choices(f), func(c formfield.Choice) bool { return c.Value == text }):
 		return fmt.Errorf("cannot be “%s”", text)
-	case kind == kindList:
+	case kind == kindChoices || kind == kindList:
 		return parseList(f, v, text, old, to)
 	case kind == kindTime:
 		t, err := formfield.ParseTime(formfield.DateMode(f.Tag), text)
@@ -157,7 +157,7 @@ func parseList(f reflect.StructField, v reflect.Value, text, old string, to purp
 	var chosen, had []string
 	_, _ = json.Unmarshal([]byte(text), &chosen), json.Unmarshal([]byte(old), &had)
 	for _, value := range chosen {
-		if !slices.Contains(had, value) && !slices.ContainsFunc(formfield.ChoicesOf(f.Type.Elem()), func(c formfield.Choice) bool { return c.Value == value }) {
+		if !formfield.IsRef(f.Type.Elem()) && !slices.Contains(had, value) && !slices.ContainsFunc(formfield.ChoicesOf(f.Type.Elem()), func(c formfield.Choice) bool { return c.Value == value }) {
 			return fmt.Errorf("cannot be “%s”", value)
 		}
 	}

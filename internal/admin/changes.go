@@ -72,6 +72,9 @@ func viewOf(f FieldView) streamfield.BlockView {
 	case "page", "image", "document", "snippet":
 		view.Kind += "_chooser"
 		view.SnippetTypes = []string{f.SnippetTable}
+	case "list":
+		view.Of = f.Of + "_chooser"
+		view.SnippetTypes = []string{f.SnippetTable}
 	}
 	return view
 }
@@ -125,6 +128,20 @@ func (w wording) of(view streamfield.BlockView, v any) string {
 			labels = append(labels, choiceLabel(view.Options, value))
 		}
 		return strings.Join(labels, ", ")
+	case "list":
+		if isText { // of a field
+			isList = json.Unmarshal([]byte(text), &list) == nil
+		}
+		if !isList {
+			break
+		}
+		one := view
+		one.Kind = view.Of
+		var names []string
+		for _, value := range list {
+			names = append(names, w.of(one, value))
+		}
+		return strings.Join(names, ", ")
 	case "rich_text":
 		if isText {
 			return w.richText(text)

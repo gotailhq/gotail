@@ -3,7 +3,7 @@
 import { PERM } from "../auth";
 import type { BlockView } from "../types";
 import { useSelected } from "./chooser-card";
-import { documentItemPath, mediaItemPath, pageItemPath, snippetChoice, snippetItemPath } from "./chooserdata";
+import { documentItemPath, itemsPath, mediaItemPath, pageItemPath, snippetChoice, snippetItemPath } from "./chooserdata";
 
 const MOST = 200; // letters, more than there is room for
 
@@ -47,7 +47,12 @@ export function wordsOf(view: BlockView, value: any): string {
 
 const NOTHING = ["", ""];
 
-function chosenIn({ kind }: BlockView, value: any): string[] {
+function chosenIn(view: BlockView, value: any): string[] {
+  if (view.kind === "list" && Array.isArray(value) && value.length > 0) {
+    const [of, table] = [view.of?.replace("_chooser", "") ?? "", view.snippet_types?.[0] ?? ""];
+    return [itemsPath(of, table, [Number(value[0])], view.tag_by), { image: PERM.mediaView, document: PERM.mediaView, page: PERM.pageView }[of] ?? PERM.snippetView];
+  }
+  const { kind } = view;
   if (kind === "snippet_chooser") return value?.snippet_type && value.snippet_id ? [snippetItemPath(value.snippet_type, value.snippet_id), PERM.snippetView] : NOTHING;
   if (typeof value !== "number" || !value) return NOTHING;
   if (kind === "page_chooser") return [pageItemPath(value), PERM.pageView];

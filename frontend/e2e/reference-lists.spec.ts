@@ -1,0 +1,204 @@
+import { expect, parts, saveDraft, test, WIDE, type CMS } from "./site";
+import type { Locator, Page } from "@playwright/test";
+
+const idOf = (path: string) => path.split("/").pop()!;
+const texts = (ids: string[]) => JSON.stringify(ids);
+const group = (page: Page, name: string) => page.getByRole("group", { name, exact: true });
+const titles = (field: Locator) => field.getByRole("list").getByRole("link");
+const withPNG = (...names: string[]) => names.map((name) => `${name}.png`);
+
+async function pictures(cms: CMS, ...names: string[]) {
+  const ids: string[] = [];
+  for (const name of names) ids.push(idOf(await cms.image(`${name}.png`, WIDE)));
+  return ids;
+}
+
+async function drag(page: Page, from: Locator, to: Locator) {
+  const [a, b] = [(await from.boundingBox())!, (await to.boundingBox())!];
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + a.width / 2 + 8, a.y + a.height / 2 + 8);
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
+  await page.mouse.up();
+}
+
+test("several images are added at once, dragged into order, and removed", async ({ page, cms }) => {
+  const [quay, crane, ferry, nets] = await pictures(cms, "quay", "crane", "ferry", "nets");
+  const path = await cms.page({ gallery: texts([quay]) });
+  await page.goto(`.${path}`);
+  const [gallery, dialog] = [group(page, "Gallery"), page.getByRole("dialog")];
+  const picture = (name: string) => gallery.getByRole("listitem").filter({ hasText: name });
+  await expect(titles(gallery)).toHaveText(withPNG("quay"));
+  await expect(gallery.getByText("At most 6")).toBeVisible();
+  await gallery.getByRole("button", { name: "Add images" }).click();
+  const option = (name: string) => dialog.getByRole("option", { name: new RegExp(name) });
+  await expect(option("quay")).toHaveAttribute("aria-disabled", "true"); // it is in the list already
+  await expect(dialog.getByRole("button", { name: "Add images" })).toBeDisabled();
+  await option("ferry").click();
+  await option("nets").click();
+  await option("crane").click();
+  await option("nets").click(); // and not that one
+  await expect(dialog.getByText("There is room for 3 more images.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Add 2 images" }).click();
+  await expect(titles(gallery)).toHaveText(withPNG("quay", "ferry", "crane"));
+  await saveDraft(page);
+  expect(await cms.field(path, "gallery")).toBe(texts([quay, ferry, crane]));
+
+  await drag(page, picture("crane"), picture("quay"));
+  await expect(titles(gallery)).toHaveText(withPNG("crane", "quay", "ferry"));
+  await gallery.getByRole("button", { name: "Move crane" }).focus();
+  await page.keyboard.press("End");
+  await expect(titles(gallery)).toHaveText(withPNG("quay", "ferry", "crane"));
+  await page.keyboard.press("ArrowLeft");
+  await expect(titles(gallery)).toHaveText(withPNG("quay", "crane", "ferry"));
+  await expect(gallery.getByRole("button", { name: "Move crane" })).toBeFocused();
+  await expect(gallery.getByText("crane.png, 2 of 3")).toBeAttached();
+  await gallery.getByRole("button", { name: "Remove: crane.png" }).click();
+  await expect(titles(gallery)).toHaveText(withPNG("quay", "ferry"));
+  await expect(gallery.getByRole("button", { name: "Remove: ferry.png" })).toBeFocused();
+  await saveDraft(page);
+  expect(await cms.field(path, "gallery")).toBe(texts([quay, ferry]));
+  expect(nets).toBeTruthy();
+});
+
+test("several files are uploaded at once into a gallery, and there is only room for so many", async ({ page, cms }) => {
+  const ids = await pictures(cms, "quay", "crane", "ferry");
+  const path = await cms.page({ gallery: texts(ids) });
+  await page.goto(`.${path}`);
+  const [gallery, dialog] = [group(page, "Gallery"), page.getByRole("dialog")];
+  await gallery.getByRole("button", { name: "Add images" }).click();
+  await dialog.getByLabel("choose files").setInputFiles([...["one", "two"].map((name) => ({ name: `${name}.png`, mimeType: "image/png", buffer: WIDE })), { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("x") }]);
+  await expect(dialog.getByRole("alert")).toContainText("notes.txt is not one of the types this field accepts");
+  await expect(dialog.getByRole("button", { name: "Add 2 images" })).toBeEnabled();
+  await dialog.getByLabel("choose files").setInputFiles([{ name: "three.png", mimeType: "image/png", buffer: WIDE }]); // one alone can have words
+  await dialog.getByLabel("Alt text").fill("The third");
+  await dialog.getByRole("button", { name: "Upload" }).click();
+  await expect(dialog.getByText("There is no room for more.")).toBeVisible();
+  await expect(dialog.getByRole("option", { name: /^one/ })).toHaveAttribute("aria-selected", "true");
+  await dialog.getByRole("button", { name: "Add 3 images" }).click();
+  await expect(titles(gallery)).toHaveText([...withPNG("quay", "crane", "ferry"), "one", "two", "three"]);
+  await expect(gallery.getByRole("button", { name: "Add images" })).toHaveCount(0);
+});
+
+test("authors and pages are rows, and what is gone says so", async ({ page, cms }) => {
+  const [ada, tomas] = [idOf(await cms.snippet("authors", { Name: "Ada" })), idOf(await cms.snippet("authors", { Name: "Tomas" }))];
+  const seen: string[] = [];
+  for (const title of ["The first ferry", "The second ferry"]) {
+    const path = await cms.page({ title }, "2");
+    await cms.send("POST", `${path}/publish`);
+    seen.push(idOf(path));
+  }
+  const path = await cms.page({ authors: texts([ada]) }, "2");
+  await page.goto(`.${path}`);
+  const [authors, see, dialog] = [group(page, "Authors"), group(page, "See also"), page.getByRole("dialog")];
+  await authors.getByRole("button", { name: "Add authors" }).click();
+  await dialog.getByRole("option", { name: "Tomas" }).click();
+  await dialog.getByRole("button", { name: "Add 1 snippet" }).click();
+  await expect(titles(authors)).toHaveText(["Ada", "Tomas"]);
+  await drag(page, authors.getByRole("button", { name: "Move Tomas" }), authors.getByRole("button", { name: "Move Ada" }));
+  await expect(titles(authors)).toHaveText(["Tomas", "Ada"]);
+  await authors.getByRole("button", { name: "Add authors" }).click();
+  await dialog.getByRole("button", { name: "New snippet" }).click();
+  await dialog.getByLabel("Name").fill("Ines");
+  await dialog.getByRole("button", { name: "Add snippet" }).click();
+  await expect(titles(authors)).toHaveText(["Tomas", "Ada", "Ines"]);
+
+  await see.getByRole("button", { name: "Add pages" }).click();
+  await dialog.getByRole("button", { name: "The second ferry", exact: true }).click();
+  await dialog.getByRole("searchbox").fill("first");
+  await dialog.getByRole("button", { name: "The first ferry", exact: true }).click(); // and the other one is still chosen
+  await dialog.getByRole("button", { name: "Add 2 pages" }).click();
+  await expect(titles(see)).toHaveText(["The second ferry", "The first ferry"]);
+  await saveDraft(page);
+  expect(await cms.field(path, "see")).toBe(texts([seen[1], seen[0]]));
+
+  await cms.send("DELETE", `/snippets/authors/${tomas}`);
+  await page.reload();
+  await expect(authors.getByRole("listitem").first()).toContainText("This snippet was deleted");
+  await authors.getByRole("button", { name: "Remove: This snippet was deleted" }).click();
+  await expect(titles(authors)).toHaveText(["Ada", "Ines"]);
+});
+
+test("a tag is typed: a known one is offered, and another one is new", async ({ page, cms }) => {
+  const known: Record<string, string> = {};
+  for (const Title of ["winter", "Wind power", "harbour"]) known[Title] = idOf(await cms.snippet("tags", { Title }));
+  const path = await cms.page({ tags: texts([known.harbour]) });
+  await page.goto(`.${path}`);
+  const tags = group(page, "Tags");
+  const box = tags.getByRole("combobox");
+  const offered = tags.getByRole("option");
+  await expect(titles(tags)).toHaveText(["harbour"]);
+  await box.pressSequentially("win");
+  await expect(offered).toHaveText(["Wind power", "winter", "Add “win”"]);
+  await expect(offered.first()).toHaveAttribute("aria-selected", "true");
+  await box.press("ArrowDown");
+  await box.press("Enter");
+  await expect(titles(tags)).toHaveText(["harbour", "winter"]);
+  await expect(box).toHaveValue("");
+  await expect(offered).toHaveCount(0);
+
+  // Whoever is quick does not wait for the answer, and capitals make no other tag.
+  await box.pressSequentially("WIND POWER");
+  await box.press("Enter");
+  await expect(titles(tags)).toHaveText(["harbour", "winter", "Wind power"]);
+  await box.pressSequentially("night ferry,"); // a comma ends a tag, as Enter does
+  await expect(titles(tags)).toHaveText(["harbour", "winter", "Wind power", "night ferry"]);
+  await expect(box).toHaveValue("");
+  await box.pressSequentially("Harbour"); // there already
+  await box.press("Enter");
+  await expect(box).toHaveValue("");
+  await expect(titles(tags)).toHaveCount(4);
+  await box.press("Backspace");
+  await expect(titles(tags)).toHaveText(["harbour", "winter", "Wind power"]);
+  await tags.getByRole("button", { name: "Remove: winter" }).click();
+  await expect(titles(tags)).toHaveText(["harbour", "Wind power"]);
+
+  await box.pressSequentially("fog");
+  await expect(offered.last()).toHaveText("Add “fog”");
+  await page.getByLabel("Headline").focus();
+  await expect(tags.getByText("Press Enter to add “fog”.")).toBeVisible();
+  await box.press("Enter");
+  await expect(titles(tags)).toHaveText(["harbour", "Wind power", "fog"]);
+  await saveDraft(page);
+  const { rows } = await cms.send("GET", "/snippets/tags");
+  expect(rows.map((r: { cells: string[] }) => r.cells[0]).sort()).toEqual(["Wind power", "fog", "harbour", "night ferry", "winter"]);
+  await page.reload();
+  await expect(titles(tags)).toHaveText(["harbour", "Wind power", "fog"]);
+});
+
+test("a tag that needs more than its name opens its form, with the name in it", async ({ page, cms }) => {
+  const path = await cms.page();
+  await page.goto(`.${path}`);
+  const [places, dialog] = [group(page, "Places"), page.getByRole("dialog")];
+  await places.getByRole("combobox").pressSequentially("Old quay");
+  await places.getByRole("option", { name: "Add “Old quay”" }).click();
+  await expect(dialog.getByLabel("Name")).toHaveValue("Old quay");
+  await dialog.getByLabel("Town").fill("Harbour town");
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(titles(places)).toHaveText(["Old quay"]);
+  await expect(places.getByRole("combobox")).toBeFocused();
+});
+
+test("lists in a block work like those of a page", async ({ page, cms }) => {
+  const [quay, crane] = await pictures(cms, "quay", "crane");
+  const path = await cms.page({ parts: parts({ type: "struct.columns", value: { left: { items: [] }, right: { items: [] }, days: [] } }) });
+  await page.goto(`.${path}`);
+  const [block, dialog] = [page.getByRole("listitem").filter({ hasText: "Pictures" }), page.getByRole("dialog")];
+  await block.getByRole("button", { name: "Add images" }).click();
+  await dialog.getByRole("option", { name: /crane/ }).click();
+  await dialog.getByRole("option", { name: /quay/ }).click();
+  await dialog.getByRole("button", { name: "Add 2 images" }).click();
+  const box = block.getByRole("combobox", { name: "Tags" });
+  await box.pressSequentially("fog");
+  const add = block.getByRole("option", { name: "Add “fog”" });
+  await add.click(); // also where the list is longer than the block
+  for (const words of ["sea", "ice"]) {
+    await box.pressSequentially(words);
+    await box.press("Enter");
+  }
+  await expect(box).toHaveCount(0); // three are the most
+  await saveDraft(page);
+  const { items } = JSON.parse(await cms.field(path, "parts"));
+  expect(items[0].value).toMatchObject({ pictures: [Number(crane), Number(quay)], tags: [1, 2, 3] });
+});

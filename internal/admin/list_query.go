@@ -8,12 +8,13 @@ import (
 )
 
 // listPaging is the parsed query of a list endpoint. Without page or per_page the whole
-// list is returned; ID asks for a single item.
+// list is returned; ID asks for a single item, and IDs for those of a list.
 type listPaging struct {
 	Query   string
 	Page    int
 	PerPage int // 0 = unpaginated
 	ID      uint
+	IDs     []uint
 	// Exclude leaves out these pages with everything below them, for the move dialog: a
 	// page cannot go under itself or under another page that is moving.
 	Exclude []uint
@@ -43,6 +44,7 @@ func parseListPaging(r *http.Request) listPaging {
 		p.Page = min(p.Page-1, math.MaxInt/p.PerPage) + 1 // so that the rows before it can be counted
 	}
 	p.ID = parseID(q.Get("id"))
+	p.IDs = idsOf(r, "ids")
 	p.Exclude = idsOf(r, "exclude")
 	return p
 }

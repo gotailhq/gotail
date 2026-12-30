@@ -28,7 +28,7 @@ type BlockField struct {
 // BlockView describes one block type for the admin UI. Kind selects the editor:
 // text, email, url, regex, textarea, number, decimal, checkbox, date, time, datetime,
 // rich_text, raw_html, embed, choice, multi_choice, page_chooser, document_chooser,
-// image_chooser, snippet_chooser, struct, stream or raw_json.
+// image_chooser, snippet_chooser, list, struct, stream or raw_json.
 type BlockView struct {
 	Type         string        `json:"type"`
 	Label        string        `json:"label"`
@@ -39,12 +39,14 @@ type BlockView struct {
 	Options      []BlockOption `json:"options,omitempty"`       // choice, multi_choice
 	Fields       []BlockField  `json:"fields,omitempty"`        // struct
 	Allowed      []BlockView   `json:"allowed,omitempty"`       // stream
+	Of           string        `json:"of,omitempty"`            // list: the kind of the chooser for each of its values, such as image_chooser
+	TagBy        string        `json:"tag_by,omitempty"`        // list of snippets: the field of theirs in which one types them
 	SnippetTypes []string      `json:"snippet_types,omitempty"` // snippet_chooser: the registered snippet table(s)
 	// What a configured chooser accepts. Absent means anything.
 	PageTypes     []string `json:"page_types,omitempty"`     // page_chooser: allowed content types
 	DocumentTypes []string `json:"document_types,omitempty"` // document_chooser: allowed extensions
 	ImageTypes    []string `json:"image_types,omitempty"`    // image_chooser: allowed formats, or any
-	Min           *float64 `json:"min,omitempty"`            // number blocks: declared bounds (server-enforced); multi_choice: how many
+	Min           *float64 `json:"min,omitempty"`            // number blocks: declared bounds (server-enforced); multi_choice and list: how many
 	Max           *float64 `json:"max,omitempty"`
 	Step          *float64 `json:"step,omitempty"`       // number blocks: stepper step (UI-only)
 	MaxLength     int      `json:"max_length,omitempty"` // text blocks: the most characters (server-enforced)

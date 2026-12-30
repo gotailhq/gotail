@@ -62,6 +62,8 @@ type teaser struct {
 	Level    *level
 	Topics   []side
 	Levels   []level
+	Album    []media.ImageRef `gotail:"min=2"`
+	Crew     []snippet.Ref[writer]
 	Photo    media.ImageRef
 	Paper    *media.DocumentRef `gotail:"formats=pdf"`
 	By       *snippet.Ref[writer]
@@ -85,14 +87,14 @@ func fullTeaser() teaser {
 	return teaser{
 		Title: "The Marie", Lead: "One\nTwo", Text: new(richtext.RichText("<p>Hi</p>")), Count: 3, Places: 0, Price: new(2.5), IsLoud: true,
 		Day: time.Date(2026, 10, 30, 0, 0, 0, 0, time.UTC), Doors: new(time.Date(2000, 1, 1, 9, 5, 0, 0, time.UTC)), Ends: &evening,
-		Side: "left", Level: new(level(2)), Topics: []side{"right"}, Levels: []level{3, 1}, Photo: 5, Paper: new(media.DocumentRef(6)),
+		Side: "left", Level: new(level(2)), Topics: []side{"right"}, Levels: []level{3, 1}, Album: []media.ImageRef{9, 2}, Crew: []snippet.Ref[writer]{4}, Photo: 5, Paper: new(media.DocumentRef(6)),
 		By: new(snippet.Ref[writer](7)), Next: new(page.Ref[page.Any](8)), Video: &blocks.EmbedBlock{URL: "https://vimeo.com/1"}, Link: blocks.URLBlock{Value: "/news"},
 		Aside: streamfield.Schema[asides]{Items: []streamfield.TypedBlock{{Type: "char", Value: json.RawMessage(`"Hi"`)}}},
 		Extra: map[string]int{"a": 1}, internal: internal{Note: new("psst")},
 	}
 }
 
-const storedTeaser = `{"aside":{"items":[{"type":"char","value":"Hi"}]},"by":{"snippet_id":7,"snippet_type":"writers"},"count":3,"day":"2026-10-30","doors":"09:05",` +
+const storedTeaser = `{"album":[9,2],"aside":{"items":[{"type":"char","value":"Hi"}]},"by":{"snippet_id":7,"snippet_type":"writers"},"count":3,"crew":[4],"day":"2026-10-30","doors":"09:05",` +
 	`"ends":"2026-10-30T19:30:00","extra":{"a":1},"intro":"One\nTwo","is_loud":true,"level":2,"levels":[3,1],"link":"/news","next":8,"note":"psst","paper":6,"photo":5,` +
 	`"places":0,"price":2.5,"side":"left","text":"\u003cp\u003eHi\u003c/p\u003e","title":"The Marie","topics":["right"],"video":"https://vimeo.com/1"}`
 
@@ -135,7 +137,7 @@ func TestAStructIsABlock(t *testing.T) {
 
 	var names []string
 	streamfield.ItemReferences([]streamfield.Block{teaser{}}, []streamfield.TypedBlock{{Type: "teaser", Value: stored}}, func(kind string, id uint) { names = append(names, fmt.Sprint(kind, id)) })
-	if got := strings.Join(names, " "); got != "image5 document6 writers7 page8" {
+	if got := strings.Join(names, " "); got != "image9 image2 writers4 image5 document6 writers7 page8" {
 		t.Errorf("it refers to %s", got)
 	}
 }
@@ -160,13 +162,13 @@ func TestTheFormOfAStruct(t *testing.T) {
 		`title*: Title text starts with "Hello" {"size":20}`, `intro*: What it is about textarea {}`, `text: Text rich_text {}`,
 		`count*: Count number {"max":9"min":1"step":1}`, `places*: Places number starts with 0 {"max":255"min":0"step":1}`, `price: Price number {"step":0.5}`,
 		`is_loud: Is Loud checkbox starts with true {}`, `day*: Day date {}`, `doors: Doors time {}`, `ends: Ends datetime {}`, `side*: Side choice {}`, `level: Level choice {}`,
-		`topics: Topics multi_choice starts with ["left"] {}`, `levels: Levels multi_choice {}`, `photo*: Photo image_chooser {}`, `paper: Paper document_chooser {}`,
+		`topics: Topics multi_choice starts with ["left"] {}`, `levels: Levels multi_choice {}`, `album*: Album list {"min":2}`, `crew: Crew list {}`, `photo*: Photo image_chooser {}`, `paper: Paper document_chooser {}`,
 		`by: By snippet_chooser {}`, `next: Next page_chooser {}`, `video: Video embed {}`, `link*: Link url {}`, `aside: Aside stream {}`, `note: Note text {}`,
 	}
 	if a, b := strings.Join(got, "\n"), strings.Join(want, "\n"); a != b {
 		t.Errorf("the form has\n%s\nwant\n%s", a, b)
 	}
-	if v.Label != "Teaser" || v.Kind != "struct" || v.Fields[0].Help != "In a few words." || v.Fields[11].Block.Options[1] != (streamfield.BlockOption{Value: "2", Label: "Level 2"}) || v.Fields[15].Block.DocumentTypes[0] != "pdf" {
+	if v.Label != "Teaser" || v.Kind != "struct" || v.Fields[0].Help != "In a few words." || v.Fields[11].Block.Options[1] != (streamfield.BlockOption{Value: "2", Label: "Level 2"}) || v.Fields[17].Block.DocumentTypes[0] != "pdf" {
 		t.Errorf("the block is %+v", v)
 	}
 
@@ -237,6 +239,10 @@ func TestWhatIsWrongInAStruct(t *testing.T) {
 		`{"side":"top"}`:                      "Side: “top” is not one of the choices",
 		`{"levels":["1","9"]}`:                "Levels: “9” is not one of the choices",
 		`{"photo":0}`:                         "Photo: it is required",
+		`{"album":[]}`:                        "Album: it is required",
+		`{"album":[3]}`:                       "Album: at least 2 have to be chosen",
+		`{"crew":["Ada"]}`:                    "Crew: the value is not a whole number!",
+		`{"crew":[]}`:                         "",
 		`{"day":""}`:                          "Day: it is required",
 		`{"link":""}`:                         "Link: it is required",
 		`{"link":"news"}`:                     "Link: “news” is not a URL such as https://example.com or a path such as /news",
