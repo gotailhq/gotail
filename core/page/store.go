@@ -27,12 +27,13 @@ type Store struct {
 	baseURL string
 	sites   *atomic.Pointer[siteTable]
 	// gens carries the counters of a shared cache, when one is set.
-	gens      *cache.Generations
-	lastStamp *atomic.Pointer[string]
-	hasTrash  bool
-	also      func(tx *gorm.DB, p PageInterface) error
-	waiting   *signals // for the end of a statement of GORM, see after
-	hasTurn   bool     // db is the transaction of change already
+	gens       *cache.Generations
+	lastStamp  *atomic.Pointer[string]
+	hasTrash   bool
+	also       func(tx *gorm.DB, p PageInterface) error
+	waiting    *signals // for the end of a statement of GORM, see after
+	hasTurn    bool     // db is the transaction of change already
+	inRevision bool     // see Revision
 }
 
 func NewStore(db *gorm.DB) *Store {

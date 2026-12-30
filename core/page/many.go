@@ -30,7 +30,7 @@ func basesOf(pages []PageInterface) []*BasePage {
 
 // addMany creates pages below the same page. It has done nothing yet when it is not done.
 func (s *Store) addMany(ctx context.Context, pages []PageInterface) (isDone bool, err error) {
-	if len(pages) < 2 {
+	if len(pages) < 2 || s.inRevision {
 		return false, nil
 	}
 	first := pages[0].GetBasePage()
@@ -168,6 +168,18 @@ func (m *extrasModel) rowsOf(pages []PageInterface, isNew bool) reflect.Value {
 
 // saveList is save for pages that somebody has in hand, of which some may be new.
 func (s *Store) saveList(ctx context.Context, pages []PageInterface) error {
+	if s.inRevision {
+		for _, p := range pages {
+			do := s.save
+			if p.GetBasePage().ID == 0 {
+				do = s.add
+			}
+			if err := do(ctx, p); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	stored := map[uint]PageInterface{}
 	for some := range slices.Chunk(pages, 1000) {
 		var ids []uint
@@ -204,6 +216,21 @@ func (s *Store) saveList(ctx context.Context, pages []PageInterface) error {
 
 // saveMany changes pages that were just read, and saves them.
 func (s *Store) saveMany(ctx context.Context, pages []PageInterface, change func(p PageInterface) error) error {
+	if s.inRevision {
+		for _, p := range pages {
+			draft, err := s.GetDraft(ctx, p.GetBasePage().ID)
+			if err == nil {
+				err = change(draft)
+			}
+			if err == nil {
+				err = s.SavePage(ctx, draft)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	before := make([]PageInterface, len(pages))
 	for i, p := range pages {
 		was := reflect.New(reflect.TypeOf(p).Elem())

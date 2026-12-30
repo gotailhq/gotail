@@ -17,6 +17,9 @@ import (
 func (s *Store) add(ctx context.Context, p PageInterface) error {
 	base := p.GetBasePage()
 	at := base.PublishedAt
+	if s.inRevision {
+		at, base.Live = nil, false
+	}
 	if base.Live && at == nil {
 		return errSetPublishedAt
 	}
@@ -66,6 +69,9 @@ func (s *Store) above(ctx context.Context, parent uint) (*BasePage, error) {
 // save stores p as somebody has read it and changed it. What visitors see changes at once if it is online, and a draft that an editor is
 // working on gets the same changes.
 func (s *Store) save(ctx context.Context, p PageInterface) error {
+	if s.inRevision {
+		return s.SavePage(ctx, p)
+	}
 	if err := s.ask(ctx, p); err != nil {
 		return err
 	}
@@ -186,7 +192,9 @@ func (s *Store) saveContent(ctx context.Context, existing *BasePage, p PageInter
 		if err := saveDraft(ctx, s.db, &now, draft); err != nil {
 			return false, err
 		}
-		base.HasUnpublishedChanges = draft.GetBasePage().HasUnpublishedChanges
+		if base.HasUnpublishedChanges = draft.GetBasePage().HasUnpublishedChanges; !base.HasUnpublishedChanges { // it is online now
+			return renamed, errors.Join(settleReviews(s.db, base.ID, ReviewApproved, 0), deletePreviews(s.db, base.ID), deleteSchedules(s.db, base.ID).Error)
+		}
 	}
 	return renamed, nil
 }

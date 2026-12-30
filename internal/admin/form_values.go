@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"gorm.io/gorm"
@@ -110,7 +109,11 @@ func setValue(f reflect.StructField, v reflect.Value, text string, to purpose) e
 func parseValue(f reflect.StructField, kind string, v reflect.Value, text, old string, to purpose) error {
 	switch {
 	case kind == kindTime:
-		return parseTime(formfield.DateMode(f.Tag), v, text)
+		t, err := formfield.ParseTime(formfield.DateMode(f.Tag), text)
+		if err == nil {
+			v.Set(reflect.ValueOf(t))
+		}
+		return err
 	case kind == kindStream:
 		stream := reflect.New(v.Type())
 		if err := json.Unmarshal([]byte(text), stream.Interface()); err != nil {
@@ -340,37 +343,6 @@ func numberRange(v reflect.Value, col column) (low, high float64) {
 		low, high = math.Max(low, -most), math.Min(high, most)
 	}
 	return low, high
-}
-
-// parseTime stores a time without a date on 2000-01-01: in year 1, midnight would be the
-// zero time, which stands for no value.
-func parseTime(mode string, v reflect.Value, text string) error {
-	if text == "" {
-		v.SetZero()
-		return nil
-	}
-	zone := time.UTC
-	switch mode {
-	case "datetime":
-		zone = time.Local
-	case "date":
-		text, _, _ = strings.Cut(text, "T") // in an old version, from when the field had a time as well
-	}
-	for _, layout := range timeLayouts[mode] {
-		t, err := time.ParseInLocation(layout, text, zone)
-		if err != nil {
-			continue
-		}
-		if mode == "time" {
-			t = t.AddDate(2000, 0, 0)
-		}
-		v.Set(reflect.ValueOf(t))
-		return nil
-	}
-	if mode == "datetime" {
-		return errors.New("must be a date and time")
-	}
-	return fmt.Errorf("must be a %s", mode)
 }
 
 func ticked(checkbox string) bool { return checkbox == "1" || checkbox == "true" }

@@ -50,7 +50,7 @@ func contentSnapshot(fields []FieldView) map[string]any {
 
 // Revisions keep a date with a time as time.RFC3339, because the server may be in another time zone by the next time. Those from before
 // v0.1.3 have it as the edit form does, and are read as the time of the server.
-var timeInForm = timeLayouts["datetime"][0]
+var timeInForm = formfield.TimeLayouts["datetime"][0]
 
 // rewriteTimes changes the layout of the fields of model with a date and a time. Another text stays as it is.
 func rewriteTimes(model any, content map[string]any, from, to string) {

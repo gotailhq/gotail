@@ -2,6 +2,7 @@
 package formfield
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -117,6 +118,14 @@ func Formats(tag reflect.StructTag) (formats []string) {
 		formats = append(formats, streamfield.CanonicalExt(name))
 	}
 	return formats
+}
+
+// Base is t without its pointer.
+func Base(t reflect.Type) reflect.Type {
+	if t.Kind() == reflect.Pointer {
+		return t.Elem()
+	}
+	return t
 }
 
 // CheckEmbedded panics when model type t embeds a struct that GORM would not store, or with a tag that would be ignored.
@@ -389,4 +398,40 @@ func SetDefaults(model any, defaults map[string]any) {
 		}
 		field.Set(value)
 	}
+}
+
+// TimeLayouts holds the accepted forms of each date mode. Values are written in the first.
+var TimeLayouts = map[string][]string{
+	"date":     {"2006-01-02"},
+	"time":     {"15:04", "15:04:05"},
+	"datetime": {"2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02", time.RFC3339},
+}
+
+// ParseTime reads a time in a form, where an empty one is none. One without a date is on 2000-01-01: in year 1, midnight would be the
+// zero time, which stands for no value.
+func ParseTime(mode, text string) (time.Time, error) {
+	if text == "" {
+		return time.Time{}, nil
+	}
+	zone := time.UTC
+	switch mode {
+	case "datetime":
+		zone = time.Local
+	case "date":
+		text, _, _ = strings.Cut(text, "T") // in an old version, from when the field had a time as well
+	}
+	for _, layout := range TimeLayouts[mode] {
+		t, err := time.ParseInLocation(layout, text, zone)
+		if err != nil {
+			continue
+		}
+		if mode == "time" {
+			t = t.AddDate(2000, 0, 0)
+		}
+		return t, nil
+	}
+	if mode == "datetime" {
+		return time.Time{}, errors.New("must be a date and time")
+	}
+	return time.Time{}, fmt.Errorf("must be a %s", mode)
 }

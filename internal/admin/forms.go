@@ -161,13 +161,6 @@ func controlOf(f reflect.StructField) string {
 	return kindNumber
 }
 
-// timeLayouts holds the accepted forms of each date mode. Values are written in the first.
-var timeLayouts = map[string][]string{
-	"date":     {"2006-01-02"},
-	"time":     {"15:04", "15:04:05"},
-	"datetime": {"2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02", time.RFC3339},
-}
-
 // valueText is a field's value the way its control sends it back.
 func valueText(f reflect.StructField, v reflect.Value) string {
 	if controlOf(f) == kindNumber && formfield.Missing(f, v) {
@@ -193,7 +186,7 @@ func valueText(f reflect.StructField, v reflect.Value) string {
 		if mode == "datetime" {
 			x = x.Local()
 		}
-		return x.Format(timeLayouts[mode][0])
+		return x.Format(formfield.TimeLayouts[mode][0])
 	}
 	switch { // by the kind: a type of the project may have a String method, such as one that says "open" for 1
 	case v.Kind() == reflect.String:

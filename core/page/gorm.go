@@ -40,7 +40,18 @@ func (part) MergeClause(*clause.Clause) {}
 func (of part) ModifyStatement(stmt *gorm.Statement) {
 	db := stmt.DB
 	contentType, ok := pageTypeOf(stmt.Schema)
-	if !ok || stmt.Table != stmt.Schema.Table || db.Error != nil || of == reads || db.DryRun {
+	if !ok || stmt.Table != stmt.Schema.Table || db.Error != nil || db.DryRun {
+		return
+	}
+	state, isOther := stateOf(db)
+	if of == reads {
+		if isOther {
+			_ = db.AddError(state.read(stmt))
+		}
+		return
+	}
+	if isOther && (!state.isNewest || of == deletes) {
+		_ = db.AddError(errors.New("page: Revision() is for reading and saving a page, and Revision(7) only for reading it"))
 		return
 	}
 	if _, ok := LookupPageType(contentType); !ok {
@@ -70,6 +81,10 @@ func storeFor(stmt *gorm.Statement) (*Store, *signals) {
 	fresh.DisableNestedTransaction = false // what fails in the middle has to leave no traces
 	s := NewStore(fresh)
 	s.waiting = &signals{}
+	of, _ := stateOf(db)
+	if of.isNewest {
+		s.inRevision, s.also = true, func(tx *gorm.DB, p PageInterface) error { return recordRevision(stmt.Context, tx, p) }
+	}
 	_, isOwn := db.InstanceGet("gorm:started_transaction")
 	if _, inTx := stmt.ConnPool.(gorm.TxCommitter); inTx && !isOwn {
 		s.waiting.in = fresh
