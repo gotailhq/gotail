@@ -14,6 +14,10 @@ New for developers:
 - A field can be a menu of fixed values: give its type a method `Choices()`. [Here is how](https://gotail.org/reference/fields-and-tags/#a-type-with-choices).
 - A field can be a link to another page: `Related *page.Ref[Story]`. The editor picks the page, and the link disappears when that page goes offline. [Here is how](https://gotail.org/reference/fields-and-tags/#pagerefstory).
 
+Faster:
+
+- A program that has its templates packed in no longer looks for them on the disk, unless their folder is there when it starts. On a Windows server, a page with many blocks is made about three times as fast.
+
 What to change in your code:
 
 - `streamfield.BlockView` has no `LiveOnly` any more, because blocks offer only published pages now. Take it out if a block of yours sets it.

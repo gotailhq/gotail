@@ -14,6 +14,11 @@ import (
 func newEmbeddedSite(t *testing.T, files map[string]string) (*Handler, *http.ServeMux) {
 	t.Helper()
 	t.Chdir(t.TempDir())
+	return startEmbeddedSite(files)
+}
+
+// startEmbeddedSite starts it in the folder that is there.
+func startEmbeddedSite(files map[string]string) (*Handler, *http.ServeMux) {
 	embedded := fstest.MapFS{}
 	for name, body := range files {
 		embedded[name] = &fstest.MapFile{Data: []byte(body)}
@@ -46,7 +51,9 @@ func TestEmbeddedTemplates(t *testing.T) {
 		"templates/partials/card.html": `card`,
 		"templates/404.html":           `gone`,
 	}
-	h, _ := newEmbeddedSite(t, files)
+	t.Chdir(t.TempDir())
+	onDisk(t, "templates/notes.txt", "The folder is there, as it is while somebody works on the site.")
+	h, _ := startEmbeddedSite(files)
 	rendered := func() (string, string) {
 		t.Helper()
 		set, err := h.pageTemplate("templates/page.html")
@@ -84,8 +91,29 @@ func TestEmbeddedTemplates(t *testing.T) {
 	}
 }
 
+// On a server there is only the program. Nobody edits a file there, so nobody has to look for one with every block of every page.
+func TestTheDiskIsNotAskedForAFolderThatOnlyTheProgramHas(t *testing.T) {
+	h, mux := newEmbeddedSite(t, map[string]string{"templates/page.html": "packed", "static/style.css": "packed", "static/new.css": "packed"})
+	onDisk(t, "templates/page.html", "later")
+	onDisk(t, "static/style.css", "later")
+	set, err := h.pageTemplate("templates/page.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body, err := set.render(nil); err != nil || string(body) != "packed" {
+		t.Errorf("the page is %q, %v", body, err)
+	}
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/static/style.css", nil))
+	if w.Body.String() != "packed" {
+		t.Errorf("the style is %q", w.Body)
+	}
+}
+
 func TestEmbeddedStaticFiles(t *testing.T) {
-	_, mux := newEmbeddedSite(t, map[string]string{
+	t.Chdir(t.TempDir())
+	onDisk(t, "static/notes.txt", "The folder is there, as it is while somebody works on the site.")
+	_, mux := startEmbeddedSite(map[string]string{
 		"static/css/style.css": "body{}", "static/favicon.ico": "own", "templates/page.html": "secret", "main.go": "secret"})
 	get := func(path string, header ...string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, path, nil)

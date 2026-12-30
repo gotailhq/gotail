@@ -138,7 +138,7 @@ Default: `"static"`
 
 `fs.FS`
 
-Your templates and your static folder, packed into the binary with `go:embed`. Files on the disk go first, so an edit shows at once.
+Your templates and your static folder, packed into the binary with `go:embed`. If a folder is on the disk as well when the program starts, its files go first, so an edit shows at once. On a server you need only the binary, and GoTail does not look at the disk for them.
 
 Default: read from the disk
 

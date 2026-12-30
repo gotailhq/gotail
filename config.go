@@ -58,7 +58,7 @@ type Config struct {
 	// StaticDir is the directory served at /static/; defaults to "static".
 	StaticDir string
 	// Embed holds the project's templates and its StaticDir, packed into the program with
-	// go:embed. A file on the disk goes first, so that an edit shows at once.
+	// go:embed. A folder that is on the disk as well when the program starts goes first, so that an edit shows at once.
 	Embed fs.FS
 	// TemplateFuncs are functions for every template: {{upper .Title}}.
 	TemplateFuncs template.FuncMap

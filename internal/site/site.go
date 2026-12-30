@@ -37,7 +37,7 @@ type Options struct {
 	Pages     *page.Store
 	Media     *media.Store
 	StaticDir string           // served at /static/
-	Embed     fs.FS            // templates and static files that are not on the disk
+	Embed     fs.FS            // templates and static files that the program has with it
 	Funcs     template.FuncMap // for every template
 	Favicon   []byte           // for /favicon.ico, unless the static directory has one
 	Redirects *redirect.Store  // for paths without a live page
@@ -49,9 +49,10 @@ type Options struct {
 // Handler serves public content.
 type Handler struct {
 	Options
-	templates sync.Map // templateFile -> *pageSet
-	tags      sync.Map // name of an embedded static file -> its ETag
-	parts     sync.Map // the templateFile that a block or snippet asked for
+	packed    map[string]bool // see isPacked
+	templates sync.Map        // templateFile -> *pageSet
+	tags      sync.Map        // name of an embedded static file -> its ETag
+	parts     sync.Map        // the templateFile that a block or snippet asked for
 	partsAt   atomic.Pointer[partsState]
 	turns     turns
 	changes   atomic.Int64 // see page.Store.Visited
@@ -67,7 +68,7 @@ func New(o Options) *Handler {
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
-	return &Handler{Options: o, fresh: make(chan address, 100)}
+	return &Handler{Options: o, packed: packedIn(o.Embed), fresh: make(chan address, 100)}
 }
 
 // Register mounts the public site on mux. Pages answer every path nothing else claims.

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -24,9 +25,34 @@ var undated = time.Unix(1, 0)
 
 func embeddedName(path string) string { return filepath.ToSlash(filepath.Clean(path)) }
 
+// packedIn returns the folders of embedded that are not on the disk as well.
+func packedIn(embedded fs.FS) map[string]bool {
+	packed := map[string]bool{}
+	if embedded != nil {
+		folders, _ := fs.ReadDir(embedded, ".")
+		for _, folder := range folders {
+			if _, err := os.Stat(folder.Name()); errors.Is(err, fs.ErrNotExist) {
+				packed[folder.Name()] = true
+			}
+		}
+	}
+	return packed
+}
+
+// isPacked reports whether only the program has the folder of path. That is so on a server, where nothing changes until the next
+// version. Where somebody works on the site the folder is there as well, and its files go first.
+func (h *Handler) isPacked(path string) bool {
+	folder, _, _ := strings.Cut(embeddedName(path), "/")
+	return h.packed[folder]
+}
+
 // modTime is zero when there is no file at path.
 func (h *Handler) modTime(path string) time.Time {
-	info, err := os.Stat(path)
+	var info fs.FileInfo
+	err := fs.ErrNotExist
+	if !h.isPacked(path) {
+		info, err = os.Stat(path)
+	}
 	if err != nil && h.Embed != nil {
 		info, err = fs.Stat(h.Embed, embeddedName(path))
 	}
@@ -37,6 +63,9 @@ func (h *Handler) modTime(path string) time.Time {
 }
 
 func (h *Handler) readFile(path string) ([]byte, error) {
+	if h.isPacked(path) {
+		return fs.ReadFile(h.Embed, embeddedName(path))
+	}
 	body, err := os.ReadFile(path)
 	if err != nil && h.Embed != nil {
 		if embedded, notThere := fs.ReadFile(h.Embed, embeddedName(path)); notThere == nil {
@@ -122,7 +151,7 @@ func (h *Handler) noFile(w http.ResponseWriter, r *http.Request) {
 
 // staticFile is the full path of a file in the static directory. It refuses any other path.
 func (h *Handler) staticFile(name string) (string, fs.FileInfo) {
-	if !filepath.IsLocal(name) {
+	if !filepath.IsLocal(name) || h.isPacked(h.StaticDir) {
 		return "", nil
 	}
 	full := filepath.Join(h.StaticDir, name)

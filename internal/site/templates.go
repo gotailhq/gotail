@@ -39,7 +39,7 @@ func (s *pageSet) render(data any) (page []byte, err error) {
 
 func (h *Handler) isCurrent(s *pageSet) bool {
 	for path, modified := range s.files {
-		if !h.modTime(path).Equal(modified) {
+		if !h.isPacked(path) && !h.modTime(path).Equal(modified) {
 			return false
 		}
 	}
