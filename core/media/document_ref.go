@@ -40,7 +40,7 @@ func (r DocumentRef) HTML() template.HTML {
 
 // Get is the record, an empty one without a document: {{.Program.Get.URL}}.
 func (r DocumentRef) Get() (DocumentModel, error) {
-	m, s := NewDocument(), defaultStore.Load()
+	m, s := NewDocument(), library()
 	if s == nil || r == 0 {
 		return m, nil
 	}

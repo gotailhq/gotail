@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"gotail.org/core/hooks"
 	"gotail.org/core/page"
@@ -477,6 +478,22 @@ func TestEveryWayOfGORM(t *testing.T) {
 		},
 		"Save of a new one, and a chain": func() error {
 			return e.db.Save(newArticle("A", nil)).Create(newArticle("B", nil)).Error
+		},
+		"nothing on a conflict": func() error {
+			free := e.db.Clauses(clause.OnConflict{DoNothing: true})
+			a, taken := newArticle("A", nil), newArticle("A", nil)
+			if r := free.Create(a); r.Error != nil || r.RowsAffected != 1 {
+				return fmt.Errorf("the first one: %d, %w", r.RowsAffected, r.Error)
+			}
+			if r := free.Create(taken); r.Error != nil || r.RowsAffected != 0 || taken.ID != 0 {
+				return fmt.Errorf("the second one: %d, ID %d, %w", r.RowsAffected, taken.ID, r.Error)
+			}
+			list := []*article{newArticle("A", nil), newArticle("B", nil), newArticle("A", nil)}
+			err := free.Create(&list).Error
+			if list[0].ID != 0 || list[1].ID == 0 || list[2].ID != 0 {
+				return fmt.Errorf("a list has the IDs %d, %d and %d", list[0].ID, list[1].ID, list[2].ID)
+			}
+			return err
 		},
 		"no transaction by GORM": func() error {
 			db := e.db.Session(&gorm.Session{SkipDefaultTransaction: true})

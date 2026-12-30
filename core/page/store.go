@@ -34,6 +34,7 @@ type Store struct {
 	waiting    *signals // for the end of a statement of GORM, see after
 	hasTurn    bool     // db is the transaction of change already
 	inRevision bool     // see Revision
+	isPlain    bool     // of a program without gotail.New, see usePlain
 }
 
 func NewStore(db *gorm.DB) *Store {

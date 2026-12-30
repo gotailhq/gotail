@@ -35,6 +35,8 @@ type siteTable struct {
 	read    time.Time
 	baseURL string
 	trees   []SiteTree
+	// onlyPaths is for a program that does not know the base URL. It puts that in front itself, which has to work for every page.
+	onlyPaths bool
 }
 
 func (t *siteTable) current(stamp string) bool {
@@ -80,7 +82,11 @@ func (t *siteTable) urlBaseOf(path Path) urlBase {
 	if len(t.trees) == 0 {
 		return urlBase{site: SiteTree{RootPath: RootPath, Origin: t.baseURL}, known: true}
 	}
-	return urlBase{site: t.siteOf(path), known: true, absolute: len(t.trees) > 1}
+	site := t.siteOf(path)
+	if t.onlyPaths {
+		site.Origin = ""
+	}
+	return urlBase{site: site, known: true, absolute: len(t.trees) > 1 && !t.onlyPaths}
 }
 
 // maxSiteAge limits how long this server misses the changes of one that shares no cache.
@@ -156,6 +162,7 @@ func (s *Store) siteTable(ctx context.Context) (*siteTable, error) {
 	if err != nil {
 		return nil, err
 	}
+	t.onlyPaths = s.isPlain
 	s.sites.Store(t)
 	return t, nil
 }

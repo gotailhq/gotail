@@ -123,8 +123,14 @@ func (s *Store) SetMaxUploadSize(n int64) {
 	s.maxUploadSize = n
 }
 
-func (s *Store) MaxUploadSize() int64       { return s.maxUploadSize }
-func (s *Store) FileURL(path string) string { return s.storage.URL(path) }
+func (s *Store) MaxUploadSize() int64 { return s.maxUploadSize }
+
+func (s *Store) FileURL(path string) string {
+	if s.storage == nil {
+		return localURL(path)
+	}
+	return s.storage.URL(path)
+}
 
 func (s *Store) Storage() StorageBackend {
 	if c, ok := s.storage.(careful); ok {
@@ -234,7 +240,7 @@ func (s *Store) freeName(ctx context.Context, db *gorm.DB, dir, name string, tra
 		if err == nil && !taken {
 			taken, err = s.isNamedInTrash(db, path, trashed)
 		}
-		if err == nil && !taken {
+		if err == nil && !taken && s.storage != nil {
 			taken, err = s.storage.Exists(ctx, path)
 		}
 		if err != nil {

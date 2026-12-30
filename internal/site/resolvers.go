@@ -3,7 +3,6 @@ package site
 import (
 	"context"
 	"errors"
-	"fmt"
 	"html/template"
 	"path"
 
@@ -18,54 +17,16 @@ import (
 // Resolvers find what rich text and blocks refer to, in the database of this site.
 func (h *Handler) Resolvers() streamfield.Resolvers {
 	return streamfield.Resolvers{
-		Media:        h.picture,
+		Media:        h.Media.Shown,
 		Document:     h.document,
 		Snippet:      h.snippet,
-		Page:         h.livePage,
-		PageInfo:     h.pageInfo,
+		Page:         h.Pages.LiveAddress,
+		PageInfo:     h.Pages.TypeOf,
 		DocumentType: h.documentType,
 		ImageType:    h.imageType,
 		Block:        h.RenderBlock,
 		Announce:     h.readTogether,
 	}
-}
-
-// picture is an image as a text or a block shows it. Without a filter, as in a text, nobody has asked for a size, and the
-// photo of a phone would be several megabytes. A GIF may move, which its copy does not.
-func (h *Handler) picture(ctx context.Context, id uint, filter string) (streamfield.Rendition, error) {
-	p, err := h.Media.Rendition(ctx, id, filter)
-	if err != nil || filter != "" || max(p.Width, p.Height) <= widest {
-		return p, err
-	}
-	if ext, err := h.imageType(ctx, id); err != nil || ext == ".gif" {
-		return p, err
-	}
-	highest := widest
-	if p.Height > p.Width { // a long screenshot would become a narrow strip
-		highest = 16383 // where WebP ends
-	}
-	return h.Media.Rendition(ctx, id, fmt.Sprintf("max-%dx%d|format-webp", widest, highest))
-}
-
-const widest = 1600 // in pixels, twice as wide as most texts are; also in internal/admin
-
-func (h *Handler) livePage(ctx context.Context, id uint) (url, title string, err error) {
-	var base page.BasePage
-	if err := together.First(h.DB.WithContext(ctx), &base, id); err != nil || !base.Live {
-		return "", "", fmt.Errorf("page %d is not live", id)
-	}
-	if url = base.URL(); url == "" {
-		return "", "", fmt.Errorf("page %d has no address, because it belongs to no site", id)
-	}
-	return url, base.Title, nil
-}
-
-func (h *Handler) pageInfo(ctx context.Context, id uint) (contentType string, live bool, err error) {
-	var base page.BasePage
-	if err := together.First(h.DB.WithContext(ctx), &base, id); err != nil {
-		return "", false, err
-	}
-	return base.ContentType, base.Live, nil
 }
 
 func (h *Handler) document(ctx context.Context, id uint) (url, title string, err error) {

@@ -41,7 +41,7 @@ func (r ImageRef) FocalPoint(filter ...string) (string, error) {
 
 // Get is the record, an empty one without an image: {{.Cover.Get.Credit}}.
 func (r ImageRef) Get() (ImageModel, error) {
-	m, s := NewImage(), defaultStore.Load()
+	m, s := NewImage(), library()
 	if s == nil || r == 0 {
 		return m, nil
 	}

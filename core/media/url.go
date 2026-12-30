@@ -1,11 +1,19 @@
 package media
 
 import (
+	"context"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 
+	"gorm.io/gorm/clause"
+	"gorm.io/gorm/schema"
+
+	"gotail.org/core/streamfield"
+	"gotail.org/internal/plain"
 	"gotail.org/internal/slugs"
+	"gotail.org/internal/together"
 )
 
 // URL is the public URL of an image, or an empty string when it has no file.
@@ -33,6 +41,49 @@ func localURL(storedPath string) string {
 func UseDefaultStore(s *Store) { defaultStore.Store(s) }
 
 var defaultStore atomic.Pointer[Store]
+
+// library is the store that a field asks. A program without gotail.New gets one that has no storage: it knows the addresses of all
+// files, and the site makes a new size of an image when somebody asks for it, see planned.
+func library() *Store {
+	if s := defaultStore.Load(); s != nil {
+		return s
+	}
+	if db := plain.DB(); db != nil {
+		return NewStore(db, nil)
+	}
+	return nil
+}
+
+// QueryClauses is for GORM: a program without gotail.New has the database from here.
+func (ImageRef) QueryClauses(*schema.Field) []clause.Interface    { return plain.Clauses() }
+func (DocumentRef) QueryClauses(*schema.Field) []clause.Interface { return plain.Clauses() }
+
+func init() {
+	streamfield.WithoutApp(func(r *streamfield.Resolvers) {
+		s := library()
+		r.Media, r.Document, r.DocumentType, r.ImageType = s.Shown, s.document, s.documentType, s.imageType
+	})
+}
+
+func (s *Store) document(ctx context.Context, id uint) (url, title string, err error) {
+	m := NewDocument()
+	if err := together.First(s.db.WithContext(ctx), m, id); err != nil {
+		return "", "", err
+	}
+	return m.Base().URL(), m.Base().Title, nil
+}
+
+func (s *Store) documentType(ctx context.Context, id uint) (ext string, err error) {
+	m := NewDocument()
+	err = together.First(s.db.WithContext(ctx), m, id)
+	return path.Ext(m.Base().File), err
+}
+
+func (s *Store) imageType(ctx context.Context, id uint) (ext string, err error) {
+	m := NewImage()
+	err = together.First(s.db.WithContext(ctx), m, id)
+	return path.Ext(m.Base().File), err
+}
 
 // firstSlug is the slug of the first name that has one, at most 60 characters long, or "file".
 func firstSlug(names ...string) string {

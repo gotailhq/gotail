@@ -6,6 +6,8 @@ import (
 	"html"
 	"html/template"
 	"sync/atomic"
+
+	"gotail.org/internal/plain"
 )
 
 // Rendition is an image as a page shows it, in its original size or as a copy.
@@ -69,5 +71,16 @@ func ResolversFrom(ctx context.Context) Resolvers {
 	if r := defaultResolvers.Load(); r != nil {
 		return *r
 	}
-	return Resolvers{}
+	r := Resolvers{}
+	if plain.DB() != nil {
+		for _, add := range withoutApp {
+			add(&r)
+		}
+	}
+	return r
 }
+
+var withoutApp []func(r *Resolvers)
+
+// WithoutApp is for the packages of GoTail: what they add is there in a program that reads pages with GORM and has no gotail.New.
+func WithoutApp(add func(r *Resolvers)) { withoutApp = append(withoutApp, add) }

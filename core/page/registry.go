@@ -48,7 +48,10 @@ func RegisterPageType(proto PageInterface) {
 	}
 	typeMu.Lock()
 	defer typeMu.Unlock()
-	if _, exists := pageTypes[ct]; exists {
+	if there, exists := pageTypes[ct]; exists {
+		if own := defaultStore.Load(); (own == nil || own.isPlain) && protoType(there.proto) == protoType(proto) {
+			return // GORM was faster, see usePlain
+		}
 		panic(fmt.Sprintf("page: content type %q already registered", ct))
 	}
 	formfield.CheckEmbedded(protoType(proto))

@@ -2,9 +2,16 @@ package page
 
 import (
 	"context"
+	"fmt"
+	"reflect"
 	"sync/atomic"
 
+	"gorm.io/gorm"
+
 	"gotail.org/core/cache"
+	"gotail.org/core/streamfield"
+	"gotail.org/internal/plain"
+	"gotail.org/internal/together"
 )
 
 var (
@@ -18,6 +25,51 @@ func UseDefaultStore(s *Store) { defaultStore.Store(s) }
 
 // UseDefaultCache sets the cache that tells new Stores about site changes.
 func UseDefaultCache(c cache.Cache) { defaultGens.Store(cache.NewGenerations(c)) }
+
+// LiveAddress is where a page is and what it is called, for a link to it.
+func (s *Store) LiveAddress(ctx context.Context, id uint) (url, title string, err error) {
+	var base BasePage
+	if err := together.First(s.db.WithContext(ctx), &base, id); err != nil || !base.Live {
+		return "", "", fmt.Errorf("page %d is not live", id)
+	}
+	if url = base.URL(); url == "" {
+		return "", "", fmt.Errorf("page %d has no address, because it belongs to no site", id)
+	}
+	return url, base.Title, nil
+}
+
+func (s *Store) TypeOf(ctx context.Context, id uint) (contentType string, live bool, err error) {
+	var base BasePage
+	if err := together.First(s.db.WithContext(ctx), &base, id); err != nil {
+		return "", false, err
+	}
+	return base.ContentType, base.Live, nil
+}
+
+// usePlain gets a program without gotail.New ready for a statement about pages: GORM hands over its database, and the type of the page.
+func usePlain(db *gorm.DB, contentType string, model reflect.Type) {
+	own := defaultStore.Load()
+	if own != nil && !own.isPlain {
+		return
+	}
+	plain.Use(db)
+	if own == nil || own.db.Statement.ConnPool != db.Config.ConnPool { // or there was another database before, as in tests
+		s := NewStore(plain.DB())
+		s.isPlain = true
+		defaultStore.CompareAndSwap(own, s)
+	}
+	if _, isKnown := LookupPageType(contentType); !isKnown {
+		RegisterPageType(reflect.New(model).Interface().(PageInterface))
+	}
+}
+
+func init() {
+	streamfield.WithoutApp(func(r *streamfield.Resolvers) {
+		if s := defaultStore.Load(); s != nil {
+			r.Page, r.PageInfo = s.LiveAddress, s.TypeOf
+		}
+	})
+}
 
 // defaultURLBase is the URL base of a page that no Store stamped.
 func defaultURLBase(path Path) urlBase {

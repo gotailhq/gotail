@@ -17,6 +17,7 @@ import (
 
 	"gotail.org/core/streamfield"
 	"gotail.org/internal/logs"
+	"gotail.org/internal/plain"
 	"gotail.org/internal/together"
 )
 
@@ -169,7 +170,11 @@ func isList(stmt *gorm.Statement) bool {
 }
 
 // isForeign reports whether a clause belongs to a field of the project, such as a gorm.DeletedAt.
-func isForeign(c clause.Interface) bool { _, isOurs := c.(part); return !isOurs }
+func isForeign(c clause.Interface) bool {
+	_, isPart := c.(part)
+	_, isNote := c.(plain.Note)
+	return !isPart && !isNote
+}
 
 // sortIDsFirst lets a query find the ids of its pages, and only then read these. SQLite sorts whole rows with all their texts
 // otherwise: for the ten newest stories it carries every story along.

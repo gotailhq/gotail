@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -40,7 +41,14 @@ func (part) MergeClause(*clause.Clause) {}
 func (of part) ModifyStatement(stmt *gorm.Statement) {
 	db := stmt.DB
 	contentType, ok := pageTypeOf(stmt.Schema)
-	if !ok || stmt.Table != stmt.Schema.Table || db.Error != nil || db.DryRun {
+	if !ok || stmt.Table != stmt.Schema.Table || db.Error != nil {
+		return
+	}
+	usePlain(db, contentType, stmt.Schema.ModelType)
+	if of == reads && db.Plugins[typeReader{}.Name()] == nil {
+		typeReader{}.read(db)
+	}
+	if db.DryRun {
 		return
 	}
 	state, isOther := stateOf(db)
@@ -81,6 +89,9 @@ func storeFor(stmt *gorm.Statement) (*Store, *signals) {
 	fresh.DisableNestedTransaction = false // what fails in the middle has to leave no traces
 	s := NewStore(fresh)
 	s.waiting = &signals{}
+	if own := defaultStore.Load(); own.isPlain {
+		s.isPlain, s.hasTrash = true, true
+	}
 	of, _ := stateOf(db)
 	if of.isNewest {
 		s.inRevision, s.also = true, func(tx *gorm.DB, p PageInterface) error { return recordRevision(stmt.Context, tx, p) }
@@ -174,6 +185,9 @@ func (s *Store) createRows(stmt *gorm.Statement) (int64, error) {
 		before[i] = *p.GetBasePage()
 	}
 	err := s.inOne(stmt.Context, func(s *Store) error {
+		if conflict.DoNothing {
+			return s.addFree(stmt.Context, pages)
+		}
 		if isDone, err := s.addMany(stmt.Context, pages); isDone || err != nil {
 			return err
 		}
@@ -193,23 +207,41 @@ func (s *Store) createRows(stmt *gorm.Statement) (int64, error) {
 		}
 		return 0, err
 	}
-	if len(pages) > 0 {
-		s.returnIDs(stmt, pages)
-	}
+	returnIDs(stmt, pages, conflict.DoNothing)
 	return int64(len(pages)), nil
 }
 
-// returnIDs lets the statement give back the IDs, because GORM reads them from there.
-func (s *Store) returnIDs(stmt *gorm.Statement, pages []PageInterface) {
-	stmt.SQL.Reset()
-	stmt.SQL.WriteString("SELECT column1 AS id FROM (VALUES ")
-	for i, p := range pages {
-		if i > 0 {
-			stmt.SQL.WriteByte(',')
+// addFree is add for OnConflict{DoNothing: true}: it leaves out pages whose address is taken, and they get no ID.
+func (s *Store) addFree(ctx context.Context, pages []PageInterface) error {
+	for _, p := range pages {
+		before := *p.GetBasePage()
+		if err := s.add(ctx, p); errors.Is(err, ErrSlugTaken) {
+			*p.GetBasePage() = before
+		} else if err != nil {
+			return err
 		}
-		stmt.SQL.WriteString("(" + strconv.FormatUint(uint64(p.GetBasePage().ID), 10) + ")")
 	}
-	stmt.SQL.WriteString(") AS ids")
+	return nil
+}
+
+// returnIDs lets the statement give back the IDs, because GORM reads them and the number of rows from there. With free, GORM passes over
+// all of a list that have an ID, and puts what comes back into the others.
+func returnIDs(stmt *gorm.Statement, pages []PageInterface, free bool) {
+	isList := stmt.ReflectValue.Kind() != reflect.Struct
+	var ids []string
+	for _, p := range pages {
+		id := p.GetBasePage().ID
+		if free && isList {
+			id = 0
+		} else if id == 0 {
+			continue
+		}
+		ids = append(ids, fmt.Sprintf("(%d)", id))
+	}
+	if len(ids) > 0 {
+		stmt.SQL.Reset()
+		stmt.SQL.WriteString("SELECT column1 AS id FROM (VALUES " + strings.Join(ids, ",") + ") AS ids")
+	}
 }
 
 func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {

@@ -51,7 +51,7 @@ func (i *Image) Rendition(ctx context.Context, spec string) (Rendition, error) {
 //
 //	sizes, err := img.Renditions(ctx, "width-400", "width-800", "width-1600")
 func (i *Image) Renditions(ctx context.Context, specs ...string) ([]Rendition, error) {
-	s := defaultStore.Load()
+	s := library()
 	if s == nil {
 		return nil, errNoStore
 	}
@@ -154,6 +154,16 @@ func (s *Store) makeRenditions(ctx context.Context, imageID uint, specs []string
 		for i, spec := range specs {
 			if made[i], err = img.drawn(spec); err != nil {
 				return nil, err
+			}
+		}
+		return made, nil
+	}
+	if s.storage == nil {
+		for i, spec := range specs {
+			if made[i] == nil {
+				if made[i], err = s.planned(ctx, img, spec); err != nil {
+					return nil, err
+				}
 			}
 		}
 		return made, nil
@@ -270,27 +280,72 @@ func (s *Store) keepCopy(ctx context.Context, img *Image, spec string, c *newCop
 		Width:      c.w,
 		Height:     c.h,
 	}
-	// Another server may store the same copy first. That is no error, or the page that waits for it would not be kept.
-	created := s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&rd)
-	if created.Error == nil && created.RowsAffected > 0 {
-		return &rd, nil
+	isNew, err := s.keepRow(ctx, &rd)
+	if err != nil || !isNew {
+		s.deleteFile(ctx, renditionsDir, path)
 	}
-	s.deleteFile(ctx, renditionsDir, path)
-	var stored StoredRendition
-	if err = created.Error; err == nil {
-		err = lookup.First(s.db.WithContext(ctx).Where("image_id = ? AND filter_spec = ?", img.ID, kept), &stored)
-	}
-	if err == nil && s.isLost(ctx, &stored) {
-		err = s.storage.Save(ctx, stored.File, bytes.NewReader(c.data)) // pages have this address
+	if err == nil && !isNew && s.isLost(ctx, &rd) {
+		err = s.storage.Save(ctx, rd.File, bytes.NewReader(c.data)) // pages have this address
 	}
 	if err != nil {
 		return nil, fmt.Errorf("media: recording rendition: %w", err)
 	}
-	return &stored, nil
+	return &rd, nil
+}
+
+// keepRow stores rd, unless there is such a copy: then rd becomes that one. Another server may store the same copy first, which is no
+// error, or the page that waits for it would not be kept.
+func (s *Store) keepRow(ctx context.Context, rd *StoredRendition) (isNew bool, err error) {
+	db := s.db.WithContext(ctx)
+	created := db.Clauses(clause.OnConflict{DoNothing: true}).Create(rd)
+	if created.Error != nil || created.RowsAffected > 0 {
+		return created.Error == nil, created.Error
+	}
+	var stored StoredRendition
+	err = lookup.First(db.Where("image_id = ? AND filter_spec = ?", rd.ImageID, rd.FilterSpec), &stored)
+	*rd = stored
+	return false, err
+}
+
+// planned stores what a copy will be, without its file. The site makes that when somebody asks for it, as it does for one that is
+// lost. An address that no code has asked for stays one that is not there.
+func (s *Store) planned(ctx context.Context, img *Image, spec string) (*StoredRendition, error) {
+	filters, err := ParseFilter(spec)
+	if err != nil {
+		return nil, err
+	}
+	o := &original{format: strings.TrimPrefix(img.MimeType, "image/"), w: img.Width, h: img.Height}
+	format := o.copyFormat(filters)
+	if formatExts[format] == "" || o.w <= 0 || o.h <= 0 { // stored by code
+		return nil, fmt.Errorf("media: nobody knows the type or the size of image %d", img.ID)
+	}
+	size := frameOf(o.w, o.h, img.FocalPointX, img.FocalPointY)
+	for _, f := range filters {
+		if size, _, err = size.through(f); err != nil {
+			return nil, err
+		}
+		if format == "webp" {
+			size = size.within(maxWebPSide)
+		}
+	}
+	kept := img.copyFor(spec)
+	path, release, err := s.freeName(ctx, s.db.WithContext(ctx), renditionsDir, renditionFilename(img, kept, format), 0)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	rd := StoredRendition{ImageID: img.ID, FilterSpec: kept, File: path, Width: int(size.w), Height: int(size.h)}
+	if _, err := s.keepRow(ctx, &rd); err != nil {
+		return nil, fmt.Errorf("media: recording rendition: %w", err)
+	}
+	return &rd, nil
 }
 
 // isLost reports whether the file of a copy is gone. Not every backup has them, because they can be made again.
 func (s *Store) isLost(ctx context.Context, rd *StoredRendition) bool {
+	if s.storage == nil {
+		return false // the site makes it again
+	}
 	there, err := s.storage.Exists(ctx, rd.File)
 	return err == nil && !there
 }
@@ -346,6 +401,25 @@ func (s *Store) Rendition(ctx context.Context, id uint, filter string) (Renditio
 	return s.rendition(img, filter, rd), nil
 }
 
+// Shown is an image as a text or a block shows it. Without a filter, as in a text, nobody has asked for a size, and the photo of a
+// phone would be several megabytes. A GIF may move, which its copy does not.
+func (s *Store) Shown(ctx context.Context, id uint, filter string) (Rendition, error) {
+	p, err := s.Rendition(ctx, id, filter)
+	if err != nil || filter != "" || max(p.Width, p.Height) <= widest {
+		return p, err
+	}
+	if ext, err := s.imageType(ctx, id); err != nil || ext == ".gif" {
+		return p, err
+	}
+	highest := widest
+	if p.Height > p.Width { // a long screenshot would become a narrow strip
+		highest = maxWebPSide
+	}
+	return s.Rendition(ctx, id, fmt.Sprintf("max-%dx%d|format-webp", widest, highest))
+}
+
+const widest = 1600 // in pixels, twice as wide as most texts are; also in internal/admin
+
 // copyOf finds or makes the copy of img that filter describes.
 func (s *Store) copyOf(ctx context.Context, img *Image, filter string) (*StoredRendition, error) {
 	if img.isSVG() {
@@ -368,7 +442,7 @@ func (s *Store) copyOf(ctx context.Context, img *Image, filter string) (*StoredR
 // of its own, so the one before has to have this size.
 func (s *Store) makeNext(ctx context.Context, others []uint, spec string) {
 	n := min(len(others), runtime.GOMAXPROCS(0), 4) - 1
-	if n < 1 {
+	if n < 1 || s.storage == nil {
 		return
 	}
 	next, before := others[:n], others[len(others)-1]

@@ -2,6 +2,7 @@ package page
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"slices"
 
@@ -151,6 +152,11 @@ func livePages(which func(q *gorm.DB) *gorm.DB) ([]PageInterface, error) {
 	var bases []BasePage
 	if err := which(store.db.Model(&BasePage{}).Where("live = ?", true)).Find(&bases).Error; err != nil {
 		return nil, err
+	}
+	for _, p := range bases {
+		if _, isKnown := LookupPageType(p.ContentType); !isKnown && store.isPlain { // the app itself leaves them out
+			return nil, fmt.Errorf("page: %q is a %s, which this program does not know: call page.RegisterPageType with it", p.Title, p.ContentType)
+		}
 	}
 	store.stampURLs(context.Background(), bases)
 	return MaterializePages(context.Background(), store.db, bases)
