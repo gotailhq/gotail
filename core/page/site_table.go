@@ -219,6 +219,13 @@ func (s *Store) SiteStamp(ctx context.Context) string {
 
 // siteChanged empties the caches of the sites and of the rendered pages.
 func (s *Store) siteChanged(ctx context.Context) {
+	if s.waiting != nil { // nobody else sees the change yet
+		s.after(func() { s.siteHasChanged(ctx) })
+	}
+	s.siteHasChanged(ctx)
+}
+
+func (s *Store) siteHasChanged(ctx context.Context) {
 	localSiteVersion.Add(1)
 	if err := s.gens.Bump(ctx, cache.ScopeSites); err != nil {
 		logs.Default().Error("gotail page: bumping the sites counter", "error", err)

@@ -16,6 +16,7 @@ import (
 
 	"gotail.org/core/streamfield"
 	"gotail.org/internal/lookup"
+	"gotail.org/internal/slugs"
 	"gotail.org/internal/together"
 )
 
@@ -435,7 +436,7 @@ func (s *Store) Thumbnails(ctx context.Context, imageIDs []uint) (map[uint]*Stor
 // renditionFilename joins the name of the stored file, what the copy is kept under and the extension:
 // "roman-popov.fill-300x150.format-jpeg.quality-60.at-820-410.jpg".
 func renditionFilename(img *Image, kept, format string) string {
-	stem := cmp.Or(slug(withoutExt(baseName(img.File))), "file")
+	stem := cmp.Or(slugs.Of(withoutExt(baseName(img.File))), "file")
 	end := "." + strings.NewReplacer(" ", "", "|", ".", "@", ".at-", ",", "-").Replace(kept) + formatExts[format]
 	stem = stem[:max(1, min(len(stem), maxStoredName-len(end)))]
 	return strings.Trim(stem, "-") + end

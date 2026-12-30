@@ -87,7 +87,7 @@ func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterfac
 	}
 
 	s.stampURL(ctx, base)
-	hooks.Fire(s.hookContext(ctx), hooks.HookAfterSave, p)
+	s.fire(s.hookContext(ctx), hooks.HookAfterSave, p)
 	return nil
 }
 
@@ -311,7 +311,7 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 	ctx = sectionctx.With(s.hookContext(ctx), deleted)
 	for _, full := range deleted {
 		s.stampURL(ctx, full.GetBasePage())
-		hooks.Fire(ctx, hooks.HookAfterDelete, full)
+		s.fire(ctx, hooks.HookAfterDelete, full)
 	}
 	return nil
 }

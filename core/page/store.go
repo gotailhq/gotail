@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"gotail.org/core/cache"
+	"gotail.org/core/hooks"
 	"gotail.org/internal/changes"
 	"gotail.org/internal/rowlock"
 	"gotail.org/internal/sectionctx"
@@ -30,6 +31,8 @@ type Store struct {
 	lastStamp *atomic.Pointer[string]
 	hasTrash  bool
 	also      func(tx *gorm.DB, p PageInterface) error
+	waiting   *signals // for the end of a statement of GORM, see after
+	hasTurn   bool     // db is the transaction of change already
 }
 
 func NewStore(db *gorm.DB) *Store {
@@ -66,6 +69,9 @@ func (s *Store) DB() *gorm.DB    { return s.db }
 
 // change runs fn in a transaction that is the only one changing the pages.
 func (s *Store) change(ctx context.Context, fn func(tx *gorm.DB) error) error {
+	if s.hasTurn {
+		return fn(s.db.WithContext(ctx))
+	}
 	root := func(tx *gorm.DB) *gorm.DB { return tx.Model(&BasePage{}).Where("path = ?", RootPath) }
 	return rowlock.Transaction(s.db.WithContext(ctx), root, "sort_order", func(tx *gorm.DB) error {
 		if err := fn(tx); err != nil {
@@ -142,10 +148,17 @@ func inEditor(ctx context.Context, tx *gorm.DB, stored *BasePage) (PageInterface
 
 // hookContext lets the hooks see what a transaction of the project has written so far.
 func (s *Store) hookContext(ctx context.Context) context.Context {
-	if _, ok := s.db.Statement.ConnPool.(gorm.TxCommitter); ok {
+	switch _, inTx := s.db.Statement.ConnPool.(gorm.TxCommitter); {
+	case s.waiting == nil && inTx:
 		ctx = txctx.With(ctx, s.db)
+	case s.waiting != nil && s.waiting.in != nil:
+		ctx = txctx.With(ctx, s.waiting.in)
 	}
 	return sectionctx.With(ctx, nil) // ctx may come from a hook that changes another page
+}
+
+func (s *Store) fire(ctx context.Context, hook hooks.HookType, p any, more ...any) {
+	s.after(func() { hooks.Fire(ctx, hook, p, more...) })
 }
 
 // stampURL tells p where its URL starts. If the sites cannot be read now, p.URL() tries again.

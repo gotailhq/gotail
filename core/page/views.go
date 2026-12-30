@@ -75,7 +75,7 @@ func CreateViews(db *gorm.DB) error {
 	return nil
 }
 
-// typeReader is a GORM plugin that sends queries on a page type to its view, and refuses changes.
+// typeReader is a GORM plugin that sends queries on a page type to its view.
 type typeReader struct{}
 
 // ReadTypes lets db read page types with all their fields: db.Find(&stories).
@@ -165,8 +165,11 @@ func (typeReader) read(db *gorm.DB) {
 func isList(stmt *gorm.Statement) bool {
 	has := func(name string) bool { return stmt.Clauses[name].Expression != nil }
 	return has("ORDER BY") && has("LIMIT") && !has("GROUP BY") && !has("FROM") && stmt.ReflectValue.Kind() == reflect.Slice &&
-		len(stmt.Joins)+len(stmt.Selects)+len(stmt.Schema.QueryClauses) == 0 && !stmt.Distinct
+		len(stmt.Joins)+len(stmt.Selects) == 0 && !slices.ContainsFunc(stmt.Schema.QueryClauses, isForeign) && !stmt.Distinct
 }
+
+// isForeign reports whether a clause belongs to a field of the project, such as a gorm.DeletedAt.
+func isForeign(c clause.Interface) bool { _, isOurs := c.(part); return !isOurs }
 
 // sortIDsFirst lets a query find the ids of its pages, and only then read these. SQLite sorts whole rows with all their texts
 // otherwise: for the ten newest stories it carries every story along.
@@ -262,15 +265,10 @@ func rowsOf(stmt *gorm.Statement) iter.Seq[reflect.Value] {
 	}
 }
 
-// refuse lets a row through that points to a stored page: GORM inserts it again and gives up.
+// refuse stands in for the clauses of Path, which GORM leaves out when a query is Unscoped.
 func (typeReader) refuse(db *gorm.DB) {
-	stmt := db.Statement
-	contentType, ok := pageTypeOf(stmt.Schema)
-	if !ok || stmt.Table != stmt.Schema.Table {
-		return
-	}
-	if c, _ := stmt.Clauses["ON CONFLICT"].Expression.(clause.OnConflict); !c.DoNothing || !allStored(stmt) {
-		db.AddError(fmt.Errorf("page: GORM only reads a %s: app.Pages() creates, changes and deletes it", contentType))
+	if _, ok := pageTypeOf(db.Statement.Schema); ok && db.Statement.Unscoped && db.Statement.Table == db.Statement.Schema.Table {
+		_ = db.AddError(errUnscoped)
 	}
 }
 

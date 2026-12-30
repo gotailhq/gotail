@@ -689,47 +689,32 @@ type remark struct {
 	Story   story
 }
 
-func TestPlainGormChangesNoPages(t *testing.T) {
+func TestRowsThatReferToPages(t *testing.T) {
 	db := testutil.NewTestDB(t)
 	start(t, db, &plainPage{}, &story{})
-	ctx, pages := context.Background(), page.NewStore(db)
-	root, err := pages.GetPageByPath(ctx, page.RootPath)
-	if err != nil {
-		t.Fatal(err)
-	}
 	s := &story{Summary: "short"}
-	s.Title, s.Slug = "Fog", "fog"
-	if err := pages.CreatePage(ctx, root, s); err != nil {
+	s.Title = "Fog"
+	if err := db.Create(s).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.AutoMigrate(&remark{}); err != nil {
 		t.Fatal(err)
 	}
-	stored := func() string {
-		var rows []map[string]any
-		if err := db.Table("gotail_pages").Order("id").Find(&rows).Error; err != nil {
-			t.Fatal(err)
-		}
-		return fmt.Sprint(rows)
+	made := remark{Story: story{Summary: "new"}}
+	if err := db.Create(&made).Error; err == nil || !strings.Contains(err.Error(), "A title is required") {
+		t.Errorf("a row with a page that has no title: %v", err)
 	}
-	before := stored()
-	for name, change := range map[string]*gorm.DB{
-		"Delete":             db.Where("live = ?", false).Delete(&story{}),
-		"Unscoped Delete":    db.Unscoped().Delete(s),
-		"Update":             db.Model(&story{}).Where("live = ?", false).Update("no_index", true),
-		"Updates":            db.Model(s).Updates(map[string]any{"title": "Mist"}),
-		"Save":               db.Save(s),
-		"Create":             db.Create(&story{Summary: "new"}),
-		"Create of others":   db.Create(&[]plainPage{{}, {}}),
-		"a new page in rows": db.Create(&remark{Story: story{Summary: "new"}}),
-		"all that rows have": db.Session(&gorm.Session{FullSaveAssociations: true}).Create(&remark{Story: *s}),
-	} {
-		if change.Error == nil || !strings.Contains(change.Error.Error(), "app.Pages()") {
-			t.Errorf("%s: the error is %v", name, change.Error)
-		}
+	made.Story.Title = "Rain"
+	if err := db.Create(&made).Error; err != nil || made.StoryID == 0 || made.Story.URL() != "/rain" {
+		t.Errorf("a row with a new page: %+v, %v", made, err)
 	}
-	if after := stored(); after != before {
-		t.Errorf("the pages were\n%s\nand are\n%s", before, after)
+	made.Story.Summary = "changed"
+	if err := db.Session(&gorm.Session{FullSaveAssociations: true}).Save(&made).Error; err != nil {
+		t.Errorf("a row with a page that has changed: %v", err)
+	}
+	var rain story
+	if err := db.First(&rain, made.StoryID).Error; err != nil || rain.Summary != "changed" {
+		t.Errorf("its page is %+v, %v", rain, err)
 	}
 
 	note := remark{Text: "Nice", Story: *s}
@@ -737,7 +722,7 @@ func TestPlainGormChangesNoPages(t *testing.T) {
 		t.Fatalf("a row that points to a page is not saved: %d, %v", note.StoryID, err)
 	}
 	var read remark
-	if err := db.Preload("Story").First(&read).Error; err != nil || read.Story.Summary != "short" {
+	if err := db.Preload("Story").First(&read, note.ID).Error; err != nil || read.Story.Summary != "short" {
 		t.Errorf("Preload gives %q, %v", read.Story.Summary, err)
 	}
 	read.Text = "Very nice"

@@ -51,7 +51,7 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface, when ...Condition
 		s.siteChanged(ctx)
 	}
 	s.stampURL(ctx, base)
-	hooks.Fire(s.hookContext(ctx), hooks.HookAfterSave, p)
+	s.fire(s.hookContext(ctx), hooks.HookAfterSave, p)
 	if renamed {
 		s.reportMove(ctx, p, oldURL)
 	}
@@ -116,7 +116,7 @@ func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, 
 	base.unscheduled = nil
 	s.siteChanged(ctx)
 	s.stampURL(ctx, base)
-	hooks.Fire(s.hookContext(ctx), event, p)
+	s.fire(s.hookContext(ctx), event, p)
 	if renamed {
 		s.reportMove(ctx, p, before.URL())
 	}
@@ -157,7 +157,7 @@ func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
 	base.HasUnpublishedChanges = false
 	s.siteChanged(ctx)
 	s.stampURL(ctx, base)
-	hooks.Fire(s.hookContext(ctx), hooks.HookAfterUnpublish, p)
+	s.fire(s.hookContext(ctx), hooks.HookAfterUnpublish, p)
 	return nil
 }
 
@@ -255,6 +255,6 @@ func (s *Store) urlOf(ctx context.Context, id uint) string {
 // reportMove runs the after_move hooks when p's URL is no longer oldURL.
 func (s *Store) reportMove(ctx context.Context, p PageInterface, oldURL string) {
 	if newURL := p.GetBasePage().URL(); newURL != oldURL {
-		hooks.Fire(s.hookContext(ctx), hooks.HookAfterMove, p, oldURL, newURL)
+		s.fire(s.hookContext(ctx), hooks.HookAfterMove, p, oldURL, newURL)
 	}
 }

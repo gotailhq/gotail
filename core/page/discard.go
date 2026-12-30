@@ -51,6 +51,6 @@ func (s *Store) DiscardDraft(ctx context.Context, p PageInterface, by uint, when
 		return err
 	}
 	s.stampURL(ctx, base)
-	hooks.Fire(s.hookContext(ctx), hooks.HookAfterSave, p)
+	s.fire(s.hookContext(ctx), hooks.HookAfterSave, p)
 	return nil
 }
