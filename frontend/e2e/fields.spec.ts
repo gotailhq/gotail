@@ -1,4 +1,4 @@
-import { expect, test } from "./site";
+import { editor, expect, test } from "./site";
 
 test("a field with choices is a menu, and an optional one can be empty again", async ({ page, cms }) => {
   const path = await cms.page();
@@ -38,4 +38,42 @@ test("a field for a page offers those that are online, and not the page itself",
   await expect(page.getByText("Draft saved").first()).toBeVisible();
   await page.reload();
   await expect(related).toContainText("The first ferry");
+});
+
+test("a page is chosen from the section that the edited page is in, and from there one gets everywhere", async ({ page, cms }) => {
+  const section = await cms.page({ title: "Ferries" }, "2");
+  await cms.send("POST", `${section}/publish`);
+  const id = section.split("/").pop();
+  await cms.send("POST", `${await cms.page({ title: "The night ferry" }, id)}/publish`);
+  await cms.page({ title: "A draft of a ferry" }, id);
+  const own = await cms.page({ title: "The day ferry" }, id);
+  const dialog = page.getByRole("dialog");
+  const here = dialog.getByRole("navigation", { name: "Page location" }).locator("[aria-current]");
+  const search = dialog.getByRole("searchbox");
+  await page.goto(`.${own}`);
+  const related = page.getByRole("group", { name: "Related" });
+  await related.getByRole("button", { name: "Choose page" }).click();
+  await expect(here).toHaveText("Ferries");
+  await expect(dialog.getByTitle("Only published pages can be chosen here.")).toHaveText("A draft of a ferry");
+  await expect(search).toBeFocused();
+  await search.pressSequentially("x");
+  await expect(here).toHaveCount(0); // the result has replaced the tree
+  await search.press("Backspace");
+  await expect(here).toHaveText("Ferries");
+  await expect(search).toBeFocused(); // and one can go on typing
+  await dialog.getByText("The night ferry").click();
+  await dialog.getByRole("button", { name: "Select page" }).click();
+  await expect(related).toContainText("The night ferry");
+
+  await related.getByRole("button", { name: "Change page" }).click();
+  await dialog.getByRole("button", { name: "All pages" }).click();
+  await expect(here).toHaveText("All pages");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await related.getByRole("button", { name: "Change page" }).click();
+  await expect(here).toHaveText("Ferries");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+
+  await editor(page).click();
+  await page.getByRole("toolbar").getByRole("button", { name: "Link", exact: true }).click();
+  await expect(here).toHaveText("Ferries");
 });

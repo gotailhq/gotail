@@ -15,7 +15,7 @@ import { BarNotice } from "./form-layout";
 
 type Shared = { fields: FieldView[]; version?: string; changed?: { by: string; at: string; own: boolean } | null };
 
-type Options = { excludePageId?: number; readOnly?: boolean; reviews?: boolean };
+type Options = { readOnly?: boolean; reviews?: boolean };
 
 export type Others = {
   path: string;

@@ -1,6 +1,6 @@
 // Choosing a page.
 
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { Link } from "react-router-dom";
 import { PERM } from "../auth";
 import { type Choices, ChooserCard, useSelected } from "./chooser-card";
@@ -9,24 +9,26 @@ import { type PageChoice, pageChoices, pageItemPath, type PageLimits, pagesBrows
 import { PagesIcon } from "../icons";
 import type { PageRow } from "../types";
 
+// EditedPage is the page that a form is about, and those above it from the top. It must not point at itself, and a chooser opens
+// in its section.
+export const EditedPage = createContext<{ id: number; above: { id: number; title: string }[] }>({ id: 0, above: [] });
+
 export function PageChooser({
   value,
   onChange,
-  excludeId = 0,
   types,
   liveOnly = false,
   asParent = false,
 }: {
   value: number;
   onChange: (id: number) => void;
-  // The page being edited, which must not point at itself.
-  excludeId?: number;
   // Content types that can be chosen. Empty means any.
   types?: string[];
   liveOnly?: boolean;
   // The choice says where a page goes. 0 is the top level.
   asParent?: boolean;
 }) {
+  const edited = useContext(EditedPage);
   const [open, setOpen] = useState(false);
   const { sel, isGone, mayChoose } = useSelected(value ? pageItemPath(value) : "", PERM.pageView, (d: { rows: PageRow[] }): PageChoice | null => d.rows[0] ?? null);
   const topLevel = asParent ? { value: 0, label: "Top level", hint: "Not inside any other page" } : undefined;
@@ -46,7 +48,7 @@ export function PageChooser({
         onOpen={() => setOpen(true)}
         onClear={value && !asParent ? () => onChange(0) : undefined}
       />
-      <ChooseModal open={open} onOpenChange={setOpen} topLevel={topLevel} initialId={value} onPick={onChange} {...pagesToChoose({ excludeId, types, liveOnly, parentOf: topLevel && "page" })} />
+      <ChooseModal open={open} onOpenChange={setOpen} topLevel={topLevel} initialId={value} start={edited.above} onPick={onChange} {...pagesToChoose({ excludeId: edited.id, types, liveOnly, parentOf: topLevel && "page" })} />
     </div>
   );
 }

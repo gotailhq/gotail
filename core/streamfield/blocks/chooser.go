@@ -150,7 +150,7 @@ func livePage(ctx context.Context, id uint) (any, error) {
 }
 
 // RegisterPageChooser registers a page chooser that accepts only published pages of
-// the given types. With no types it accepts any page, drafts included.
+// the given types. With no types it accepts any published page.
 //
 //	blocks.RegisterPageChooser("related_story", &models.Story{})
 //
@@ -220,7 +220,6 @@ func (p *pageChooserInstance) TemplateData(ctx context.Context) (any, error) {
 func (p *pageChooserInstance) Describe() streamfield.BlockView {
 	v := streamfield.ViewOf(p, "page_chooser")
 	v.PageTypes = p.types
-	v.LiveOnly = len(p.types) > 0
 	return v
 }
 

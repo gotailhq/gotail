@@ -47,14 +47,12 @@ export function StreamEditor({
   items: given,
   onChange,
   nested = false,
-  excludePageId = 0,
 }: {
   label: string;
   allowed: BlockView[];
   items: StreamItem[];
   onChange: (items: StreamItem[]) => void;
   nested?: boolean;
-  excludePageId?: number;
 }) {
   // A block of a type that is not offered here, such as one from a script, is not shown. The server refuses it.
   const isAllowed = (item: StreamItem) => allowed.some((b) => b.type === item.type);
@@ -325,7 +323,7 @@ export function StreamEditor({
                 >
                   <div className={isCollapsed ? "min-h-0 overflow-hidden" : "ring-room min-h-0"}>
                     <Refusal value={isRefused ? refused.inside : FINE}>
-                      <CardBody uid={uid} item={item} view={view} excludePageId={excludePageId} act={act} />
+                      <CardBody uid={uid} item={item} view={view} act={act} />
                     </Refusal>
                   </div>
                 </div>
@@ -484,8 +482,8 @@ function RemoveButton({ say, onPress, ...button }: { label: string; of: string; 
   );
 }
 
-const CardBody = memo(function CardBody({ uid, item, view, excludePageId, act }: Card & { view: BlockView; excludePageId: number }) {
-  return <BlockEditor view={view} value={item.value ?? initialBlockValue(view)} excludePageId={excludePageId} onChange={(value) => act.current.change(uid, value)} />;
+const CardBody = memo(function CardBody({ uid, item, view, act }: Card & { view: BlockView }) {
+  return <BlockEditor view={view} value={item.value ?? initialBlockValue(view)} onChange={(value) => act.current.change(uid, value)} />;
 });
 
 const withOne = <T,>(list: T[], at: number, one: T) => [...list.slice(0, at), one, ...list.slice(at)];

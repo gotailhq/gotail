@@ -2,6 +2,17 @@
 
 What is new in each version of GoTail, and what you have to change in your code for it.
 
+## v0.1.4
+
+New in the admin:
+
+- When you choose a page, the list starts in the section of the page you are editing.
+- The block "Link to a page" offers only published pages. A draft that you have already chosen stays.
+
+What to change in your code:
+
+- `streamfield.BlockView` has no `LiveOnly` any more, because blocks offer only published pages now. Take it out if a block of yours sets it.
+
 ## v0.1.3
 
 This version is faster, makes things easier to find, and improves stability.

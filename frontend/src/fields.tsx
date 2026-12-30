@@ -70,7 +70,7 @@ export const Field = memo(function Field({ refusal: refused = "", ...props }: Fi
 }, isSame);
 
 // StreamField does not parse again what its own editor has sent.
-function StreamField({ name, why = "", value, onChange, allowed, ...props }: { name: string; why?: string; label: string; allowed: BlockView[]; value: string; onChange: (value: string) => void; excludePageId?: number }) {
+function StreamField({ name, why = "", value, onChange, allowed, ...props }: { name: string; why?: string; label: string; allowed: BlockView[]; value: string; onChange: (value: string) => void }) {
   const sent = useRef({ value: "", items: [] as StreamItem[] });
   const items = useMemo(() => (sent.current.value === value ? sent.current.items : parseStreamValue(value)), [value]);
   const send = (items: StreamItem[]) => {
@@ -155,7 +155,7 @@ function FieldControl({ field, form, onValueChange, hint, refusal }: FieldProps)
     case "checkbox":
       return withHint(<ValueControl kind="checkbox" value={value === "1"} onChange={(isOn) => set(isOn ? "1" : "")} label={field.label} help={help} />);
     case "stream":
-      return labelled(<StreamField name={field.name} why={refusal} label={field.label} allowed={field.allowed_blocks ?? []} value={value} onChange={set} excludePageId={form.excludePageId} />);
+      return labelled(<StreamField name={field.name} why={refusal} label={field.label} allowed={field.allowed_blocks ?? []} value={value} onChange={set} />);
     case "rich_text":
       return labelled(<RichTextEditor html={value} onChange={set} label={field.label} name={field.name} features={field.features} />);
     case "page":
@@ -166,7 +166,6 @@ function FieldControl({ field, form, onValueChange, hint, refusal }: FieldProps)
           asParent={field.is_parent}
           types={field.page_types}
           liveOnly={field.live_only}
-          excludeId={form.excludePageId}
           onChange={(id) => set(field.is_parent || id ? String(id) : "")}
         />
       );

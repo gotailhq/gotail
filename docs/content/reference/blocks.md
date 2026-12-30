@@ -141,7 +141,7 @@ A video by its address. `{{.Player}}` is the address for a player, for YouTube a
 
 `blocks.PageChooserBlock{}`
 
-A page of your site. `{{.}}` is that page: `{{.URL}}` and `{{.Title}}` are always there. When it is not online, nothing is shown. For a field that only some types have, such as `{{.Summary}}`, let the editor choose from those types: `blocks.RegisterPageChooser("related_story", &models.Story{})`.
+A published page of your site. `{{.}}` is that page: `{{.URL}}` and `{{.Title}}` are always there. When it goes offline, nothing is shown. For a field that only some types have, such as `{{.Summary}}`, let the editor choose from those types: `blocks.RegisterPageChooser("related_story", &models.Story{})`.
 
 ![The chosen page with its address and a button to change it.](pictures/blocks/page_chooser.webp)
 

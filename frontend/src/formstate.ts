@@ -96,7 +96,7 @@ class Store {
 
 // FormState is what a screen has of its form. values and all the others are as new as the last key.
 export class FormState {
-  constructor(private store: Store, readonly readOnly?: boolean, readonly excludePageId?: number) {}
+  constructor(private store: Store, readonly readOnly?: boolean) {}
 
   get values() { return this.store.state.values; } // another object after every change
   get saved() { return this.store.state.saved; }
@@ -191,12 +191,12 @@ export class FormState {
 }
 
 // useFormState draws its component again when unsaved edits appear or are gone, and not for every key.
-export function useFormState(fields: FieldView[], { excludePageId, readOnly }: { excludePageId?: number; readOnly?: boolean } = {}): FormState {
+export function useFormState(fields: FieldView[], { readOnly }: { readOnly?: boolean } = {}): FormState {
   const [store] = useState(() => new Store());
   if (fields.length > 0 && fields !== store.state.fields) store.state = load(store.state, fields);
   useLayoutEffect(() => store.tell(), [fields]);
   useSyncExternalStore(store.observe, () => store.isDirty);
-  const form = useMemo(() => new FormState(store, readOnly, excludePageId), [readOnly, excludePageId]);
+  const form = useMemo(() => new FormState(store, readOnly), [readOnly]);
   useEffect(() => {
     store.isLeft = false;
     return form.leave;

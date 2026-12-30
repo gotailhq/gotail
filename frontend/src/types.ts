@@ -29,7 +29,6 @@ export type BlockView = {
   page_types?: string[]; // kind == "page_chooser": allowed content types
   document_types?: string[]; // kind == "document_chooser": allowed file types
   image_types?: string[]; // kind == "image_chooser": allowed image formats
-  live_only?: boolean; // kind == "page_chooser": published pages only
   min?: number; // kind == "number": declared bounds (server-enforced on save)
   max?: number;
   step?: number; // stepper step (UI-only)

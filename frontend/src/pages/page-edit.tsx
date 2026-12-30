@@ -6,6 +6,7 @@ import { PERM, useCan } from "../auth";
 import { ChangesDialog } from "../changes";
 import { Asked, OthersNotice, useShared } from "../parallel";
 import { forgetApi, invalidateApi } from "../query";
+import { EditedPage } from "../blocks/page-chooser";
 import { Field, fieldSections } from "../fields";
 import { PreviewPanel } from "../preview/panel";
 import { usePreview } from "../preview/keeper";
@@ -19,7 +20,7 @@ import { FormActionBar, FormSection, FormSkeleton, ImagesNotice } from "../form-
 import { Gliding, LoadFailure, MutedText, PageHeader, PageStatus } from "../ui";
 import { ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, EyeIcon, HistoryIcon } from "../icons";
 import { toast } from "../toast";
-import { backFromDeleted, withWayBack } from "../list-address";
+import { backFromDeleted, sectionsAbove, withWayBack } from "../list-address";
 import { useDocumentTitle, useFailure } from "../hooks";
 import { useSaveShortcut, useStillMay, useUnsavedChanges } from "../unsaved";
 import { publish as publishEvent } from "../extensions";
@@ -81,14 +82,12 @@ export function PageEditPage() {
     setOpenTab(name);
   }
 
-  // This page cannot be chosen in its own blocks, where it would link to itself.
   const { data, error, refetch, look, form, send, submit, others } = useShared<EditData>(
     `/pages/${id}`,
     "page",
     (d) => {
       const review = d && openReview(d);
       return {
-        excludePageId: Number(id) || 0,
         readOnly,
         reviews: review?.status === "waiting" && !review.own && (can(PERM.pageApprove) || can(PERM.pageReject)),
       };
@@ -112,6 +111,7 @@ export function PageEditPage() {
 
   // Memoized, because a new object would refill the header slot on every keystroke.
   const headerCtx = useMemo(() => ({ pageId: Number(id), type: data?.page.type }), [id, data?.page.type]);
+  const edited = useMemo(() => ({ id: Number(id), above: sectionsAbove(data?.crumbs ?? []) }), [id, data?.crumbs]);
 
   const publicPath = data?.page.url;
   const link = data?.page.link;
@@ -345,17 +345,19 @@ export function PageEditPage() {
           <ScopedForm id="page-form" scope={scope}>
             <Card.Content>
               {readOnly && <MutedText className="mb-5 block">{SEE_ONLY}</MutedText>}
-              {tabs.map((tab) => (
-                <Tabs.Panel key={tab.name} id={tab.name} shouldForceMount>
-                  {fieldSections(tab.fields).map((section, i) => (
-                    <FormSection key={i} title={section.title}>
-                      {section.fields.map((f) => (
-                        <Field key={f.name} field={f} form={form} refusal={failure.of(f.name)} />
-                      ))}
-                    </FormSection>
-                  ))}
-                </Tabs.Panel>
-              ))}
+              <EditedPage.Provider value={edited}>
+                {tabs.map((tab) => (
+                  <Tabs.Panel key={tab.name} id={tab.name} shouldForceMount>
+                    {fieldSections(tab.fields).map((section, i) => (
+                      <FormSection key={i} title={section.title}>
+                        {section.fields.map((f) => (
+                          <Field key={f.name} field={f} form={form} refusal={failure.of(f.name)} />
+                        ))}
+                      </FormSection>
+                    ))}
+                  </Tabs.Panel>
+                ))}
+              </EditedPage.Provider>
             </Card.Content>
           </ScopedForm>
         </Card>

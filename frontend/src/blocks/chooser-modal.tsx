@@ -13,6 +13,10 @@ import { FailureBanner, MutedText, PageStatus, Thumbnail } from "../ui";
 
 type FetchResult = { items: ChooserItem[]; total: number };
 
+type Place = { id: number; title: string };
+
+const TOP: Place[] = [];
+
 // ChooserList says how a chooser reads its endpoint. With browse the rows are a table, and the modal
 // walks a tree while the search box is empty.
 export type ChooserList<T> = {
@@ -156,17 +160,21 @@ function ChooserTable({
   );
 }
 
-// Trail shows the pages opened to get to this level. Each leads back up.
+// Trail shows the pages above this level. Each leads back up.
 function Trail({
   trail,
   onUp,
 }: {
-  trail: ChooserItem[];
+  trail: Place[];
   onUp: (depth: number) => void;
 }) {
-  // The button that has opened a level is gone with the one above it.
+  // The button that has opened a level is gone with the one above it. The search box keeps the keyboard when this comes back.
   const here = useRef<HTMLButtonElement>(null);
-  useEffect(() => here.current?.focus(), [trail.length]);
+  const was = useRef(trail.length);
+  useEffect(() => {
+    if (trail.length !== was.current) here.current?.focus();
+    was.current = trail.length;
+  }, [trail.length]);
   return (
     <nav aria-label="Page location" className="flex flex-wrap items-center gap-1 text-xs">
       <button
@@ -207,6 +215,7 @@ export function ChooseModal<T>({
   noun,
   list,
   initialId = 0,
+  start = TOP,
   toolbar,
   form,
   create,
@@ -225,6 +234,7 @@ export function ChooseModal<T>({
   noun: string;
   list: ChooserList<T>;
   initialId?: number;
+  start?: Place[]; // the level of the tree that it opens at, with those above it
   // A row above the search box, such as the snippet type selector.
   toolbar?: ReactNode;
   // A form in place of the list, which the footer submits like that of create.
@@ -263,8 +273,8 @@ export function ChooseModal<T>({
     const raf = requestAnimationFrame(() => searchBox.current?.querySelector("input")?.focus());
     return () => cancelAnimationFrame(raf);
   }, [open]);
-  // The pages opened to get to the level on screen. Empty is the top of the tree.
-  const [trail, setTrail] = useState<ChooserItem[]>([]);
+  // The level on screen, with those above it. Empty is the top of the tree.
+  const [trail, setTrail] = useState(start);
   const browse = list.browse;
   const browsing = !!browse && q === "";
   const current = trail.length > 0 ? trail[trail.length - 1].id : 0;
@@ -278,7 +288,7 @@ export function ChooseModal<T>({
       setSelected(null);
       setCreating(false);
       setUploaded(0);
-      setTrail([]);
+      setTrail(start);
       setTyped(false);
     }
   }, [open, resource]);

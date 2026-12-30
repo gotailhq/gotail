@@ -40,7 +40,6 @@ type BlockView struct {
 	PageTypes     []string `json:"page_types,omitempty"`     // page_chooser: allowed content types
 	DocumentTypes []string `json:"document_types,omitempty"` // document_chooser: allowed extensions
 	ImageTypes    []string `json:"image_types,omitempty"`    // image_chooser: allowed formats, or any
-	LiveOnly      bool     `json:"live_only,omitempty"`      // page_chooser: published pages only
 	Min           *float64 `json:"min,omitempty"`            // number blocks: declared bounds (server-enforced)
 	Max           *float64 `json:"max,omitempty"`            // number blocks: declared bounds (server-enforced)
 	Step          *float64 `json:"step,omitempty"`           // number blocks: stepper step (UI-only)

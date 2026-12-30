@@ -51,13 +51,10 @@ func TestRegisterPageChooserCarriesItsTypes(t *testing.T) {
 	if got := strings.Join(v.PageTypes, ","); got != "shop.ProductPage,shop.VariantPage" {
 		t.Errorf("page types = %q", got)
 	}
-	if !v.LiveOnly {
-		t.Error("a chooser with declared types is offered published pages only")
-	}
 
 	// A block read back from storage knows the same constraint.
 	stored := decode(t, "page_chooser.product", "5")
-	if got := streamfield.DescribeBlock(stored); len(got.PageTypes) != 2 || !got.LiveOnly {
+	if got := streamfield.DescribeBlock(stored); len(got.PageTypes) != 2 {
 		t.Errorf("stored constraints = %+v", got)
 	}
 
@@ -70,10 +67,10 @@ func TestRegisterPageChooserCarriesItsTypes(t *testing.T) {
 		t.Errorf("render = %q, %v", out, err)
 	}
 
-	// Without prototypes it accepts any page, drafts included.
+	// Without prototypes it accepts any page.
 	anyInst := blocks.RegisterPageChooser("page_chooser.any")
 	av := streamfield.DescribeBlock(anyInst)
-	if len(av.PageTypes) != 0 || av.LiveOnly {
+	if len(av.PageTypes) != 0 {
 		t.Errorf("an unconstrained chooser described itself as %+v", av)
 	}
 }

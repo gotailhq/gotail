@@ -173,3 +173,52 @@ it("a file that is something else than its name says is not chosen for a field t
   await user.keyboard("{Escape}"); // nobody has typed anything
   await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).not.toBeInTheDocument());
 });
+
+// openNews is a page in a section, with a draft and another page beside it.
+function openNews(...fields: object[]) {
+  const row = (id: number, title: string, live: boolean) => ({ id, title, type: "models.Page", type_label: "Page", live, numchild: 0 });
+  const asked = answer("get", "/pages", { rows: [row(5, "News", true), row(8, "Imprint", true), row(9, "Plans", false)], total: 3 });
+  answer("get", "/pages/5", {
+    page: { id: 5, title: "News", type: "models.Article", type_label: "Article", live: true, numchild: 0 },
+    crumbs: [{ label: "Pages", url: "/pages" }, { label: "Home", url: "/pages?section=2" }, { label: "Harbour", url: "/pages?section=3" }, { label: "News", url: "/pages?section=5" }],
+    review: null,
+    version: "v1",
+    fields,
+  });
+  return { asked, admin: openAdmin("/pages/5", superuser) };
+}
+
+it("a block for a page opens in the section of the edited page, and takes only what is online", async () => {
+  const { asked, admin } = openNews({ name: "body", label: "Body", kind: "stream", value: '{"items":[{"type":"next","value":0}]}', allowed_blocks: [{ type: "next", label: "Next", kind: "page_chooser" }] });
+  const user = await admin;
+  await user.click(await screen.findByRole("button", { name: "Choose page" }));
+  expect(await screen.findByRole("button", { name: "Imprint" })).not.toHaveAttribute("aria-disabled");
+  expect(screen.getByRole("button", { name: "Plans" })).toHaveAttribute("title", "Only published pages can be chosen here.");
+  expect(screen.getByRole("button", { name: "News" })).toHaveAttribute("title", "This is the page you are editing.");
+  expect(within(screen.getByRole("navigation", { name: "Page location" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["All pages", "Home", "Harbour"]);
+  expect(asked.map(({ query }) => new URLSearchParams(query).get("parent_id"))).toEqual(["3"]);
+  await user.type(screen.getByRole("searchbox", { name: "Search pages" }), "Pla");
+  await waitFor(() => expect(new URLSearchParams(asked.at(-1)!.query).get("live_only")).toBe("true"));
+});
+
+it("a snippet that is made for a page can point at it", async () => {
+  answer("get", "/snippet-types", { types: [{ table: "authors", display_name: "Authors" }] });
+  answer("get", "/snippets/authors", { rows: [], total: 0 });
+  answer("get", "/snippets/authors/new", { type_name: "Authors", fields: [{ name: "best", label: "Best", kind: "page", live_only: true }] });
+  const { asked, admin } = openNews({ name: "author", label: "Author", kind: "snippet", snippet_table: "authors" });
+  const user = await admin;
+  await user.click(await screen.findByRole("button", { name: "Choose snippet" }));
+  await user.click(await screen.findByRole("button", { name: "Add snippet" }));
+  await user.click(await screen.findByRole("button", { name: "Choose page" }));
+  expect(await screen.findByRole("button", { name: "News" })).not.toHaveAttribute("aria-disabled");
+  expect(screen.getByRole("button", { name: "Plans" })).toHaveAttribute("aria-disabled");
+  expect(asked.map(({ query }) => new URLSearchParams(query).get("parent_id"))).toEqual(["3"]);
+});
+
+it("a page that is not online yet can be the first one of a site", async () => {
+  openNews();
+  answer("get", "/sites/new", { fields: [{ name: "root_page", label: "Root page", kind: "page", required: true }] });
+  const user = await openAdmin("/settings/sites/new", superuser);
+  await user.click(await screen.findByRole("button", { name: "Choose page" }));
+  expect(await screen.findByRole("button", { name: "Plans" })).not.toHaveAttribute("aria-disabled");
+});

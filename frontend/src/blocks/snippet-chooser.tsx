@@ -1,12 +1,13 @@
 // Choosing a snippet, or making one.
 
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollShadow, Select } from "@heroui/react";
 import { api } from "../api";
 import { PERM, useCan } from "../auth";
 import { ChooserCard, useSelected } from "./chooser-card";
 import { ChooseModal } from "./chooser-modal";
 import { snippetChoice, snippetChoices, snippetItemPath, snippetRowsPath, useSnippetTypes } from "./chooserdata";
+import { EditedPage } from "./page-chooser";
 import { type FormScope, FormScopeContext } from "../actions";
 import { Field } from "../fields";
 import { SelectList, useWaiting } from "../form-layout";
@@ -99,6 +100,8 @@ function SnippetCreatePanel({ formId, table, onCreated, onBusy }: { formId: stri
   const failure = useFailure(error, "Failed to load the form");
   const waiting = useWaiting(form);
   const box = useRef<HTMLFormElement>(null);
+  const { above } = useContext(EditedPage);
+  const aside = useMemo(() => ({ id: 0, above }), [above]); // a snippet may point at the page that it is made for
   useEffect(() => {
     if (data) enter(box.current); // the button that has opened the form is gone
   }, [data]);
@@ -137,9 +140,11 @@ function SnippetCreatePanel({ formId, table, onCreated, onBusy }: { formId: stri
       <ScrollShadow.Root className="max-h-90 low:max-h-none space-y-3 pr-1">
         {data ? (
           <FormScopeContext.Provider value={scope}>
-            {data.fields.map((f) => (
-              <Field key={f.name} field={f} form={form} refusal={failure.of(f.name)} />
-            ))}
+            <EditedPage.Provider value={aside}>
+              {data.fields.map((f) => (
+                <Field key={f.name} field={f} form={form} refusal={failure.of(f.name)} />
+              ))}
+            </EditedPage.Provider>
           </FormScopeContext.Provider>
         ) : (
           <MutedText>Loading the form…</MutedText>

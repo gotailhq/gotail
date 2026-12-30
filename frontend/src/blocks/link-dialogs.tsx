@@ -1,6 +1,6 @@
 // The dialogs in which a rich text gets a link or an image.
 
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { Description, FieldError, Input, Label, TextField, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { ApiError, uploadMedia } from "../api";
 import { PERM, useCan } from "../auth";
@@ -12,7 +12,7 @@ import { complete, REFERENCE, wrongWith } from "../tiptap/address";
 import { toast } from "../toast";
 import { ChooseModal } from "./chooser-modal";
 import { documentItemPath, mediaItemPath, pageItemPath } from "./chooserdata";
-import { pagesToChoose } from "./page-chooser";
+import { EditedPage, pagesToChoose } from "./page-chooser";
 import { useMediaToChoose } from "./media-chooser";
 
 const itemPath = { page: pageItemPath, document: documentItemPath, image: mediaItemPath };
@@ -62,6 +62,7 @@ export function LinkDialog({ now = "", onClose }: Asked<{ href: string; title: s
       heading={label}
       actionLabel={label}
       initialId={was === kind ? Number(id) : 0}
+      start={useContext(EditedPage).above}
       toolbar={
         <ToggleButtonGroup aria-label="Link to" size="sm" selectionMode="single" disallowEmptySelection selectedKeys={[kind]} onSelectionChange={([next]) => setKind(String(next))}>
           {Object.entries(kinds).map(([key, name]) => (

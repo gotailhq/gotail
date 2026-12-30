@@ -18,7 +18,6 @@ type Props = {
   view: BlockView;
   value: any;
   onChange: (v: any) => void;
-  excludePageId?: number; // the page being edited, which page choosers must not offer
 };
 
 // BlockEditor picks the editor by view.kind. A field shows its label, which a block of its own
@@ -43,7 +42,7 @@ const NAMED = ["rich_text", "raw_html", "embed", "choice"]; // their control has
 
 const NONE = "__none__"; // an empty key is not possible
 
-function KindEditor({ view, value, onChange, excludePageId = 0 }: Props) {
+function KindEditor({ view, value, onChange }: Props) {
   const v = value ?? {};
   const newest = useLatest(v);
   const setPart = (part: Record<string, any>) => onChange((newest.current = { ...newest.current, ...part }));
@@ -97,15 +96,7 @@ function KindEditor({ view, value, onChange, excludePageId = 0 }: Props) {
       );
     }
     case "page_chooser":
-      return (
-        <PageChooser
-          value={typeof v === "number" ? v : 0}
-          onChange={onChange}
-          excludeId={excludePageId}
-          types={view.page_types}
-          liveOnly={view.live_only}
-        />
-      );
+      return <PageChooser value={typeof v === "number" ? v : 0} onChange={onChange} types={view.page_types} liveOnly />;
     case "document_chooser":
       return (
         <MediaChooser
@@ -136,7 +127,6 @@ function KindEditor({ view, value, onChange, excludePageId = 0 }: Props) {
                 // Not the declared default: it is for new blocks, and is not what the site shows.
                 value={v[f.name] ?? (f.block ? defaultBlockValue(f.block.kind) : undefined)}
                 onChange={(nv) => setPart({ [f.name]: nv })}
-                excludePageId={excludePageId}
               />
             </RefusedPart>
           ))}
@@ -150,7 +140,6 @@ function KindEditor({ view, value, onChange, excludePageId = 0 }: Props) {
           items={Array.isArray(v.items) ? v.items : []}
           onChange={(items) => setPart({ items })}
           nested
-          excludePageId={excludePageId}
         />
       );
     default:

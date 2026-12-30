@@ -32,6 +32,9 @@ export function backFromDeleted(crumbs: Crumb[]): string {
   return to.pathname + to.search;
 }
 
+// sectionsAbove are the pages above the one that the path ends with, from the top.
+export const sectionsAbove = (crumbs: Crumb[]) => crumbs.slice(1, -1).map((c) => ({ id: Number(new URL(c.url!, "http://admin").searchParams.get("section")), title: c.label }));
+
 // withWayBack lets the path above a record lead to its list as that was left.
 export const withWayBack = (crumbs: Crumb[]) => crumbs.map((c, i) => (i === crumbs.length - 2 && c.url ? { ...c, url: backTo(c.url) } : c));
 
