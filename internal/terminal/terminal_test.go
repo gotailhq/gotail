@@ -80,7 +80,7 @@ func TestARequestWithWhatTheLogSaysAboutIt(t *testing.T) {
 	}
 	log.Warn("gotail: by the way", "field", "x")
 	got := regexp.MustCompile(`\d\d:\d\d:\d\d`).ReplaceAllString(b.String(), "15:04:05")
-	got = regexp.MustCompile(` \d ms`).ReplaceAllString(got, " 1 ms")
+	got = regexp.MustCompile(`[ \d]{3,} ms`).ReplaceAllString(got, "  1 ms") // on a slow computer it takes longer
 	want := "  \x1b[90m15:04:05\x1b[0m  \x1b[91m500\x1b[0m  GET   /broken                       \x1b[90m  1 ms\x1b[0m\n" +
 		"                 \x1b[91mno field “Sumary”\x1b[0m\n" +
 		"  \x1b[90m15:04:05\x1b[0m  \x1b[32m200\x1b[0m  GET   /a%0Ab                        \x1b[90m  1 ms\x1b[0m\n" +
