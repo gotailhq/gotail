@@ -300,16 +300,24 @@ func Note[ID comparable](db *gorm.DB, table string, ids []ID) {
 
 func (l *Lists) note(db *gorm.DB) {
 	rows := db.Statement.ReflectValue
-	if db.Error != nil || db.RowsAffected < 2 || rows.Kind() != reflect.Slice {
+	if db.Error != nil || db.RowsAffected < 1 {
 		return
 	}
-	if rows.Len() > Most {
-		rows = rows.Slice(0, Most)
+	switch rows.Kind() {
+	case reflect.Slice:
+		if rows.Len() > Most {
+			rows = rows.Slice(0, Most)
+		}
+	case reflect.Struct: // one row can refer to several others as well
+	default:
+		return
+	}
+	collect := l.plan(rows.Type())
+	if collect == nil {
+		return
 	}
 	refs := map[string][]uint{}
-	if collect := l.plan(rows.Type()); collect != nil {
-		collect(rows, func(table string, id uint) { refs[table] = append(refs[table], id) })
-	}
+	collect(rows, func(table string, id uint) { refs[table] = append(refs[table], id) })
 	for table, ids := range refs {
 		Note(db, table, ids)
 	}

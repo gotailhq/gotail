@@ -108,6 +108,31 @@ func TestOneQueryForAList(t *testing.T) {
 	}
 }
 
+func TestOneQueryForAllThatOneRowRefersTo(t *testing.T) {
+	db, asked := library(t, 9)
+	db.Create(&book{Writer: 1, Extra: extra{new(writerRef(2))}, Guests: []writerRef{3, 4, 5}})
+	for how, read := range map[string]func(b *book){
+		"First": func(b *book) { db.First(b) },
+		"Find": func(b *book) {
+			var books []book
+			db.Find(&books)
+			*b = books[0]
+		},
+	} {
+		var b book
+		read(&b)
+		together.Changed(db, "")
+		for _, id := range append([]writerRef{b.Writer, *b.Extra.Second}, b.Guests...) {
+			if got, want := name(t, db, id), fmt.Sprint("Writer ", id); got != want {
+				t.Errorf("%s: got %q, want %q", how, got, want)
+			}
+		}
+		if got := asked(); got != 1 {
+			t.Errorf("%s: %d queries for the writers of one book, want 1", how, got)
+		}
+	}
+}
+
 func TestReferencesAreFoundWhereverTheyAre(t *testing.T) {
 	db, asked := library(t, 9)
 	second := writerRef(2)
