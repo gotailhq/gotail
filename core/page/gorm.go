@@ -159,14 +159,14 @@ func (s *Store) createRows(stmt *gorm.Statement) (int64, error) {
 		before[i] = *p.GetBasePage()
 	}
 	err := s.inOne(stmt.Context, func(s *Store) error {
+		if isDone, err := s.addMany(stmt.Context, pages); isDone || err != nil {
+			return err
+		}
+		if isUpsert {
+			return s.saveList(stmt.Context, pages)
+		}
 		for _, p := range pages {
-			var err error
-			if isUpsert && p.GetBasePage().ID != 0 {
-				err = s.save(stmt.Context, p)
-			} else {
-				err = s.add(stmt.Context, p)
-			}
-			if err != nil {
+			if err := s.add(stmt.Context, p); err != nil {
 				return err
 			}
 		}
@@ -219,7 +219,7 @@ func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
 	}
 	var last PageInterface
 	n, err := s.each(stmt, "id", func(s *Store, pages []PageInterface) error {
-		for _, p := range pages {
+		if err := s.saveMany(stmt.Context, pages, func(p PageInterface) error {
 			for f, v := range values {
 				if err := f.Set(stmt.Context, reflect.ValueOf(p).Elem(), v); err != nil {
 					return err
@@ -228,9 +228,11 @@ func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
 			if base := p.GetBasePage(); read != nil && read.ID == base.ID {
 				base.Path, base.Live = read.Path, read.Live
 			}
-			if err := s.save(stmt.Context, p); err != nil {
-				return err
-			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		for _, p := range pages {
 			for f, v := range values {
 				if f.Name != "SortOrder" {
 					continue
@@ -258,6 +260,9 @@ func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
 
 func (s *Store) deleteRows(stmt *gorm.Statement) (int64, error) {
 	return s.each(stmt, "depth DESC, id", func(s *Store, pages []PageInterface) error {
+		if isDone, err := s.deleteMany(stmt.Context, pages); isDone || err != nil {
+			return err
+		}
 		for _, p := range pages {
 			if err := s.DeletePage(stmt.Context, p.GetBasePage(), false); err != nil {
 				return err

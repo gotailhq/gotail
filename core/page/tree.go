@@ -41,6 +41,15 @@ func (s *Store) EnsureAbstractRoot(ctx context.Context) (*BasePage, error) {
 
 // CreatePage inserts p under parent, as its last child and as a draft.
 func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterface) error {
+	if err := s.create(ctx, parent, p); err != nil {
+		return err
+	}
+	s.stampURL(ctx, p.GetBasePage())
+	s.fire(s.hookContext(ctx), hooks.HookAfterSave, p)
+	return nil
+}
+
+func (s *Store) create(ctx context.Context, parent *BasePage, p PageInterface) error {
 	if !fits(p, parent.ContentType) {
 		return refusePlace(p.ContentType(), parent)
 	}
@@ -59,7 +68,7 @@ func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterfac
 	if err := validateBase(base); err != nil {
 		return err
 	}
-	err := s.change(ctx, func(tx *gorm.DB) error {
+	return s.change(ctx, func(tx *gorm.DB) error {
 		above, err := readPage(tx, parent.ID)
 		if err != nil {
 			return err
@@ -82,13 +91,6 @@ func (s *Store) CreatePage(ctx context.Context, parent *BasePage, p PageInterfac
 		}
 		return s.callAlso(ctx, tx, base.ID)
 	})
-	if err != nil {
-		return err
-	}
-
-	s.stampURL(ctx, base)
-	s.fire(s.hookContext(ctx), hooks.HookAfterSave, p)
-	return nil
 }
 
 // fits reports whether a page of type child may be right below one of type parent. It may be
@@ -308,7 +310,7 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 	}
 
 	s.siteChanged(ctx)
-	ctx = sectionctx.With(s.hookContext(ctx), deleted)
+	ctx = sectionctx.With(s.hookContext(ctx), basesOf(deleted))
 	for _, full := range deleted {
 		s.stampURL(ctx, full.GetBasePage())
 		s.fire(ctx, hooks.HookAfterDelete, full)

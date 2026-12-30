@@ -25,6 +25,22 @@ type Table struct {
 	Rows    [][]stored.Value
 }
 
+// Split hands over the rows of each ID that column has, as a table.
+func (t Table) Split(column string, fn func(id uint, own Table)) {
+	own, order := map[uint]*Table{}, []uint{}
+	for i, row := range t.Rows {
+		id := t.ID(i, column)
+		if own[id] == nil {
+			own[id] = &Table{Name: t.Name, Columns: t.Columns}
+			order = append(order, id)
+		}
+		own[id].Rows = append(own[id].Rows, row)
+	}
+	for _, id := range order {
+		fn(id, *own[id])
+	}
+}
+
 // Read reads the rows of q, which names its table with Table or Model.
 func Read(q *gorm.DB) (Table, error) { return read(q, func(column) bool { return true }) }
 

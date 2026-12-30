@@ -28,10 +28,15 @@ func (s *Store) add(ctx context.Context, p PageInterface) error {
 		if err != nil {
 			return err
 		}
-		if err := s.CreatePage(ctx, parent, p); err != nil || at == nil {
+		if err := s.create(ctx, parent, p); err != nil {
 			return err
 		}
-		return s.appear(ctx, p, at)
+		if at != nil {
+			if err := s.appear(ctx, p, at); err != nil || base.Live {
+				return err
+			}
+		}
+		return s.saved(ctx, p)
 	})
 }
 
@@ -61,6 +66,14 @@ func (s *Store) above(ctx context.Context, parent uint) (*BasePage, error) {
 // save stores p as somebody has read it and changed it. What visitors see changes at once if it is online, and a draft that an editor is
 // working on gets the same changes.
 func (s *Store) save(ctx context.Context, p PageInterface) error {
+	if err := s.ask(ctx, p); err != nil {
+		return err
+	}
+	return s.store(ctx, p)
+}
+
+// ask lets the project look at p before it is stored, and refuses what no page may have.
+func (s *Store) ask(ctx context.Context, p PageInterface) error {
 	base := p.GetBasePage()
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, p); err != nil {
 		return err
@@ -68,9 +81,11 @@ func (s *Store) save(ctx context.Context, p PageInterface) error {
 	if base.Slug == "" {
 		base.Slug = slugFor(base.Title)
 	}
-	if err := validateBase(base); err != nil {
-		return err
-	}
+	return validateBase(base)
+}
+
+func (s *Store) store(ctx context.Context, p PageInterface) error {
+	base := p.GetBasePage()
 	return s.inOne(ctx, func(s *Store) error {
 		existing, err := readPage(s.db, base.ID)
 		if err != nil {
@@ -98,7 +113,7 @@ func (s *Store) save(ctx context.Context, p PageInterface) error {
 			return s.saved(ctx, p)
 		case at == nil:
 			return s.vanish(ctx, p)
-		case at.After(time.Now()):
+		case isToCome(*at, time.Now()):
 			if err := s.appear(ctx, p, at); err != nil {
 				return err
 			}
@@ -223,7 +238,7 @@ func (s *Store) saved(ctx context.Context, p PageInterface) error {
 // appear puts p online, at once or at a time that is still to come.
 func (s *Store) appear(ctx context.Context, p PageInterface, at *time.Time) error {
 	base, event := p.GetBasePage(), hooks.HookAfterUpdate
-	if at.After(time.Now()) {
+	if isToCome(*at, time.Now()) {
 		if base.Live {
 			if err := s.vanish(ctx, p); err != nil {
 				return err

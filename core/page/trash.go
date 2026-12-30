@@ -211,7 +211,7 @@ func (s *Store) reportRestored(ctx context.Context, ids []uint) error {
 	if err != nil {
 		return err
 	}
-	ctx = sectionctx.With(s.hookContext(ctx), full)
+	ctx = sectionctx.Back(sectionctx.With(s.hookContext(ctx), basesOf(full)))
 	for _, p := range full {
 		event := hooks.HookAfterSave
 		if p.GetBasePage().Live {

@@ -92,14 +92,33 @@ func Put(ctx context.Context, tx *gorm.DB, e *Entry, hasTrash bool) error {
 	return e.save(ctx, tx)
 }
 
+// IsAlone reports whether the project has nothing that belongs to these rows, and nothing that refers to them.
+func IsAlone(tx *gorm.DB, rows Table) (bool, error) {
+	var e Entry
+	err := e.cascade(tx, rows, e.taken())
+	return len(e.Belongings)+len(e.Referrers) == 0, err
+}
+
+// PutAll is Put for many entries whose rows are all alone.
+func PutAll(ctx context.Context, tx *gorm.DB, entries []*Entry) error {
+	for _, e := range entries {
+		e.stamp(ctx)
+	}
+	return tx.CreateInBatches(entries, 100).Error
+}
+
 func (e *Entry) save(ctx context.Context, tx *gorm.DB) error {
+	e.stamp(ctx)
+	return tx.Save(e).Error // it may be there already
+}
+
+func (e *Entry) stamp(ctx context.Context) {
 	if session := auth.SessionFrom(ctx); session != nil {
 		e.DeletedBy = session.UserID
 	}
 	if e.DeletedAt.IsZero() {
 		e.DeletedAt = time.Now().UTC()
 	}
-	return tx.Save(e).Error // it may be there already
 }
 
 func (e *Entry) taken() map[identity]bool {

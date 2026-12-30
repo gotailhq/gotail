@@ -35,6 +35,8 @@ func ValidateSlug(slug string) error {
 	return nil
 }
 
+func slugTaken(slug string) error { return fmt.Errorf("%w: %q", ErrSlugTaken, slug) }
+
 // ownNames are what GoTail answers itself, right below the front page of a site.
 var ownNames = []string{"admin", "media", "static"}
 
@@ -54,7 +56,7 @@ func checkPathFree(tx *gorm.DB, path Path, id uint) error {
 		return err
 	}
 	if n > 0 {
-		return fmt.Errorf("%w: %q", ErrSlugTaken, path.Slug())
+		return slugTaken(path.Slug())
 	}
 	var waiting []BasePage
 	drafts := tx.Model(&pageDraft{}).Select("page_id").Where("slug = ? AND page_id <> ?", path.Slug(), id)

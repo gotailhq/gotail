@@ -77,6 +77,9 @@ func plan(tx *gorm.DB, id uint, at *time.Time) error {
 	return tx.Model(&BasePage{}).Where("id = ? AND live = ?", id, false).UpdateColumn("published_at", at).Error
 }
 
+// isToCome reports whether a page has to wait for at. Schedules know no parts of a second.
+func isToCome(at, now time.Time) bool { return at.Truncate(time.Second).After(now) }
+
 // onlineSince is the PublishedAt of a page that goes online now, or that is online already. One that was online before gets the date
 // from then again, or an old story would be among the newest after a correction.
 func (p *BasePage) onlineSince(now time.Time) *time.Time {

@@ -14,6 +14,7 @@ import (
 
 	"gotail.org/core/hooks"
 	"gotail.org/core/page"
+	"gotail.org/core/versioning"
 	"gotail.org/internal/trash"
 	"gotail.org/internal/txctx"
 )
@@ -114,7 +115,7 @@ func TestCreateWithGORM(t *testing.T) {
 	e := newPlain(t)
 	p := newArticle("Stürm & Drang", new(time.Now()))
 	e.must(e.db.Create(p))
-	e.heard("saved sturm-drang", "published sturm-drang")
+	e.heard("published sturm-drang")
 	if got := e.read(p.ID); !got.Live || got.PublishedAt == nil || got.ParentID != e.home.ID || got.Excerpt != "About Stürm & Drang" || got.URL() != "/sturm-drang" || p.URL() != "/sturm-drang" {
 		t.Errorf("it is %+v at %q", got, p.URL())
 	}
@@ -424,7 +425,7 @@ func TestATransactionWithPages(t *testing.T) {
 	if got := e.read(p.ID); err != nil || got.Excerpt != "Second" {
 		t.Errorf("it is %+v, %v", got, err)
 	}
-	e.heard("saved page", "published page", "updated page")
+	e.heard("published page", "updated page")
 }
 
 func TestEveryWayOfGORM(t *testing.T) {
@@ -507,6 +508,193 @@ func TestEveryWayOfGORM(t *testing.T) {
 			t.Errorf("%s: there are %v, want A and B", what, got)
 		}
 	}
+}
+
+// Many pages go another way than one page does, and end up the same.
+func TestManyPagesAreLikeOneAfterTheOther(t *testing.T) {
+	tomorrow, old := time.Now().Add(24*time.Hour), time.Date(2020, 5, 1, 8, 0, 0, 0, time.UTC)
+	dates := []*time.Time{new(time.Now()), nil, &tomorrow, &old, nil}
+	const n = 23
+	var states [2][]string
+	for way := range states {
+		e := newPlain(t)
+		if err := e.db.AutoMigrate(&versioning.Revision{}); err != nil {
+			t.Fatal(err)
+		}
+		note := func(what string) {
+			t.Helper()
+			slices.Sort(e.signals)
+			states[way] = append(states[way], what, strings.Join(e.signals, ","), stateOf(t, e.db))
+			e.signals = nil
+		}
+		each := func(pages []*article, do func(all any) *gorm.DB) {
+			t.Helper()
+			if way == 0 {
+				e.must(do(&pages))
+				return
+			}
+			for _, p := range pages {
+				e.must(do(p))
+			}
+		}
+		var pages []*article
+		for i := range n {
+			p := newArticle(fmt.Sprintf("Page %02d", i), dates[i%len(dates)])
+			p.MetaTitle = strings.Repeat("m", i%3)
+			pages = append(pages, p)
+		}
+		each(pages, func(all any) *gorm.DB { return e.db.Create(all) })
+		note("created")
+		editor := e.read(pages[0].ID)
+		editor.Excerpt = "By an editor"
+		if err := e.s.SavePage(t.Context(), editor); err != nil {
+			t.Fatal(err)
+		}
+		e.signals = nil
+		for i, p := range pages {
+			switch i % 6 {
+			case 1, 0:
+				p.Excerpt = "Changed"
+			case 2:
+				p.Title = "New " + p.Title
+			case 3:
+				p.PublishedAt = new(old.AddDate(0, 0, i))
+			case 4:
+				p.PublishedAt, p.OGTitle = nil, "Shared"
+			}
+		}
+		pages[7].ParentID, pages[8].Slug = pages[10].ID, "eight"
+		each(pages, func(all any) *gorm.DB { return e.db.Save(all) })
+		note("saved")
+		if way == 0 {
+			e.must(e.db.Model(&article{}).Where("parent_id = ? AND title LIKE 'Page%'", e.home.ID).Updates(map[string]any{"excerpt": "", "no_index": true}))
+		} else {
+			for _, p := range pages {
+				if got := e.read(p.ID); strings.HasPrefix(got.Title, "Page") && got.ParentID == e.home.ID {
+					e.must(e.db.Model(got).Updates(map[string]any{"excerpt": "", "no_index": true}))
+				}
+			}
+		}
+		note("updated")
+		var gone []*article
+		for i, p := range pages {
+			if i != 7 && i != 10 {
+				gone = append(gone, p)
+			}
+		}
+		if way == 0 {
+			slices.SortFunc(gone, func(a, b *article) int { return int(b.ID) - int(a.ID) })
+		}
+		each(gone, func(all any) *gorm.DB { return e.db.Delete(all) })
+		note("deleted")
+		var entries []trash.Entry
+		e.must(e.db.Where("kind = ?", trash.Page).Order("object_id").Find(&entries))
+		for _, entry := range entries {
+			if _, err := e.s.RestorePage(t.Context(), entry.ID, nil, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		e.signals = nil
+		note("restored")
+	}
+	for i := range states[0] {
+		if states[0][i] != states[1][i] {
+			t.Errorf("after %q together there are\n%s\nand one after the other\n%s", states[0][i/3*3], states[0][i], states[1][i])
+		}
+	}
+}
+
+func TestManyPagesTakeFewQuestions(t *testing.T) {
+	e := newPlain(t)
+	hooks.Reset()
+	asked, questions := 0, 0
+	hooks.BeforeSave(func(_ context.Context, p *article) error { asked++; return nil })
+	count := func(*gorm.DB) { questions++ }
+	on := e.db.Callback()
+	if err := errors.Join(on.Query().After("*").Register("count", count), on.Create().After("*").Register("count", count), on.Row().After("*").Register("count", count),
+		on.Update().After("*").Register("count", count), on.Delete().After("*").Register("count", count), on.Raw().After("*").Register("count", count)); err != nil {
+		t.Fatal(err)
+	}
+	var pages []*article
+	for i := range 500 {
+		pages = append(pages, newArticle(fmt.Sprint("Page ", i), new(time.Now())))
+	}
+	step := func(what string, asks int, do func() *gorm.DB) {
+		t.Helper()
+		asked, questions = 0, 0
+		if r := e.must(do()); r.RowsAffected != 500 || asked != asks || questions > 120 {
+			t.Errorf("%s: %d pages with %d questions, and BeforeSave was asked %d times", what, r.RowsAffected, questions, asked)
+		}
+	}
+	step("Create", 500, func() *gorm.DB { return e.db.Create(&pages) })
+	for _, p := range pages {
+		p.Excerpt, p.Title = "Saved", "New "+p.Title
+	}
+	step("Save", 500, func() *gorm.DB { return e.db.Save(&pages) })
+	step("Update", 500, func() *gorm.DB {
+		return e.db.Model(&article{}).Where("excerpt = 'Saved'").Update("excerpt", "Updated")
+	})
+	step("Delete", 0, func() *gorm.DB { return e.db.Where("excerpt = 'Updated'").Delete(&article{}) })
+}
+
+type withDefaults struct {
+	page.BasePage `gorm:"embedded"`
+	Comments      bool `gorm:"default:true" json:"comments"`
+	Stars         int  `gorm:"default:3" json:"stars"`
+}
+
+func (withDefaults) ContentType() string          { return "tests.WithDefaults" }
+func (withDefaults) TemplatePath() string         { return "" }
+func (withDefaults) AllowedParentTypes() []string { return nil }
+func (withDefaults) AllowedChildTypes() []string  { return nil }
+
+// An INSERT writes the default of a column where a new page has nothing, but an empty value of a page that is there is one.
+func TestManyPagesWithDefaults(t *testing.T) {
+	e := newPlain(t)
+	page.RegisterPageType(&withDefaults{})
+	if err := page.MigrateExtras(e.db); err != nil {
+		t.Fatal(err)
+	}
+	var pages []*withDefaults
+	for i := range 3 {
+		pages = append(pages, &withDefaults{BasePage: page.BasePage{Title: fmt.Sprint("Page ", i)}})
+	}
+	e.must(e.db.Create(&pages))
+	if p := pages[2]; !p.Comments || p.Stars != 3 {
+		t.Errorf("a new page has %+v", p)
+	}
+	for _, p := range pages {
+		p.Comments, p.Stars = false, 0
+	}
+	e.must(e.db.Save(&pages))
+	var n int64
+	e.must(e.db.Model(&withDefaults{}).Where("comments = ? AND stars = 0", false).Count(&n))
+	if n != 3 {
+		t.Errorf("%d of 3 pages have what was saved", n)
+	}
+}
+
+// stateOf is what is stored about pages, without the times at which it was.
+func stateOf(t *testing.T, db *gorm.DB) string {
+	t.Helper()
+	var b strings.Builder
+	for _, q := range []string{
+		`SELECT id, path, depth, numchild, title, slug, parent_id, live, has_unpublished_changes, sort_order, meta_title, og_title, no_index,
+			published_at IS NULL AS a, published_at < '2021-01-01' AS b, first_published_at IS NULL AS c, last_published_at IS NULL AS d FROM gotail_pages ORDER BY id`,
+		"SELECT * FROM tests_article ORDER BY base_id",
+		"SELECT page_id, slug, data FROM gotail_page_drafts ORDER BY page_id",
+		"SELECT page_id, set_by, failure FROM gotail_page_schedules ORDER BY page_id",
+		"SELECT kind, object_id, title, type, below, parent_id, live FROM gotail_trash ORDER BY object_id",
+	} {
+		var rows []map[string]any
+		if err := db.Raw(q).Scan(&rows).Error; err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			fmt.Fprintln(&b, row)
+		}
+	}
+	return b.String()
 }
 
 func TestPagesFromManySidesAtOnce(t *testing.T) {

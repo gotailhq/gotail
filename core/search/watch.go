@@ -23,7 +23,7 @@ func (x *Indexer) Watch(ctx context.Context) {
 	}
 	index := func(ctx context.Context, p *page.BasePage) error {
 		var ids []uint
-		for _, p := range inOneStep(ctx, p) {
+		for _, p := range sectionctx.Step(ctx, p) {
 			ids = append(ids, p.ID)
 		}
 		return do("indexing pages for search", func() error { return x.indexStored(ctx, ids) })
@@ -38,27 +38,12 @@ func (x *Indexer) Watch(ctx context.Context) {
 	hooks.AfterDelete(func(ctx context.Context, p *page.BasePage) error {
 		return do("dropping pages from the search index", func() error {
 			gone := map[string][]uint{}
-			for _, p := range inOneStep(ctx, p) {
+			for _, p := range sectionctx.Step(ctx, p) {
 				gone[p.ContentType] = append(gone[p.ContentType], p.ID)
 			}
 			return x.removeAll(ctx, gone)
 		})
 	})
-}
-
-// inOneStep returns the pages to index at the signal of p. Those of a section that is deleted or
-// restored all come with the first of them, and the others have none left.
-func inOneStep(ctx context.Context, p *page.BasePage) (pages []*page.BasePage) {
-	section, isSection := sectionctx.Pages(ctx).([]page.PageInterface)
-	if !isSection {
-		return []*page.BasePage{p}
-	}
-	if section[0].GetBasePage() == p {
-		for _, one := range section {
-			pages = append(pages, one.GetBasePage())
-		}
-	}
-	return pages
 }
 
 // Fill indexes all content, unless that was finished once with this backend.

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -152,11 +153,15 @@ func (s *Server) publishing(ctx context.Context) *page.Store {
 
 // Watch keeps the history right when code publishes a page, such as a handler of AfterSave, until ctx ends.
 func (s *Server) Watch(ctx context.Context) {
-	online := func(of context.Context, p *page.BasePage) error {
-		if ctx.Err() != nil || sectionctx.Pages(of) != nil {
+	var online func(of context.Context, p *page.BasePage) error
+	online = func(of context.Context, p *page.BasePage) error {
+		if ctx.Err() != nil || sectionctx.IsBack(of) {
 			return nil // the hooks outlive the app, and what comes back from the trash bin has its history already
 		}
 		db := txctx.From(of, s.DB)
+		if step := sectionctx.Step(of, p); len(step) != 1 {
+			return s.watchStep(of, db, step, online)
+		}
 		newest, err := versioning.NewStore(db).LatestRevision(of, p.ContentType, p.ID)
 		if errors.Is(err, gorm.ErrRecordNotFound) || err == nil && newest.Status == "published" {
 			return nil // nobody has edited it in the admin, or it was published there
@@ -182,6 +187,25 @@ func (s *Server) Watch(ctx context.Context) {
 	}
 	hooks.AfterPublish(online)
 	hooks.AfterUpdate(online)
+}
+
+// watchStep calls online for the pages of a step that have a history. Of thousands that code has made, none may have one.
+func (s *Server) watchStep(ctx context.Context, db *gorm.DB, step []*page.BasePage, online func(ctx context.Context, p *page.BasePage) error) error {
+	var failed []error
+	for some := range slices.Chunk(step, 1000) { // a statement holds a limited number of values
+		byID := map[uint]*page.BasePage{}
+		for _, p := range some {
+			byID[p.ID] = p
+		}
+		var known []uint
+		err := db.Model(&versioning.Revision{}).Where("content_type = ? AND object_id IN ?", some[0].ContentType, slices.Collect(maps.Keys(byID))).
+			Distinct("object_id").Order("object_id").Pluck("object_id", &known).Error
+		failed = append(failed, err)
+		for _, id := range known {
+			failed = append(failed, online(sectionctx.With(ctx, nil), byID[id]))
+		}
+	}
+	return errors.Join(failed...)
 }
 
 // recordPublished marks the newest revision as published. It records one when that tells of going offline, or does not hold

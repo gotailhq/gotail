@@ -31,19 +31,15 @@ var ErrNotScheduled = refusal.New("This page is not scheduled any more.")
 // which has to be one that may publish then, or 0. It is what is stored of p that goes online: call
 // SavePage first if you have changed it. A time that was set before no longer counts.
 func (s *Store) SchedulePublish(ctx context.Context, p PageInterface, at time.Time, by uint, when ...Condition) error {
-	now := time.Now().UTC()
-	schedule := Schedule{PageID: p.GetBasePage().ID, At: at.UTC().Truncate(time.Second), SetBy: by, SetAt: now.Truncate(time.Microsecond)}
-	if !schedule.At.After(now) {
-		return refusal.New("This time is over already.")
+	schedule, err := newSchedule(p.GetBasePage().ID, at, by)
+	if err != nil {
+		return err
 	}
-	if schedule.At.Year() > 9999 { // SQLite could not read it back
-		return refusal.New("This time is too far away.")
-	}
-	err := s.changePage(ctx, schedule.PageID, when, func(tx *gorm.DB, stored *BasePage) error {
+	err = s.changePage(ctx, schedule.PageID, when, func(tx *gorm.DB, stored *BasePage) error {
 		if stored.Live && !stored.HasUnpublishedChanges {
 			return refusal.New("There is nothing to publish: visitors see this version already.")
 		}
-		if err := tx.Save(&schedule).Error; err != nil {
+		if err := tx.Save(schedule).Error; err != nil {
 			return err
 		}
 		return plan(tx, schedule.PageID, &schedule.At)
@@ -52,6 +48,18 @@ func (s *Store) SchedulePublish(ctx context.Context, p PageInterface, at time.Ti
 		base.PublishedAt = new(schedule.At.Local())
 	}
 	return err
+}
+
+func newSchedule(page uint, at time.Time, by uint) (*Schedule, error) {
+	now := time.Now().UTC()
+	schedule := &Schedule{PageID: page, At: at.UTC().Truncate(time.Second), SetBy: by, SetAt: now.Truncate(time.Microsecond)}
+	if !schedule.At.After(now) {
+		return nil, refusal.New("This time is over already.")
+	}
+	if schedule.At.Year() > 9999 { // SQLite could not read it back
+		return nil, refusal.New("This time is too far away.")
+	}
+	return schedule, nil
 }
 
 // CancelSchedule leaves the page as it is.
