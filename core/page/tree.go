@@ -186,7 +186,7 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 			return err
 		}
 		// Descendants keep their parents, so their types need no check.
-		return rewriteSubtreePaths(tx, stored.Path, path, dest.Depth+1-stored.Depth)
+		return visitorsSee(tx, rewriteSubtreePaths(tx, stored.Path, path, dest.Depth+1-stored.Depth))
 	})
 	if err != nil {
 		return err
@@ -242,7 +242,7 @@ func (s *Store) ReorderPage(ctx context.Context, p *BasePage, newIndex int, behi
 		if err != nil {
 			return err
 		}
-		return tx.Model(stored).UpdateColumn("sort_order", newIndex).Error
+		return visitorsSee(tx, tx.Model(stored).UpdateColumn("sort_order", newIndex).Error)
 	})
 	if err != nil {
 		return err
@@ -301,7 +301,7 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 		if err := trash.Put(ctx, tx, entry, s.hasTrash); err != nil {
 			return err
 		}
-		return subtreeWhere(tx, stored.Path, true).Delete(&BasePage{}).Error
+		return visitorsSee(tx, subtreeWhere(tx, stored.Path, true).Delete(&BasePage{}).Error)
 	})
 	if err != nil {
 		return err

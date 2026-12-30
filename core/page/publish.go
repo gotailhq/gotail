@@ -104,7 +104,7 @@ func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, 
 		if err := deletePreviews(tx, base.ID); err != nil { // or an old link would show what comes next
 			return err
 		}
-		return deleteSchedules(tx, base.ID).Error
+		return visitorsSee(tx, deleteSchedules(tx, base.ID).Error)
 	})
 	if err != nil {
 		return err
@@ -148,7 +148,7 @@ func (s *Store) Unpublish(ctx context.Context, p PageInterface) error {
 		if err := base.unschedule(tx); err != nil {
 			return err
 		}
-		return s.takeOffline(ctx, tx, existing)
+		return visitorsSee(tx, s.takeOffline(ctx, tx, existing))
 	})
 	if err != nil {
 		return err

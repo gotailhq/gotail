@@ -177,7 +177,7 @@ func (s *Store) RestorePage(ctx context.Context, trashed uint, under *BasePage, 
 		if err := fillColumns(tx, func(q *gorm.DB) *gorm.DB { return subtreeWhere(q, path, true) }); err != nil {
 			return err
 		}
-		return s.callAlso(ctx, tx, back.Drafts...)
+		return visitorsSee(tx, s.callAlso(ctx, tx, back.Drafts...))
 	})
 	if err != nil {
 		return nil, err

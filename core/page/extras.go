@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/schema"
 
+	"gotail.org/internal/changes"
 	"gotail.org/internal/migrate"
 	"gotail.org/internal/unique"
 )
@@ -239,7 +240,10 @@ func Migrate(db *gorm.DB) error {
 				return err
 			}
 		}
-		return migrate.Tables(db, &BasePage{}, &Site{})
+		if err := migrate.Tables(db, &BasePage{}, &Site{}, &changes.Count{}); err != nil {
+			return err
+		}
+		return changes.Start(db)
 	})
 }
 

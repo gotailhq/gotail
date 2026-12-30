@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"gotail.org/core/cache"
+	"gotail.org/internal/changes"
 	"gotail.org/internal/rowlock"
 	"gotail.org/internal/sectionctx"
 	"gotail.org/internal/trash"
@@ -66,7 +67,20 @@ func (s *Store) DB() *gorm.DB    { return s.db }
 // change runs fn in a transaction that is the only one changing the pages.
 func (s *Store) change(ctx context.Context, fn func(tx *gorm.DB) error) error {
 	root := func(tx *gorm.DB) *gorm.DB { return tx.Model(&BasePage{}).Where("path = ?", RootPath) }
-	return rowlock.Transaction(s.db.WithContext(ctx), root, "sort_order", fn)
+	return rowlock.Transaction(s.db.WithContext(ctx), root, "sort_order", func(tx *gorm.DB) error {
+		if err := fn(tx); err != nil {
+			return err
+		}
+		return changes.Add(tx, changes.Pages)
+	})
+}
+
+// visitorsSee ends a change that visitors notice, unless it has failed.
+func visitorsSee(tx *gorm.DB, err error) error {
+	if err != nil {
+		return err
+	}
+	return changes.Add(tx, changes.Site)
 }
 
 // Condition looks at a page as its editors see it at the moment of a change, which it can refuse.

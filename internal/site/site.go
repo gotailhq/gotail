@@ -54,6 +54,7 @@ type Handler struct {
 	parts     sync.Map // the templateFile that a block or snippet asked for
 	partsAt   atomic.Pointer[partsState]
 	turns     turns
+	changes   atomic.Int64 // see page.Store.Visited
 	fresh     chan address // see BeFirst
 	front     struct {     // see frontHasMoved
 		sync.Mutex
@@ -115,7 +116,10 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 		h.failed(w, r, err)
 		return
 	}
-	base, err := h.Pages.GetPageByPath(ctx, site.RootPath.PathForURL(r.URL.Path))
+	base, changes, err := h.Pages.Visited(ctx, site.RootPath.PathForURL(r.URL.Path))
+	if err == nil && h.changes.Swap(changes) != changes { // by any program with the same database
+		together.Changed(h.DB, "")
+	}
 	if errors.Is(err, page.ErrNotFound) && h.frontHasMoved(r, site) {
 		h.servePage(w, asked)
 		return
@@ -133,7 +137,7 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 	}
 	key, isPreview := "", page.IsPreview(ctx) // see visitFirst
 	if h.Cache != nil && (r.Method == http.MethodGet || r.Method == http.MethodHead) && !isPreview {
-		key = h.pageKey(base, site, stamp)
+		key = h.pageKey(base, site, fmt.Sprint(stamp, ".", changes))
 		if body, who, ok := h.cachedPage(asked, key); ok {
 			writePage(w, http.StatusOK, body, who)
 			return

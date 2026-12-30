@@ -7,12 +7,15 @@ import (
 	"fmt"
 	"runtime/debug"
 	"slices"
+	"sync"
 
 	"gorm.io/gorm"
 
 	"gotail.org/core/page"
 	"gotail.org/core/setting"
 	"gotail.org/core/snippet"
+	"gotail.org/internal/changes"
+	"gotail.org/internal/logs"
 	"gotail.org/internal/txctx"
 )
 
@@ -21,6 +24,9 @@ type Indexer struct {
 	db        *gorm.DB
 	backend   SearchBackend
 	pageStore *page.Store
+
+	catching sync.Mutex
+	caughtUp int64 // the number of changes that the index knows of
 }
 
 // NewIndexer builds an indexer that reads the pages of store, and all else from the same
@@ -34,6 +40,7 @@ func (x *Indexer) Backend() SearchBackend { return x.backend }
 
 // Search asks the backend, and adds the address and the site that each page has now.
 func (x *Indexer) Search(ctx context.Context, query string, opts SearchOptions) ([]SearchResult, error) {
+	x.noticeOthers(ctx)
 	found, err := x.backend.Search(ctx, query, opts)
 	if err != nil {
 		return nil, err
@@ -57,6 +64,26 @@ func (x *Indexer) Search(ctx context.Context, query string, opts SearchOptions) 
 		p, isThere := pages[r.ID]
 		return r.Page && (!isThere || opts.Live && !p.Live)
 	}), nil
+}
+
+// noticeOthers brings the index in step when pages have changed. For what this program changes the signals have done that already, but
+// they do not come from another one. Whoever searches while the index catches up does not wait for it.
+func (x *Indexer) noticeOthers(ctx context.Context) {
+	n, err := changes.Of(x.db.WithContext(ctx), changes.Pages)
+	if err != nil || !x.catching.TryLock() {
+		return
+	}
+	defer x.catching.Unlock()
+	if n == x.caughtUp {
+		return
+	}
+	if isBuilt, err := x.Built(ctx); err != nil || !isBuilt { // Fill is at work
+		return
+	}
+	if err := x.Refresh(context.WithoutCancel(ctx)); err != nil { // one text that cannot be indexed must not end every search
+		logs.Default().Error("gotail: bringing the search index in step", "error", err)
+	}
+	x.caughtUp = n
 }
 
 // Index writes objects into the index. It removes those without any text.

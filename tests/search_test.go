@@ -364,14 +364,16 @@ func TestTheSearchFindsWhatItHasMissed(t *testing.T) {
 		must(store.DeletePage(ctx, trains, false))
 		mkPage(t, store, home, "Harbour planes", "planes")
 		app = start(t, db, &e2ePage{})
-		finds("Before the jobs run", "Harbour boats") // and nothing that is not there any more
+		finds("Before the jobs run", "Harbour planes", "Harbour ships") // because it has counted
 		app.StartJobs()
 		time.Sleep(time.Second)
 		finds("After the next start", "Harbour planes", "Harbour ships")
 
-		hooks.Reset()
-		rename("Harbour ferries")
-		finds("Right after a change", "Harbour planes", "Harbour ships")
+		rename("Harbour cranes")
+		finds("Right after a change", "Harbour cranes", "Harbour planes")
+		time.Sleep(time.Second)
+		must(db.Model(&page.BasePage{}).Where("id = ?", boats.ID).Update("title", "Harbour ferries").Error) // which nobody counts
+		finds("After a change by SQL", "Harbour cranes", "Harbour planes")
 		time.Sleep(time.Hour)
 		finds("An hour later", "Harbour ferries", "Harbour planes")
 		must(app.Close())

@@ -8,6 +8,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"gotail.org/internal/changes"
 	"gotail.org/internal/lookup"
 )
 
@@ -130,6 +131,33 @@ func readPage(tx *gorm.DB, id uint) (*BasePage, error) {
 		return nil, fmt.Errorf("page: reading page %d: %w", id, err)
 	}
 	return &p, nil
+}
+
+// Visited is GetPageByPath with the number of changes that visitors could see so far, from the same question.
+func (s *Store) Visited(ctx context.Context, path Path) (*BasePage, int64, error) {
+	var found struct {
+		BasePage
+		Changes int64
+	}
+	if path == "" {
+		return nil, 0, ErrNotFound
+	}
+	db := s.db.WithContext(ctx)
+	// By name: PostgreSQL refuses a prepared SELECT * once a newer server has added a column.
+	stmt := &gorm.Statement{DB: db}
+	if err := stmt.Parse(&BasePage{}); err != nil {
+		return nil, 0, err
+	}
+	columns := append(slices.Clone(stmt.Schema.DBNames), "("+changes.SiteCount+") AS changes")
+	err := lookup.First(db.Model(&BasePage{}).Select(columns).Where("path = ?", string(path)), &found)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, 0, ErrNotFound
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	s.stampURL(ctx, &found.BasePage)
+	return &found.BasePage, found.Changes, nil
 }
 
 func (s *Store) GetPageByPath(ctx context.Context, path Path) (*BasePage, error) {

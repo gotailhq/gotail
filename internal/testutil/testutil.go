@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
+	"gotail.org/internal/changes"
 	"gotail.org/internal/migrate"
 )
 
@@ -102,7 +104,7 @@ func templateDB(models []any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := migrate.Tables(db, models...); err != nil {
+	if err := build(db, models); err != nil {
 		_ = closeDB(db)
 		return nil, err
 	}
@@ -116,6 +118,17 @@ func templateDB(models []any) ([]byte, error) {
 	}
 	templates[key] = data
 	return data, nil
+}
+
+// build makes the tables of the models, and the one that every change of a page needs.
+func build(db *gorm.DB, models []any) error {
+	if len(models) == 0 {
+		return nil
+	}
+	if err := migrate.Tables(db, append(slices.Clone(models), &changes.Count{})...); err != nil {
+		return err
+	}
+	return changes.Start(db)
 }
 
 // KeepForeignKeys does for SQLite what PostgreSQL always does.
