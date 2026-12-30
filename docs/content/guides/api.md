@@ -7,7 +7,7 @@ meta:
 weight: 6
 also: rest json public endpoint headless decoupled cors preflight openapi swagger huma react vue next mobile token bearer key router gin chi echo runwith nethttp servemux middleware image picture thumbnail rendition resize size
 thing: plug
-things: [paper, bubble, globe, frame, block, mailbox, key, signpost, browser]
+things: [paper, bubble, globe, frame, block, mailbox, key, signpost, server, browser]
 choices: [router, server]
 ---
 
@@ -745,6 +745,56 @@ If you start an `http.Server` of your own instead, call `app.StartJobs()` after 
 
 > [!TIP]
 > **Do you want a description of your API?** [Huma](https://huma.rocks/) writes it as OpenAPI from your Go types, with a page to try it out. It works on all of these routers, and on `app.Mux()`.
+
+## Make it a program of its own
+
+Your API can also be a second program, on another server if you like. It needs only your `models` folder and the same database:
+
+```go
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"net/http"
+	"os"
+
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+
+	"harbour/models"
+)
+
+const site = "https://harbour.example"
+
+func main() {
+	db, err := gorm.Open(postgres.Open(os.Getenv("DATABASE_URL")))
+	if err != nil {
+		log.Fatal(err)
+	}
+	http.HandleFunc("GET /stories", func(w http.ResponseWriter, r *http.Request) {
+		var stories []models.Story
+		db.Where("live").Order("date DESC").Limit(20).Find(&stories)
+		list := []map[string]string{}
+		for _, s := range stories {
+			cover, _ := s.Cover.URL("width-640")
+			list = append(list, map[string]string{
+				"title": s.Title, "address": site + s.URL(), "cover": site + cover,
+			})
+		}
+		json.NewEncoder(w).Encode(list)
+	})
+	log.Fatal(http.ListenAndServe("localhost:8090", nil))
+}
+```
+
+Everything in [Your content in Go](code.md#create-a-page) works here as well, only with `db` instead of `app.DB()`. Your site and its search show at once what the API saves.
+
+- Addresses have no `https://…` in front, because only your site knows its [BaseURL](../reference/configuration.md#baseurl).
+- Your [signals](../reference/signals.md) run in the program that registers them. If both need one, register it in both.
+- Authors and other snippets that the API saves show on your pages within a minute.
+- After you have changed a struct, start your site first: it makes the new columns.
+- `story.Parent()` needs to know the types of other pages: call `page.RegisterPageType(&models.HomePage{})` once.
 
 ## When the website is somewhere else
 

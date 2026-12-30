@@ -16,12 +16,19 @@ New in the admin:
 
 New for developers:
 
+- Pages work with plain GORM now: create, change, move and delete them with `db.Create(&story)`, `db.Save(&story)` and `db.Delete(&story)`. Visitors see it right away, and your signals run. [Here is how](https://gotail.org/guides/code/#create-a-page).
+- `PublishedAt` puts a page online: now, or at a time that is still to come. `ParentID` says which page it goes below.
+- Your API can be a program of its own. It needs only your `models` folder and the same database, and your site and its search show at once what it saves. [Here is how](https://gotail.org/guides/api/#make-it-a-program-of-its-own).
+- A page type needs only two methods now, `ContentType` and `TemplatePath`. Leave out `AllowedParentTypes` and `AllowedChildTypes` unless you want a rule, and the tag `gorm:"embedded"` as well.
+- The new signal `AfterUpdate` runs when a page that is online has changed.
 - An image field or block offers SVGs when you ask for them: `gotail:"formats=svg|png"` or `blocks.RegisterImageChooser("logo", "svg", "png")`.
 - A block that you write as a Go type names its template with `TemplatePath()`, just like a page, and so does a snippet. `RenderPublic` is optional now.
 - When your program starts, it shows at a glance where the site and the admin are. With `Debug`, every request is one line that is easy to read.
 
 Faster:
 
+- When many people visit your site at once, it answers more than twice as many of them per second on SQLite, and about one and a half times as many on PostgreSQL.
+- Saving, changing or deleting many pages from code takes a fraction of the time: 1,000 pages in less than half a second.
 - On SQLite, lists of pages are several times faster when many people visit your site at once, and searching takes about a third less time.
 - Long pages open as fast as short ones in the admin. With 30 blocks that is about twice as fast as before, with 100 blocks four times.
 - The menu of a large site is ready sooner, because GoTail only reads the pages in it.
@@ -53,6 +60,8 @@ Fixes:
 
 What to change in your code:
 
+- `AfterPublish` runs only when a page goes online now, no longer for every change. If your code has to hear of changes as well, register it with `hooks.AfterUpdate` too.
+- A page type can't have a field of its own called `PublishedAt` or `ParentID` any more, because every page has them. Give yours another name, and keep its content with the tag [`was=`](https://gotail.org/guides/changes/#rename-a-field).
 - A block that you have written as a Go type has to name its template now, and so does a snippet: `func (Countdown) TemplatePath() string { return "templates/blocks/countdown.html" }`. GoTail no longer finds it by the name of the file. For the blocks that come with GoTail, and those you make with a function such as `blocks.RegisterStructBlock`, nothing changes.
 - `RenderPublic` is no longer part of `streamfield.Block`. For the HTML of any block, call `streamfield.Render(ctx, block)`.
 - Your program now stops at the start if a signal takes a model by value, such as `media.Image` instead of `*media.Image`, or if a method such as `GetContext` has the wrong form. Before, GoTail never called them and said nothing. The message tells you what to write.

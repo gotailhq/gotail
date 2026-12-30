@@ -7,7 +7,7 @@ meta:
 weight: 5
 also: test testing unit integration import migration script job cron settings setting opening hours search page full text find query gorm models
 thing: braces
-things: [book, switch, magnifier, paper, bell, clipboard]
+things: [book, switch, magnifier, paper, pencil, bell, clipboard]
 ---
 
 Your page types, snippets and settings are GORM models. Whatever you know about GORM works with them, in your own routes, jobs and services.
@@ -23,7 +23,7 @@ err := app.DB().Where("live").Order("date DESC").Limit(20).Find(&stories).Error
 
 Each story has all of its fields, its address in `story.URL()`, and the pictures and blocks that a template would have.
 
-A site with many thousands of stories finds the newest ones faster when the field that you sort by has an index: `gorm:"index"`.
+A field that you sort by should have an index, as `Date` has: `gorm:"index"`. With thousands of stories, the newest ones are there several times faster.
 
 A route of your own has no page, but it can have a [request](request.md#what-the-request-knows) as well: `gotail.RequestOf(r)` says who is signed in, and on which site. JSON for an app or a front end has a guide of its own: [An API of your own](api.md).
 
@@ -147,40 +147,61 @@ func (s SearchPage) GetContext(request *gotail.Request) (any, error) {
 
 ## Create a page
 
-With GORM you can only read pages. `app.Pages()` creates them.
-
-Every page is below another one. This story goes below the front page, so get that first:
-
-```go
-ctx := context.Background()
-_, home, err := app.SiteRoot(ctx)
-```
-
-Then fill in your story. Its text is made of blocks, so you append them:
+Pages are GORM models too, so you create one like anything else:
 
 ```go
 story := &models.Story{
-	BasePage: page.BasePage{Title: "The first ferry", Slug: "the-first-ferry"},
+	BasePage: page.BasePage{Title: "The first ferry", PublishedAt: new(time.Now())},
 	Summary:  "It left at dawn.",
 	Date:     time.Now(),
 }
-err = story.Body.Append(blocks.RichTextBlock{HTML: "<p>Fog lay on the water.</p>"})
+err := app.DB().Create(story).Error
 ```
 
-Now create it:
+The story is online now, at `/the-first-ferry`. Leave out `PublishedAt`, and it is a draft. With a time that is still to come, it goes online then.
+
+A new page goes below the front page. For another place, say which page it goes below:
 
 ```go
-err = app.Pages().CreatePage(ctx, home, story)
+story.ParentID = news.ID
 ```
 
-The story is a draft now, so only the admin shows it. This puts it online:
+If its text is made of blocks, append them before you create it:
 
 ```go
-err = app.Pages().Publish(ctx, story)
+err := story.Body.Append(blocks.RichTextBlock{HTML: "<p>Fog lay on the water.</p>"})
 ```
+
+## Change a page
+
+Read it, change it, save it. Visitors see the change right away:
+
+```go
+var story models.Story
+err := app.DB().First(&story, 12).Error
+
+story.Summary = "It left an hour late."
+err = app.DB().Save(&story).Error
+```
+
+In the same way you take it offline or move it, with everything below it:
+
+```go
+story.PublishedAt = nil
+story.ParentID = archive.ID
+```
+
+`Delete` puts it into the trash bin. `Update` and `Delete` also take many pages at once:
+
+```go
+old := app.DB().Where("date < ?", time.Now().AddDate(-1, 0, 0))
+err := old.Model(&models.Story{}).Update("featured", false).Error
+```
+
+If an editor has a draft of the page, it stays, and gets your change as well.
 
 > [!TIP]
-> `app.Pages()` can also change, move and delete pages, or publish them later. Here is [everything it can do](https://pkg.go.dev/gotail.org/core/page#Store).
+> Reviews, previews and the trash bin have no words in GORM. For those there is `app.Pages()`: [everything it can do](https://pkg.go.dev/gotail.org/core/page#Store).
 
 ## Notice a change
 
@@ -197,6 +218,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
@@ -237,17 +259,10 @@ func newApp(t *testing.T) *gotail.App {
 }
 
 func TestAStoryIsOnline(t *testing.T) {
-	app, ctx := newApp(t), t.Context()
-	_, home, err := app.SiteRoot(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	app := newApp(t)
 	story := &models.Story{}
-	story.Title, story.Slug = "The first ferry", "the-first-ferry"
-	if err := app.Pages().CreatePage(ctx, home, story); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.Pages().Publish(ctx, story); err != nil {
+	story.Title, story.PublishedAt = "The first ferry", new(time.Now())
+	if err := app.DB().Create(story).Error; err != nil {
 		t.Fatal(err)
 	}
 

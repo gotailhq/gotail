@@ -32,24 +32,24 @@ type Story struct {
 
 	Summary  string            `json:"summary"`
 	Cover    media.ImageRef    `json:"cover"`
-	Date     time.Time         `json:"date" gotail:"date"`
+	Date     time.Time         `json:"date" gotail:"date" gorm:"index"`
 	Featured bool              `json:"featured"`
 	Body     richtext.RichText `json:"body"`
 }
 ```
 
-`page.BasePage` makes it a page: it has a title, an address, a draft and a history. Every other line is a field of your own, and all of them have to be filled in before a story goes online. What else a field can be, and how one becomes optional, is in [Fields and struct tags](../../reference/fields-and-tags.md).
+`page.BasePage` makes it a page: it has a title, an address, a draft and a history. Every other line is a field of your own, and all of them have to be filled in before a story goes online. The `index` at `Date` finds the newest stories quickly. What else a field can be, and how one becomes optional, is in [Fields and struct tags](../../reference/fields-and-tags.md).
 
 ## Tell GoTail about it
 
-Four small methods in the same file:
+Two small methods in the same file:
 
 ```go {file="models/story.go" at="at the end"}
 func (Story) ContentType() string  { return "models.Story" }
 func (Story) TemplatePath() string { return "templates/story.html" }
 ```
 
-The first is the name under which stories are stored, the second is their HTML. The other two say what a story may stand below in the page tree, and what may stand below a story: `nil` means anything, and `[]string{"models.HomePage"}` would mean only the front page.
+The first is the name under which stories are stored, the second is their HTML. A story may be anywhere in the page tree. If you want a rule for that, there is [a method for it](../../reference/page-types.md#allowedparenttypes).
 
 Then one line in `main.go`, beside the one that is there already:
 

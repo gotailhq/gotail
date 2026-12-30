@@ -34,13 +34,13 @@ The file with its template, such as `"templates/story.html"`. When it is empty a
 
 `AllowedParentTypes() []string`
 
-Below which types its pages may stand, such as `[]string{"models.HomePage"}`. The top level is `page.RootPageContentType`. With `nil` they may stand anywhere.
+Below which types its pages may stand, such as `[]string{"models.HomePage"}`. The top level is `page.RootPageContentType`. Without this method they may stand anywhere.
 
 ### AllowedChildTypes
 
 `AllowedChildTypes() []string`
 
-Which types may stand below it. `nil` allows all of them, `page.NoTypes` none.
+Which types may stand below it. Without this method all of them may, and with `page.NoTypes` none.
 
 ## What it can do
 
@@ -98,11 +98,17 @@ The site it belongs to, with its `Hostname`, `SiteName` and `Origin`: [Several s
 
 Whether somebody only looks at the page while it is written. `{{if not .IsPreview}}` keeps out what is meant for real visitors, such as a counter: [Previews](../guides/previews/index.md).
 
-### FirstPublishedAt, LastPublishedAt
+### PublishedAt, LastPublishedAt
 
 `*time.Time`
 
-When it went online for the first time, and when it was published last: `{{.LastPublishedAt.Format "2 January 2006"}}`.
+Since when it is online, and when it was changed last: `{{.LastPublishedAt.Format "2 January 2006"}}`. Your code can [set `PublishedAt`](../guides/code.md#create-a-page) to put a page online. A page that comes back online gets its old date again.
+
+### ParentID
+
+`uint`
+
+The ID of the page above it: `db.Where("parent_id = ?", news.ID).Find(&stories)`.
 
 ### MetaTitle, MetaDescription
 

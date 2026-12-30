@@ -49,7 +49,7 @@ type Story struct {
 	Summary  string                        `json:"summary"`
 	Author   snippet.Ref[Author]           `json:"author"`
 	Cover    media.ImageRef                `json:"cover"`
-	Date     time.Time                     `json:"date" gotail:"date"`
+	Date     time.Time                     `json:"date" gotail:"date" gorm:"index"`
 	Featured bool                          `json:"featured"`
 	Body     streamfield.Schema[StoryBody] `json:"body"`
 }
