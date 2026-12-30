@@ -144,7 +144,7 @@ func theAPI(t *testing.T, address string) {
 	_, _ = fmt.Sscan(os.Getenv("GOTAIL_TEST_IMAGE"), &cover)
 	text := fmt.Sprintf(`<p><a href="page:%d">News</a></p><img src="image:%d">`, news.ID, cover)
 	north := &voyage{BasePage: page.BasePage{Title: "North", ParentID: news.ID, PublishedAt: new(time.Now())}, Harbour: "Odesa", Cover: &cover,
-		Captain: new(snippet.Ref[captain](1)), Notes: richtext.RichText(text)}
+		Captain: new(snippet.Ref[captain](1)), Notes: richtext.RichText(text), Back: new(page.Ref[voyage](news.ID))}
 	must(db.Create(north))
 	is("the signals", heard, "[/news /news/north]")
 
@@ -173,6 +173,11 @@ func theAPI(t *testing.T, address string) {
 	}
 	if html := string(v.Notes.HTML()); !strings.Contains(html, `href="/news"`) || !strings.Contains(html, `src="/media/`) {
 		t.Errorf("the text is %s", html)
+	}
+
+	back, err := v.Back.Get()
+	if err != nil || back == nil || back.GetBasePage().URL() != "/news" {
+		t.Errorf("the page that it refers to is %v, %v", back, err)
 	}
 
 	// A page of a type that this program has not used yet is no reason to leave it out without a word.

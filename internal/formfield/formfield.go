@@ -158,6 +158,12 @@ func CheckFields(t reflect.Type, taken ...string) {
 			panic(fmt.Sprintf("gotail: %s: the fields %s and %s are both called %q: give one of them another json tag", t, other, f.Name, name))
 		}
 		called[name] = f.Name
+		checkChoices(t, f)
+		if ref, ok := reflect.Zero(Base(f.Type)).Interface().(interface{ Check() error }); ok {
+			if err := ref.Check(); err != nil {
+				panic(fmt.Sprintf("gotail: %s: the field %s cannot be a %v", t, f.Name, err))
+			}
+		}
 		if option, wrong := ignored(f.Tag.Get("gotail")); wrong {
 			panic(fmt.Sprintf("gotail: %s: the field %s has the tag gotail:%q, and GoTail does not know %q: "+
 				"a tag is date or time, or has min=, max=, step=, features=, without=, formats=, or was= with one name, with commas in between", t, f.Name, f.Tag.Get("gotail"), option))
@@ -316,7 +322,12 @@ func Required(f reflect.StructField, empty bool) bool {
 }
 
 // Missing reports whether v, the value of the required field f, is none.
-func Missing(f reflect.StructField, v reflect.Value) bool { return v.IsZero() && !isCount(f) }
+func Missing(f reflect.StructField, v reflect.Value) bool {
+	if choices := Choices(f); len(choices) > 0 && v.IsZero() {
+		return !slices.ContainsFunc(choices, func(c Choice) bool { return c.Value == ChoiceValue(v) })
+	}
+	return v.IsZero() && !isCount(f)
+}
 
 // isCount reports whether f is a number for which 0 is a value. In a media.ImageRef or the like it
 // means that nothing is chosen, and outside of the limits that nobody has typed a number yet.

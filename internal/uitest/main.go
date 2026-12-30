@@ -80,7 +80,13 @@ type article struct {
 	Rating   int                              `json:"rating" gotail:"min=1,max=5"`
 	Price    float64                          `json:"price"`
 	Starts   *time.Time                       `json:"starts" gotail:"date"`
+	Column   *column                          `json:"column"`
+	Related  *page.Ref[article]               `json:"related"`
 }
+
+type column string
+
+func (column) Choices() []column { return []column{"News", "Sport", "Weather"} }
 
 // articleTemplate is empty, unless GoTail shows the articles itself.
 var articleTemplate string

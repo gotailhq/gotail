@@ -187,7 +187,7 @@ func setFromForm(f reflect.StructField, v reflect.Value, raw json.RawMessage) er
 	isText := json.Unmarshal(raw, &text) == nil && string(raw) != "null"
 	if v.Kind() == reflect.Pointer {
 		isNumber := v.Type().Elem().Kind() >= reflect.Int && v.Type().Elem().Kind() <= reflect.Uint64
-		if string(raw) == "null" || isText && (text == "" || text == "0" && isNumber && v.Type().Elem().PkgPath() != "") { // no picture is chosen
+		if string(raw) == "null" || isText && (text == "" || text == "0" && isNumber && v.Type().Elem().PkgPath() != "" && len(formfield.Choices(f)) == 0) { // no picture is chosen
 			v.SetZero()
 			return nil
 		}

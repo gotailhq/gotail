@@ -43,6 +43,8 @@ func Of(t reflect.Type) string {
 		return media.DocumentTable()
 	case interface{ SnippetTable() string }:
 		return ref.SnippetTable()
+	case interface{ PageTypes() []string }:
+		return page.BasePage{}.TableName()
 	}
 	return ""
 }

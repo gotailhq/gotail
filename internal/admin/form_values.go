@@ -92,7 +92,7 @@ func setValue(f reflect.StructField, v reflect.Value, text string, to purpose) e
 		return nil // nothing sent, or as it was: a time may have fractions, and a text what is not allowed any more
 	}
 	if v.Kind() == reflect.Pointer {
-		if text == "" && kind != kindCheckbox || text == "0" && (kind == kindImage || kind == kindDocument || kind == kindSnippet) {
+		if text == "" && kind != kindCheckbox || text == "0" && (kind == kindImage || kind == kindDocument || kind == kindSnippet || kind == kindPage) {
 			v.SetZero()
 			return nil
 		}
@@ -108,6 +108,8 @@ func setValue(f reflect.StructField, v reflect.Value, text string, to purpose) e
 
 func parseValue(f reflect.StructField, kind string, v reflect.Value, text, old string, to purpose) error {
 	switch {
+	case kind == kindSelect && text != "" && text != old && !slices.ContainsFunc(formfield.Choices(f), func(c formfield.Choice) bool { return c.Value == text }):
+		return fmt.Errorf("cannot be “%s”", text)
 	case kind == kindTime:
 		t, err := formfield.ParseTime(formfield.DateMode(f.Tag), text)
 		if err == nil {

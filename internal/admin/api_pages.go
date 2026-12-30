@@ -12,6 +12,7 @@ import (
 
 	"gotail.org/core/page"
 	"gotail.org/core/rbac"
+	"gotail.org/internal/formfield"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/refusal"
 	"gotail.org/internal/trash"
@@ -229,7 +230,13 @@ func checkPublishable(obj page.PageInterface) error {
 		return page.ErrUnknownType
 	}
 	vals := snapshotStrings(contentSnapshot(pageFormFields(obj)))
-	return bindForm(reflect.New(reflect.TypeOf(obj).Elem()).Interface(), vals, nil, true)
+	empty := reflect.New(reflect.TypeOf(obj).Elem())
+	for _, f := range formfield.Of(empty.Type().Elem()) {
+		if controlOf(f) == kindSelect { // the page may have had a choice since before the code lost it
+			empty.Elem().FieldByIndex(f.Index).Set(reflect.ValueOf(obj).Elem().FieldByIndex(f.Index))
+		}
+	}
+	return bindForm(empty.Interface(), vals, nil, true)
 }
 
 func (s *Server) publish(r *http.Request, obj page.PageInterface) error {

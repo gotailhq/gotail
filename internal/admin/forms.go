@@ -27,6 +27,8 @@ type FieldView struct {
 	Required      bool                    `json:"required,omitempty"`
 	AllowedBlocks []streamfield.BlockView `json:"allowed_blocks,omitempty"`
 	SnippetTable  string                  `json:"snippet_table,omitempty"` // typed snippet refs
+	PageTypes     []string                `json:"page_types,omitempty"`    // typed page refs, empty for any type
+	LiveOnly      bool                    `json:"live_only,omitempty"`     // pages: only those that are online
 	Formats       []string                `json:"formats,omitempty"`       // images and documents: only these, such as "jpeg"
 	// IsParent marks the page field that says where a page goes, which may be the top level.
 	IsParent bool `json:"is_parent,omitempty"`
@@ -61,11 +63,19 @@ const (
 	kindImage    = "image"
 	kindDocument = "document"
 	kindSnippet  = "snippet"
+	kindPage     = "page"
+	kindSelect   = "select"
 )
 
 // snippetRef is implemented by every snippet.Ref.
 type snippetRef interface {
 	SnippetTable() string
+	ID() uint
+}
+
+// pageRef is implemented by every page.Ref.
+type pageRef interface {
+	PageTypes() []string
 	ID() uint
 }
 
@@ -111,6 +121,10 @@ func modelFields(model any) []modelField {
 			}
 		case kindSnippet:
 			fv.SnippetTable = zero.(snippetRef).SnippetTable()
+		case kindPage:
+			fv.PageTypes, fv.LiveOnly = zero.(pageRef).PageTypes(), true
+		case kindSelect:
+			fv.Options = optionsOf(f, fv.Value, fv.Required)
 		case kindStream:
 			fv.AllowedBlocks = []streamfield.BlockView{}
 			for _, b := range zero.(streamfield.DescribableSchema).AllowedBlocks() {
@@ -132,10 +146,32 @@ func baseType(t reflect.Type) reflect.Type {
 	return t
 }
 
+// optionsOf are the choices of a field. A value that is no choice any more stays one for this form, or it would look as if there were none.
+func optionsOf(f reflect.StructField, value string, isRequired bool) (options []Option) {
+	if !isRequired {
+		options = append(options, Option{Label: "None", Selected: value == ""})
+	}
+	isThere := value == ""
+	for _, c := range formfield.Choices(f) {
+		isThere = isThere || c.Value == value
+		options = append(options, Option{Value: c.Value, Label: c.Label, Selected: c.Value == value})
+	}
+	if !isThere {
+		options = append(options, Option{Value: value, Label: value, Selected: true})
+	}
+	return options
+}
+
 func controlOf(f reflect.StructField) string {
 	t := baseType(f.Type)
-	if _, ok := reflect.Zero(t).Interface().(snippetRef); ok {
+	switch reflect.Zero(t).Interface().(type) {
+	case snippetRef:
 		return kindSnippet
+	case pageRef:
+		return kindPage
+	}
+	if len(formfield.Choices(f)) > 0 {
+		return kindSelect
 	}
 	switch t {
 	case reflect.TypeOf(richtext.RichText("")):
@@ -177,6 +213,8 @@ func valueText(f reflect.StructField, v reflect.Value) string {
 	}
 	switch x := v.Interface().(type) {
 	case snippetRef:
+		return fmt.Sprint(x.ID())
+	case pageRef:
 		return fmt.Sprint(x.ID())
 	case time.Time:
 		if x.IsZero() {

@@ -160,7 +160,16 @@ function FieldControl({ field, form, onValueChange, hint, refusal }: FieldProps)
       return labelled(<RichTextEditor html={value} onChange={set} label={field.label} name={field.name} features={field.features} />);
     case "page":
       // 0 is the top level for a parent, and no page for any other field.
-      return labelled(<PageChooser value={Number(value) || 0} asParent={field.is_parent} onChange={(id) => set(field.is_parent || id ? String(id) : "")} />);
+      return labelled(
+        <PageChooser
+          value={Number(value) || 0}
+          asParent={field.is_parent}
+          types={field.page_types}
+          liveOnly={field.live_only}
+          excludeId={form.excludePageId}
+          onChange={(id) => set(field.is_parent || id ? String(id) : "")}
+        />
+      );
     case "image":
     case "document":
       return labelled(<MediaChooser kind={field.kind} value={Number(value)} formats={field.formats} onChange={(id) => set(String(id))} />);

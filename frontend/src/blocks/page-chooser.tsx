@@ -60,7 +60,7 @@ export const pagesToChoose = (limits: PageLimits): Choices => ({
   },
   emptyHint: (
     <span className="mt-1 block">
-      {limits.types?.length ? "No pages of the types this block accepts yet. " : ""}
+      {limits.types?.length ? "There are no pages yet that can be chosen here. " : ""}
       <Link to="/pages" className="text-accent-soft-foreground hover:underline">
         Add a page from the Pages section.
       </Link>

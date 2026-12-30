@@ -49,6 +49,8 @@ export type FieldView = {
   allowed_blocks?: BlockView[]; // kind == "stream"
   snippet_table?: string; // kind == "snippet": the fixed snippet type's table
   formats?: string[]; // kind == "image" or "document": only these, such as "jpeg"
+  page_types?: string[]; // kind == "page": only these content types
+  live_only?: boolean; // kind == "page": only those that are online
   is_parent?: boolean; // kind == "page": says where a page goes, which may be the top level
   max_length?: number; // kind == "text" or "textarea"
   features?: Features; // kind == "rich_text"

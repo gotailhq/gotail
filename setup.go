@@ -237,6 +237,13 @@ func (a *App) warnOfReferences(model any) {
 				a.logger.Warn("gotail: a field refers to a snippet type that is not registered", "field", t.String()+"."+f.Name, "type", to)
 			}
 		}
+		if ref, ok := reflect.Zero(to).Interface().(interface{ PageTypes() []string }); ok {
+			for _, contentType := range ref.PageTypes() {
+				if _, known := page.LookupPageType(contentType); !known {
+					a.logger.Warn("gotail: a field refers to a page type that is not registered", "field", t.String()+"."+f.Name, "type", contentType)
+				}
+			}
+		}
 	}
 }
 

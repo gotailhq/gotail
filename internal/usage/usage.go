@@ -352,6 +352,8 @@ func kindOf(table string) string {
 		return "image"
 	case media.DocumentTable():
 		return "document"
+	case page.BasePage{}.TableName():
+		return "page"
 	}
 	return table
 }

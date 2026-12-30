@@ -34,6 +34,8 @@ type voyage struct {
 	Open          bool                        `json:"open"`
 	Cover         *media.ImageRef             `json:"cover"`
 	Captain       *snippet.Ref[captain]       `json:"captain"`
+	Class         class                       `json:"class"`
+	Back          *page.Ref[voyage]           `json:"back"`
 	Body          streamfield.Schema[logbook] `json:"body"`
 }
 
@@ -41,6 +43,10 @@ func (voyage) ContentType() string          { return "tests.Voyage" }
 func (voyage) TemplatePath() string         { return "templates/voyage.html" }
 func (voyage) AllowedParentTypes() []string { return nil }
 func (voyage) AllowedChildTypes() []string  { return nil }
+
+type class int
+
+func (class) Choices() []class { return []class{0, 1, 2} }
 
 type logbook struct{}
 
@@ -159,11 +165,11 @@ func TestOldRevisionsWithGORM(t *testing.T) {
 	}
 	full := map[string]string{
 		"title": "North", "slug": "north", "harbour": " Odesa ", "notes": "<p>Take a <b>coat</b>.</p>", "day": "2026-05-01", "leaves": "2026-05-01T08:30", "at": "09:15",
-		"places": "120", "price": "12.5", "open": "true", "cover": "3", "captain": "2", "meta_title": "To the north", "no_index": "true", "og_image_id": "4",
+		"places": "120", "price": "12.5", "open": "true", "cover": "3", "captain": "2", "class": "2", "back": "2", "meta_title": "To the north", "no_index": "true", "og_image_id": "4",
 		"body": `{"items":[{"id":"a","type":"rich_text","value":"<p>Fog.</p>"}]}`,
 	}
 	empty := map[string]string{"title": "South", "slug": "south", "harbour": "Yalta", "notes": "", "day": "2026-06-01", "leaves": "", "at": "10:00", "places": "1", "price": "",
-		"open": "", "cover": "", "captain": "0", "meta_title": "", "no_index": "", "og_image_id": "", "body": `{"items":[]}`}
+		"open": "", "cover": "", "captain": "0", "class": "0", "back": "0", "meta_title": "", "no_index": "", "og_image_id": "", "body": `{"items":[]}`}
 	var want []voyage
 	for _, vals := range []map[string]string{full, empty} {
 		p.saves(v.ID, vals)
@@ -229,6 +235,7 @@ func contentText(v *voyage) string {
 			"Day": v.Day.UTC(), "At": v.At.UTC(), "Places": v.Places, "Open": v.Open, "Body": v.Body}[name])
 		fmt.Fprintf(&b, "%s: %s\n", name, value)
 	}
+	fmt.Fprintln(&b, v.Class, v.Back != nil && *v.Back == 2)
 	if v.Leaves != nil && v.Price != nil && v.Cover != nil && v.Captain != nil && v.OGImageID != nil {
 		fmt.Fprintln(&b, v.Leaves.UTC(), *v.Price, *v.Cover, *v.Captain, *v.OGImageID)
 	} else {

@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"gotail.org/core/media"
+	"gotail.org/core/page"
 	"gotail.org/core/rbac"
 	"gotail.org/core/snippet"
 	"gotail.org/internal/formfield"
@@ -174,6 +175,8 @@ func (s *Server) refersTo(f reflect.StructField) (model any, key, name string) {
 		return media.NewImage(), "id", "title"
 	case media.DocumentRef:
 		return media.NewDocument(), "id", "title"
+	case pageRef:
+		return &page.BasePage{}, "id", "title"
 	case snippetRef:
 		reg, ok := snippet.LookupSnippet(ref.SnippetTable())
 		stmt := &gorm.Statement{DB: s.DB}
@@ -194,7 +197,8 @@ func (s *Server) namesIn(r *http.Request, rows reflect.Value, f reflect.StructFi
 		return nil, nil
 	}
 	names := map[uint]string{0: ""}
-	if controlOf(f) != kindSnippet && !s.can(r, rbac.PermMediaView) {
+	mayView := map[string]rbac.Perm{kindImage: rbac.PermMediaView, kindDocument: rbac.PermMediaView, kindPage: rbac.PermPageView}
+	if perm := mayView[controlOf(f)]; perm != "" && !s.can(r, perm) {
 		return names, nil
 	}
 	var ids []uint
