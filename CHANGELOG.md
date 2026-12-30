@@ -19,6 +19,7 @@ New for developers:
 - Pages work with plain GORM now: create, change, move and delete them with `db.Create(&story)`, `db.Save(&story)` and `db.Delete(&story)`. Visitors see it right away, and your signals run. [Here is how](https://gotail.org/guides/code/#create-a-page).
 - `PublishedAt` puts a page online: now, or at a time that is still to come. `ParentID` says which page it goes below.
 - Your API can be a program of its own. It needs only your `models` folder and the same database, and your site and its search show at once what it saves. [Here is how](https://gotail.org/guides/api/#make-it-a-program-of-its-own).
+- `db.Scopes(page.Revision())` saves a change to a page without showing it to visitors, so that an editor can check it first. `db.Scopes(page.Revision(7))` reads an older state of a page.
 - A page type needs only two methods now, `ContentType` and `TemplatePath`. Leave out `AllowedParentTypes` and `AllowedChildTypes` unless you want a rule, and the tag `gorm:"embedded"` as well.
 - The new signal `AfterUpdate` runs when a page that is online has changed.
 - An image field or block offers SVGs when you ask for them: `gotail:"formats=svg|png"` or `blocks.RegisterImageChooser("logo", "svg", "png")`.

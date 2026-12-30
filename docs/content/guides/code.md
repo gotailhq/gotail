@@ -7,7 +7,7 @@ meta:
 weight: 5
 also: test testing unit integration import migration script job cron settings setting opening hours search page full text find query gorm models
 thing: braces
-things: [book, switch, magnifier, paper, pencil, bell, clipboard]
+things: [book, switch, magnifier, paper, pencil, stamp, bell, clipboard]
 ---
 
 Your page types, snippets and settings are GORM models. Whatever you know about GORM works with them, in your own routes, jobs and services.
@@ -198,7 +198,20 @@ old := app.DB().Where("date < ?", time.Now().AddDate(-1, 0, 0))
 err := old.Model(&models.Story{}).Update("featured", false).Error
 ```
 
-If an editor has a draft of the page, it stays, and gets your change as well.
+If an editor has changes that aren't online yet, they stay, and get yours as well.
+
+## Let an editor look first
+
+When a page is online, `Save` shows your change to everybody at once. If an editor should check it before that, save it as a revision:
+
+```go
+story.Summary = "It left an hour late."
+err := app.DB().Scopes(page.Revision()).Save(&story).Error
+```
+
+Visitors still see the old summary. In the admin, your change is already in the form of the story, and the editor publishes or discards it.
+
+`page.Revision` can also read such a change, or an older state of a page: [here is how](https://pkg.go.dev/gotail.org/core/page#Revision).
 
 > [!TIP]
 > Reviews, previews and the trash bin have no words in GORM. For those there is `app.Pages()`: [everything it can do](https://pkg.go.dev/gotail.org/core/page#Store).
