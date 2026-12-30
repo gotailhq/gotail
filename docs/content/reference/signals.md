@@ -39,7 +39,13 @@ After it was deleted, also when it only went to the trash bin. Your code gets it
 
 `hooks.AfterPublish(fn, models...)`
 
-After a page has gone online, for the first time or with changes. It is the first time when its `FirstPublishedAt` is equal to its `LastPublishedAt`. With **Publish later**, that is at the time that was set.
+After a page has gone online: a new one, or one that was offline or in the trash bin. With **Publish later**, that is at the time that was set.
+
+### AfterUpdate
+
+`hooks.AfterUpdate(fn, models...)`
+
+After a page that is online has changed, as soon as visitors see it.
 
 ### AfterUnpublish
 

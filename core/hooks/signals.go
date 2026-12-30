@@ -21,9 +21,14 @@ func AfterDelete[T any](fn func(ctx context.Context, m T) error, models ...Model
 	generic("AfterDelete", HookAfterDelete, fn, models)
 }
 
-// AfterPublish runs after a page has gone live.
+// AfterPublish runs after a page has gone online: a new one, or one that was offline.
 func AfterPublish[T any](fn func(ctx context.Context, p T) error, models ...Model) {
 	generic("AfterPublish", HookAfterPublish, fn, models)
+}
+
+// AfterUpdate runs after a page that is online has changed, as soon as visitors see it.
+func AfterUpdate[T any](fn func(ctx context.Context, p T) error, models ...Model) {
+	generic("AfterUpdate", HookAfterUpdate, fn, models)
 }
 
 // AfterUnpublish runs after a page has been taken offline.
@@ -52,7 +57,7 @@ func AfterSubmit[T any](fn func(ctx context.Context, p T, r Review) error, model
 	reviewed("AfterSubmit", HookAfterSubmit, fn, models)
 }
 
-// AfterApprove runs when a reviewer has approved a page, after AfterPublish.
+// AfterApprove runs when a reviewer has approved a page, after AfterPublish or AfterUpdate.
 func AfterApprove[T any](fn func(ctx context.Context, p T, r Review) error, models ...Model) {
 	reviewed("AfterApprove", HookAfterApprove, fn, models)
 }

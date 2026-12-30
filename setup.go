@@ -334,12 +334,14 @@ func (a *App) mountPublicSite() {
 		h.Register(a.mux)
 		a.publicSite.Store(true)
 		a.beFirst = h.BeFirst
-		hooks.AfterPublish(func(_ context.Context, p *page.BasePage) error {
+		online := func(_ context.Context, p *page.BasePage) error {
 			if a.open.Err() == nil {
 				h.Fresh(p)
 			}
 			return nil
-		})
+		}
+		hooks.AfterPublish(online)
+		hooks.AfterUpdate(online)
 	} else {
 		h.RegisterAssets(a.mux)
 	}

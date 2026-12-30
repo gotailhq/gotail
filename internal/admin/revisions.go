@@ -152,7 +152,7 @@ func (s *Server) publishing(ctx context.Context) *page.Store {
 
 // Watch keeps the history right when code publishes a page, such as a handler of AfterSave, until ctx ends.
 func (s *Server) Watch(ctx context.Context) {
-	hooks.AfterPublish(func(of context.Context, p *page.BasePage) error {
+	online := func(of context.Context, p *page.BasePage) error {
 		if ctx.Err() != nil || sectionctx.Pages(of) != nil {
 			return nil // the hooks outlive the app, and what comes back from the trash bin has its history already
 		}
@@ -179,7 +179,9 @@ func (s *Server) Watch(ctx context.Context) {
 			}
 			return s.recordPublished(of, tx, online, true)
 		})
-	})
+	}
+	hooks.AfterPublish(online)
+	hooks.AfterUpdate(online)
 }
 
 // recordPublished marks the newest revision as published. It records one when that tells of going offline, or does not hold

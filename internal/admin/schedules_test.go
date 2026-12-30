@@ -406,7 +406,7 @@ func TestAPlannedPageIsOnTimeAfterAFieldIsGone(t *testing.T) {
 func TestAHookKnowsWhoHasSetTheTime(t *testing.T) {
 	s := newScheduled(t)
 	var heard []string
-	hooks.AfterPublish(func(ctx context.Context, p *testPage) error {
+	hear := func(ctx context.Context, p *testPage) error {
 		if p.ID != s.id || p.Slug != "news-of-the-hook" {
 			return nil // of a test that runs beside this one
 		}
@@ -415,7 +415,9 @@ func TestAHookKnowsWhoHasSetTheTime(t *testing.T) {
 			panic("the hook is broken")
 		}
 		return errors.New("the hook has failed")
-	})
+	}
+	hooks.AfterPublish(hear)
+	hooks.AfterUpdate(hear)
 	for range 2 {
 		s.ok(s.env.editor, "PUT", s.path, map[string]string{"title": fmt.Sprint("News ", len(heard)), "slug": "news-of-the-hook"})
 		s.schedule(s.moderator, newYear)

@@ -109,16 +109,18 @@ func TestCodeCannotPublishWhatASignalRefuses(t *testing.T) {
 	}
 }
 
-// So that it can tell a new page from one that has only changed.
-func TestAfterPublishKnowsWhetherThePageIsNew(t *testing.T) {
+func TestThereIsOneSignalForGoingOnlineAndOneForChanges(t *testing.T) {
 	s, root := newTestStore(t)
 	defer hooks.Reset()
 	ctx := context.Background()
-	var isNew []bool
+	var heard []string
 	hooks.AfterPublish(func(_ context.Context, p *page.BasePage) error {
-		isNew = append(isNew, p.FirstPublishedAt != nil && p.FirstPublishedAt.Equal(*p.LastPublishedAt))
+		if heard = append(heard, "online"); p.FirstPublishedAt.Equal(*p.LastPublishedAt) {
+			heard = append(heard, "for the first time")
+		}
 		return nil
 	})
+	hooks.AfterUpdate(func(context.Context, *page.BasePage) error { heard = append(heard, "changed"); return nil })
 	p := &SectionPage{}
 	p.Title, p.Slug = "P", "p"
 	if err := s.CreatePage(ctx, root, p); err != nil {
@@ -139,8 +141,11 @@ func TestAfterPublishKnowsWhetherThePageIsNew(t *testing.T) {
 	if err := s.Publish(ctx, stored); err != nil {
 		t.Fatal(err)
 	}
-	if want := []bool{true, false, false}; !slices.Equal(isNew, want) {
-		t.Errorf("new: %v, want %v", isNew, want)
+	if err := errors.Join(s.Unpublish(ctx, stored), s.Publish(ctx, stored)); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"online", "for the first time", "changed", "changed", "online"}; !slices.Equal(heard, want) {
+		t.Errorf("the signals are %q, want %q", heard, want)
 	}
 }
 

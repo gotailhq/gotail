@@ -86,12 +86,13 @@ func TestASectionLeavesTheIndexAndComesBackInOneStep(t *testing.T) {
 	hooks.AfterSave(func(_ context.Context, p *page.BasePage) error { signals = append(signals, p.Slug); return nil })
 	hooks.AfterPublish(func(ctx context.Context, p *idxPage) error {
 		signals = append(signals, p.Slug)
-		if p.Slug != "page-3" || p.Title != "page-3" {
+		if p.Slug != "page-3" {
 			return nil
 		}
 		p.Title = "changed by the signal"
 		return store.Publish(ctx, p)
 	})
+	hooks.AfterUpdate(func(_ context.Context, p *page.BasePage) error { signals = append(signals, p.Slug); return nil })
 	backend.writes = 0
 	if err := store.DeletePage(ctx, section.GetBasePage(), true); err != nil {
 		t.Fatal(err)

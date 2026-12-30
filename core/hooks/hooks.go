@@ -36,6 +36,7 @@ const (
 	HookAfterSave      HookType = "after_save"
 	HookAfterDelete    HookType = "after_delete"
 	HookAfterPublish   HookType = "after_publish"
+	HookAfterUpdate    HookType = "after_update"
 	HookAfterUnpublish HookType = "after_unpublish"
 	HookAfterMove      HookType = "after_move"
 	HookAfterSubmit    HookType = "after_submit"

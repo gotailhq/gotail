@@ -76,11 +76,14 @@ func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, 
 		return err
 	}
 
-	renamed := false
+	renamed, event := false, hooks.HookAfterPublish
 	now := time.Now()
 	first := &now
 	err = s.changePage(ctx, base.ID, when, func(tx *gorm.DB, existing *BasePage) (err error) {
 		base.takePlace(existing)
+		if existing.Live {
+			event = hooks.HookAfterUpdate
+		}
 		first = cmp.Or(existing.FirstPublishedAt, first)
 		updates := map[string]any{
 			"live":                    true,
@@ -112,7 +115,7 @@ func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, 
 	base.unscheduled = nil
 	s.siteChanged(ctx)
 	s.stampURL(ctx, base)
-	hooks.Fire(s.hookContext(ctx), hooks.HookAfterPublish, p)
+	hooks.Fire(s.hookContext(ctx), event, p)
 	if renamed {
 		s.reportMove(ctx, p, before.URL())
 	}

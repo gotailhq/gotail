@@ -39,9 +39,6 @@ func registerWebhooks() {
 }
 
 func tellTheChat(ctx context.Context, s *models.Story) error {
-	if !s.FirstPublishedAt.Equal(*s.LastPublishedAt) {
-		return nil // it was online before, and has only changed
-	}
 	news := s.Title + " is online: " + s.AbsoluteURL()
 	go deliver(os.Getenv("CHAT_URL"), map[string]string{"text": news})
 	return nil
@@ -101,6 +98,7 @@ A program wants data, not a sentence. This tells it what has happened, and to wh
 
 ```go {file="webhooks.go" at="below hooks.AfterPublish(tellTheChat)"}
 	hooks.AfterPublish(tell("published"))
+	hooks.AfterUpdate(tell("changed"))
 	hooks.AfterUnpublish(tell("unpublished"))
 	hooks.AfterDelete(tell("deleted"))
 	hooks.AfterMove(tellMoved)

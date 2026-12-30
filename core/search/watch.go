@@ -30,6 +30,7 @@ func (x *Indexer) Watch(ctx context.Context) {
 	}
 	hooks.AfterSave(index)
 	hooks.AfterPublish(index)
+	hooks.AfterUpdate(index)
 	hooks.AfterUnpublish(index)
 	hooks.AfterMove(func(ctx context.Context, p *page.BasePage, _, _ string) error {
 		return do("indexing the pages below a moved page", func() error { return x.AddressesChanged(ctx, p) })
