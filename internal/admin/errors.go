@@ -141,13 +141,14 @@ func (s *Server) refusedByDatabase(method string, err error) (status int, text s
 	translator, ok := s.DB.Dialector.(gorm.ErrorTranslator)
 	for ; ok && err != nil; err = errors.Unwrap(err) {
 		known := translator.Translate(err)
+		isUsed := errors.Is(known, gorm.ErrForeignKeyViolated) || strings.Contains(err.Error(), "FOREIGN KEY constraint failed") // SQLite has another number for ON DELETE RESTRICT
 		var state interface{ SQLState() string }
 		switch {
 		case errors.Is(known, gorm.ErrDuplicatedKey):
 			return http.StatusConflict, "One of these values is already taken."
-		case errors.Is(known, gorm.ErrForeignKeyViolated) && method == http.MethodDelete:
+		case isUsed && method == http.MethodDelete:
 			return http.StatusConflict, "Something else still uses this, so it cannot be deleted."
-		case errors.Is(known, gorm.ErrForeignKeyViolated):
+		case isUsed:
 			return http.StatusConflict, "Something that was chosen here does not exist."
 		case errors.Is(known, gorm.ErrCheckConstraintViolated), strings.Contains(err.Error(), "CHECK constraint failed"):
 			return http.StatusBadRequest, "One of these values is not allowed."

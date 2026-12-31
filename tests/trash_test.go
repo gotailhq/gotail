@@ -330,10 +330,16 @@ func trashEnv(t *testing.T, cfg gotail.Config, types ...page.PageInterface) (*pr
 }
 
 func TestAPageThatAnotherTableNeedsStays(t *testing.T) {
+	for name, rule := range map[string]string{"no rule": "", "RESTRICT": " ON DELETE RESTRICT"} { // SQLite has another error for each
+		t.Run(name, func(t *testing.T) { aPageThatAnotherTableNeedsStays(t, rule) })
+	}
+}
+
+func aPageThatAnotherTableNeedsStays(t *testing.T, rule string) {
 	p, env := trashEnv(t, gotail.Config{}, &section{})
 	testutil.KeepForeignKeys(t, p.DB())
 	news := p.publish(p.home, "news", &section{Intro: "Fish"})
-	for _, sql := range []string{"CREATE TABLE bookings (page_id bigint REFERENCES gotail_pages (id))", fmt.Sprintf("INSERT INTO bookings VALUES (%d)", news.ID)} {
+	for _, sql := range []string{"CREATE TABLE bookings (page_id bigint REFERENCES gotail_pages (id)" + rule + ")", fmt.Sprintf("INSERT INTO bookings VALUES (%d)", news.ID)} {
 		if err := p.DB().Exec(sql).Error; err != nil {
 			t.Fatal(err)
 		}
