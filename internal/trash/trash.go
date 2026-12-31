@@ -67,10 +67,17 @@ func FieldOf(db *gorm.DB, model any) *schema.Field {
 	return nil
 }
 
-// Migrate brings the table up to date. Before v0.1.4 it had the only copy of what was deleted, and that does not fit any more.
+// Migrate brings the table up to date. Before v0.1.4 it had the only copy of what was deleted, and that does not fit any more. Its history
+// goes with it, and so do its files, as if they were former ones of a picture that is gone. The other tables have to be there.
 func Migrate(db *gorm.DB) error {
 	if db.Migrator().HasColumn(&Entry{}, "data") {
-		if err := db.Migrator().DropTable(&Entry{}); err != nil {
+		err := errors.Join(
+			db.Exec("INSERT INTO gotail_former_files (file, kind, object_id, kept, replaced_at) SELECT '', ?, 0, file, deleted_at FROM gotail_trash WHERE file <> ''", Image).Error,
+			db.Exec("DELETE FROM gotail_revisions WHERE EXISTS (SELECT 1 FROM gotail_trash t WHERE t.kind = content_type AND t.object_id = gotail_revisions.object_id) "+
+				"OR content_type NOT LIKE 'snippet:%' AND NOT EXISTS (SELECT 1 FROM gotail_pages p WHERE p.id = object_id)").Error,
+			db.Migrator().DropTable(&Entry{}),
+		)
+		if err != nil {
 			return err
 		}
 	}

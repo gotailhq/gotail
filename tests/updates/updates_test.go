@@ -47,6 +47,7 @@ import (
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
 	"gotail.org/core/streamfield/blocks"
+	"gotail.org/core/versioning"
 	"gotail.org/internal/testutil"
 	"gotail.org/internal/trash"
 )
@@ -89,6 +90,7 @@ func TestAnUpdateKeepsEverything(t *testing.T) {
 			theirs := open(t, kind, dir)
 			theirs.signIn()
 			theirs.compare("right after the update", before)
+			theirs.nothingIsLeft()
 			theirs.goOn()
 			theirs.compare("when people went on with it", after)
 		})
@@ -429,6 +431,20 @@ func (s *site) emptyTrash() {
 		s.must(deleted.Delete(all).Error)
 	}
 	s.must(errors.Join(s.app.DB().Migrator().DropTable(&trash.Entry{}), trash.Migrate(s.app.DB())))
+}
+
+// nothingIsLeft says that the versions and the files of what was in the trash bin are gone with it.
+func (s *site) nothingIsLeft() {
+	s.Helper()
+	s.must(s.app.Media().FinishDeleting(s.Context())) // the first job of the program may be at it still
+	files, err := filepath.Glob(filepath.Join(s.dir, "media", "trash", "*"))
+	s.must(err)
+	var versions []versioning.Revision
+	s.must(s.app.DB().Select("content_type", "object_id").Where("content_type = 'updates.Story' AND object_id NOT IN (SELECT id FROM gotail_pages)").
+		Or("content_type = 'snippet:authors' AND object_id NOT IN (SELECT id FROM authors)").Find(&versions).Error)
+	if len(files)+len(versions) > 0 {
+		s.Errorf("of what was in the trash bin there are still the files %v and the versions %v", files, versions)
+	}
 }
 
 func number(path string) (n int) {

@@ -97,7 +97,7 @@ func Migrate(db *gorm.DB) error {
 	if err := migrateAll(db, models); err != nil {
 		return err
 	}
-	for _, tables := range []func(*gorm.DB) error{trash.Migrate, media.Migrate, page.Migrate, audit.Migrate, redirect.Migrate, auth.Migrate} {
+	for _, tables := range []func(*gorm.DB) error{media.Migrate, page.Migrate, trash.Migrate, audit.Migrate, redirect.Migrate, auth.Migrate} {
 		if err := tables(db); err != nil {
 			return err
 		}
