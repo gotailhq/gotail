@@ -149,6 +149,53 @@ func TestAnImageGoesToTheTrashAndComesBack(t *testing.T) {
 	}
 }
 
+// A newsletter has the address of a small copy, and somebody restores the picture on the next day.
+func TestTheAddressOfACopyWorksAgainWhenTheImageIsBack(t *testing.T) {
+	store, db, dir := newTrashStore(t, nil)
+	ctx := t.Context()
+	img := media.Image{Title: "Quay", Upload: bytes.NewReader(makeJPEG(t, 80, 40))}
+	if err := db.Create(&img).Error; err != nil {
+		t.Fatal(err)
+	}
+	var addresses []string
+	for i := range 2 {
+		if i > 0 { // it gets another file
+			img.Upload = bytes.NewReader(rampPNG(t, 60, 20))
+			if err := db.Save(&img).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		rd, err := store.MakeRendition(ctx, img.ID, "width-20")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addresses = append(addresses, rd.File)
+	}
+	if err := db.Delete(&img).Error; err != nil {
+		t.Fatal(err)
+	}
+	left := media.StoredRendition{ImageID: img.ID, FilterSpec: "width-30", File: "images/renditions/left.png"} // by a crash
+	if err := errors.Join(db.Create(&left).Error, store.Storage().Save(ctx, left.File, strings.NewReader("a picture")), store.FinishDeleting(ctx)); err != nil {
+		t.Fatal(err)
+	}
+	if files := filesIn(t, dir); slices.ContainsFunc(files, func(f string) bool { return !strings.HasPrefix(f, "trash/") }) {
+		t.Errorf("there are %q", files)
+	}
+	if err := db.Unscoped().Model(&img).Update("deleted_at", nil).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, address := range addresses {
+		if got := now(t, store, address); !strings.HasPrefix(got, "\x89PNG") {
+			t.Errorf("%s leads to %q", address, got)
+		}
+	}
+	var copies int64
+	err := errors.Join(db.Unscoped().Delete(&img).Error, db.Model(&media.StoredRendition{}).Count(&copies).Error)
+	if files := filesIn(t, dir); err != nil || copies != 0 || len(files) != 0 {
+		t.Errorf("after it is gone for good: %v, %d copies and %q", err, copies, files)
+	}
+}
+
 // A browser keeps a file for a while, and would show the old picture at the address of the new one.
 func TestANewFileNeverHasTheAddressOfOneInTheTrash(t *testing.T) {
 	store, db, _ := newTrashStore(t, nil)

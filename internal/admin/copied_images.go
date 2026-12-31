@@ -22,7 +22,7 @@ import (
 )
 
 // Somebody copies a passage from the site into another text, and its pictures come along with the addresses of their files. Those of
-// the copies go when the picture is deleted, and are not back with it.
+// the copies go when the picture is deleted, and a storage with addresses of its own does not have them back with it.
 
 // referToImages lets the texts that are new in vals refer to the images whose addresses they have, as if they had been chosen.
 func (s *Server) referToImages(r *http.Request, model any, vals map[string]string) {

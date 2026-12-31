@@ -408,23 +408,23 @@ func (s *Store) isLost(ctx context.Context, rd *StoredRendition) bool {
 }
 
 // deleteCopies deletes the copies of these images, or of all, if they are not in the library any more. The files go first: after a crash
-// only the rows tell where they are.
+// only the rows tell where they are. The rows stay as long as the image is in the trash bin, because it may come back: see emptyCopies.
 func (s *Store) deleteCopies(ctx context.Context, images ...uint) error {
 	db := s.db.WithContext(ctx)
-	inLibrary := db.Model(NewImage()).Select("1").Where("id = gotail_renditions.image_id")
+	inLibrary := db.Model(NewImage()).Select("1").Where("id = gotail_renditions.image_id").Session(&gorm.Session{})
+	isGone := db.Where("NOT EXISTS (?)", inLibrary.Unscoped()).Session(&gorm.Session{})
 	which := db.Where("NOT EXISTS (?)", inLibrary)
 	if len(images) > 0 {
 		which = which.Where("image_id IN ?", images)
-	} else {
-		which = which.Limit(atOnce) // if there are more, the next FinishDeleting goes on
 	}
-	var copies []StoredRendition
-	if err := which.Find(&copies).Error; err != nil {
-		return err
-	}
+	which = which.Order("id").Limit(atOnce).Session(&gorm.Session{})
 	var failed []error
-	for some := range slices.Chunk(copies, atOnce) {
-		var gone []StoredRendition
+	for last, isMore := uint(0), true; isMore; {
+		var some, gone []StoredRendition
+		if err := which.Where("id > ?", last).Find(&some).Error; err != nil || len(some) == 0 {
+			return errors.Join(append(failed, err)...)
+		}
+		last = some[len(some)-1].ID
 		var files, shared []string // with a copy of an image that is there
 		for _, c := range some {
 			files = append(files, c.File)
@@ -441,8 +441,12 @@ func (s *Store) deleteCopies(ctx context.Context, images ...uint) error {
 			}
 			gone = append(gone, c)
 		}
+		isMore = len(some) == atOnce && len(gone) > 0 // or the storage does not answer
 		if len(gone) > 0 {
-			failed = append(failed, db.Delete(&gone).Error)
+			failed = append(failed, isGone.Delete(&gone).Error)
+		}
+		if len(gone) > 0 && len(images) == 0 { // the images of the others are still there
+			failed = append(failed, db.Model(&gone).UpdateColumn("is_empty", true).Error)
 		}
 	}
 	return errors.Join(failed...)
