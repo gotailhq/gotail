@@ -124,6 +124,37 @@ test("a saved form never shows the old text again", async ({ page, cms }) => {
   expect(await seen.evaluate((values) => [...values])).toEqual(["New"]);
 });
 
+test("the screens for redirects and sites have the new name of a site and of its front page at once", async ({ page, cms }) => {
+  const front = await cms.page({ title: "Quay" });
+  await cms.send("POST", `${front}/publish`);
+  await cms.send("PUT", "/sites/1", { root_page: front.split("/").pop() });
+  await cms.send("POST", "/redirects", { site: "1", old_path: "/gone", url: "https://example.com" });
+  const settings = async (...names: string[]) => {
+    await page.getByRole("navigation", { name: "Admin sections" }).getByRole("link", { name: "Settings" }).click();
+    for (const name of names) await page.locator("main").getByRole("link", { name: new RegExp(`^${name}`) }).click();
+  };
+  await page.goto("./");
+  await settings("Redirects", "/gone");
+  await expect(page.getByText("Answers for").locator("..")).toContainText("localhost");
+  await settings("Sites", "localhost");
+  await page.getByLabel("Hostname").fill("harbour.example");
+  await save(page).click();
+  await expect(page.getByText("Site saved")).toBeVisible();
+  await settings("Redirects", "/gone");
+  await expect(page.getByText("Answers for").locator("..")).toContainText("harbour.example");
+
+  await settings("Sites");
+  await expect(page.getByRole("row").nth(1)).toContainText("Quay");
+  await page.getByRole("link", { name: "Pages", exact: true }).click();
+  await page.getByRole("link", { name: "Quay", exact: true }).click();
+  await title(page).fill("The harbour");
+  await page.getByRole("button", { name: "Publishing actions" }).click();
+  await page.getByRole("menuitem", { name: "Publish changes" }).click();
+  await expect(page.getByText("Changes published")).toBeVisible();
+  await settings("Sites");
+  await expect(page.getByRole("row").nth(1)).toContainText("The harbour");
+});
+
 test("a setting can be saved twice", async ({ page, cms }) => {
   await page.goto("./settings/options");
   const motto = page.getByLabel("Motto");
