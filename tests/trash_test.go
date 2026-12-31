@@ -84,6 +84,36 @@ func TestNobodySeesAFileInTheTrash(t *testing.T) {
 	}
 }
 
+// GoTail keeps a page for a minute, and the file of a picture that is deleted is gone right away.
+func TestAPageShowsWhatCodeDoesWithItsPictures(t *testing.T) {
+	project := newProject(t, gotail.Config{ImageModel: &photo{}}, map[string]string{"gallery.html": `{{.Cover.HTML}}{{.Program.HTML}}`}, &gallery{})
+	defer hooks.Reset()
+	crane := testutil.Stored(t, project.DB(), media.Image{Title: "Crane", Upload: onePixel(t)})
+	plan := testutil.Stored(t, project.DB(), media.Document{Title: "Plan", Upload: strings.NewReader("Plan")})
+	project.publish(project.home, "harbour", &gallery{Cover: media.ImageRef(crane.ID), Program: media.DocumentRef(plan.ID)})
+	for _, row := range []any{&photo{Image: *crane}, plan} {
+		address := crane.URL()
+		if row == any(plan) {
+			address = plan.URL()
+		}
+		if _, body := project.visit("/harbour"); !strings.Contains(body, address) {
+			t.Fatalf("at first the page has no %s: %s", address, body)
+		}
+		if err := project.DB().Delete(row).Error; err != nil {
+			t.Fatal(err)
+		}
+		if _, body := project.visit("/harbour"); strings.Contains(body, address) {
+			t.Errorf("the page still has %s", address)
+		}
+		if err := project.DB().Unscoped().Model(row).Update("deleted_at", nil).Error; err != nil {
+			t.Fatal(err)
+		}
+		if _, body := project.visit("/harbour"); !strings.Contains(body, address) {
+			t.Errorf("%s is back, and the page has only %s", address, body)
+		}
+	}
+}
+
 // farStorage lets the program wait until somebody unlocks it.
 type farStorage struct {
 	media.StorageBackend

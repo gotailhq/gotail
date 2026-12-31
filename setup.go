@@ -353,6 +353,15 @@ func (a *App) mountPublicSite() {
 		}
 		hooks.AfterPublish(online)
 		hooks.AfterUpdate(online)
+		// Code may delete a picture that a page shows, or bring it back, and a page is kept for a minute.
+		changed := func(ctx context.Context, _ any) error {
+			if a.open.Err() == nil {
+				a.pages.ReloadSites(ctx)
+			}
+			return nil
+		}
+		hooks.AfterSave(changed, media.ImagePrototype(), media.DocumentPrototype())
+		hooks.AfterDelete(changed, media.ImagePrototype(), media.DocumentPrototype())
 	} else {
 		h.RegisterAssets(a.mux)
 	}
