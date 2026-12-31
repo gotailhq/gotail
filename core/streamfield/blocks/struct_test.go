@@ -575,6 +575,8 @@ func TestAFieldOfAStructGetsAnotherType(t *testing.T) {
 		`{"by":null,"album":[5,6],"topics":{"values":["left"]},"levels":["2"],"level":""}`:      `{"album":[5,6],"crew":null,"level":"","levels":[2],"topics":["left"]}`,
 		`{"lead":7,"price":"4.50","year":2026,"level":"3"}`:                                     `{"lead":{"snippet_id":7,"snippet_type":"writers"},"level":3,"price":4.50,"year":"2026"}`,
 		`{"day":"2026-10-30T19:30:00","ends":"2026-10-30"}`:                                     `{"day":"2026-10-30","ends":"2026-10-30T00:00:00"}`,
+		`{"lead":[7,8],"level":["3","1"]}`:                                                      `{"lead":{"snippet_id":7,"snippet_type":"writers"},"level":3}`,
+		`{"lead":[],"level":[]}`:                                                                `{"lead":null,"level":null}`,
 	} {
 		got := streamfield.FlatPayload(now{}, json.RawMessage(stored))
 		if err := streamfield.ValidatePayload(now{}, got); string(got) != want || err != nil {

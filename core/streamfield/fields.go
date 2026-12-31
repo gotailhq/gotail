@@ -192,14 +192,21 @@ func (o *form) mark(values map[string]json.RawMessage) (isChanged bool) {
 	return isChanged
 }
 
-// fit gives a value the form that its field has now. The field may have had another type before: one author is a list with this author then, and
-// "4.50" the number 4.50. The admin also sends texts for a menu of numbers.
+// fit gives a value the form that its field has now. The field may have had another type before: one author is a list with this author then, or
+// the other way round, and "4.50" the number 4.50. The admin also sends texts for a menu of numbers.
 func (f *field) fit(value json.RawMessage) json.RawMessage {
 	if f.look == nil || isNothing(value) {
 		return value
 	}
 	one, isList := formfield.One(f.Type), formfield.IsList(f.Type)
 	_, isSnippet := reflect.Zero(one).Interface().(interface{ SnippetTable() string })
+	if !isList && value[0] == '[' && (f.isMenu || f.refers != "") { // of several, the first one stays
+		var all []json.RawMessage
+		if json.Unmarshal(value, &all) != nil || len(all) == 0 {
+			return json.RawMessage("null")
+		}
+		value = all[0]
+	}
 	switch {
 	case isList && value[0] == '[':
 		var all []json.RawMessage
