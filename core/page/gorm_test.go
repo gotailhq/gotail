@@ -384,7 +384,7 @@ func TestUpdateAndDeleteWithGORM(t *testing.T) {
 	below := newArticle("Below", nil)
 	below.ParentID = list[2].ID
 	e.must(e.db.Create(below))
-	e.refuses(e.db.Delete(list[2]), "has pages below it")
+	e.refuses(e.db.Delete(list[2]), "has pages below it. Delete those first, or call app.Pages().DeletePage")
 	e.signals = nil
 	if n := e.must(e.db.Delete(&article{}, []uint{below.ID, list[2].ID})).RowsAffected; n != 2 {
 		t.Errorf("Delete says %d", n)

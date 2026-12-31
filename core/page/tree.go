@@ -273,7 +273,7 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 			return err
 		}
 		if len(pages) > 1 && !cascade {
-			return refusal.New("“%s” has pages below it.", stored.Title)
+			return refusal.New("“%s” has pages below it. Delete those first, or call app.Pages().DeletePage, which can take them along.", stored.Title)
 		}
 		// Thousands of whole pages take a lot of memory, and on most sites nobody listens to more than their titles.
 		isWhole := func(p PageInterface) bool { return hooks.Wants(hooks.HookAfterDelete, p) }

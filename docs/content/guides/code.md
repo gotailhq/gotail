@@ -191,7 +191,9 @@ story.PublishedAt = nil
 story.ParentID = archive.ID
 ```
 
-`Delete` puts it into the trash bin, and you can [get it back](#get-something-back). `Update` and `Delete` also take many pages at once:
+`Delete` puts it into the trash bin, and you can [get it back](#get-something-back). It refuses a page that has others below it. This takes them along: `app.Pages().DeletePage(ctx, &story.BasePage, true)`.
+
+`Update` and `Delete` also take many pages at once:
 
 ```go
 old := app.DB().Where("date < ?", time.Now().AddDate(-1, 0, 0))
