@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -40,21 +41,12 @@ type pageRow struct {
 func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 	ctx, params := r.Context(), r.URL.Query()
 	p := parseListPaging(r)
-	root, err := s.Pages.EnsureAbstractRoot(ctx)
-	if err != nil {
-		s.fail(w, r, "listing pages", err)
-		return
-	}
 	q := page.PageQuery{Search: p.Query, Show: page.Show(params.Get("show")), NoSubtree: p.Exclude, Limit: p.PerPage, Offset: (p.Page - 1) * p.PerPage}
-	flat, section := params.Get("flat") == "true", root
+	flat := params.Get("flat") == "true"
+	var section *page.BasePage
+	var err error
 	if flat {
 		q.IDs, q.Live = p.IDs, params.Get("live_only") == "true"
-		// The move dialog asks for the hidden root by id, to name the top level.
-		if p.ID != 0 {
-			q.IDs = []uint{p.ID}
-		} else {
-			q.NotIn = []uint{root.ID}
-		}
 		if types := params.Get("types"); types != "" {
 			q.Types = strings.Split(types, ",")
 		}
@@ -69,6 +61,9 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 				s.loadError(w, r, err, "page")
 				return
 			}
+		} else if section, err = s.Pages.EnsureAbstractRoot(ctx); err != nil {
+			s.fail(w, r, "listing pages", err)
+			return
 		}
 		if q.Show == "" {
 			q.ChildrenOf = section.Path
@@ -91,15 +86,10 @@ func (s *Server) apiPagesList(w http.ResponseWriter, r *http.Request) {
 		rows[i] = s.rowOf(&pages[i])
 		rows[i].TakesPages = takesPages(rows[i].Type)
 	}
-	if err := s.addReviews(ctx, rows); err != nil {
-		s.fail(w, r, "listing the reviews", err)
-		return
+	if len(q.IDs) == 0 { // else a form asks for the names of the pages that are chosen in it
+		err = cmp.Or(s.addReviews(ctx, rows), s.addSchedules(ctx, rows), s.addChanges(ctx, pages, rows))
 	}
-	if err := s.addSchedules(ctx, rows); err != nil {
-		s.fail(w, r, "listing the schedules", err)
-		return
-	}
-	if err = s.addChanges(ctx, pages, rows); err == nil && q.ChildrenOf == "" {
+	if err == nil && q.ChildrenOf == "" {
 		err = s.addLocations(ctx, pages, rows)
 	}
 	out := H{"rows": rows, "total": total, "page": p.Page, "per_page": effectivePerPage(p, total)}

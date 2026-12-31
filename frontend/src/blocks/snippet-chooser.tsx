@@ -6,7 +6,7 @@ import { api } from "../api";
 import { PERM, useCan } from "../auth";
 import { type Choices, ChooserCard, useSelected } from "./chooser-card";
 import { ChooseModal } from "./chooser-modal";
-import { snippetChoice, snippetChoices, snippetItemPath, snippetRowsPath, useSnippetTypes } from "./chooserdata";
+import { itemsPath, snippetChoice, snippetChoices, snippetRowsPath, useSnippetTypes } from "./chooserdata";
 import { EditedPage } from "./page-chooser";
 import { type FormScope, FormScopeContext } from "../actions";
 import { Field } from "../fields";
@@ -36,7 +36,7 @@ export function SnippetChooser({
     if (open) setType(wanted);
   }, [open]);
 
-  const { sel, isGone, mayChoose } = useSelected(value.id && value.type ? snippetItemPath(value.type, value.id) : "", PERM.snippetView, snippetChoice);
+  const { sel, isGone, mayChoose } = useSelected(value.id && value.type ? itemsPath("snippet", value.type, [value.id]) : "", PERM.snippetView, snippetChoice);
 
   const allTypes = useSnippetTypes();
   const offered = allTypes.filter((t) => !types?.length || types.includes(t.table));

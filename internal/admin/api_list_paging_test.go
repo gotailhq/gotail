@@ -67,7 +67,7 @@ func TestListSearchAndPaging(t *testing.T) {
 		t.Fatalf("media past end: %v", out)
 	}
 
-	_, out = doJSON(t, env, "GET", "/admin/api/media?id=1", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/media?ids=1", env.admin, nil)
 	imgs = out["images"].([]any)
 	if len(imgs) != 1 || fmt.Sprint(imgs[0].(map[string]any)["title"]) != "alpha.jpg" || asInt(out["total"]) != 1 {
 		t.Fatalf("media by id: %v", out)
@@ -99,7 +99,7 @@ func TestListSearchAndPaging(t *testing.T) {
 	if len(docs) != 1 || fmt.Sprint(docs[0].(map[string]any)["title"]) != "annual-report.pdf" {
 		t.Fatalf("documents page 2: %v", out) // newest first: [notes, report]
 	}
-	_, out = doJSON(t, env, "GET", "/admin/api/documents?id=1", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/documents?ids=1", env.admin, nil)
 	docs = out["documents"].([]any)
 	if len(docs) != 1 || fmt.Sprint(docs[0].(map[string]any)["title"]) != "annual-report.pdf" {
 		t.Fatalf("documents by id: %v", out)
@@ -122,7 +122,7 @@ func TestListSearchAndPaging(t *testing.T) {
 	if len(rows) != 1 || fmt.Sprint(rows[0].(map[string]any)["cells"].([]any)[0]) != "Carol Clark" {
 		t.Fatalf("snippet page 2: %v", out)
 	}
-	_, out = doJSON(t, env, "GET", "/admin/api/snippets/test_authors?id=2", env.admin, nil)
+	_, out = doJSON(t, env, "GET", "/admin/api/snippets/test_authors?ids=2", env.admin, nil)
 	rows = out["rows"].([]any)
 	if len(rows) != 1 || fmt.Sprint(rows[0].(map[string]any)["cells"].([]any)[0]) != "Bob Brown" {
 		t.Fatalf("snippet by id: %v", out)
@@ -180,7 +180,7 @@ func TestListSearchAndPaging(t *testing.T) {
 	if err := env.db.Where("slug = ?", "gamma").First(&gamma).Error; err != nil {
 		t.Fatal(err)
 	}
-	_, out = doJSON(t, env, "GET", fmt.Sprintf("/admin/api/pages?flat=true&id=%d", gamma.ID), env.admin, nil)
+	_, out = doJSON(t, env, "GET", fmt.Sprintf("/admin/api/pages?flat=true&ids=%d", gamma.ID), env.admin, nil)
 	prows = out["rows"].([]any)
 	if len(prows) != 1 || fmt.Sprint(prows[0].(map[string]any)["title"]) != "Gamma page" {
 		t.Fatalf("pages by id: %v", out)

@@ -2,11 +2,11 @@
 
 import { type KeyboardEvent, type ReactNode, useContext, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { PERM, useCan } from "../auth";
+import { useCan } from "../auth";
 import { IconAction, NEW_TAB } from "../buttons";
 import type { Choices } from "./chooser-card";
 import { ChooseModal } from "./chooser-modal";
-import { type ChooserItem, itemsPath } from "./chooserdata";
+import { type ChooserItem, itemsPath, permFor } from "./chooserdata";
 import { useMediaToChoose } from "./media-chooser";
 import { EditedPage, pagesToChoose } from "./page-chooser";
 import { ReadOnly } from "./richtext";
@@ -32,11 +32,9 @@ export type RefListProps = {
   tagBy?: string; // the field of a snippet in which one types it
 };
 
-const SEEN = { image: PERM.mediaView, document: PERM.mediaView, page: PERM.pageView } as Record<string, string>;
-
 // useItems has the titles of these records. What is new in the list has to wait for its own, and the others stay.
 export function useItems(of: string, table: string, ids: number[], read: (data: any) => { items: ChooserItem[] }, by = "") {
-  const mayView = useCan()(SEEN[of] ?? PERM.snippetView);
+  const mayView = useCan()(permFor(of));
   const known = useRef(new Map<number, ChooserItem>()).current;
   const asked = useMemo(() => [...ids].sort((a, b) => a - b), [ids.join(",")]); // another order is no reason to ask again
   const { data } = useApiQuery<any>(asked.length > 0 ? itemsPath(of, table, asked, by) : "", { enabled: mayView && asked.length > 0, staleTime: 5 * 60_000 });

@@ -5,7 +5,7 @@ import { Link } from "react-router-dom";
 import { PERM } from "../auth";
 import { type Choices, ChooserCard, useSelected } from "./chooser-card";
 import { ChooseModal } from "./chooser-modal";
-import { type PageChoice, pageChoices, pageItemPath, type PageLimits, pagesBrowsePath, pagesPath } from "./chooserdata";
+import { itemsPath, type PageChoice, pageChoices, type PageLimits, pagesBrowsePath, pagesPath } from "./chooserdata";
 import { PagesIcon } from "../icons";
 import type { PageRow } from "../types";
 
@@ -30,7 +30,7 @@ export function PageChooser({
 }) {
   const edited = useContext(EditedPage);
   const [open, setOpen] = useState(false);
-  const { sel, isGone, mayChoose } = useSelected(value ? pageItemPath(value) : "", PERM.pageView, (d: { rows: PageRow[] }): PageChoice | null => d.rows[0] ?? null);
+  const { sel, isGone, mayChoose } = useSelected(value ? itemsPath("page", "", [value]) : "", PERM.pageView, (d: { rows: PageRow[] }): PageChoice | null => d.rows[0] ?? null);
   const topLevel = asParent ? { value: 0, label: "Top level", hint: "Not inside any other page" } : undefined;
   const atTopLevel = !!topLevel && value === topLevel.value;
 

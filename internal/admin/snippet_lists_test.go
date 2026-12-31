@@ -57,7 +57,7 @@ func TestSearchFindsWhatAListShows(t *testing.T) {
 	if fmt.Sprint(out["headers"]) != "[Full name]" {
 		t.Errorf("the columns of the authors are %v, want their labels", out["headers"])
 	}
-	if rows := list("id=1"); len(rows) != 1 || fmt.Sprint(rows[0]) != "map[cells:[Fair 2026-03-14 01:30 07:45 2026-05-06 No 1250000] id:1]" {
+	if rows := list("ids=1"); len(rows) != 1 || fmt.Sprint(rows[0]) != "map[cells:[Fair 2026-03-14 01:30 07:45 2026-05-06 No 1250000] id:1]" {
 		t.Errorf("the list shows %v", rows)
 	}
 	for text, want := range map[string]int{

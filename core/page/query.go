@@ -201,8 +201,6 @@ type PageQuery struct {
 	Live bool
 	// Search keeps pages whose title contains it.
 	Search string
-	// NotIn leaves out these page IDs, but not the pages below them.
-	NotIn []uint
 	// NoSubtree leaves out these page IDs and everything below them.
 	NoSubtree []uint
 	// Limit and Offset page the result; Limit 0 means every row.
@@ -235,7 +233,8 @@ func (s Show) narrow(q *gorm.DB) (*gorm.DB, string) {
 	return q, last
 }
 
-// PageList returns the pages matching q, by path or as children, and the total before paging.
+// PageList returns the pages matching q, by path or as children, and the total before paging. The hidden root is only there for who asks for
+// its ID alone.
 func (s *Store) PageList(ctx context.Context, q PageQuery) ([]BasePage, int, error) {
 	var excluded []string
 	if len(q.NoSubtree) > 0 {
@@ -257,6 +256,9 @@ func (s *Store) PageList(ctx context.Context, q PageQuery) ([]BasePage, int, err
 		tx = subtreeWhere(tx, q.Below, false)
 	}
 	if q.Show != "" {
+	if len(q.IDs) != 1 {
+		tx = tx.Where("depth > 0")
+	}
 		tx, order = q.Show.narrow(tx)
 	}
 	if q.Types != nil {
@@ -267,9 +269,6 @@ func (s *Store) PageList(ctx context.Context, q PageQuery) ([]BasePage, int, err
 	}
 	if q.Search != "" {
 		tx = tx.Where(lookup.Contains(q.Search, "title"))
-	}
-	if len(q.NotIn) > 0 {
-		tx = tx.Where("id NOT IN ?", q.NotIn)
 	}
 
 	var out []BasePage

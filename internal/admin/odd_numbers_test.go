@@ -33,10 +33,10 @@ func TestOddNumbersInRequests(t *testing.T) {
 	doJSON(t, env, "POST", "/admin/api/snippets/test_authors", env.admin, map[string]string{"name": "Ada"})
 	for _, n := range []string{"18446744073709551615", "9223372036854775808", "9223372036854775807", "99999999999999999999", "-1", "0", "1e3", "abc", "4.5"} {
 		for _, get := range []string{
-			"pages/N", "pages?parent_id=N", "pages?flat=true&id=N", "pages?flat=true&exclude=N,1", "pages?flat=true&page=N&per_page=N", "pages?flat=true&page=N",
+			"pages/N", "pages?parent_id=N", "pages?flat=true&ids=N", "pages?flat=true&exclude=N,1", "pages?flat=true&page=N&per_page=N", "pages?flat=true&page=N",
 			"pages/2/revisions/diff?from=N&to=N", "pages/2/revisions/N/compare", "pages/2/revisions?page=N",
-			"snippets/test_authors/N", "snippets/test_authors?id=N", "snippets/test_authors?page=N&per_page=2", "snippets/test_authors/1/revisions/N/compare",
-			"media/N", "media?id=N", "media?page=N&per_page=N", "documents/N", "documents?page=N", "users/N", "users?page=N", "audit?user_id=N", "audit?page=N&per_page=N",
+			"snippets/test_authors/N", "snippets/test_authors?ids=N", "snippets/test_authors?page=N&per_page=2", "snippets/test_authors/1/revisions/N/compare",
+			"media/N", "media?ids=N", "media?page=N&per_page=N", "documents/N", "documents?page=N", "users/N", "users?page=N", "audit?user_id=N", "audit?page=N&per_page=N",
 			"sites/N", "redirects?page=N", "search?q=a&limit=N",
 		} {
 			address := "/admin/api/" + strings.ReplaceAll(get, "N", n)

@@ -11,22 +11,19 @@ import { answerApi, fetchApiQuery, invalidateApi } from "../query";
 import { complete, REFERENCE, wrongWith } from "../tiptap/address";
 import { toast } from "../toast";
 import { ChooseModal } from "./chooser-modal";
-import { documentItemPath, mediaItemPath, pageItemPath } from "./chooserdata";
+import { itemsPath } from "./chooserdata";
 import { EditedPage, pagesToChoose } from "./page-chooser";
 import { useMediaToChoose } from "./media-chooser";
-
-const itemPath = { page: pageItemPath, document: documentItemPath, image: mediaItemPath };
 
 export const lookUp: RichTextContext["lookUp"] = async (address) => {
   const [, kind, id] = REFERENCE.exec(address) ?? [];
   if (!kind) return { title: address, url: address };
   try {
-    const answer = await fetchApiQuery<any>(itemPath[kind as keyof typeof itemPath](Number(id)));
+    const answer = await fetchApiQuery<any>(itemsPath(kind, "", [Number(id)]));
     const [found] = answer.rows ?? answer.documents ?? answer.images;
     if (!found) return null;
     return { title: found.title, url: found.link ?? found.url ?? found.file_url, alt: found.alt_text, width: found.mime === SVG ? found.width : undefined };
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 404) return null;
+  } catch {
     return { title: `${kind} #${id}`, url: "" }; // the account may not see it, or the server does not answer
   }
 };
@@ -36,7 +33,7 @@ export const uploadImage: RichTextContext["uploadImage"] = async (file) => {
     if (!extras.hasPerm(PERM.mediaUpload)) throw new ApiError(403, "Your group may not upload images.");
     const { image } = await uploadMedia(file, titleFromFile("", file, null));
     void invalidateApi("/media");
-    answerApi(mediaItemPath(image.id), { images: [image] }); // so that lookUp knows it when the editor asks
+    answerApi(itemsPath("image", "", [image.id]), { images: [image] }); // so that lookUp knows it when the editor asks
     return { src: `image:${image.id}`, title: image.title };
   } catch (err) {
     toast("err", `${file.name} was not uploaded`, { description: reasonOf(err, "The upload did not get through.") });

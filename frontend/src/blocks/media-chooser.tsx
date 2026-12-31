@@ -6,7 +6,7 @@ import { uploadDocument, uploadMedia } from "../api";
 import { PERM, useCan } from "../auth";
 import { type Choices, ChooserCard, useSelected } from "./chooser-card";
 import { ChooseModal } from "./chooser-modal";
-import { documentItemPath, documentsPath, mediaItemPath, mediaPath } from "./chooserdata";
+import { documentsPath, itemsPath, mediaPath } from "./chooserdata";
 import { extOf, fileSize, titleFromFile, typesOf } from "../format";
 import { reasonOf } from "../hooks";
 import { FileIcon, ImageIcon } from "../icons";
@@ -31,7 +31,7 @@ export function MediaChooser({
   const noun = kind;
   const [open, setOpen] = useState(false);
   const { sel, isGone, mayChoose } = useSelected(
-    value ? (isDoc ? documentItemPath(value) : mediaItemPath(value)) : "",
+    value ? itemsPath(kind, "", [value]) : "",
     PERM.mediaView,
     (d: { images?: MediaImage[]; documents?: MediaDocument[] }) => d.documents?.[0] ?? d.images?.[0] ?? null
   );

@@ -1,9 +1,8 @@
 // What the head of a folded block says about its content: its first words, or the name of what is chosen in it.
 
-import { PERM } from "../auth";
 import type { BlockView } from "../types";
 import { useSelected } from "./chooser-card";
-import { documentItemPath, itemsPath, mediaItemPath, pageItemPath, snippetChoice, snippetItemPath } from "./chooserdata";
+import { itemsPath, permFor, snippetChoice } from "./chooserdata";
 
 const MOST = 200; // letters, more than there is room for
 
@@ -48,14 +47,10 @@ export function wordsOf(view: BlockView, value: any): string {
 const NOTHING = ["", ""];
 
 function chosenIn(view: BlockView, value: any): string[] {
-  if (view.kind === "list" && Array.isArray(value) && value.length > 0) {
-    const [of, table] = [view.of?.replace("_chooser", "") ?? "", view.snippet_types?.[0] ?? ""];
-    return [itemsPath(of, table, [Number(value[0])], view.tag_by), { image: PERM.mediaView, document: PERM.mediaView, page: PERM.pageView }[of] ?? PERM.snippetView];
-  }
   const { kind } = view;
-  if (kind === "snippet_chooser") return value?.snippet_type && value.snippet_id ? [snippetItemPath(value.snippet_type, value.snippet_id), PERM.snippetView] : NOTHING;
-  if (typeof value !== "number" || !value) return NOTHING;
-  if (kind === "page_chooser") return [pageItemPath(value), PERM.pageView];
-  if (kind === "image_chooser") return [mediaItemPath(value), PERM.mediaView];
-  return kind === "document_chooser" ? [documentItemPath(value), PERM.mediaView] : NOTHING;
+  const one = (of: string, table: string, id: number, by?: string) => [itemsPath(of, table, [id], by), permFor(of)];
+  if (kind === "list") return Array.isArray(value) && value.length > 0 ? one(view.of?.replace("_chooser", "") ?? "", view.snippet_types?.[0] ?? "", Number(value[0]), view.tag_by) : NOTHING;
+  if (kind === "snippet_chooser") return value?.snippet_type && value.snippet_id ? one("snippet", value.snippet_type, value.snippet_id) : NOTHING;
+  const of = /^(page|image|document)_chooser$/.exec(kind)?.[1];
+  return of && typeof value === "number" && value ? one(of, "", value) : NOTHING;
 }

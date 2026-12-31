@@ -70,11 +70,10 @@ export function pagesBrowsePath(parent: number, page: number, opts?: { exclude?:
   return `/pages?${listParams("", page, { ...(parent && { parent_id: String(parent) }), ...restrictionParams(opts) })}`;
 }
 
-export function pageItemPath(id: number): string {
-  return `/pages?flat=true&id=${id}`;
-}
+// permFor is what somebody needs to see one of these.
+export const permFor = (of: string): string => ({ image: PERM.mediaView, document: PERM.mediaView, page: PERM.pageView })[of] ?? PERM.snippetView;
 
-// itemsPath asks for these alone, and for snippets with the field that names them.
+// itemsPath asks for these alone, and for snippets with the field that names them. Those that are gone are not in the answer.
 export function itemsPath(of: string, table: string, ids: number[], by = ""): string {
   const where = { image: "/media?", document: "/documents?", page: "/pages?flat=true&" }[of] ?? `/snippets/${table}?`;
   return `${where}ids=${ids.join(",")}${by && `&by=${by}`}`;
@@ -89,24 +88,12 @@ export function mediaPath(q: string, page: number, formats?: string[]): string {
   return `/media?${listParams(q, page, restrictionParams({ formats }))}`;
 }
 
-export function mediaItemPath(id: number): string {
-  return `/media?id=${id}`;
-}
-
 export function documentsPath(q: string, page: number, formats?: string[]): string {
   return `/documents?${listParams(q, page, restrictionParams({ formats }))}`;
 }
 
-export function documentItemPath(id: number): string {
-  return `/documents?id=${id}`;
-}
-
 export function snippetRowsPath(table: string, q: string, page: number): string {
   return `/snippets/${table}?${listParams(q, page)}`;
-}
-
-export function snippetItemPath(table: string, id: number): string {
-  return `/snippets/${table}?id=${id}`;
 }
 
 export function useSnippetTypes(): TypeEntry[] {

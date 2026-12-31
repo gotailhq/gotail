@@ -57,8 +57,7 @@ func (s *Server) apiSitesList(w http.ResponseWriter, r *http.Request) {
 // siteFormFields builds the site form. A new site starts with the first page as its root.
 func (s *Server) siteFormFields(ctx context.Context, site page.Site) ([]FieldView, error) {
 	if site.RootPageID == 0 {
-		// The offset skips the abstract root, which sorts first but cannot be chosen.
-		candidates, _, err := s.Pages.PageList(ctx, page.PageQuery{Limit: 1, Offset: 1})
+		candidates, _, err := s.Pages.PageList(ctx, page.PageQuery{Limit: 1})
 		if err != nil {
 			return nil, fmt.Errorf("listing pages: %w", err)
 		}

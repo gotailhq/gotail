@@ -20,7 +20,7 @@ import (
 	"gotail.org/internal/lookup"
 )
 
-// apiSnippetList returns the table headers and one page of rows that match q, or one id, or several ids. For the entries that somebody types
+// apiSnippetList returns the table headers and one page of rows that match q, or those with some ids. For the entries that somebody types
 // by one of their fields, by names it: q is looked for there, that is the only column, and the one that is q comes first, before those that
 // begin with it.
 func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
@@ -58,8 +58,6 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	}
 	query := s.DB.WithContext(ctx).Model(reg.Proto)
 	switch {
-	case p.ID != 0:
-		query = query.Where(clause.Eq{Column: clause.PrimaryColumn, Value: p.ID})
 	case len(p.IDs) > 0:
 		query = query.Where(clause.Eq{Column: clause.PrimaryColumn, Value: p.IDs})
 	case p.Query != "":

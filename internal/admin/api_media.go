@@ -144,19 +144,9 @@ func wantsThumbnail(img *media.Image) bool {
 func isSVG(img *media.Image) bool { return img.MimeType == "image/svg+xml" }
 
 // apiMediaList returns the media library, newest first. It takes q (searches title and
-// alt text), page, per_page, id (a single item) and formats ("png,jpeg").
+// alt text), page, per_page, ids (what is chosen in a form) and formats ("png,jpeg").
 func (s *Server) apiMediaList(w http.ResponseWriter, r *http.Request) {
 	p := parseListPaging(r)
-	if p.ID != 0 {
-		img, err := s.Media.ImageByID(r.Context(), p.ID)
-		if err != nil {
-			s.loadError(w, r, err, "image")
-			return
-		}
-		row := s.mediaRowFrom(r.Context(), img.Base())
-		writeJSON(w, http.StatusOK, H{"images": []mediaRow{row}, "total": 1, "page": 1, "per_page": 1})
-		return
-	}
 	imgs, total, err := s.Media.ImagesPage(r.Context(), media.LibraryFilter{
 		IDs:     p.IDs,
 		Query:   p.Query,

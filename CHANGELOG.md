@@ -38,7 +38,7 @@ What to change in your code:
 - `streamfield.Block` has only the method `Type()` now. For any block, `streamfield.MetaOf(block)` and `streamfield.Validate(block)` give you what `Meta` and `Validate` say. Your own blocks can keep both, and they no longer need `Describe` or `streamfield.RegisterBlock`.
 - A block of yours without `json` tags stores its field `DaysLeft` as `days_left` now. GoTail still finds what is stored already. If a script or a front end of yours reads the old name, give the field the tag `json:"DaysLeft"`.
 - The program does not start when a tag does nothing for its field, such as `gotail:"max=80"` on a text. Take the tag out. For a text it is `gorm:"size:80"`.
-- `page.PageQuery` takes `IDs []uint` in place of a single `ID`.
+- `page.PageQuery` takes `IDs []uint` in place of a single `ID`, and has no `NotIn` any more. `PageList` leaves out the hidden page above all others by itself.
 - `streamfield.BlockView` has no `LiveOnly` any more, because blocks offer only published pages now. Take it out if a block of yours sets it.
 - `app.Media().UploadImage` and `UploadDocument` are gone. Put the file into `Upload` instead, and create the image or the document with GORM. `SaveImage` and `SaveDocument` are gone too: use `db.Save`. It calls your signals when there is a new file, and not for a new title.
 - An image or a document can't be created without a file any more. Put one into `Upload`.

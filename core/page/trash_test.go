@@ -111,7 +111,7 @@ func TestARestoredSectionIsWhatItWas(t *testing.T) {
 		}
 		return fmt.Sprint(len(all), total, len(below), len(bases), len(posts), len(waiting))
 	}
-	if was := isThere(); was != "5 5 4 5 1 1" {
+	if was := isThere(); was != "4 4 4 5 1 1" {
 		t.Errorf("before that there were %s", was)
 	}
 
@@ -119,7 +119,7 @@ func TestARestoredSectionIsWhatItWas(t *testing.T) {
 	if e.Kind != trash.Page || e.ObjectID != news.ID || e.Title != "news" || e.Below != 1 || e.ParentID != root.ID || !e.Live {
 		t.Errorf("the trash has %+v", e)
 	}
-	if left := isThere(); left != "3 3 2 3 0 0" {
+	if left := isThere(); left != "2 2 2 3 0 0" {
 		t.Errorf("this is left of a deleted section: %s", left)
 	}
 	for _, path := range []page.Path{"root.news", "root.news.ferry", "root.news.new-ferry"} {

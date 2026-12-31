@@ -91,7 +91,7 @@ export function useSelected<T, R>(path: string, perm: string, pick: (data: T) =>
   const mayChoose = useCan()(perm);
   const enabled = mayChoose && path !== "";
   const { data, error } = useApiQuery<T>(path, { enabled, staleTime: 5 * 60_000 });
-  // Of a page or an entry that is gone there are no rows, and for an image or a document there is a 404.
+  // Of what is gone there are no rows, and for a type of snippets that the project does not have any more there is a 404.
   const isMissing = error instanceof ApiError && error.status === 404;
   const sel = enabled && data && !isMissing ? pick(data) : null;
   return { sel, isGone: enabled && (isMissing || !!data) && !sel, mayChoose };

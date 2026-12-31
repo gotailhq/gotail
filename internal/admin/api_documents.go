@@ -40,19 +40,9 @@ func documentRowFrom(doc *media.Document) documentRow {
 }
 
 // apiDocumentList returns the document library, newest first. It takes q (searches
-// titles), page, per_page, id (a single item) and formats ("pdf,docx").
+// titles), page, per_page, ids (what is chosen in a form) and formats ("pdf,docx").
 func (s *Server) apiDocumentList(w http.ResponseWriter, r *http.Request) {
 	p := parseListPaging(r)
-	if p.ID != 0 {
-		doc, err := s.Media.DocumentByID(r.Context(), p.ID)
-		if err != nil {
-			s.loadError(w, r, err, "document")
-			return
-		}
-		row := documentRowFrom(doc.Base())
-		writeJSON(w, http.StatusOK, H{"documents": []documentRow{row}, "total": 1, "page": 1, "per_page": 1})
-		return
-	}
 	docs, total, err := s.Media.DocumentsPage(r.Context(), media.LibraryFilter{
 		IDs:     p.IDs,
 		Query:   p.Query,
