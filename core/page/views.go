@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"iter"
 	"maps"
 	"reflect"
 	"slices"
@@ -16,6 +15,7 @@ import (
 	"gorm.io/gorm/schema"
 
 	"gotail.org/core/streamfield"
+	"gotail.org/internal/instead"
 	"gotail.org/internal/logs"
 	"gotail.org/internal/plain"
 	"gotail.org/internal/together"
@@ -228,7 +228,7 @@ func (typeReader) bind(db *gorm.DB) {
 		shown, ctx = kept.(*preview), InPreview(ctx, nil)
 	}
 	var paths []Path
-	for row := range rowsOf(stmt) {
+	for row := range instead.RowsOf(stmt) {
 		if row.Kind() != reflect.Struct || !row.CanAddr() {
 			continue
 		}
@@ -255,21 +255,6 @@ func (typeReader) bind(db *gorm.DB) {
 	together.Note(db, stmt.Schema.Table, paths)
 }
 
-func rowsOf(stmt *gorm.Statement) iter.Seq[reflect.Value] {
-	return func(yield func(reflect.Value) bool) {
-		rows := stmt.ReflectValue
-		if k := rows.Kind(); k != reflect.Slice && k != reflect.Array {
-			yield(rows)
-			return
-		}
-		for i := range rows.Len() {
-			if !yield(reflect.Indirect(rows.Index(i))) {
-				return
-			}
-		}
-	}
-}
-
 // refuse stands in for the clauses of Path, which GORM leaves out when a query is Unscoped.
 func (typeReader) refuse(db *gorm.DB) {
 	if _, ok := pageTypeOf(db.Statement.Schema); ok && db.Statement.Unscoped && db.Statement.Table == db.Statement.Schema.Table {
@@ -278,7 +263,7 @@ func (typeReader) refuse(db *gorm.DB) {
 }
 
 func allStored(stmt *gorm.Statement) bool {
-	for row := range rowsOf(stmt) {
+	for row := range instead.RowsOf(stmt) {
 		if _, isNew := stmt.Schema.PrioritizedPrimaryField.ValueOf(stmt.Context, row); isNew {
 			return false
 		}

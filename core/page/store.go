@@ -11,6 +11,7 @@ import (
 	"gotail.org/core/cache"
 	"gotail.org/core/hooks"
 	"gotail.org/internal/changes"
+	"gotail.org/internal/instead"
 	"gotail.org/internal/rowlock"
 	"gotail.org/internal/sectionctx"
 	"gotail.org/internal/trash"
@@ -31,10 +32,10 @@ type Store struct {
 	lastStamp  *atomic.Pointer[string]
 	hasTrash   bool
 	also       func(tx *gorm.DB, p PageInterface) error
-	waiting    *signals // for the end of a statement of GORM, see after
-	hasTurn    bool     // db is the transaction of change already
-	inRevision bool     // see Revision
-	isPlain    bool     // of a program without gotail.New, see usePlain
+	end        *instead.End // of a statement of GORM, see after
+	hasTurn    bool         // db is the transaction of change already
+	inRevision bool         // see Revision
+	isPlain    bool         // of a program without gotail.New, see usePlain
 }
 
 func NewStore(db *gorm.DB) *Store {
@@ -151,10 +152,10 @@ func inEditor(ctx context.Context, tx *gorm.DB, stored *BasePage) (PageInterface
 // hookContext lets the hooks see what a transaction of the project has written so far.
 func (s *Store) hookContext(ctx context.Context) context.Context {
 	switch _, inTx := s.db.Statement.ConnPool.(gorm.TxCommitter); {
-	case s.waiting == nil && inTx:
+	case s.end == nil && inTx:
 		ctx = txctx.With(ctx, s.db)
-	case s.waiting != nil && s.waiting.in != nil:
-		ctx = txctx.With(ctx, s.waiting.in)
+	case s.end != nil && s.end.In != nil:
+		ctx = txctx.With(ctx, s.end.In)
 	}
 	return sectionctx.With(ctx, nil) // ctx may come from a hook that changes another page
 }
