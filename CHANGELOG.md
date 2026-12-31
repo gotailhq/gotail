@@ -6,6 +6,7 @@ What is new in each version of GoTail, and what you have to change in your code 
 
 New in the admin:
 
+- The address of a new page follows its title until you publish the page for the first time, unless you have typed an address yourself.
 - When you choose a page, the list starts in the section of the page you are editing.
 - The block "Link to a page" offers only published pages. A draft that you have already chosen stays.
 - "Replace file" gives an image or a document another file. Everything that shows it gets the new one at once, and old links lead to it.

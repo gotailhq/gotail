@@ -15,6 +15,7 @@ import (
 	"gotail.org/internal/formfield"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/refusal"
+	"gotail.org/internal/slugs"
 	"gotail.org/internal/trash"
 )
 
@@ -183,9 +184,14 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b, seen := obj.GetBasePage(), asSeen(r, obj)
-	slug := b.Slug
+	slug, isMade := b.Slug, b.Slug == slugs.OfTitle(b.Title)
 	s.referToImages(r, obj, vals)
 	applyBaseFields(b, vals)
+	// Before a page is online for the first time, its address follows its title. The editor does that by itself, if the form has a slug.
+	made, isShown := slugs.OfTitle(b.Title), slices.ContainsFunc(pageFormFields(obj), func(f FieldView) bool { return f.Name == "slug" })
+	if isMade && !isShown && b.LastPublishedAt == nil && b.NumChild == 0 && page.ValidateSlug(made) == nil {
+		b.Slug = made
+	}
 	switch {
 	case b.Title == "" && b.Slug == "":
 		apiFieldError(w, http.StatusBadRequest, "Title and slug are required.", "title", "slug")

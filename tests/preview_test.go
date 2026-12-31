@@ -173,6 +173,11 @@ func TestPreviewOfAPageThatNobodySees(t *testing.T) {
 	}
 	link := p.types(draft.ID, nil)
 	p.wantPreview(link, "Draft, soon on localhost, a draft")
+	// Until the page is online, its address follows its title. A link that somebody has got still works.
+	if w := p.ask("PUT", fmt.Sprintf("/admin/api/pages/%d", draft.ID), map[string]string{"title": "Sketch", "slug": "sketch", "summary": "soon"}); w.Code != 200 {
+		t.Fatalf("a new address: %d %s", w.Code, w.Body)
+	}
+	p.wantPreview(link, "Sketch, soon on localhost, a draft")
 	for _, path := range []string{"/draft", strings.Replace(link, "news.Report", "news.Other", 1), "/draft?token=" + link[strings.Index(link, "token=")+6:]} {
 		if w := p.get("GET", path); w.Code != 404 {
 			t.Errorf("%s gives %d %s", path, w.Code, w.Body)

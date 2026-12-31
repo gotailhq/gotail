@@ -44,6 +44,13 @@ func createPage(t *testing.T, env *testEnv, parent uint, title, slug string) uin
 	return uint(out["id"].(float64))
 }
 
+// addPage creates a page of any type and returns its path in the API.
+func addPage(t *testing.T, env *testEnv, parent uint, contentType, title, slug string) string {
+	t.Helper()
+	return fmt.Sprint("/admin/api/pages/", ask(t, env, "POST", "/admin/api/pages", map[string]string{
+		"parent": fmt.Sprint(parent), "content_type": contentType, "title": title, "slug": slug})["id"])
+}
+
 type bulkResult struct {
 	ID      float64
 	Title   string

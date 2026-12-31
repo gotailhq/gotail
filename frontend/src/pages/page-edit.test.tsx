@@ -126,3 +126,69 @@ it("the comparison goes when what it shows is published", async () => {
   await act(() => invalidateApi("/pages/5"));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 });
+
+// page answers for one with a title and a slug, each on its tab.
+function page(id: number, title: string, slug: string, more = {}, published: string | null = null) {
+  const now = { title, slug };
+  answer("get", `/pages/${id}`, () => ({
+    page: { id, title: now.title, type: "models.Article", type_label: "Article", live: !!published, numchild: 0, ...more },
+    crumbs: [{ label: "All pages", url: "/pages" }, { label: now.title }],
+    published,
+    version: JSON.stringify(now),
+    fields: [
+      { name: "title", label: "Title", kind: "text", value: now.title, tab: "Content" },
+      { name: "slug", label: "Slug", kind: "text", value: now.slug, tab: "Promote" },
+    ],
+  }));
+  return answer("put", `/pages/${id}`, ({ body }) => {
+    Object.assign(now, body);
+    return {};
+  });
+}
+
+it("the address follows the title until the page is online for the first time", async () => {
+  const saved = page(5, "News", "news");
+  const user = await openAdmin("/pages/5");
+  const title = await screen.findByLabelText("Title");
+  const save = async () => {
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(screen.getByText("Unsaved edits")).not.toBeVisible());
+    return saved.at(-1)!.body;
+  };
+  await user.clear(title);
+  await user.type(title, "The night ferry");
+  expect(await save()).toMatchObject({ title: "The night ferry", slug: "the-night-ferry" });
+  await user.type(title, "!");
+  await user.type(title, " Again");
+  expect(await save()).toMatchObject({ title: "The night ferry! Again", slug: "the-night-ferry-again" });
+
+  // Without letters for a slug it keeps the last one, and it goes on with the next title.
+  await user.clear(title);
+  await user.tab();
+  await user.type(title, "港");
+  expect(await save()).toMatchObject({ title: "港", slug: "the-night-ferry-again" });
+  await user.clear(title);
+  await user.type(title, "The day ferry");
+  expect(await save()).toMatchObject({ title: "The day ferry", slug: "the-day-ferry" });
+
+  // A slug of one's own stays, also when the title happens to be the same for a moment.
+  await user.click(screen.getByRole("tab", { name: "Promote" }));
+  const slug = screen.getByLabelText("Slug");
+  await user.clear(slug);
+  await user.type(slug, "ferry");
+  await user.click(screen.getByRole("tab", { name: "Content" }));
+  await user.clear(title);
+  await user.type(title, "Ferry at night");
+  expect(await save()).toMatchObject({ title: "Ferry at night", slug: "ferry" });
+});
+
+it.each([
+  ["a page that has been online", {}, "2026-12-01T09:00:00Z"],
+  ["a page with others below it", { numchild: 1 }, null],
+])("the address of %s stays", async (_, more, published) => {
+  const saved = page(5, "News", "news", more, published);
+  const user = await openAdmin("/pages/5");
+  await user.type(await screen.findByLabelText("Title"), " of today");
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(saved.map((r) => r.body)).toEqual([{ title: "News of today", slug: "news" }]));
+});

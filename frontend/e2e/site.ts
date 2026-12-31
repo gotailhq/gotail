@@ -117,7 +117,7 @@ export class CMS {
 
   // page creates an article and returns its path, such as "/pages/5". Below "2", the home page, it is on the site.
   async page(values: Values = {}, parent = "1") {
-    const title = `Page ${String(++made).padStart(3, "0")}`; // or a search for the first would find the tenth
+    const title = `Page ${String(++made).padStart(4, "0")}`; // or a search for the first would find the tenth, and the address of the hundredth would follow its title
     const { id } = await this.send("POST", "/pages", { parent, content_type: "models.Article", title, slug: `page-${made}` });
     const path = `/pages/${id}`;
     const { fields } = await this.send("GET", path);

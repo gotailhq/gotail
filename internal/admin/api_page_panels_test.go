@@ -3,6 +3,7 @@ package admin_test
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"gotail.org/core/page"
@@ -201,5 +202,40 @@ func TestDefaultPageFormIsUnchanged(t *testing.T) {
 		if tab != want {
 			t.Errorf("%s is in tab %q, want %q", name, tab, want)
 		}
+	}
+}
+
+// Nobody could change the address of a page by hand there.
+func TestTheAddressFollowsTheTitleWhereTheFormHasNoSlug(t *testing.T) {
+	env := newEnv(t)
+	home := homePageID(t, env)
+	addPage(t, env, home, "panels.PromoteOnlyPage", "The first ferry", "the-first-ferry")
+	path := addPage(t, env, home, "panels.PromoteOnlyPage", "The ferry", "the-ferry")
+	rename := func(path, title string) string {
+		t.Helper()
+		ask(t, env, "PUT", path, map[string]string{"title": title, "body": "Text"})
+		return fmt.Sprint(ask(t, env, "GET", path, nil)["page"].(map[string]any)["url"])
+	}
+	if got := rename(path, "The night ferry"); got != "/home/the-night-ferry" {
+		t.Errorf("a new page is at %s", got)
+	}
+	for _, title := range []string{"!", strings.Repeat("ferry ", 50)} { // no slug, or one that is too long
+		if got := rename(path, title); got != "/home/the-night-ferry" {
+			t.Errorf("with the title %q it is at %s", title, got)
+		}
+		rename(path, "The night ferry")
+	}
+	if w, out := doJSON(t, env, "PUT", path, env.admin, map[string]string{"title": "The first ferry"}); w.Code != http.StatusConflict {
+		t.Errorf("with the title of another page: %d %v", w.Code, out)
+	}
+	ask(t, env, "POST", path+"/publish", nil)
+	if got := rename(path, "The day ferry"); got != "/home/the-night-ferry" {
+		t.Errorf("once it is online it is at %s", got)
+	}
+	if got := rename(addPage(t, env, home, "panels.PromoteOnlyPage", "The old ferry", "ferry"), "The older ferry"); got != "/home/ferry" {
+		t.Errorf("with a slug of its own a page is at %s", got)
+	}
+	if got := rename(addPage(t, env, home, testPageType, "The slow ferry", "the-slow-ferry"), "The slower ferry"); got != "/home/the-slow-ferry" {
+		t.Errorf("where the form has a slug a page is at %s", got)
 	}
 }

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type FocusEvent, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button, ButtonGroup, Card, Chip, Description, Dropdown, Label, Tabs } from "@heroui/react";
 import { api, ApiError } from "../api";
@@ -8,6 +8,7 @@ import { Asked, OthersNotice, useShared } from "../parallel";
 import { forgetApi, invalidateApi } from "../query";
 import { EditedPage } from "../blocks/page-chooser";
 import { Field, fieldSections } from "../fields";
+import { slugify } from "../format";
 import { PreviewPanel } from "../preview/panel";
 import { usePreview } from "../preview/keeper";
 import { load as loadControls } from "../lazy-controls";
@@ -105,6 +106,21 @@ export function PageEditPage() {
   const news = useNews(data && { ...data, version: others.newer?.version ?? data.version }, busy);
 
   useSaveShortcut(save, busy, () => form.dirty);
+
+  // Before the page is online for the first time nobody can know its address. So that follows the title, unless somebody has typed a
+  // slug of their own. It is on the other tab.
+  const made = useRef(""); // the slug that goes with the title, as it was when somebody entered that field
+  const isUnknown = data?.published === null && data.page.numchild === 0;
+  const enterField = ({ target }: FocusEvent) => {
+    const { title, slug } = form.values;
+    if ((target as HTMLInputElement).name === "title") made.current = isUnknown && slug === (slugify(title) || made.current) ? slug : "";
+  };
+  const onValueChange = useCallback(
+    (name: string, value: string) => {
+      if (name === "title" && made.current) form.setValue("slug", slugify(value) || made.current); // a title in Chinese gives none
+    },
+    [form]
+  );
 
   const title = data?.page.title || "Page";
   useDocumentTitle(title);
@@ -343,7 +359,7 @@ export function PageEditPage() {
 
         <Card className={form.dirty ? "max-w-3xl border-accent" : "max-w-3xl"}>
           <ScopedForm id="page-form" scope={scope}>
-            <Card.Content>
+            <Card.Content onFocus={enterField}>
               {readOnly && <MutedText className="mb-5 block">{SEE_ONLY}</MutedText>}
               <EditedPage.Provider value={edited}>
                 {tabs.map((tab) => (
@@ -351,7 +367,7 @@ export function PageEditPage() {
                     {fieldSections(tab.fields).map((section, i) => (
                       <FormSection key={i} title={section.title}>
                         {section.fields.map((f) => (
-                          <Field key={f.name} field={f} form={form} refusal={failure.of(f.name)} />
+                          <Field key={f.name} field={f} form={form} onValueChange={onValueChange} refusal={failure.of(f.name)} />
                         ))}
                       </FormSection>
                     ))}
