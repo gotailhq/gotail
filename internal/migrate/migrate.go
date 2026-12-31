@@ -165,7 +165,7 @@ func tables(db *gorm.DB, models []any) (changed map[string][]Day, err error) {
 		}
 	}
 	for _, s := range schemas {
-		if err := checkSerialized(db, s); err != nil {
+		if err := errors.Join(makeLists(db, s), checkSerialized(db, s)); err != nil {
 			return nil, err
 		}
 	}
@@ -312,6 +312,9 @@ func checkValues(db *gorm.DB, s *schema.Schema) (after []func() error, err error
 		if f == nil || f.PrimaryKey || f.IgnoreMigration || f.Serializer != nil {
 			continue
 		}
+		if formfield.IsList(f.IndirectFieldType) { // see makeLists
+			continue
+		}
 		if f.IndirectFieldType.Kind() == reflect.String { // it can hold anything
 			if strings.HasPrefix(strings.ToLower(column.Type), "json") && !isJSON(f) {
 				after = append(after, func() error { return fromJSON(db, s.Table, f) })
@@ -372,19 +375,63 @@ func checkReadable(db *gorm.DB, from, table string, f *schema.Field, kind string
 	return rows.Err()
 }
 
+// makeLists is for a field that has become a list. What it had before is the first value then: ["News"] for News, and ["7"] for 7.
+func makeLists(db *gorm.DB, s *schema.Schema) error {
+	for _, f := range s.Fields {
+		if !formfield.IsList(f.FieldType) || f.DBName == "" || f.IgnoreMigration {
+			continue
+		}
+		table, column := db.Statement.Quote(s.Table), db.Statement.Quote(f.DBName)
+		text := "CAST(" + column + " AS text)"
+		var values []string
+		if err := db.Raw("SELECT DISTINCT " + text + " FROM " + table + " WHERE " + text + " NOT LIKE '[%' AND " + text + " NOT IN ('', 'null')").Scan(&values).Error; err != nil {
+			return err
+		}
+		for _, value := range values {
+			one, list := value, reflect.New(f.FieldType).Elem()
+			if isJSON(f) {
+				_ = json.Unmarshal([]byte(value), &one)
+			}
+			if formfield.SetStored(list, one) != nil {
+				return doesNotFit(s.Table, f, f.FieldType.String(), value)
+			}
+			now := formfield.ListText(list)
+			if f.Serializer != nil {
+				raw, _ := json.Marshal(list.Interface())
+				now = string(raw)
+			}
+			if err := db.Exec("UPDATE "+table+" SET "+column+" = ? WHERE "+text+" = ?", now, value).Error; err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // checkSerialized refuses a list or a struct that is stored as JSON when nothing in its column can be read as one. For the database it is
 // a text, as the field may have been before, and every page with a value would be an error. As long as one fits, the type is right.
 func checkSerialized(db *gorm.DB, s *schema.Schema) error {
 	for _, f := range s.Fields {
-		if _, isJSON := f.Serializer.(schema.JSONSerializer); !isJSON || f.DBName == "" || f.IgnoreMigration {
+		_, isJSON := f.Serializer.(schema.JSONSerializer)
+		isList := f.Serializer == nil && formfield.IsList(f.FieldType)
+		if !isJSON && !isList || f.DBName == "" || f.IgnoreMigration {
 			continue
 		}
+		isRead := func(value string) bool {
+			if isList {
+				return formfield.SetList(reflect.New(f.FieldType).Elem(), value) == nil
+			}
+			return json.Unmarshal([]byte(value), reflect.New(f.FieldType).Interface()) == nil
+		}
 		var values []string
-		column := "CAST(" + db.Statement.Quote(f.DBName) + " AS text)"
-		if err := db.Raw("SELECT " + column + " FROM " + db.Statement.Quote(s.Table) + " WHERE " + column + ` NOT IN ('', 'null') LIMIT 20`).Scan(&values).Error; err != nil {
+		column, nothing := "CAST("+db.Statement.Quote(f.DBName)+" AS text)", "'', 'null'"
+		if f.FieldType.Kind() == reflect.Slice {
+			nothing += ", '[]'" // which any list can be
+		}
+		if err := db.Raw("SELECT " + column + " FROM " + db.Statement.Quote(s.Table) + " WHERE " + column + " NOT IN (" + nothing + ") LIMIT 20").Scan(&values).Error; err != nil {
 			return err
 		}
-		if len(values) > 0 && !slices.ContainsFunc(values, func(v string) bool { return json.Unmarshal([]byte(v), reflect.New(f.FieldType).Interface()) == nil }) {
+		if len(values) > 0 && !slices.ContainsFunc(values, isRead) {
 			return doesNotFit(s.Table, f, f.FieldType.String(), values[0])
 		}
 	}
@@ -531,7 +578,7 @@ func textToJSON(db *gorm.DB, s *schema.Schema) error {
 				END LOOP;
 				ALTER TABLE $table ALTER COLUMN $column TYPE jsonb USING $column::jsonb;
 			END $$`)).Error
-		if err == nil && f.Serializer == nil {
+		if err == nil && f.Serializer == nil && !formfield.IsList(f.IndirectFieldType) { // see makeLists
 			err = checkReadable(db, s.Table, s.Table, f, "jsonb")
 		}
 	}

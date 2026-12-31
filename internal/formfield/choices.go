@@ -113,6 +113,23 @@ func SetList(list reflect.Value, text string) error {
 	return nil
 }
 
+// SetStored is SetList for what is stored, which may be from before the field was a list: News is ["News"] then, and 7 is ["7"].
+func SetStored(list reflect.Value, text string) error {
+	if text != "" && text != "null" && !strings.HasPrefix(text, "[") {
+		text = ListOf(list.Type(), text)
+	}
+	return SetList(list, text)
+}
+
+// ListOf is the JSON of a list with one value, or without any for a reference to nothing.
+func ListOf(list reflect.Type, value string) string {
+	if IsRef(list.Elem()) && value == "0" {
+		return "[]"
+	}
+	out, _ := json.Marshal([]string{value})
+	return string(out)
+}
+
 // TagBy is the field in which an editor types the entries of f, a list of snippets, instead of choosing them:
 //
 //	Tags []snippet.Ref[Tag] `gotail:"tagby=Title"`

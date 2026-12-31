@@ -510,6 +510,122 @@ func TestARenamedFieldThatAnotherModelRefersTo(t *testing.T) {
 	}
 }
 
+type (
+	reportByOne struct {
+		Report
+		Author snippet.Ref[Critic] `json:"author"`
+		Column column              `json:"column"`
+		Cover  *media.ImageRef     `json:"cover"`
+	}
+	reportByMany struct {
+		Report
+		Authors []snippet.Ref[Critic] `json:"authors" gotail:"was=author"`
+		Column  []column              `json:"column"`
+		Cover   []media.ImageRef      `json:"cover"`
+	}
+	reportInJSON struct {
+		Report
+		Authors []snippet.Ref[Critic] `json:"authors" gorm:"type:jsonb"`
+		Column  []column              `json:"column" gorm:"type:jsonb"`
+	}
+	reportInStars struct {
+		Report
+		Column []stars `json:"column"`
+	}
+	criticOfOne struct {
+		Critic
+		Column column
+	}
+	criticOfMany struct {
+		Critic
+		Column []column `gorm:"json"`
+	}
+)
+
+// A story had one author, and now it can have several: the one from before is the first of them.
+func TestOneValueBecomesAList(t *testing.T) {
+	defer snippet.ResetSnippets()
+	t.Chdir(t.TempDir())
+	db := testutil.NewTestDB(t)
+	before, _ := versionOf(t, db, &reportByOne{}, &criticOfOne{})
+	if err := db.Create(&criticOfOne{Critic: Critic{Name: "Ada"}, Column: sport}).Error; err != nil {
+		t.Fatal(err)
+	}
+	fog := &reportByOne{Author: 7, Column: news, Cover: new(media.ImageRef(3))}
+	before.publish(before.home, "fog", fog)
+	fog.Author, fog.Column = 8, "Crime" // which is gone from the code
+	if err := db.Scopes(page.Revision()).Save(fog).Error; err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		versionOf(t, db, &reportByMany{}, &criticOfMany{})
+		var online, draft, version reportByMany
+		var critic criticOfMany
+		var rev versioning.Revision
+		if err := errors.Join(
+			db.First(&online, `authors LIKE '%"7"%' AND "column" LIKE '%"News"%'`).Error, // as the reference says that one can look for them
+			db.Scopes(page.Revision()).First(&draft, fog.ID).Error,
+			db.Last(&rev, "object_id = ?", fog.ID).Error,
+			db.Scopes(page.Revision(rev.ID)).First(&version, fog.ID).Error,
+			db.First(&critic).Error,
+		); err != nil {
+			t.Fatal(err)
+		}
+		got := fmt.Sprint(online.Authors, online.Column, online.Cover, draft.Authors, draft.Column, draft.Cover, version.Authors, version.Column, version.Cover, critic.Column)
+		if want := "[7] [News] [3] [8] [Crime] [3] [8] [Crime] [3] [Sport]"; got != want {
+			t.Errorf("they are %s, want %s", got, want)
+		}
+	}
+	var home reportByMany
+	if err := db.First(&home, before.home.ID).Error; err != nil || len(home.Authors)+len(home.Column)+len(home.Cover) > 0 {
+		t.Errorf("a page without any has %+v, %v", home, err)
+	}
+	defer func() {
+		if why := fmt.Sprint(recover()); !strings.Contains(why, `the column "column" of "news_report" is []tests.stars now, and "[\"News\"]" does not fit`) {
+			t.Errorf("a start with numbers in place of texts says %s", why)
+		}
+	}()
+	versionOf(t, db, &reportInStars{}, &criticOfMany{})
+}
+
+func TestAListGetsAColumnWithJSONB(t *testing.T) {
+	t.Chdir(t.TempDir())
+	db := testutil.NewTestDB(t)
+	before, _ := versionOf(t, db, &reportByMany{}, nil)
+	before.publish(before.home, "fog", &reportByMany{Authors: []snippet.Ref[Critic]{7, 8}, Column: []column{news}})
+	versionOf(t, db, &reportInJSON{}, nil)
+	var fog reportInJSON
+	if err := db.First(&fog, "slug = ?", "fog").Error; err != nil || fmt.Sprint(fog.Authors, fog.Column) != "[7 8] [News]" {
+		t.Errorf("the lists are %v and %v, %v", fog.Authors, fog.Column, err)
+	}
+}
+
+func TestAnOldVersionWithOneValueComesBackAsAList(t *testing.T) {
+	t.Chdir(t.TempDir())
+	db := testutil.NewTestDB(t)
+	app := start(t, db, &reportByOne{})
+	if _, err := app.CreateSuperuser("admin@test.dev", "pw-admin", "Admin", "User"); err != nil {
+		t.Fatal(err)
+	}
+	e := &testEnv{app: app, cookie: signIn(t, app, "admin@test.dev", "pw-admin")}
+	path := fmt.Sprint("pages/", e.must(t, "POST", "pages", `{"parent":"2","content_type":"news.Report","title":"Fog","slug":"fog"}`)["id"])
+	e.must(t, "PUT", path, `{"author":"7","column":"News"}`)
+	e.must(t, "PUT", path, `{"author":"8","column":"Sport"}`)
+	var versions []versioning.Revision
+	if err := db.Order("id DESC").Limit(2).Find(&versions).Error; err != nil {
+		t.Fatal(err)
+	}
+	e.app = start(t, db, &reportByMany{})
+	first := fmt.Sprint(versions[1].ID)
+	if changes := fmt.Sprint(e.must(t, "GET", path+"/revisions/diff?from="+first+"&to=current", "")["changes"]); !strings.Contains(changes, "new:Sport old:News") {
+		t.Errorf("the comparison says %s", changes)
+	}
+	e.must(t, "POST", path+"/revisions/"+first+"/restore", "")
+	if fields := fmt.Sprint(e.must(t, "GET", path, "")["fields"]); !strings.Contains(fields, `value:["7"]`) || !strings.Contains(fields, `value:["News"]`) {
+		t.Errorf("the form has %s", fields)
+	}
+}
+
 // The image model of a project, in two versions with the same table.
 type (
 	photoBefore struct {

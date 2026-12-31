@@ -163,8 +163,9 @@ func (s *Server) revisionOf(ctx context.Context, h history, id uint) (*versionin
 	return rev, err
 }
 
-// contentOf decodes a revision, by the names that its fields have now, and with its blocks as the form would show them: a text
-// from before its field was a list of blocks is the first block, and a type that embeds Schema may bring older blocks up to date.
+// contentOf decodes a revision, by the names that its fields have now, and with its lists and blocks as the form would show them: one value
+// from before its field was a list is the first of the list, a text from before its field was a list of blocks is the first block, and a
+// type that embeds Schema may bring older blocks up to date.
 func (s *Server) contentOf(h history, rev *versioning.Revision) (map[string]any, error) {
 	content, err := rev.Content()
 	columns := columnsOf(s.DB, h.model)
@@ -184,6 +185,11 @@ func (s *Server) contentOf(h history, rev *versioning.Revision) (map[string]any,
 	for _, f := range formfield.Of(reflect.TypeOf(h.model).Elem()) {
 		name := formfield.Name(f)
 		stored, ok := content[name]
+		if text, isText := stored.(string); isText && formfield.IsList(f.Type) {
+			if list := reflect.New(f.Type).Elem(); formfield.SetStored(list, text) == nil {
+				content[name] = formfield.ListText(list)
+			}
+		}
 		if !ok || controlOf(f) != kindStream {
 			continue
 		}

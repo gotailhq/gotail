@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"reflect"
+	"strconv"
 
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/schema"
@@ -75,9 +76,11 @@ func setList(list reflect.Value, value any) error {
 		value = x.String
 	case []byte:
 		value = string(x)
+	case int64: // in a draft, of the one that was chosen before the field was a list
+		value = strconv.FormatInt(x, 10)
 	}
 	if text, ok := value.(string); ok {
-		return formfield.SetList(list, text)
+		return formfield.SetStored(list, text)
 	}
 	v := reflect.Indirect(reflect.ValueOf(value))
 	if !v.IsValid() {
