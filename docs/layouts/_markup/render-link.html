@@ -9,7 +9,7 @@
 {{- end }}<span><b>{{ $.Text }}</b> {{ $about }}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-4.5 5 5 5-5M5 20h14"/></svg></a>
 {{- else -}}
 {{- if and (not $url.IsAbs) $url.Path -}}
-  {{- with $page.GetPage (strings.TrimSuffix ".md" $url.Path) -}}
+  {{- with $page.GetPage (path.Join "/" $page.File.Dir (strings.TrimSuffix ".md" $url.Path)) -}}
     {{- $to = printf "%s%s" .RelPermalink (cond (ne $url.Fragment "") (printf "#%s" $url.Fragment) "") -}}
   {{- else -}}
     {{- errorf "%s: there is no page %s" $.Page.File.Path $.Destination -}}
