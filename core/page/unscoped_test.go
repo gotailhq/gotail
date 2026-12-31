@@ -369,3 +369,27 @@ func TestAValueOfAPageInTheTrashBinStaysTaken(t *testing.T) {
 		t.Errorf("when it is gone: %v", err)
 	}
 }
+
+// A signal gets a BasePage, and so does whoever asks for the pages below another one. What belongs to such a page is only known by its type.
+func TestABasePageIsNotDeletedByHalf(t *testing.T) {
+	e := newPlain(t)
+	quay, pier := newArticle("Quay", new(time.Now())), newArticle("Pier", nil)
+	e.must(e.db.Create(&[]*article{quay, pier}))
+	e.must(e.db.Delete(pier))
+	before := stateOf(t, e.db)
+	const why = "needs the type of a page"
+	var below []page.BasePage
+	e.must(e.db.Where("parent_id = ?", e.home.ID).Find(&below))
+	e.refuses(e.db.Delete(&below), why)
+	e.refuses(e.db.Delete(&page.BasePage{}, quay.ID), why)
+	e.refuses(e.db.Unscoped().Delete(quay.GetBasePage()), why)
+	e.refuses(e.db.Unscoped().Model(pier.GetBasePage()).Update("deleted_at", nil), why)
+	e.refuses(e.db.Unscoped().Model(&page.BasePage{}).Where("id = ?", pier.ID).Updates(map[string]any{"DeletedAt": nil, "title": "Mole"}), why)
+	if after := stateOf(t, e.db); after != before {
+		t.Errorf("the tables were\n%s\nand are\n%s", before, after)
+	}
+	if err := e.s.DeletePage(t.Context(), &below[0], false); err != nil {
+		t.Error(err)
+	}
+	e.trashed("Pier 0", "Quay 0")
+}

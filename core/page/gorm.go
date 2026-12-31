@@ -43,6 +43,9 @@ func (part) MergeClause(*clause.Clause) {}
 func (of part) ModifyStatement(stmt *gorm.Statement) {
 	db := stmt.DB
 	contentType, ok := pageTypeOf(stmt.Schema)
+	if of.isHalf(stmt) {
+		_ = db.AddError(errNoType)
+	}
 	if !ok || stmt.Table != stmt.Schema.Table || db.Error != nil {
 		return
 	}

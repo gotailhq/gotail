@@ -73,7 +73,7 @@ func deleteForGood(ctx context.Context, tx *gorm.DB, pages []BasePage) error {
 				return err
 			}
 		}
-		if err := tx.Unscoped().Where("id IN ?", ids).Delete(&BasePage{}).Error; err != nil {
+		if err := remove(BasePage{}.TableName(), "id", ids); err != nil {
 			return err
 		}
 	}
