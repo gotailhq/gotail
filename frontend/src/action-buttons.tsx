@@ -26,7 +26,14 @@ type ActionItem = {
 type Press = { question: string; run: () => void };
 
 // OwnAction is one of GoTail's, below those of scripts in the same menu.
-export type OwnAction = { label: string; icon: ReactNode; isDanger?: boolean; href?: string; onPress?: () => void };
+export type OwnAction = {
+  label: string;
+  icon: ReactNode;
+  isDanger?: boolean;
+  why?: string; // it cannot be used now
+  href?: string;
+  onPress?: () => void;
+};
 
 export function ActionControls({
   actions,
@@ -166,10 +173,13 @@ function ActionMenu({ actions, own, press, ...shared }: Shared & { actions: Acti
           </span>
         </Dropdown.Item>
       ))}
-      {own?.map(({ label, icon, isDanger, href, onPress }) => (
-        <Dropdown.Item key={label} id={label} textValue={label} variant={isDanger ? "danger" : "default"} {...(href ? { href, ...NEW_TAB } : { onAction: onPress })}>
+      {own?.map(({ label, icon, isDanger, why, href, onPress }) => (
+        <Dropdown.Item key={label} id={label} textValue={label} isDisabled={!!why} variant={isDanger ? "danger" : "default"} {...(href ? { href, ...NEW_TAB } : { onAction: onPress })}>
           {icon}
-          <Label>{label}</Label>
+          <span className="flex min-w-0 flex-col items-start">
+            <Label>{label}</Label>
+            {why && <Description>{why}</Description>}
+          </span>
         </Dropdown.Item>
       ))}
     </Dropdown.Menu>

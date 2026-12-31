@@ -484,7 +484,7 @@ export function PageEditPage() {
                     {can(PERM.pagePublish) ? (
                       <Dropdown.Item id="schedule" textValue="Publish later" isDisabled={upToDate} onAction={publishLater} className="flex flex-col items-start gap-1">
                         <Label>Publish later</Label>
-                        <Description>Saves the draft and publishes it at a time that you choose.</Description>
+                        <Description>Saves the draft and publishes it at a set time.</Description>
                       </Dropdown.Item>
                     ) : null}
                     {maySubmit && can(PERM.pagePublish) ? (

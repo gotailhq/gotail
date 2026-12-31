@@ -9,7 +9,7 @@ import { pageChoices, pagesBrowsePath, pagesPath } from "../blocks/chooserdata";
 import { ActionControls, RowActions, useActionItems } from "../action-buttons";
 import { actionContext, useActions, type ActionQuery, type ActionTarget } from "../actions";
 import { andList, count } from "../format";
-import { reasonOf, useDocumentTitle, useFailure } from "../hooks";
+import { reasonOf, useDocumentTitle, useFailure, useMedia } from "../hooks";
 import { useListSearch } from "../list-address";
 import { ChevronRightIcon, ChevronsUpDownIcon, CopyIcon, ExternalLinkIcon, EyeIcon, MoveIcon, PagesIcon, PencilIcon, PlusIcon, TrashIcon, UploadIcon } from "../icons";
 import { EditLink, ListPager, ListSearch, ListTable, withoutNothing } from "../list";
@@ -269,6 +269,7 @@ const PagesTable = memo(function PagesTable({ rows: loaded, error, nothing }: { 
     },
   ];
   const usable = actions.filter((a) => can(a.perm));
+  const isNarrow = useMedia("(width < 40rem)"); // where they would fill four lines
 
   // Actions from scripts share the busy state, so that only one action runs at a time.
   const targetOf = (r: PageRow): ActionTarget => ({ id: r.id, label: r.title || "page", type: r.type, live: r.live });
@@ -293,27 +294,34 @@ const PagesTable = memo(function PagesTable({ rows: loaded, error, nothing }: { 
           <span className="text-sm font-medium">
             {chosen.length} selected
           </span>
-          {usable.map((a) => (
-            // HeroUI's Button takes no title, so the wrapper carries the reason.
-            <span key={a.key} className="inline-flex" title={a.why || undefined}>
-              <Button
-                size="sm"
-                variant={a.key === "delete" ? "danger-soft" : "secondary"}
-                isPending={busy === a.key}
-                isDisabled={busy !== "" || !!a.why}
-                onPress={() => void a.run()}
-              >
-                {a.icon}
-                {a.label}
-              </Button>
-            </span>
-          ))}
-          <ActionControls
-            layout="buttons"
-            variant="secondary"
-            groupDisabled={busy !== ""}
-            actions={registered}
-          />
+          {isNarrow ? (
+            <ActionControls
+              layout="row"
+              of="the selected pages"
+              groupDisabled={busy !== ""}
+              actions={registered}
+              own={usable.map(({ key, label, icon, why, run }) => ({ label, icon, why, isDanger: key === "delete", onPress: () => void run() }))}
+            />
+          ) : (
+            <>
+              {usable.map((a) => (
+                // HeroUI's Button takes no title, so the wrapper carries the reason.
+                <span key={a.key} className="inline-flex" title={a.why || undefined}>
+                  <Button
+                    size="sm"
+                    variant={a.key === "delete" ? "danger-soft" : "secondary"}
+                    isPending={busy === a.key}
+                    isDisabled={busy !== "" || !!a.why}
+                    onPress={() => void a.run()}
+                  >
+                    {a.icon}
+                    {a.label}
+                  </Button>
+                </span>
+              ))}
+              <ActionControls layout="buttons" variant="secondary" groupDisabled={busy !== ""} actions={registered} />
+            </>
+          )}
           <Button size="sm" variant="ghost" onPress={() => setSelected(new Set())}>
             Clear
           </Button>

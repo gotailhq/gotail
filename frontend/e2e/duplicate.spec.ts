@@ -1,5 +1,5 @@
 import { expect, saveDraft, test, WIDE, type CMS } from "./site";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 const titleOf = (page: Page) => page.getByRole("textbox", { name: /^Title/ });
 const idOf = (path: string) => path.split("/").pop()!;
@@ -60,3 +60,38 @@ test("several pages are duplicated in the list, each right behind its original",
   await expect(page.getByRole("row", { name: /The new bridge \(copy\)/ })).toContainText("Draft");
   await expect(page.getByText(" selected")).toHaveCount(0);
 });
+
+// wrapped are the texts in some elements that take more than one line.
+const wrapped = (of: Locator) =>
+  of.evaluateAll((all) =>
+    all.flatMap((el) => [...el.querySelectorAll("*")].filter((part) => part.children.length === 0 && part.textContent)).flatMap((part) => {
+      const text = document.createRange();
+      text.selectNodeContents(part);
+      return new Set([...text.getClientRects()].map((r) => Math.round(r.top))).size > 1 ? [part.textContent] : [];
+    }),
+  );
+
+for (const width of [390, 360, 320])
+  test(`on a phone with ${width} pixels nothing wraps, neither in the menu of a page nor above the list`, async ({ page, cms }) => {
+    await page.setViewportSize({ width, height: 700 });
+    const path = await published(cms, "Fog", "fog");
+    await page.goto(`.${path}`);
+    await page.getByLabel("Headline").fill("New");
+    await openMenu(page);
+    const item = (name: string) => page.getByRole("menuitem", { name });
+    await expect(item("Duplicate")).toBeInViewport({ ratio: 1 });
+    expect(await wrapped(page.getByRole("menuitem"))).toEqual([]);
+    await item("Duplicate").click();
+    await expect(titleOf(page)).toHaveValue("Fog (copy)");
+    await expect(titleOf(page)).toBeInViewport({ ratio: 1 });
+
+    await page.goto("./pages?section=2");
+    for (const name of ["Select Fog", "Select Fog (copy)"]) await page.getByRole("checkbox", { name, exact: true }).check({ force: true });
+    const bar = page.getByRole("region", { name: "Selected pages" });
+    expect((await bar.boundingBox())!.height).toBeLessThan(60);
+    await bar.getByRole("button", { name: "Actions: the selected pages" }).click();
+    await expect(page.getByRole("menuitem")).toHaveText(["Publish", "Unpublish", "Move", "Duplicate", "Delete"]);
+    await item("Duplicate").click();
+    await expect(page.getByText("2 pages duplicated")).toBeVisible();
+    await expect(rowsOf(page).filter({ hasNotText: "/" })).toHaveText(["Fog", "Fog (copy 2)", "Fog (copy)", "Fog (copy 3)"]);
+  });
