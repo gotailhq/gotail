@@ -89,16 +89,19 @@ func (s *Store) eachFormer(ctx context.Context, which *gorm.DB, fn func(ctx cont
 		return err
 	}
 	var failed []error
+	inARow := 0
 	for _, f := range all {
 		release, err := s.turn(ctx, f.Kind, f.ObjectID)
 		if err != nil {
 			return errors.Join(append(failed, err)...)
 		}
 		err = fn(ctx, f.ID)
-		if release(); err != nil {
-			failed = append(failed, fmt.Errorf("%s %d: %w", f.Kind, f.ObjectID, err))
+		if release(); err == nil {
+			inARow = 0
+			continue
 		}
-		if len(failed) == 10 { // the storage does not answer
+		failed = append(failed, fmt.Errorf("%s %d: %w", f.Kind, f.ObjectID, err))
+		if inARow++; inARow == 10 { // the storage does not answer
 			break
 		}
 	}

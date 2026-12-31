@@ -553,6 +553,39 @@ func TestTheProjectKeepsItsRowsWhileAFileIsInTheTrash(t *testing.T) {
 	}
 }
 
+// strictStorage does not let some files go, such as those that came from a backup and belong to somebody else.
+type strictStorage struct{ media.StorageBackend }
+
+func (s strictStorage) Delete(ctx context.Context, path string) error {
+	if file, err := s.Get(ctx, path); err == nil {
+		content, err := io.ReadAll(file)
+		if err := errors.Join(err, file.Close()); err != nil || string(content) == "strict" && media.InTrash(path) {
+			return errors.Join(err, errors.New("access denied"))
+		}
+	}
+	return s.StorageBackend.Delete(ctx, path)
+}
+
+func TestFilesThatCannotBeDeletedKeepNoOtherThere(t *testing.T) {
+	logs.UseDefault(slog.New(slog.DiscardHandler))
+	defer logs.UseDefault(nil)
+	_, db, dir := newTrashStore(t, func(b media.StorageBackend) media.StorageBackend { return strictStorage{b} })
+	var documents []media.Document
+	for i := range 60 {
+		content := "Fish"
+		if i%4 == 0 {
+			content = "strict"
+		}
+		documents = append(documents, media.Document{Title: fmt.Sprint("Menu ", i), Upload: strings.NewReader(content)})
+	}
+	if err := errors.Join(db.Create(&documents).Error, db.Delete(&documents).Error); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Unscoped().Delete(&documents).Error; err != nil || len(filesIn(t, dir)) != 15 {
+		t.Errorf("%d files are left, want the 15 that cannot go, %v", len(filesIn(t, dir)), err)
+	}
+}
+
 func TestAFileStaysInTheTrashWhenItsRowCannotComeBack(t *testing.T) {
 	store, db, dir := newTrashStore(t, nil)
 	ctx := context.Background()
