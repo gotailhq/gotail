@@ -723,3 +723,59 @@ func TestATableRefersToAnImageByItsID(t *testing.T) {
 		t.Error("the image is overwritten with an empty one")
 	}
 }
+
+// filedPhoto is an image that belongs to a folder of the project.
+type filedPhoto struct {
+	media.Image
+	Credit   string
+	FolderID *uint
+}
+
+func TestAFolderOfTheProjectHasPhotos(t *testing.T) {
+	type folder struct {
+		ID     uint
+		Photos []filedPhoto `gorm:"foreignKey:FolderID"`
+	}
+	media.RegisterImageModel(&filedPhoto{})
+	defer media.RegisterImageModel(nil)
+	db := testutil.NewTestDB(t, &folder{}, &filedPhoto{}, &media.StoredRendition{}, &media.FormerFile{})
+	store := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
+	photo := func(title string) filedPhoto {
+		return filedPhoto{Image: media.Image{Title: title, Upload: bytes.NewReader(rampPNG(t, 20, 10))}, Credit: "Ada"}
+	}
+	pier := photo("Pier")
+	if err := db.Create(&pier).Error; err != nil {
+		t.Fatal(err)
+	}
+	summer := folder{Photos: []filedPhoto{photo("Quay"), {Image: media.Image{ID: pier.ID}}}} // of which GORM changes the FolderID alone
+	if err := db.Create(&summer).Error; err != nil {
+		t.Fatal(err)
+	}
+	boat := photo("Boat")
+	if err := db.Model(&summer).Association("Photos").Append(&boat); err != nil {
+		t.Fatal(err)
+	}
+	var got folder
+	if err := db.Preload("Photos", func(tx *gorm.DB) *gorm.DB { return tx.Order("title") }).First(&got).Error; err != nil || len(got.Photos) != 3 {
+		t.Fatalf("the folder is %+v, %v", got, err)
+	}
+	for i, title := range []string{"Boat", "Pier", "Quay"} {
+		p := got.Photos[i]
+		if isThere, err := store.Storage().Exists(t.Context(), p.File); p.Title != title || p.Credit != "Ada" || !isThere || err != nil {
+			t.Errorf("a photo is %+v, and its file is there: %v, %v", p, isThere, err)
+		}
+	}
+	for what, conflict := range map[string]clause.OnConflict{ // which is not about the ID, so the row that is there would get no file
+		"another column": {Columns: []clause.Column{{Name: "title"}}, DoUpdates: clause.AssignmentColumns([]string{"credit"})},
+		"nothing":        {DoUpdates: clause.AssignmentColumns([]string{"credit"})},
+		"a constraint":   {OnConstraint: "titles", UpdateAll: true},
+	} {
+		if err := db.Clauses(conflict).Create(&filedPhoto{Image: photo("Quay").Image}).Error; err == nil || !strings.Contains(err.Error(), "what it is in conflict with") {
+			t.Errorf("a conflict with %s: %v", what, err)
+		}
+	}
+	boat.Upload = bytes.NewReader(rampPNG(t, 30, 10)) // which nobody could tell from the change of the folder
+	if err := db.Model(&folder{ID: summer.ID}).Association("Photos").Append(&boat); err == nil || !strings.Contains(err.Error(), "set its Upload and save it") {
+		t.Errorf("another file for one that is there: %v", err)
+	}
+}

@@ -205,15 +205,16 @@ func newFiles(stmt *gorm.Statement) (rows []filed, err error) {
 }
 
 // needsFile refuses a new image or document without a file, which nobody could show. FirstOrCreate loses an Upload that is in Attrs, because
-// that has no column. A row of the project may refer to one that is there and know only its ID: GORM saves that along, and changes nothing.
+// that has no column. A row of the project may refer to one that is there and know only its ID: GORM saves that along, and its file stays.
 func needsFile(stmt *gorm.Statement) error {
 	if stmt.ReflectValue.Kind() == reflect.Map || !takes(stmt, "Upload") {
 		return nil
 	}
 	conflict, _ := stmt.Clauses["ON CONFLICT"].Expression.(clause.OnConflict)
+	isAlong := conflict.DoNothing || len(conflict.DoUpdates) > 0 && !conflict.UpdateAll && !slices.ContainsFunc(conflict.DoUpdates, setsFile)
 	for v := range instead.RowsOf(stmt) {
 		row := rowIn(v)
-		if row == nil || conflict.DoNothing && *row.parts().id != 0 {
+		if row == nil || isAlong && *row.parts().id != 0 {
 			continue
 		}
 		if *row.parts().upload == nil && *row.parts().file == "" {
@@ -334,7 +335,10 @@ func (s *Store) create(stmt *gorm.Statement, rows []filed, library *Store, end *
 		all[i] = begin(row)
 	}
 	conflict, _ := stmt.Clauses["ON CONFLICT"].Expression.(clause.OnConflict)
-	if len(conflict.DoUpdates) > 0 || conflict.UpdateAll && len(conflict.Columns) > 0 {
+	// GORM names the ID when it saves what belongs to a row of the project, and nothing in a Save with a list. What is new has no ID.
+	isByID := conflict.UpdateAll && len(conflict.Columns) == 0 || len(conflict.Columns) == 1 && conflict.Columns[0].Name == "id"
+	isThere := func(c *change) bool { return c.file != nil && *c.row.parts().id != 0 }
+	if changes := len(conflict.DoUpdates) > 0; (changes || conflict.UpdateAll) && (!isByID || conflict.OnConstraint != "") || changes && slices.ContainsFunc(all, isThere) {
 		err = errors.New("media: a statement with a new file cannot change what it is in conflict with: read that, set its Upload and save it")
 	}
 	db := reading(stmt, library)
@@ -427,7 +431,7 @@ func (s *Store) insert(stmt *gorm.Statement, c *change, conflict clause.OnConfli
 	if len(stmt.Selects) > 0 {
 		db = db.Select(append(slices.Clone(stmt.Selects), sh.columns...))
 	}
-	if conflict.DoNothing || conflict.UpdateAll {
+	if conflict.DoNothing || conflict.UpdateAll || len(conflict.DoUpdates) > 0 {
 		db = db.Clauses(conflict)
 	}
 	created := db.Create(c.record)
