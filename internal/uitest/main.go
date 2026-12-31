@@ -78,7 +78,7 @@ func (anySnippet) Type() string                                        { return 
 func (anySnippet) Meta() streamfield.BlockMeta                         { return streamfield.BlockMeta{Label: "Any snippet"} }
 func (anySnippet) RenderPublic(context.Context) (template.HTML, error) { return "", nil }
 func (anySnippet) Describe() streamfield.BlockView {
-	return streamfield.BlockView{Kind: "snippet_chooser", SnippetTypes: []string{"authors", "movies"}}
+	return streamfield.BlockView{Kind: "snippet_chooser", SnippetTypes: []string{"authors", "movies", "boats"}}
 }
 
 type article struct {
@@ -120,6 +120,21 @@ type place struct {
 func (place) TableName() string    { return "places" }
 func (place) DisplayName() string  { return "Places" }
 func (place) ListFields() []string { return []string{"Name", "Town"} }
+
+// boat has a form of two panels.
+type boat struct {
+	ID     uint `gorm:"primaryKey"`
+	Name   string
+	Tags   []snippet.Ref[tag] `gorm:"json" gotail:"tagby=Title"`
+	Length *int
+}
+
+func (boat) TableName() string    { return "boats" }
+func (boat) DisplayName() string  { return "Boats" }
+func (boat) ListFields() []string { return []string{"Name"} }
+func (boat) EditFields() []snippet.FieldGroup {
+	return []snippet.FieldGroup{{Title: "What it is", Fields: []string{"Name", "Tags"}}, {Title: "Size", Fields: []string{"Length"}}}
+}
 
 type column string
 
@@ -258,6 +273,7 @@ func main() {
 	app.RegisterSnippet(&movie{})
 	app.RegisterSnippet(&tag{})
 	app.RegisterSnippet(&place{})
+	app.RegisterSnippet(&boat{})
 	script, err := os.ReadFile("frontend/e2e/admin-extension.js")
 	check(err)
 	app.RegisterAdminScript("admin-extension.js", script)

@@ -299,9 +299,6 @@ body {
   overflow: clip;
   overflow-clip-margin: 6px;
 }
-.ring-room:has(.tag-offers) {
-  overflow: visible; /* the list may be longer than the card */
-}
 
 .action-bar {
   position: relative;

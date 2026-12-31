@@ -78,8 +78,8 @@ export const test = base.extend<Fixtures>({
 });
 
 // What axe takes for a barrier, and is none. H2 on a button is the picture of a heading, as B is that of bold. The arrow
-// keys scroll a list of suggestions while the keyboard stays in the box above it.
-const NONE = /aria-label="Heading |^Scrollable region.*role="listbox"/;
+// keys scroll a list of suggestions while the keyboard stays in the box above it, and it belongs to that box wherever it is drawn.
+const NONE = /aria-label="Heading |^(Scrollable region|All page content should be contained by landmarks).*role="listbox"/;
 
 // barriers is what axe finds wrong with the screen for people who do not see it, or who use no mouse. It leaves out the
 // texts of an editor, the page in a preview, what React Aria has just said, and a message on its way out.

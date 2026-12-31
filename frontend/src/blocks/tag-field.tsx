@@ -1,7 +1,7 @@
 // A list of snippets that one types, such as tags: what is there already is offered, and anything else is added as a new one.
 
 import { type KeyboardEvent, useContext, useEffect, useId, useRef, useState } from "react";
-import { Button, Modal } from "@heroui/react";
+import { Button, Modal, Popover } from "@heroui/react";
 import { Link } from "react-router-dom";
 import { FormScopeContext } from "../actions";
 import { api, ApiError, SIGNED_OUT } from "../api";
@@ -56,10 +56,7 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
   const isShown = isOpen && mayView && !isFull && offered.length > 0;
 
   const nameOf = (id: number) => itemOf(id)?.title ?? (isGone(id) ? "Deleted" : mayView ? "…" : `#${id}`);
-  const list = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (isShown) list.current?.scrollIntoView({ block: "nearest" });
-  }, [isShown, offered.length]);
+  const [box, list] = [useRef<HTMLDivElement>(null), useRef<HTMLDivElement>(null)];
 
   const clear = () => {
     setText("");
@@ -160,6 +157,7 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
       e.preventDefault();
       if (!isShown) return setOpen(true);
       setAt((active + (e.key === "ArrowDown" ? 1 : -1) + offered.length) % offered.length);
+      requestAnimationFrame(() => list.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" })); // a low window has no room for all
     } else if (e.key === "Escape" && isShown) {
       e.preventDefault();
       e.stopPropagation(); // and a dialog around it stays
@@ -170,8 +168,9 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
   };
 
   return (
-    <div className="relative mt-1">
+    <div className="mt-1">
       <div
+        ref={box}
         onMouseDown={(e) => {
           if ((e.target as Element).closest("button, a, input")) return;
           e.preventDefault();
@@ -226,14 +225,16 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
           />
         )}
       </div>
-      {isShown && (
+      {/* It is above the field where there is no room below, and nothing around the field cuts it off. A page that scrolls does not close it:
+          it may do so because somebody types. */}
+      <Popover.Content isNonModal isOpen={isShown} triggerRef={box} placement="bottom start" offset={4} className="w-(--trigger-width) max-w-80 overflow-y-auto rounded-xl border border-border bg-overlay shadow-overlay">
         <div
           ref={list}
           id={listId}
           role="listbox"
           aria-label={label}
           onMouseDown={(e) => e.preventDefault()} // the field keeps the keyboard
-          className="tag-offers absolute top-full left-0 z-20 mt-1 w-full max-w-80 scroll-my-2 rounded-xl border border-border bg-overlay p-1.5 shadow-overlay"
+          className="p-1.5"
         >
           {offered.map((tag, i) => (
             <div
@@ -258,7 +259,7 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
             </div>
           ))}
         </div>
-      )}
+      </Popover.Content>
       <p className={`mt-1.5 text-xs first-letter:uppercase empty:hidden ${refused ? "text-danger-soft-foreground" : "text-muted"}`}>
         {refused || (words && !isOpen ? `Press Enter to add “${words}”.` : howMany(limits.min, limits.max))}
       </p>
