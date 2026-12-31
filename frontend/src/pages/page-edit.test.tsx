@@ -182,6 +182,17 @@ it("a page that cannot be duplicated says why, and stays open", async () => {
   expect(currentPath()).toBe("/pages/5");
 });
 
+it.each([
+  [true, ["page:delete"], 0],
+  [false, ["page:delete"], 1],
+  [true, ["page:delete", "page:unpublish"], 1],
+])("Delete is there when the server would do it: %#", async (live, permissions, buttons) => {
+  answer("get", "/pages/5", { page: { id: 5, title: "News", type: "models.Article", type_label: "Article", live, numchild: 0 }, crumbs: [], review: null, version: "v1", published: null, fields: [{ name: "title", label: "Title", kind: "text", value: "News" }] });
+  await openAdmin("/pages/5", { ...superuser, is_superuser: false, permissions: ["admin:access", "page:view", "page:edit", ...permissions] });
+  await screen.findByRole("textbox", { name: "Title" });
+  expect(screen.queryAllByRole("button", { name: "Delete" })).toHaveLength(buttons);
+});
+
 it("who may create pages but not publish them has a menu for that alone", async () => {
   page(5, "News", "news");
   const user = await openAdmin("/pages/5", { ...superuser, is_superuser: false, permissions: ["admin:access", "page:view", "page:edit", "page:create"] });

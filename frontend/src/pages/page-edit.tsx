@@ -427,7 +427,7 @@ export function PageEditPage() {
           </>
         }
         destructive={
-          can(PERM.pageDelete) && (
+          can(PERM.pageDelete) && (!isLive || can(PERM.pageUnpublish)) && ( // or the server refuses it
             <ConfirmAction
               title={questionOf(title, page.numchild > 0 ? " and everything below it" : "")}
               body={async () => <AfterDeletion it={page.numchild > 0 ? "it all" : "it"}>{await lossOf("page", `/pages/uses?ids=${id}`)}</AfterDeletion>}

@@ -160,6 +160,15 @@ it("a move offers only the places that take the page", async () => {
   expect(asked.at(-1)!.query).toContain("exclude=5&child_type=models.Article");
 });
 
+it("does not offer to delete or move only published pages to a group that may not take them offline", async () => {
+  answer("get", "/pages", { rows: [row(5, "News"), row(6, "Plans", { live: false })], total: 2, crumbs: [{ label: "Pages" }] });
+  const user = await openAdmin("/pages", { ...superuser, is_superuser: false, permissions: ["admin:access", "page:view", "page:edit", "page:delete", "page:move"] });
+  await user.click(await screen.findByRole("checkbox", { name: "Select News" }));
+  for (const name of ["Delete", "Move"]) expect(screen.getByRole("button", { name })).toBeDisabled();
+  await user.click(screen.getByRole("checkbox", { name: "Select Plans" })); // which goes, and News stays
+  for (const name of ["Delete", "Move"]) expect(screen.getByRole("button", { name })).toBeEnabled();
+});
+
 it("does not promise an edit to somebody who may only look", async () => {
   answer("get", "/pages", { rows: [row(7, "New crane")], total: 1, crumbs: [{ label: "Pages", url: "/pages" }, { label: "Stories" }] });
   await openAdmin("/pages?section=3", { ...superuser, is_superuser: false, permissions: ["admin:access", "page:view"] });

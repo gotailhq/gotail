@@ -235,6 +235,8 @@ const PagesTable = memo(function PagesTable({ rows: loaded, error, nothing }: { 
   const chosen = rows.filter((r) => selected.has(r.id));
   // One destination has to accept every page, so they must share a type.
   const movable = new Set(chosen.map((r) => r.type)).size === 1;
+  // What visitors see stays when the group may not take it offline. Of several pages, the others go.
+  const allLive = chosen.every((r) => r.live);
   const allSelected = rows.length > 0 && chosen.length === rows.length;
   const someSelected = chosen.length > 0 && !allSelected;
 
@@ -245,7 +247,7 @@ const PagesTable = memo(function PagesTable({ rows: loaded, error, nothing }: { 
       key: "move",
       label: "Move",
       perm: PERM.pageMove,
-      why: movable ? "" : "Pages can only be moved together if they are of the same type.",
+      why: !movable ? "Pages can only be moved together if they are of the same type." : allLive && !can(PERM.pagePublish) ? "Your group may not change the address of published pages." : "",
       icon: <MoveIcon className="size-4" />,
       run: () => {
         setInDialog(chosen);
@@ -257,7 +259,7 @@ const PagesTable = memo(function PagesTable({ rows: loaded, error, nothing }: { 
       key: "delete",
       label: "Delete",
       perm: PERM.pageDelete,
-      why: "",
+      why: allLive && !can(PERM.pageUnpublish) ? "Your group may not take published pages offline." : "",
       icon: <TrashIcon className="size-4" />,
       run: async () => {
         setInDialog(chosen);
