@@ -296,6 +296,62 @@ func TestAFormerFileIsUsedAgain(t *testing.T) {
 	}
 }
 
+// bucketWithAddresses gives out its files itself, as S3 does, so nobody asks GoTail for one that is not there.
+type bucketWithAddresses struct{ media.StorageBackend }
+
+func (bucketWithAddresses) URL(path string) string { return "https://files.example/" + path }
+
+func TestCopiesAreMadeAgainForAStorageWithAddressesOfItsOwn(t *testing.T) {
+	store, db, _ := newTrashStore(t, func(b media.StorageBackend) media.StorageBackend { return bucketWithAddresses{b} })
+	media.UseDefaultStore(store)
+	defer media.UseDefaultStore(nil)
+	ctx := t.Context()
+	img := media.Image{Title: "Quay", Upload: bytes.NewReader(makeJPEG(t, 80, 40))}
+	if err := db.Create(&img).Error; err != nil {
+		t.Fatal(err)
+	}
+	look := func(when string) {
+		t.Helper()
+		now := storedImage(t, db, img.ID)
+		shown, err := store.Rendition(ctx, img.ID, "width-20")
+		sizes, errSizes := now.Renditions(ctx, "width-20", "width-10")
+		thumbs, errThumbs := store.Thumbnails(ctx, []uint{img.ID})
+		if err := errors.Join(err, errSizes, errThumbs); err != nil {
+			t.Fatal(err)
+		}
+		addresses := []string{shown.URL, sizes[0].URL, sizes[1].URL}
+		if thumb := thumbs[img.ID]; thumb != nil {
+			addresses = append(addresses, store.FileURL(thumb.File))
+		}
+		for _, address := range addresses {
+			if there, err := store.Storage().Exists(ctx, strings.TrimPrefix(address, "https://files.example/")); err != nil || !there {
+				t.Errorf("%s: a page has %s, and there is nothing, %v", when, address, err)
+			}
+		}
+	}
+	if _, err := media.NewStore(db, nil).MakeRendition(ctx, img.ID, "width-20"); err != nil {
+		t.Fatal(err)
+	}
+	look("planned by another program")
+	if err := errors.Join(db.Delete(&img).Error, db.Unscoped().Model(&img).Update("deleted_at", nil).Error); err != nil {
+		t.Fatal(err)
+	}
+	look("back from the trash bin")
+	img.Upload = bytes.NewReader(rampPNG(t, 60, 30))
+	if err := db.Save(&img).Error; err != nil {
+		t.Fatal(err)
+	}
+	look("with another file")
+	former, err := store.FormerFiles(ctx, "image", img.ID)
+	if err != nil || len(former) != 1 {
+		t.Fatal(former, err)
+	}
+	if err := store.UseAgain(ctx, former[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	look("with the first file again")
+}
+
 func TestFormerFilesGoAlongWithTheirImage(t *testing.T) {
 	store, db, dir := newTrashStore(t, nil)
 	ctx := t.Context()

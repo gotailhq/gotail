@@ -33,8 +33,11 @@ type StoredRendition struct {
 	FilterSpec string `gorm:"uniqueIndex:idx_gotail_renditions_copy;not null"`            // see copyFor
 	Source     string `gorm:"uniqueIndex:idx_gotail_renditions_copy;not null;default:''"` // the file of the image that it was made of
 	File       string `gorm:"not null"`
-	Width      int
-	Height     int
+	// IsEmpty is set while it has no file: another program has only planned it, or its image got another file or went to the trash bin. GoTail
+	// makes one when somebody asks for the address, but a storage that gives out its files itself does not.
+	IsEmpty bool `gorm:"not null;default:false"`
+	Width   int
+	Height  int
 }
 
 func (StoredRendition) TableName() string { return "gotail_renditions" }
@@ -93,7 +96,7 @@ func (i *Image) Renditions(ctx context.Context, specs ...string) ([]Rendition, e
 		wanted = append(wanted, i.copyFor(spec))
 	}
 	var rows []StoredRendition
-	if err := s.db.WithContext(ctx).
+	if err := s.made(s.db.WithContext(ctx)).
 		Where("image_id = ? AND filter_spec IN ? AND source = ?", i.ID, wanted, i.File).
 		Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("media: reading renditions: %w", err)
@@ -338,6 +341,9 @@ func (s *Store) keepCopy(ctx context.Context, img *Image, spec string, c *newCop
 	if err == nil && !isNew && s.isLost(ctx, &rd) {
 		err = s.storage.Save(ctx, rd.File, bytes.NewReader(c.data)) // pages have this address
 	}
+	if err == nil && rd.IsEmpty {
+		err = s.db.WithContext(ctx).Model(&rd).UpdateColumn("is_empty", false).Error
+	}
 	if err != nil {
 		return nil, fmt.Errorf("media: recording rendition: %w", err)
 	}
@@ -385,7 +391,7 @@ func (s *Store) planned(ctx context.Context, img *Image, spec string) (*StoredRe
 		return nil, err
 	}
 	defer release()
-	rd := StoredRendition{ImageID: img.ID, FilterSpec: kept, Source: img.File, File: path, Width: int(size.w), Height: int(size.h)}
+	rd := StoredRendition{ImageID: img.ID, FilterSpec: kept, Source: img.File, File: path, IsEmpty: true, Width: int(size.w), Height: int(size.h)}
 	if _, err := s.keepRow(ctx, &rd); err != nil {
 		return nil, fmt.Errorf("media: recording rendition: %w", err)
 	}
@@ -437,8 +443,9 @@ func (s *Store) deleteCopies(ctx context.Context, images ...uint) (int64, error)
 // addresses, see NowAt.
 func (s *Store) emptyCopies(ctx context.Context, db *gorm.DB, imageID uint, source string) error {
 	var files []string
-	err := db.Model(&StoredRendition{}).Where("image_id = ? AND source = ?", imageID, source).Pluck("file", &files).Error
-	if err != nil || s.storage == nil {
+	copies := db.Model(&StoredRendition{}).Where("image_id = ? AND source = ?", imageID, source).Session(&gorm.Session{})
+	err := copies.Pluck("file", &files).Error
+	if err != nil || len(files) == 0 || s.storage == nil {
 		return err
 	}
 	for _, file := range files {
@@ -448,7 +455,15 @@ func (s *Store) emptyCopies(ctx context.Context, db *gorm.DB, imageID uint, sour
 			}
 		}
 	}
-	return nil
+	return copies.UpdateColumn("is_empty", true).Error
+}
+
+// made leaves out copies without a file, unless this program has no files at all.
+func (s *Store) made(db *gorm.DB) *gorm.DB {
+	if s.storage == nil {
+		return db
+	}
+	return db.Where("NOT gotail_renditions.is_empty")
 }
 
 // Rendition is an image for a page, as the copy that filter describes unless that is empty.
@@ -552,7 +567,7 @@ func (s *Store) storedRendition(ctx context.Context, imageID uint, spec string) 
 
 func (s *Store) storedRenditions(ctx context.Context, imageIDs []uint, spec string) (map[uint]*StoredRendition, error) {
 	var rows []StoredRendition
-	err := whereCopyFor(s.db.WithContext(ctx).Where("gotail_renditions.image_id IN ?", imageIDs), spec).Find(&rows).Error
+	err := whereCopyFor(s.made(s.db.WithContext(ctx)).Where("gotail_renditions.image_id IN ?", imageIDs), spec).Find(&rows).Error
 	found := make(map[uint]*StoredRendition, len(rows))
 	for i := range rows {
 		found[rows[i].ImageID] = &rows[i]
