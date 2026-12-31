@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"gotail.org/core/rbac"
+	"gotail.org/internal/trash"
 )
 
 // api registers a route that needs a session, admin:access and perms. admin:access is
@@ -89,6 +90,9 @@ func (s *Server) registerRoutes() {
 	s.api("PUT", "/admin/api/media/{id}", s.apiMediaUpdate, rbac.PermMediaEdit)
 	s.api("DELETE", "/admin/api/media/{id}", s.apiMediaDelete, rbac.PermMediaDelete)
 	s.api("GET", "/admin/api/media/{id}/uses", s.apiUses("image"), rbac.PermMediaView)
+	s.api("POST", "/admin/api/media/{id}/file", s.apiMediaReplace, rbac.PermMediaEdit, rbac.PermMediaUpload)
+	s.api("GET", "/admin/api/media/{id}/former/{former}", s.apiFormerFile(trash.Image), rbac.PermMediaView)
+	s.api("POST", "/admin/api/media/{id}/former/{former}/use", s.apiMediaUseFormer, rbac.PermMediaEdit, rbac.PermMediaUpload)
 
 	s.api("GET", "/admin/api/documents", s.apiDocumentList, rbac.PermMediaView)
 	s.api("GET", "/admin/api/documents/{id}", s.apiDocumentGet, rbac.PermMediaView)
@@ -96,6 +100,9 @@ func (s *Server) registerRoutes() {
 	s.api("PUT", "/admin/api/documents/{id}", s.apiDocumentUpdate, rbac.PermMediaEdit)
 	s.api("DELETE", "/admin/api/documents/{id}", s.apiDocumentDelete, rbac.PermMediaDelete)
 	s.api("GET", "/admin/api/documents/{id}/uses", s.apiUses("document"), rbac.PermMediaView)
+	s.api("POST", "/admin/api/documents/{id}/file", s.apiDocumentReplace, rbac.PermMediaEdit, rbac.PermMediaUpload)
+	s.api("GET", "/admin/api/documents/{id}/former/{former}", s.apiFormerFile(trash.Document), rbac.PermMediaView)
+	s.api("POST", "/admin/api/documents/{id}/former/{former}/use", s.apiDocumentUseFormer, rbac.PermMediaEdit, rbac.PermMediaUpload)
 
 	s.api("GET", "/admin/api/users", s.apiUsersList, rbac.PermUserView)
 	s.api("GET", "/admin/api/users/new", s.apiUserNewForm, rbac.PermUserManage)

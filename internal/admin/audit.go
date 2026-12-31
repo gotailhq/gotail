@@ -69,6 +69,7 @@ var auditVerbs = map[string]string{
 	"submit": "Asked for a review of", "withdraw": "Withdrew the review of", "approve": "Approved", "reject": "Sent back",
 	"restore": "Restored an earlier version of", "reorder": "Reordered", "discard": "Discarded the draft of",
 	"trash_bin.restore": "Restored from the trash bin:", "trash_bin.delete": "Deleted for good:",
+	"replace": "Replaced the file of", "media.file.restore": "Brought back an earlier file of", "document.file.restore": "Brought back an earlier file of",
 }
 
 // auditSummary words an action on an object, such as "Published page “Home”".
@@ -78,8 +79,13 @@ func auditSummary(action, kind, name string, failed bool) string {
 		object += " “" + name + "”"
 	}
 	if failed {
-		if verb == "discard" { // or it would sound as if the page were gone
+		switch { // or it would sound as if the object itself were gone, or in the trash bin
+		case verb == "discard":
 			verb = "discard the draft of"
+		case verb == "replace":
+			verb = "replace the file of"
+		case strings.HasSuffix(action, ".file.restore"):
+			verb = "bring back an earlier file of"
 		}
 		return "Could not " + verb + " " + object
 	}
@@ -161,8 +167,12 @@ var routeActions = map[string]string{
 	"/admin/api/snippets/{table}/{id}/revisions/{revId}/restore": "snippet.revision.restore",
 	"/admin/api/media/upload":                                    "media.upload",
 	"/admin/api/media/{id}":                                      "media.update",
+	"/admin/api/media/{id}/file":                                 "media.file.replace",
+	"/admin/api/media/{id}/former/{former}/use":                  "media.file.restore",
 	"/admin/api/documents/upload":                                "document.upload",
 	"/admin/api/documents/{id}":                                  "document.update",
+	"/admin/api/documents/{id}/file":                             "document.file.replace",
+	"/admin/api/documents/{id}/former/{former}/use":              "document.file.restore",
 	"/admin/api/users":                                           "user.create",
 	"/admin/api/users/{id}":                                      "user.update",
 	"/admin/api/roles":                                           "group.create",
