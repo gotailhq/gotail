@@ -80,6 +80,17 @@ it("a new file leaves the texts that somebody is writing alone, and Undo brings 
   expect(screen.getByRole("textbox", { name: "Alt text" })).toHaveValue("A crane");
 });
 
+// The trash bin was switched off, or the file was lost. What is still in the history is older.
+it("Undo is only offered when the file from before was kept", async () => {
+  answer("get", "/media/5", { image, fields: fields(), former: [former(6)] });
+  answer("get", "/media/5/uses", uses(0));
+  uploads(() => Response.json({ image: { ...image, width: 90 }, fields: fields("", ""), former: [former(6)] }));
+  const user = await openAdmin("/media/5", superuser, { trash_days: 0 });
+  await user.click((await choose(fileOf("new.png"))).getByRole("button", { name: "Replace file" }));
+  expect(await screen.findByText("File replaced")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+});
+
 it.each([
   [uses(0), 30, "", "stays in the history"],
   [uses(1), 1, "1 page will show the new picture right away. ", "stays in the history"],

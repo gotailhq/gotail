@@ -106,7 +106,7 @@ export function FileButtons({
   }
   const use = (id: number) => change(() => api.post(`${path}/former/${id}/use`)).then(() => void toast("ok", isBack));
   async function replace(file: File) {
-    const [last] = (await change(() => replaceFile(path, file))).former;
+    const [last] = (await change(() => replaceFile(path, file))).former.filter((f) => !former.some((old) => old.id === f.id)); // unless it was not kept
     const undo = last && { label: "Undo", run: () => void use(last.id).catch((err) => toast("err", reasonOf(err, "This could not be undone"))) };
     toast("ok", "File replaced", { action: undo });
   }
