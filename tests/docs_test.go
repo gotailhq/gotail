@@ -413,6 +413,15 @@ func TestTheReferenceIsComplete(t *testing.T) {
 	}
 
 	names = headings(t, "reference/page-types.md")
+	_, request, _ := strings.Cut(read(t, docs+"reference/page-types.md"), "\n## The request\n")
+	request, _, _ = strings.Cut(request, "\n## ")
+	for _, m := range regexp.MustCompile(`(?m)^### (.+)$`).FindAllStringSubmatch(request, -1) {
+		for name := range strings.SplitSeq(m[1], ", ") {
+			if _, ok := reflect.TypeFor[*gotail.Request]().MethodByName(name); !ok {
+				t.Errorf("a request has no %s any more", name)
+			}
+		}
+	}
 	for _, what := range []reflect.Type{reflect.TypeFor[*gotail.Request](), reflect.TypeFor[page.PageInterface]()} {
 		for i := range what.NumMethod() {
 			if name := what.Method(i).Name; name != "GetBasePage" && !slices.Contains(names, name) {

@@ -166,11 +166,11 @@ For a front end of your own: fills in the page that a link to a [preview](../gui
 
 The database.
 
-### Pages, Media
+### Pages
 
 `request.Pages() *page.Store`
 
-Create, change and publish [pages](../guides/code.md#create-a-page), and store pictures and documents, from your own code.
+Create, change and publish [pages](../guides/code.md#create-a-page) from your own code.
 
 ### Config
 
