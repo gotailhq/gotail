@@ -36,6 +36,7 @@ What to change in your code:
 - `blocks.RegisterStructBlock` is gone. Write a struct with the same fields instead, and let it name its template. There `{{.title}}` becomes `{{.Title}}`. Your content stays, because `Title` is stored as `title`.
 - In a block, a field has to be filled in before the page goes online, as on a page. If it may stay empty, make it a pointer, such as `*string`.
 - `streamfield.Block` has only the method `Type()` now. For any block, `streamfield.MetaOf(block)` and `streamfield.Validate(block)` give you what `Meta` and `Validate` say. Your own blocks can keep both, and they no longer need `Describe` or `streamfield.RegisterBlock`.
+- A block of yours without `json` tags stores its field `DaysLeft` as `days_left` now. GoTail still finds what is stored already. If a script or a front end of yours reads the old name, give the field the tag `json:"DaysLeft"`.
 - `page.PageQuery` takes `IDs []uint` in place of a single `ID`.
 - `streamfield.BlockView` has no `LiveOnly` any more, because blocks offer only published pages now. Take it out if a block of yours sets it.
 - `app.Media().UploadImage` and `UploadDocument` are gone. Put the file into `Upload` instead, and create the image or the document with GORM. `SaveImage` and `SaveDocument` are gone too: `db.Save` does the same.

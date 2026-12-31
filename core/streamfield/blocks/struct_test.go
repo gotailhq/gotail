@@ -343,10 +343,19 @@ func TestAStructReadsWhatWasThereBefore(t *testing.T) {
 		`{"title":"One","headline":"Two"}`:               `{"headline":"Two"}`,
 		`{"headline":{"value":"One"},"days_left":2}`:     `{"days_left":2,"headline":"One"}`, // before a text was stored bare
 		`{"headline":"One","days_left":2,"unknown":[1]}`: `{"headline":"One","days_left":2,"unknown":[1]}`,
+		`{"Title":"One","DaysLeft":2}`:                   `{"days_left":2,"headline":"One"}`, // as Go names them, before v0.1.4
+		`{"Headline":"One","daysLeft":2}`:                `{"days_left":2,"headline":"One"}`,
 	} {
 		if got := streamfield.FlatPayload(renamed{}, json.RawMessage(stored)); string(got) != want {
 			t.Errorf("%s becomes %s, want %s", stored, got, want)
 		}
+	}
+	type shorter struct {
+		boxed
+		Days int `gotail:"was=DaysLeft"`
+	}
+	if got := streamfield.FlatPayload(shorter{}, json.RawMessage(`{"days_left":2}`)); string(got) != `{"days":2}` {
+		t.Errorf("a tag with the name in Go makes %s", got)
 	}
 	// Another field may have the old name by now.
 	type reused struct {

@@ -27,12 +27,16 @@ import (
 //	func (FactBox) TemplatePath() string { return "templates/blocks/fact_box.html" }
 //
 // It is stored as {"title":…,"text":…,"important":…}. A block with a method Describe, or with JSON of its own, sees to all that itself.
-type form struct{ fields []field }
+type form struct {
+	fields []field
+	names  map[string]bool // in the stored JSON
+	// What a value may be stored under from before, see alike, and the name of its field now. Those in was are from a tag gotail:"was=…".
+	before, was map[string]string
+}
 
 type field struct {
 	reflect.StructField
 	name   string // in the stored JSON
-	was    string // its name before, from the tag gotail:"was=…"
 	isIn   bool   // the field is a block itself
 	look   Block  // how the admin edits and checks any other value, or nil if it cannot
 	refers string // what the number in it stands for, or each one of a list, such as "image"
@@ -84,9 +88,13 @@ var block = reflect.TypeFor[Block]()
 
 func newForm(t reflect.Type) *form {
 	fields := formfield.OfBlock(t)
-	made, shown := &form{make([]field, 0, len(fields))}, len(fields) == 0
+	made, shown := &form{make([]field, 0, len(fields)), map[string]bool{}, map[string]string{}, map[string]string{}}, len(fields) == 0
 	for _, f := range fields {
-		known := field{StructField: f, name: formfield.BlockName(f), was: formfield.Was(f.Tag), isIn: reflect.PointerTo(formfield.Base(f.Type)).Implements(block)}
+		known := field{StructField: f, name: formfield.BlockName(f), isIn: reflect.PointerTo(formfield.Base(f.Type)).Implements(block)}
+		made.names[known.name], made.before[alike(f.Name)] = true, known.name
+		if was := formfield.Was(f.Tag); was != "" {
+			made.was[alike(was)] = known.name
+		}
 		if !known.isIn && lookOf != nil {
 			known.look, known.refers = lookOf(f)
 		}
@@ -98,6 +106,10 @@ func newForm(t reflect.Type) *form {
 	}
 	return made
 }
+
+// alike is what the names that one field can have in JSON have in common: "days_left", "DaysLeft" and "daysLeft". Before v0.1.4, a block of the project
+// was stored with the names in Go.
+func alike(name string) string { return strings.ToLower(strings.ReplaceAll(name, "_", "")) }
 
 // in returns the block that stands for field f of b, or nil if the admin cannot show it.
 func (f *field) in(b Block) Block {
@@ -125,17 +137,25 @@ func (o *form) split(payload json.RawMessage) (values map[string]json.RawMessage
 	if err := json.Unmarshal(payload, &values); err != nil {
 		return nil, false, err
 	}
-	for _, f := range o.fields {
-		_, isNew := values[f.name]
-		isTaken := isNew && slices.ContainsFunc(o.fields, func(other field) bool { return other.name == f.was }) // by a field that is called like this one was
-		if value, isThere := values[f.was]; isThere && f.was != "" && !isTaken {
-			if !isNew {
-				values[f.name] = value
-			}
-			delete(values, f.was)
-			isChanged = true
+	for key, value := range values {
+		if o.names[key] && len(o.was) == 0 {
+			continue
 		}
-
+		name := o.was[alike(key)]
+		if name == "" && !o.names[key] {
+			name = o.before[alike(key)]
+		}
+		_, isThere := values[name]
+		if name == "" || name == key || isThere && o.names[key] { // another field is called like this one was
+			continue
+		}
+		if !isThere {
+			values[name] = value
+		}
+		delete(values, key)
+		isChanged = true
+	}
+	for _, f := range o.fields {
 		if value, isThere := values[f.name]; isThere {
 			if now := f.fit(value); !bytes.Equal(now, value) {
 				values[f.name], isChanged = now, true
