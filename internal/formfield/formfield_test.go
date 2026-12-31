@@ -177,6 +177,9 @@ func TestCheckFields(t *testing.T) {
 		{struct {
 			Stars int `gotail:"min=5,max=1"`
 		}{}, `min is more than max`},
+		{struct {
+			Lead string `gotail:"was=teaser,was=summary"`
+		}{}, `only the first was= would count`},
 	} {
 		if got := refusal(c.model); !strings.Contains(got, c.want) || c.want == "" && got != "" {
 			t.Errorf("%T: %q, want %q", c.model, got, c.want)

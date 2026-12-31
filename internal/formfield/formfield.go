@@ -195,11 +195,16 @@ func CheckField(t reflect.Type, f reflect.StructField) {
 		panic(fmt.Sprintf("gotail: %s: the field %s has the tag gotail:%q, and GoTail does not know %q: "+
 			"a tag is date or time, or has min=, max=, step=, features=, without=, formats=, tagby=, or was= with one name, with commas in between", t, f.Name, f.Tag.Get("gotail"), option))
 	}
+	var seen []string
 	for option := range strings.SplitSeq(f.Tag.Get("gotail"), ",") {
 		name, _, _ := strings.Cut(option, "=")
-		if other := meantFor(strings.TrimSpace(name), f.Type); other != "" {
-			panic(fmt.Sprintf("gotail: %s: the field %s has the tag gotail:%q, but %s is for %s", t, f.Name, f.Tag.Get("gotail"), strings.TrimSpace(name), other))
+		name = strings.TrimSpace(name)
+		if other := meantFor(name, f.Type); other != "" {
+			panic(fmt.Sprintf("gotail: %s: the field %s has the tag gotail:%q, but %s is for %s", t, f.Name, f.Tag.Get("gotail"), name, other))
+		} else if name != "" && slices.Contains(seen, name) {
+			panic(fmt.Sprintf("gotail: %s: the field %s has the tag gotail:%q, and only the first %s= would count", t, f.Name, f.Tag.Get("gotail"), name))
 		}
+		seen = append(seen, name)
 	}
 	if min, max, _ := Limits(f); min != nil && max != nil && *min > *max {
 		panic(fmt.Sprintf("gotail: %s: the field %s has the tag gotail:%q, where min is more than max", t, f.Name, f.Tag.Get("gotail")))

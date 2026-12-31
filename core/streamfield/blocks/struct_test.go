@@ -362,7 +362,7 @@ func TestAnOptionalBlockInAStruct(t *testing.T) {
 		Link  blocks.URLBlock
 		Card  *card
 		Video *blocks.EmbedBlock
-		Seats *blocks.IntegerBlock
+		Seats *int
 	}
 	start := fixture{Link: blocks.URLBlock{Value: "/contact"}, Card: &card{Head: "Read more"}, Video: &blocks.EmbedBlock{URL: "https://vimeo.com/1"}}
 	for payload, want := range map[string]string{
@@ -385,7 +385,7 @@ func TestAnOptionalBlockInAStruct(t *testing.T) {
 			has[1] = read.Video.URL
 		}
 		if read.Seats != nil {
-			has[2] = fmt.Sprint(*read.Seats.Value)
+			has[2] = fmt.Sprint(*read.Seats)
 		}
 		if got := fmt.Sprint(streamfield.ValidatePayload(start, json.RawMessage(payload)), ", ", strings.Join(has, ", ")); got != want {
 			t.Errorf("%s: %s, want %s", payload, got, want)
@@ -650,6 +650,10 @@ func TestAStructThatCannotWork(t *testing.T) {
 		boxed
 		Photo media.ImageRef
 	}
+	type withBlock struct {
+		boxed
+		Photo *blocks.ImageChooserBlock
+	}
 	type withAlbum struct {
 		boxed
 		Album []media.ImageRef
@@ -659,17 +663,18 @@ func TestAStructThatCannotWork(t *testing.T) {
 		To page.Ref[string]
 	}
 	for want, list := range map[string][]streamfield.Block{
-		`the fields Text and Other are both stored as "text"`:                        {twice{}},
-		`GoTail does not know "required"`:                                            {badTag{}},
-		`a new block cannot start with "top" in the field Side: “top” is not one of`: {badChoice{Side: "top"}},
-		`a new block cannot start with image 7 in the field Photo, which may not be`: {withPhoto{Photo: 7}},
-		`a new block cannot start with image 8 in the field Album, which may not be`: {withAlbum{Album: []media.ImageRef{8, 9}}},
-		`the field To cannot be a page.Ref[string]`:                                  {badLink{}},
-		`matryoshka can be put inside of itself`:                                     {matryoshka{}},
-		`mirror can be put inside of itself`:                                         {mirror{}},
-		`have both the Type() "countdown"`:                                           {countdown{}, namesake{}},
-		`the method Meta has to be func() streamfield.BlockMeta`:                     {wrongMeta{}},
-		`the form of blocks_test.longQuote is that of "block_quote", which is an`:    {longQuote{}},
+		`the fields Text and Other are both stored as "text"`:                                                         {twice{}},
+		`GoTail does not know "required"`:                                                                             {badTag{}},
+		`a new block cannot start with "top" in the field Side: “top” is not one of`:                                  {badChoice{Side: "top"}},
+		`a new block cannot start with image 7 in the field Photo, which may not be`:                                  {withPhoto{Photo: 7}},
+		`a new block cannot start with image 8 in the field Album, which may not be`:                                  {withAlbum{Album: []media.ImageRef{8, 9}}},
+		`the field To cannot be a page.Ref[string]`:                                                                   {badLink{}},
+		`matryoshka can be put inside of itself`:                                                                      {matryoshka{}},
+		`mirror can be put inside of itself`:                                                                          {mirror{}},
+		`have both the Type() "countdown"`:                                                                            {countdown{}, namesake{}},
+		`the method Meta has to be func() streamfield.BlockMeta`:                                                      {wrongMeta{}},
+		`the form of blocks_test.longQuote is that of "block_quote", which is an`:                                     {longQuote{}},
+		`the field Photo is a blocks.ImageChooserBlock, which a template cannot show there: make it a media.ImageRef`: {withBlock{}},
 		`has nil in it`: {nil},
 	} {
 		t.Run(want, func(t *testing.T) {

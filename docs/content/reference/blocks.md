@@ -165,7 +165,7 @@ Several fields in one block. You write it as a struct, like the [fact box of the
 
 ![A title, a text and a switch in one block.](pictures/blocks/struct.webp)
 
-A field can be of any type [that a page can have](fields-and-tags.md), with the same tags. It can also be another block, such as `Video *blocks.EmbedBlock`: `{{with .Video}}{{.Player}}{{end}}`.
+A field can be of any type [that a page can have](fields-and-tags.md), with the same tags. For anything else, such as a video, it can be a block itself: `Video *blocks.EmbedBlock`, and in the template `{{with .Video}}{{.Player}}{{end}}`.
 
 A value in the list of blocks is what a new block starts with. With `FactBox{Important: true}` its switch is on.
 

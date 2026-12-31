@@ -6,6 +6,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 
 	"gotail.org/internal/formfield"
@@ -81,6 +82,13 @@ func registerAll(list []Block, above []reflect.Type) {
 	}
 }
 
+// plainTypes say the same as these blocks do. In a template, a field with one of the blocks would have neither a size of its picture nor be
+// false when it is off.
+var plainTypes = map[string]string{
+	"blocks.RichTextBlock": "richtext.RichText", "blocks.ImageChooserBlock": "media.ImageRef", "blocks.DocumentChooserBlock": "media.DocumentRef",
+	"blocks.PageChooserBlock": "page.Ref[page.Any]", "blocks.BooleanBlock": "bool", "blocks.IntegerBlock": "int", "blocks.FloatBlock": "float64",
+}
+
 // checkInside does the same with what is inside of b. above are the structs that b is in.
 func checkInside(b Block, above []reflect.Type) {
 	if holder, ok := b.(interface{ AllowedBlocks() []Block }); ok {
@@ -105,6 +113,9 @@ func checkInside(b Block, above []reflect.Type) {
 			panic(fmt.Sprintf("gotail: %s: the fields %s and %s are both stored as %q: give one of them another json tag", t, other, f.Name, f.name))
 		}
 		called[f.name] = f.Name
+		if is := formfield.Base(f.Type); plainTypes[is.String()] != "" && strings.HasPrefix(is.PkgPath(), ours) {
+			panic(fmt.Sprintf("gotail: %s: the field %s is a %s, which a template cannot show there: make it a %s", t, f.Name, is, plainTypes[is.String()]))
+		}
 		formfield.CheckField(t, f.StructField)
 		inner := f.in(b)
 		if inner == nil {
