@@ -2,7 +2,6 @@ package tests
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"image"
 	"image/png"
@@ -15,6 +14,7 @@ import (
 	"gotail.org"
 	"gotail.org/core/media"
 	"gotail.org/core/page"
+	"gotail.org/internal/testutil"
 )
 
 func TestTheNextVisitorSeesTheNewCrop(t *testing.T) {
@@ -26,10 +26,7 @@ func TestTheNextVisitorSeesTheNewCrop(t *testing.T) {
 	if err := png.Encode(&file, image.NewRGBA(image.Rect(0, 0, 80, 40))); err != nil {
 		t.Fatal(err)
 	}
-	picture, err := p.Media().UploadImage(context.Background(), media.Image{Title: "Crane", OriginalFilename: "crane.png"}, &file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	picture := testutil.Stored(t, p.DB(), media.Image{Title: "Crane", OriginalFilename: "crane.png", Upload: &file})
 	p.publish(p.home, "crane", &gallery{Cover: media.ImageRef(picture.ID)})
 	p.Mux().HandleFunc("GET /api/cover", func(w http.ResponseWriter, r *http.Request) {
 		cover, err := media.ImageRef(picture.ID).URL("fill-20x20")
@@ -73,10 +70,7 @@ func TestThePicturesOfANewPageAreMadeBeforeAnybodyComes(t *testing.T) {
 	if err := png.Encode(&file, image.NewRGBA(image.Rect(0, 0, 80, 40))); err != nil {
 		t.Fatal(err)
 	}
-	picture, err := p.Media().UploadImage(t.Context(), media.Image{Title: "Crane", OriginalFilename: "crane.png"}, &file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	picture := testutil.Stored(t, p.DB(), media.Image{Title: "Crane", OriginalFilename: "crane.png", Upload: &file})
 	p.StartJobs()
 	defer p.Close()
 	news := p.publish(p.home, "news", &section{})

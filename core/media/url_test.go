@@ -12,7 +12,7 @@ import (
 
 func newURLStore(t *testing.T) (*media.Store, media.StorageBackend) {
 	t.Helper()
-	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.Document{})
+	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{}, &media.Document{})
 	storage := media.NewLocalBackend(t.TempDir())
 	return media.NewStore(db, storage), storage
 }
@@ -167,7 +167,7 @@ func TestDocumentFileNameFollowsTheRecord(t *testing.T) {
 	// Renaming the record changes the download name and not the stored file.
 	doc.DownloadFilename = "Annual Report 2025.pdf"
 	doc.Title = "Annual Report 2025"
-	if err := store.SaveDocument(ctx, doc); err != nil {
+	if err := store.DB().Save(doc).Error; err != nil {
 		t.Fatal(err)
 	}
 	got, err := store.GetDocument(ctx, doc.ID)

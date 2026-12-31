@@ -494,13 +494,10 @@ func TestAPageIsKeptWhenAnotherServerMakesItsPictureAtTheSameMoment(t *testing.T
 	if err := png.Encode(&file, image.NewRGBA(image.Rect(0, 0, 80, 40))); err != nil {
 		t.Fatal(err)
 	}
-	picture, err := p.Media().UploadImage(t.Context(), media.Image{Title: "Crane", OriginalFilename: "crane.png"}, &file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	picture := testutil.Stored(t, p.DB(), media.Image{Title: "Crane", OriginalFilename: "crane.png", Upload: &file})
 	p.publish(p.home, "crane", &gallery{Cover: media.ImageRef(picture.ID)})
 	isFirst := true
-	err = p.DB().Callback().Create().Before("gorm:create").Register("test:faster", func(db *gorm.DB) {
+	err := p.DB().Callback().Create().Before("gorm:create").Register("test:faster", func(db *gorm.DB) {
 		if copied, ok := db.Statement.Dest.(*media.StoredRendition); ok && isFirst {
 			isFirst = false
 			theirs := *copied

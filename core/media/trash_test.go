@@ -31,7 +31,7 @@ func newTrashStore(t *testing.T, around func(media.StorageBackend) media.Storage
 	t.Helper()
 	trash.UseDefault(true)
 	t.Cleanup(func() { trash.UseDefault(false) })
-	dir, db := t.TempDir(), testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.Document{}, &trash.Entry{})
+	dir, db := t.TempDir(), testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{}, &media.Document{}, &trash.Entry{})
 	var storage media.StorageBackend = media.NewLocalBackend(dir)
 	if around != nil {
 		storage = around(storage)
@@ -290,7 +290,7 @@ func TestAFileOfTwoDocumentsStaysAndIsInTheTrashAsWell(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := media.Document{Title: "second", File: first.File}
-	if err := store.SaveDocument(ctx, &second); err != nil {
+	if err := db.Save(&second).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := store.DeleteDocument(ctx, first.ID); err != nil {
@@ -377,7 +377,7 @@ func TestNoFileIsLostWhileTheStorageOrTheDatabaseFails(t *testing.T) {
 	for range 5 {
 		db.Exec("SELECT 1") // the first one on a connection that has ended fails
 	}
-	scene{t, "in the end", store, db, dir, img.ID}.isWhole(string(picture))
+	scene{t, "in the end", false, store, db, dir, img.ID}.isWhole(string(picture))
 }
 
 type fullStorage struct{ media.StorageBackend }

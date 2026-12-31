@@ -31,7 +31,7 @@ type errorEnv struct {
 
 func newErrorEnv(t *testing.T) *errorEnv {
 	t.Helper()
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}

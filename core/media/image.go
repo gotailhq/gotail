@@ -1,18 +1,13 @@
 package media
 
 import (
-	"bytes"
 	"context"
-	"fmt"
 	"io"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"gotail.org/core/hooks"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/trash"
-	"gotail.org/internal/unique"
 )
 
 // Image is an image in the media library. AltText becomes the alt attribute.
@@ -32,6 +27,10 @@ type Image struct {
 	UploadedBy       uint      `json:"uploaded_by"`
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
+
+	// Upload is a new file. Create and Save store it, and set the fields about the file. It is nil again then.
+	Upload     io.Reader  `gorm:"-" json:"-"`
+	UploadHook uploadHook `gorm:"-" json:"-"` // lets GORM find Upload
 }
 
 func (Image) TableName() string { return "gotail_images" }
@@ -39,54 +38,9 @@ func (Image) TableName() string { return "gotail_images" }
 // Base returns the image record itself; a project's model gets it by embedding Image.
 func (i *Image) Base() *Image { return i }
 
-// UploadImage stores a new image with the title, alt text, uploader and file name of info.
-func (s *Store) UploadImage(ctx context.Context, info Image, r io.Reader) (*Image, error) {
-	data, err := s.readUpload(r)
-	if err != nil {
-		return nil, err
-	}
-	photo, thumb, err := s.openUpload(ctx, &info, data)
-	if err != nil {
-		return nil, err
-	}
-	info.Title, info.AltText = storable(info.Title), storable(info.AltText)
-	filename := baseName(strings.TrimSpace(storable(info.OriginalFilename)))
-	name := info.Title
-	if imageExts[strings.ToLower(filepath.Ext(name))] {
-		name = withoutExt(name)
-	}
-	path, release, err := s.saveNew(ctx, originalDir, firstSlug(name, withoutExt(filename))+formatExts[photo.format], bytes.NewReader(data))
-	if err != nil {
-		return nil, err
-	}
-	defer release()
-
-	record := NewImage()
-	img := record.Base()
-	img.Title = info.Title
-	img.AltText = info.AltText
-	img.File = path
-	img.Width = photo.w
-	img.Height = photo.h
-	img.FileSize = int64(len(data))
-	img.MimeType = "image/" + photo.format
-	img.UploadedBy = info.UploadedBy
-	img.OriginalFilename = filename
-	if err := s.SaveImage(ctx, record); err != nil {
-		s.deleteFile(ctx, originalDir, path)
-		return nil, err
-	}
-	if thumb != nil {
-		if _, err := s.keepCopy(ctx, img, thumbSpec, thumb); err != nil {
-			s.logf("thumbnail for image %d: %v", img.ID, err)
-		}
-	}
-	return img, nil
-}
-
 // openUpload reads a new image, and makes its thumbnail while the picture is in memory. The image is
 // usable without a thumbnail, so a failure is only logged.
-func (s *Store) openUpload(ctx context.Context, img *Image, data []byte) (*original, *newCopy, error) {
+func (s *Store) openUpload(ctx context.Context, filename string, data []byte) (*original, *newCopy, error) {
 	format, w, h, err := imageHeader(data)
 	if err != nil {
 		return nil, nil, err
@@ -103,28 +57,12 @@ func (s *Store) openUpload(ctx context.Context, img *Image, data []byte) (*origi
 	if err != nil {
 		return nil, nil, err
 	}
-	thumb, err := photo.copy(img, thumbSpec)
+	thumb, err := photo.copy(&Image{}, thumbSpec)
 	if err != nil {
-		s.logf("thumbnail for %q: %v", img.OriginalFilename, err)
+		s.logf("thumbnail for %q: %v", filename, err)
 	}
 	photo.picture = nil // hooks and storage may take long, and it is large
 	return photo, thumb, nil
-}
-
-var imageExts = map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true, ".svg": true}
-
-func (s *Store) SaveImage(ctx context.Context, m ImageModel) error {
-	if err := hooks.Fire(ctx, hooks.HookBeforeSave, m); err != nil {
-		return err
-	}
-	if err := unique.Check(s.db.WithContext(ctx), m, "image"); err != nil {
-		return err
-	}
-	if err := lookup.Save(s.db.WithContext(ctx), m); err != nil {
-		return fmt.Errorf("media: saving image: %w", err)
-	}
-	hooks.Fire(ctx, hooks.HookAfterSave, m)
-	return nil
 }
 
 // ImagesPage returns one page of images, newest first, and how many match in total.

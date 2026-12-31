@@ -65,14 +65,8 @@ func TestOwnModelsForAProjectThatHasContent(t *testing.T) {
 	if err := png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 9, 9))); err != nil {
 		t.Fatal(err)
 	}
-	img, err := before.Media().UploadImage(context.Background(), media.Image{Title: "Crane", OriginalFilename: "crane.png"}, &picture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	doc, err := before.Media().UploadDocument(context.Background(), media.Document{Title: "Plan", DownloadFilename: "plan.pdf"}, strings.NewReader("%PDF-1.4"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	img := testutil.Stored(t, before.DB(), media.Image{Title: "Crane", OriginalFilename: "crane.png", Upload: &picture})
+	doc := testutil.Stored(t, before.DB(), media.Document{Title: "Plan", DownloadFilename: "plan.pdf", Upload: strings.NewReader("%PDF-1.4")})
 	before.publish(before.home, "story", &covered{Cover: media.ImageRef(img.ID), Plan: media.DocumentRef(doc.ID)})
 	cookie := signIn(t, before.App, "ada@test.dev", "a-long-password")
 	if err := before.Close(); err != nil {

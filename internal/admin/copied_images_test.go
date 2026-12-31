@@ -1,6 +1,7 @@
 package admin_test
 
 import (
+	"bytes"
 	"fmt"
 	"testing"
 
@@ -61,6 +62,19 @@ func TestAPictureThatIsCopiedFromTheSiteIsTheOneOfTheLibrary(t *testing.T) {
 	}
 	if got, want := save("free", fmt.Sprintf(`<img src="%s" alt="" width="1600" height="800">`, env.media.FileURL(inText.File))), `<img src="image:2">`; got != want {
 		t.Errorf("a picture from another text is stored as %s, want %s", got, want)
+	}
+
+	// The addresses from before its file was replaced are still those of the picture.
+	if err := env.db.Model(&media.Image{ID: 1}).Updates(media.Image{Upload: bytes.NewReader(makePNG(t, 60, 60))}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for text, want := range map[string]string{
+		fmt.Sprintf(copied, "", file): refers,
+		`<img src="` + original + `" alt="A pier at dawn" width="40" height="30">`: `<img src="image:1" width="40">`,
+	} {
+		if got := save("free", text); got != want {
+			t.Errorf("%s is stored as %s, want %s", text, got, want)
+		}
 	}
 
 	// A text that is as it was stays like that, and a picture that is deleted has no reference.

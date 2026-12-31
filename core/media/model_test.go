@@ -34,7 +34,7 @@ func registerMediaModels(t *testing.T) {
 func TestCustomMediaModelsRoundTrip(t *testing.T) {
 	registerMediaModels(t)
 	ctx := context.Background()
-	db := testutil.NewTestDB(t, media.ImagePrototype(), &media.StoredRendition{}, media.DocumentPrototype())
+	db := testutil.NewTestDB(t, media.ImagePrototype(), &media.StoredRendition{}, &media.FormerFile{}, media.DocumentPrototype())
 	store := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 
 	if got := media.ImageTable(); got != "project_images" {
@@ -66,7 +66,7 @@ func TestCustomMediaModelsRoundTrip(t *testing.T) {
 	}
 	credit := "Someone"
 	pi.Credit = &credit
-	if err := store.SaveImage(ctx, pi); err != nil {
+	if err := store.DB().Save(pi).Error; err != nil {
 		t.Fatal(err)
 	}
 	again, err := store.ImageByID(ctx, img.ID)
@@ -124,7 +124,7 @@ func TestCustomMediaModelsRoundTrip(t *testing.T) {
 	pd := dm.(*projectDocument)
 	category := "Handouts"
 	pd.Category = &category
-	if err := store.SaveDocument(ctx, pd); err != nil {
+	if err := store.DB().Save(pd).Error; err != nil {
 		t.Fatal(err)
 	}
 	if got := (func() *string { m, _ := store.DocumentByID(ctx, doc.ID); return m.(*projectDocument).Category })(); got == nil || *got != "Handouts" {

@@ -24,7 +24,7 @@ import (
 // Own are the tables of GoTail itself.
 func Own() []string {
 	return []string{
-		"gotail_audit_log", "gotail_changes", "gotail_content_index", "gotail_pages", "gotail_page_drafts", "gotail_page_previews",
+		"gotail_audit_log", "gotail_changes", "gotail_content_index", "gotail_former_files", "gotail_pages", "gotail_page_drafts", "gotail_page_previews",
 		"gotail_page_reviews", "gotail_page_schedules", "gotail_redirects",
 		"gotail_renditions", "gotail_revisions", "gotail_role_permissions", "gotail_role_seed_state", "gotail_roles", "gotail_sessions",
 		"gotail_sites", "gotail_trash", media.ImageTable(), media.DocumentTable(), auth.UserTable(),
@@ -88,7 +88,7 @@ func Changed(db *gorm.DB, c migrate.Changes) error {
 
 // Migrate brings the tables of GoTail itself up to date.
 func Migrate(db *gorm.DB) error {
-	models := []any{&media.StoredRendition{}, &versioning.Revision{}, &search.ContentIndex{}, &trash.Entry{}}
+	models := []any{&versioning.Revision{}, &search.ContentIndex{}, &trash.Entry{}}
 	for _, m := range replaceable() {
 		if !db.Migrator().HasTable(m) {
 			models = append(models, m)
@@ -97,7 +97,7 @@ func Migrate(db *gorm.DB) error {
 	if err := migrateAll(db, models); err != nil {
 		return err
 	}
-	for _, tables := range []func(*gorm.DB) error{page.Migrate, audit.Migrate, redirect.Migrate, auth.Migrate} {
+	for _, tables := range []func(*gorm.DB) error{media.Migrate, page.Migrate, audit.Migrate, redirect.Migrate, auth.Migrate} {
 		if err := tables(db); err != nil {
 			return err
 		}

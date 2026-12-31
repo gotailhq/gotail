@@ -291,10 +291,7 @@ func TestChooserResolversAreInstalled(t *testing.T) {
 		book = blocks.RegisterDocumentChooser("document_chooser.book", "epub", "jpg", "tif")
 	}
 	for name, shown := range map[string]bool{"tales.EPUB": true, "scan.tiff": true, "torn.jpeg": true, "notes.txt": false} {
-		doc, err := app.Media().UploadDocument(ctx, media.Document{Title: name, DownloadFilename: name}, strings.NewReader("the content"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		doc := testutil.Stored(t, app.DB(), media.Document{Title: name, DownloadFilename: name, Upload: strings.NewReader("the content")})
 		chosen, err := streamfield.Decode(book, []byte(strconv.FormatUint(uint64(doc.ID), 10)))
 		if err != nil {
 			t.Fatal(err)

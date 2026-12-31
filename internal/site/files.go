@@ -17,7 +17,6 @@ import (
 	"unicode/utf8"
 
 	"gotail.org/core/media"
-	"gotail.org/internal/lookup"
 )
 
 // undated is the modification time of an embedded file, which has none of its own.
@@ -176,8 +175,12 @@ func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case there: // somebody else may just have made it again
 			rc, err = storage.Get(ctx, path)
-		case failed == nil:
-			rc, err = h.makeAgain(ctx, path)
+		case failed == nil: // a copy whose file is gone, or an old address
+			var now string
+			if now, err = h.Media.NowAt(context.WithoutCancel(ctx), path); err == nil { // the next visitor wants it as well
+				path = now
+				rc, err = storage.Get(ctx, path)
+			}
 		}
 		if err != nil && (there || failed != nil) && h.isInLibrary(ctx, path) {
 			h.Logger.Error("gotail: site: the storage does not give out a file", "path", path, "error", err)
@@ -242,29 +245,13 @@ func (w *watched) Read(p []byte) (n int, err error) {
 
 // isInLibrary reports whether GoTail has stored a file at path.
 func (h *Handler) isInLibrary(ctx context.Context, path string) bool {
-	for _, table := range []string{media.ImageTable(), media.DocumentTable(), media.StoredRendition{}.TableName()} {
+	for _, table := range []string{media.ImageTable(), media.DocumentTable(), media.StoredRendition{}.TableName(), media.FormerFile{}.TableName()} {
 		var n int64
 		if h.DB.WithContext(ctx).Table(table).Where("file = ?", path).Count(&n); n > 0 {
 			return true
 		}
 	}
 	return false
-}
-
-// makeAgain opens a copy of a picture whose file is gone. It makes only what was made before, and not whatever size
-// somebody writes into an address.
-func (h *Handler) makeAgain(ctx context.Context, path string) (io.ReadCloser, error) {
-	ctx = context.WithoutCancel(ctx) // the next visitor wants it as well
-	var lost media.StoredRendition
-	if err := lookup.First(h.DB.WithContext(ctx).Where("file = ?", path), &lost); err != nil {
-		return nil, err
-	}
-	filter, _, _ := strings.Cut(lost.FilterSpec, "@") // the rest is the focal point
-	made, err := h.Media.MakeRendition(ctx, lost.ImageID, filter)
-	if err != nil {
-		return nil, err
-	}
-	return h.Media.Storage().Get(ctx, made.File)
 }
 
 // attachment is the Content-Disposition of a download whose name ends in ext.

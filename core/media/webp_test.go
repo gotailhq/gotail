@@ -60,7 +60,7 @@ func TestAnimatedWebPIsAccepted(t *testing.T) {
 	if err := enc.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s := NewStore(testutil.NewTestDB(t, &Image{}, &StoredRendition{}), NewLocalBackend(t.TempDir()))
+	s := NewStore(testutil.NewTestDB(t, &Image{}, &StoredRendition{}, &FormerFile{}), NewLocalBackend(t.TempDir()))
 	img, err := s.UploadImage(t.Context(), Image{Title: "Animated", OriginalFilename: "a.webp"}, &file)
 	if err != nil {
 		t.Fatal(err)

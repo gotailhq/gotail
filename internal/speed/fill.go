@@ -69,8 +69,8 @@ func (s *site) fill(scale float64) {
 	now := time.Now().UTC().Truncate(time.Second)
 
 	for i := range photos {
-		_, err := app.Media().UploadImage(ctx, media.Image{Title: w.some(3), AltText: w.some(8), OriginalFilename: "photo.jpg"}, bytes.NewReader(photo(uint64(i), 2400, 1600)))
-		must(err)
+		picture := bytes.NewReader(photo(uint64(i), 2400, 1600))
+		must(db.Create(&media.Image{Title: w.some(3), AltText: w.some(8), OriginalFilename: "photo.jpg", Upload: picture}).Error)
 		for _, spec := range []string{"fill-640x420|format-webp", "fill-1600x700|format-webp", "fill-128x128", "width-1200|format-webp"} {
 			_, err := app.Media().MakeRendition(ctx, uint(i+1), spec)
 			must(err)
@@ -84,8 +84,8 @@ func (s *site) fill(scale float64) {
 		pictures = append(pictures, copied)
 	}
 	insert(pictures[photos:])
-	must(db.Exec(`INSERT INTO gotail_renditions (image_id, filter_spec, file, width, height)
-		SELECT i.id, r.filter_spec, r.file, r.width, r.height FROM gotail_images i JOIN gotail_renditions r ON r.image_id = (i.id - 1) % ? + 1
+	must(db.Exec(`INSERT INTO gotail_renditions (image_id, filter_spec, source, file, width, height)
+		SELECT i.id, r.filter_spec, r.source, r.file, r.width, r.height FROM gotail_images i JOIN gotail_renditions r ON r.image_id = (i.id - 1) % ? + 1
 		WHERE i.id > ? AND (i.id <= ? OR r.filter_spec LIKE 'max-%')`, photos, photos, images-fresh).Error)
 
 	var people []Author

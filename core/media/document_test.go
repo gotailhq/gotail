@@ -17,7 +17,7 @@ import (
 )
 
 func TestStoreDocumentUpload(t *testing.T) {
-	db := testutil.NewTestDB(t, &media.Document{}, &media.Image{})
+	db := testutil.NewTestDB(t, &media.Document{}, &media.FormerFile{}, &media.Image{})
 	storage := media.NewLocalBackend(t.TempDir())
 	s := media.NewStore(db, storage)
 	ctx := context.Background()
@@ -118,7 +118,7 @@ func TestAStorageThatSendsFilesKnowsTheirLength(t *testing.T) {
 		}
 	}))
 	defer s3.Close()
-	store := media.NewStore(testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.Document{}), bucket{media.NewLocalBackend(t.TempDir()), s3.URL})
+	store := media.NewStore(testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{}, &media.Document{}), bucket{media.NewLocalBackend(t.TempDir()), s3.URL})
 	for _, size := range []int64{1000, 3 << 20} {
 		path := filepath.Join(t.TempDir(), "menu.pdf")
 		if err := os.WriteFile(path, make([]byte, size), 0o600); err != nil {

@@ -1,0 +1,641 @@
+package media
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"database/sql/driver"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"reflect"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/callbacks"
+	"gorm.io/gorm/clause"
+	"gorm.io/gorm/schema"
+
+	"gotail.org/core/auth"
+	"gotail.org/core/hooks"
+	"gotail.org/internal/cleancommit"
+	"gotail.org/internal/instead"
+	"gotail.org/internal/lookup"
+	"gotail.org/internal/rowlock"
+	"gotail.org/internal/trash"
+	"gotail.org/internal/txctx"
+	"gotail.org/internal/unique"
+)
+
+// GORM asks the type of every field whether it takes part in a statement, see internal/instead. This one does it for Upload: a statement
+// with a new file is done here, and every other one is plain GORM.
+type uploadHook struct{}
+
+func (uploadHook) CreateClauses(f *schema.Field) []clause.Interface {
+	refuseUnstored(f.Schema)
+	return []clause.Interface{storing{isNew: true}}
+}
+
+func (uploadHook) UpdateClauses(*schema.Field) []clause.Interface {
+	return []clause.Interface{storing{}}
+}
+
+// refuseUnstored keeps a row out of the database whose file is still in Upload. A statement that does not ask the types of the fields
+// would store it, such as one with Unscoped or with another table.
+func refuseUnstored(s *schema.Schema) {
+	file := s.LookUpField("File")
+	if file == nil {
+		return
+	}
+	valueOf := file.ValueOf
+	file.ValueOf = func(ctx context.Context, v reflect.Value) (any, bool) {
+		if row := rowIn(v); row != nil && *row.parts().upload != nil {
+			return unstored{}, false
+		}
+		return valueOf(ctx, v)
+	}
+}
+
+type unstored struct{}
+
+func (unstored) Value() (driver.Value, error) {
+	return nil, errors.New("media: this statement cannot store what is in Upload: it has to be for the table of the library, and without Unscoped")
+}
+
+// known tells which library belongs to a handle.
+type known struct{ library atomic.Pointer[Store] }
+
+func (*known) Name() string              { return "gotail:media" }
+func (*known) Initialize(*gorm.DB) error { return nil }
+
+func (s *Store) know() {
+	if s.db == nil || s.storage == nil {
+		return
+	}
+	k, ok := s.db.Plugins[(*known)(nil).Name()].(*known)
+	if !ok {
+		k = &known{}
+		_ = s.db.Use(k)
+	}
+	k.library.Store(s)
+}
+
+// libraryOf returns nil in a program without gotail.New.
+func libraryOf(db *gorm.DB) *Store {
+	if k, ok := db.Plugins[(*known)(nil).Name()].(*known); ok {
+		return k.library.Load()
+	}
+	if s := defaultStore.Load(); s != nil && s.storage != nil {
+		return s
+	}
+	return nil
+}
+
+type storing struct {
+	instead.Clause
+	isNew bool
+}
+
+func (of storing) ModifyStatement(stmt *gorm.Statement) {
+	db := stmt.DB
+	if db.Error != nil || db.DryRun || stmt.SQL.Len() > 0 || stmt.Table != stmt.Schema.Table {
+		return
+	}
+	find, do := newFiles, (*Store).create
+	if !of.isNew {
+		find, do = newFile, (*Store).update
+	}
+	model := reflect.New(stmt.Schema.ModelType).Interface().(filed)
+	library, isOurs := libraryOf(db), isPlain(model) || reflect.TypeOf(model) == reflect.TypeOf(model.shelf().blank())
+	rows, err := find(stmt)
+	switch {
+	case err != nil:
+	case rows == nil:
+		if library != nil && isOurs {
+			keepFile(stmt, model.shelf(), of.isNew)
+		}
+		return
+	case library == nil:
+		err = errors.New("media: only the program with gotail.New can store what is in Upload, because it knows where the files are")
+	case !isOurs:
+		err = fmt.Errorf("media: Upload is for the library, and %T is not its model: see ImageModel and DocumentModel in gotail.Config", model)
+	}
+	instead.Do(stmt, func(db *gorm.DB, end *instead.End) (int64, error) {
+		if err != nil {
+			return 0, err
+		}
+		return do(library.on(db), stmt, rows, library, end)
+	})
+}
+
+// isPlain reports whether row is an image or a document without fields of a project.
+func isPlain(row filed) bool {
+	switch row.(type) {
+	case *Image, *Document:
+		return true
+	}
+	return false
+}
+
+// takes reports whether Select and Omit let a statement have a field. GORM itself never has one without a column.
+func takes(stmt *gorm.Statement, field string) bool {
+	isIn := func(names []string) bool {
+		return slices.ContainsFunc(names, func(name string) bool { return name == "*" || strings.EqualFold(name, field) })
+	}
+	return !isIn(stmt.Omits) && (len(stmt.Selects) == 0 || isIn(stmt.Selects))
+}
+
+// newFiles returns the rows of a Create, or of a Save with a list, or nothing when none of them has a new file.
+func newFiles(stmt *gorm.Statement) (rows []filed, err error) {
+	if stmt.ReflectValue.Kind() == reflect.Map || !takes(stmt, "Upload") {
+		return nil, nil
+	}
+	var files []io.Reader
+	for v := range instead.RowsOf(stmt) {
+		row := rowIn(v)
+		if row == nil {
+			return nil, nil // GORM says what is wrong
+		}
+		rows = append(rows, row)
+		file := *row.parts().upload
+		if file == nil {
+			continue
+		}
+		if !v.CanAddr() {
+			return nil, fmt.Errorf("media: Create needs a pointer to a %s, or a list of them", stmt.Schema.Name)
+		}
+		if reflect.TypeOf(file).Comparable() && slices.Contains(files, file) {
+			return nil, errOneFile
+		}
+		files = append(files, file)
+	}
+	if len(files) == 0 {
+		return nil, nil
+	}
+	return rows, nil
+}
+
+var errOneFile = errors.New("media: an Upload is for one image or document, because a file is read only once")
+
+// newFile returns the row that an Update has with a new file, or nothing without one. The file of a map is in an empty row.
+func newFile(stmt *gorm.Statement) ([]filed, error) {
+	if !takes(stmt, "Upload") {
+		return nil, nil
+	}
+	values, isMap := stmt.Dest.(map[string]any)
+	if at, ok := stmt.Dest.(*map[string]any); ok && at != nil {
+		values, isMap = *at, true
+	}
+	if !isMap {
+		dest := reflect.ValueOf(stmt.Dest)
+		row := rowIn(dest)
+		if row == nil || *row.parts().upload == nil {
+			return nil, nil
+		}
+		if dest.Kind() != reflect.Pointer { // db.Model(&photo).Updates(media.Image{…}), of which row is a copy
+			stmt.Dest = row
+		}
+		return []filed{row}, nil
+	}
+	row := reflect.New(stmt.Schema.ModelType).Interface().(filed)
+	for _, name := range []string{"Upload", "upload"} {
+		switch file := values[name].(type) {
+		case nil:
+		case io.Reader:
+			*row.parts().upload = file
+		default:
+			return nil, fmt.Errorf("media: Upload needs an io.Reader, and not a %T", file)
+		}
+	}
+	if *row.parts().upload == nil {
+		return nil, nil
+	}
+	values = maps.Clone(values)
+	delete(values, "Upload")
+	delete(values, "upload")
+	stmt.Dest = values
+	return []filed{row}, nil
+}
+
+// change is what a statement does to one row.
+type change struct {
+	row    filed // as the project has it
+	was    func()
+	file   io.Reader // what was in Upload
+	in     *incoming // the same on its way, or nil
+	seen   filed     // what the library had before, unless the statement stores all of record anyway
+	record filed     // what it gets, of its own model
+	isNew  bool
+	isDone bool
+	hadOne bool // another file, which is a former one now
+}
+
+func begin(row filed) *change {
+	v := reflect.ValueOf(row).Elem()
+	was := reflect.New(v.Type()).Elem()
+	was.Set(v)
+	upload := row.parts().upload
+	c := &change{row: row, was: func() { v.Set(was) }, file: *upload}
+	*upload = nil
+	return c
+}
+
+// undo leaves no traces of a change that has failed, so that the project can try it again.
+func (s *Store) undo(ctx context.Context, all ...*change) {
+	for _, c := range all {
+		c.was()
+		if c.in != nil {
+			*c.row.parts().upload = c.in.again()
+			s.deleteFile(ctx, c.row.shelf().dir, *c.in.file)
+			c.in.release()
+		}
+	}
+}
+
+// Everything that takes long or that the project does comes before the first change of the database. SQLite lets only one write at a time,
+// and a signal may save something itself.
+
+// reading is a handle for what comes before that. SQLite refuses a transaction to write that has read before somebody else has saved, so
+// the one that GORM has begun for a statement reads nothing itself, unless there is no other connection.
+func (s *Store) reading(library *Store, end *instead.End) *gorm.DB {
+	db := s.db
+	if _, inTx := db.Statement.ConnPool.(gorm.TxCommitter); inTx && end.In == nil && db.Dialector.Name() == "sqlite" {
+		if pool, err := library.db.DB(); err == nil && pool.Stats().MaxOpenConnections != 1 {
+			db = library.db
+		}
+	}
+	return db.WithContext(s.db.Statement.Context)
+}
+
+func (s *Store) create(stmt *gorm.Statement, rows []filed, library *Store, end *instead.End) (n int64, err error) {
+	ctx, all := stmt.Context, make([]*change, len(rows))
+	for i, row := range rows {
+		all[i] = begin(row)
+	}
+	conflict, _ := stmt.Clauses["ON CONFLICT"].Expression.(clause.OnConflict)
+	if len(conflict.DoUpdates) > 0 || conflict.UpdateAll && len(conflict.Columns) > 0 {
+		err = errors.New("media: a statement with a new file cannot change what it is in conflict with: read that, set its Upload and save it")
+	}
+	db := s.reading(library, end)
+	for _, c := range all {
+		if err != nil {
+			break
+		}
+		c.record, c.isNew = c.row, true
+		if c.file == nil {
+			continue
+		}
+		err = gorm.ErrRecordNotFound
+		if id := *c.row.parts().id; id != 0 && conflict.UpdateAll { // Save with a list
+			err = s.prepareSave(ctx, db, id, c)
+		}
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			err = s.prepareNew(ctx, db, c)
+		}
+	}
+	if err == nil {
+		err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			s := s.on(tx)
+			for _, c := range all {
+				if c.isNew {
+					err = s.insert(stmt, c, conflict)
+				} else {
+					_, err = s.exchange(ctx, c, nil)
+				}
+				if err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	if err != nil {
+		s.undo(ctx, all...)
+		return 0, err
+	}
+	ids := make([]uint, len(all))
+	for i, c := range all {
+		if !c.isDone { // there was one already
+			s.undo(ctx, c)
+			continue
+		}
+		n++
+		ids[i] = *c.row.parts().id
+		library.finish(ctx, c, end)
+	}
+	end.Undone(func() { library.undo(ctx, all...) })
+	instead.ReturnIDs(stmt, ids)
+	return n, nil
+}
+
+// prepareNew brings the file of a new row into the storage, and lets the project look at the row.
+func (s *Store) prepareNew(ctx context.Context, db *gorm.DB, c *change) (err error) {
+	c.row.clean()
+	if isPlain(c.row) { // the project may have a model of its own
+		c.record = c.row.shelf().blank()
+		c.record.become(c.row)
+	}
+	sh, p := c.record.shelf(), c.record.parts()
+	if c.in, err = s.receive(ctx, sh, c.file, extOf(*p.name, calledBy(c.file))); err != nil {
+		return err
+	}
+	*c.in.name, *c.in.x, *c.in.y = cmp.Or(*p.name, *c.in.name), *p.x, *p.y
+	if err := s.place(ctx, db, sh, c.in, *p.title); err != nil {
+		return err
+	}
+	p.take(c.in.parts)
+	*p.title = cmp.Or(*p.title, withoutExt(*p.name))
+	return s.ask(ctx, db, c.record)
+}
+
+// ask lets the project look at a row before it is stored.
+func (s *Store) ask(ctx context.Context, db *gorm.DB, record filed) error {
+	if err := hooks.Fire(ctx, hooks.HookBeforeSave, record); err != nil {
+		return err
+	}
+	return unique.Check(db, record, record.shelf().kind)
+}
+
+// insert stores a new row as the statement would.
+func (s *Store) insert(stmt *gorm.Statement, c *change, conflict clause.OnConflict) error {
+	db, sh := s.db.WithContext(stmt.Context), c.row.shelf()
+	db = db.Session(&gorm.Session{SkipHooks: c.record == c.row}).Omit(append(slices.Clone(stmt.Omits), clause.Associations)...)
+	if len(stmt.Selects) > 0 {
+		db = db.Select(append(slices.Clone(stmt.Selects), sh.columns...))
+	}
+	if conflict.DoNothing || conflict.UpdateAll {
+		db = db.Clauses(conflict)
+	}
+	created := db.Create(c.record)
+	if created.Error != nil {
+		return fmt.Errorf("media: saving %s: %w", sh.kind, cleancommit.ErrorOf(created))
+	}
+	if c.isDone = created.RowsAffected > 0; c.isDone {
+		c.row.become(c.record)
+	}
+	return nil
+}
+
+// update is for Save, Update and Updates, which have one new file.
+func (s *Store) update(stmt *gorm.Statement, rows []filed, library *Store, end *instead.End) (int64, error) {
+	ctx, row := stmt.Context, rows[0]
+	sh, c, db := row.shelf(), begin(row), s.reading(library, end)
+	set := callbacks.ConvertToAssignments(stmt) // what the statement changes besides. It also tells the model.
+	about, err := instead.About(stmt)
+	var ids []uint
+	if err == nil {
+		err = about(db).Model(sh.blank()).Limit(2).Pluck("id", &ids).Error
+	}
+	switch isSave := stmt.Dest == any(row) && slices.Equal(stmt.Selects, []string{"*"}) && len(stmt.Omits) == 0; {
+	case err != nil:
+	case len(ids) == 0: // Save goes on with a Create
+		s.undo(ctx, c)
+		return 0, nil
+	case len(ids) > 1:
+		err = errOneFile
+	case isSave:
+		err = s.prepareSave(ctx, db, ids[0], c)
+	default:
+		err = s.prepareUpdate(stmt, db, ids[0], c, set)
+	}
+	if err == nil {
+		_, err = s.exchange(ctx, c, nil)
+	}
+	if err != nil {
+		s.undo(ctx, c)
+		return 0, err
+	}
+	for v := range instead.RowsOf(stmt) { // db.Model(&photo).Updates
+		if model := rowIn(v); model != nil && model != row && *model.parts().id == ids[0] {
+			p, before, was := model.parts(), nowhere(), c.was
+			before.take(p)
+			c.was = func() { p.take(before); was() }
+			p.take(c.record.parts())
+			*p.updated = *c.record.parts().updated
+		}
+	}
+	library.finish(ctx, c, end)
+	end.Undone(func() { library.undo(ctx, c) })
+	return 1, nil
+}
+
+// prepareSave is for a statement that stores all that is in the row of c.
+func (s *Store) prepareSave(ctx context.Context, db *gorm.DB, id uint, c *change) error {
+	seen := c.row.shelf().blank()
+	if err := lookup.First(db, seen, id); err != nil {
+		return err
+	}
+	if c.record = c.row; isPlain(c.row) {
+		c.record = seen.shelf().blank()
+		reflect.ValueOf(c.record).Elem().Set(reflect.ValueOf(seen).Elem())
+		c.record.become(c.row)
+	}
+	// What code has read along with the old file belongs to that.
+	p, old := c.record.parts(), seen.parts()
+	isRead := *p.file == *old.file
+	hasName, hasPoint := isRead && *p.name != *old.name, isRead && !(same(*p.x, *old.x) && same(*p.y, *old.y))
+	return s.prepare(ctx, db, c, seen, hasName, hasPoint)
+}
+
+func same(a, b *int) bool { return a == b || a != nil && b != nil && *a == *b }
+
+// prepareUpdate is for a statement that changes some columns.
+func (s *Store) prepareUpdate(stmt *gorm.Statement, db *gorm.DB, id uint, c *change, set clause.Set) error {
+	c.seen, c.record = c.row.shelf().blank(), c.row.shelf().blank()
+	if err := errors.Join(lookup.First(db, c.seen, id), lookup.First(db, c.record, id)); err != nil {
+		return err
+	}
+	own := &gorm.Statement{DB: db}
+	if err := own.Parse(c.record); err != nil {
+		return err
+	}
+	hasName, hasPoint := false, false
+	for _, a := range set {
+		f := own.Schema.LookUpField(a.Column.Name)
+		if f == nil || f.PrimaryKey {
+			continue
+		}
+		switch a.Value.(type) {
+		case clause.Expression, []any:
+			return fmt.Errorf("media: beside Upload, %q needs a value, and not one that the database calculates", f.DBName)
+		}
+		if err := f.Set(stmt.Context, reflect.ValueOf(c.record).Elem(), a.Value); err != nil {
+			return err
+		}
+		hasName, hasPoint = hasName || f.DBName == c.row.shelf().name, hasPoint || strings.HasPrefix(f.DBName, "focal_point_")
+	}
+	return s.prepare(stmt.Context, db, c, c.seen, hasName, hasPoint)
+}
+
+// prepare brings the new file of a row into the storage, and lets the project look at the row. hasName and hasPoint say that code has chosen
+// a name for the file, and a focal point.
+func (s *Store) prepare(ctx context.Context, db *gorm.DB, c *change, seen filed, hasName, hasPoint bool) (err error) {
+	c.isNew = false
+	sh, p, old := seen.shelf(), c.record.parts(), seen.parts()
+	names := []string{calledBy(c.file)}
+	if names[0] == "" { // then a document is what code calls it, or what it was
+		names = append(names, *old.file)
+		if hasName {
+			names[0] = *p.name
+		}
+	}
+	if c.in, err = s.receive(ctx, sh, c.file, extOf(names...)); err != nil {
+		return err
+	}
+	if err := sh.refuses(old, c.in); err != nil {
+		return err
+	}
+	if hasName {
+		*c.in.name = nameOnly(*p.name)
+	} else if sh == documents && (*c.in.name == "" || !isNamedByFile(old)) {
+		*c.in.name = *old.name
+	}
+	if hasPoint {
+		*c.in.x, *c.in.y = *p.x, *p.y
+	}
+	if err := s.place(ctx, db, sh, c.in, *p.title); err != nil {
+		return err
+	}
+	p.take(c.in.parts)
+	return s.ask(ctx, db, c.record)
+}
+
+// exchange stores a row with another file, and remembers the one that it had. What somebody else has changed since it was read stays. used is
+// the former file that it gets back, or nil for a new one.
+func (s *Store) exchange(ctx context.Context, c *change, used *FormerFile) (former uint, err error) {
+	sh, p := c.record.shelf(), c.record.parts()
+	err = rowlock.ByID(s.db.WithContext(ctx), sh.blank(), *p.id, func(tx *gorm.DB) error {
+		stored := sh.blank()
+		if err := lookup.First(tx, stored, *p.id); err != nil {
+			return err
+		}
+		if c.seen != nil {
+			if err := keepOthers(tx, c, stored); err != nil {
+				return err
+			}
+		}
+		if c.hadOne = *stored.parts().file != ""; c.hadOne || used != nil {
+			f := FormerFile{Kind: sh.kind, ObjectID: *p.id, IsOnline: true, ReplacedAt: time.Now().UTC()}
+			f.parts().take(stored.parts())
+			if session := auth.SessionFrom(ctx); session != nil {
+				f.ReplacedBy = session.UserID
+			}
+			if s.hasTrash { // the database knows where the second copy is before there is one
+				f.Kept = trash.Dir + strings.ToLower(rand.Text())
+			}
+			if used != nil { // what is kept of that has to go
+				f.Kept = used.Kept
+				if err := tx.Delete(used).Error; err != nil {
+					return err
+				}
+			}
+			if err := tx.Create(&f).Error; err != nil {
+				return fmt.Errorf("media: remembering the file of %s %d: %w", sh.kind, *p.id, err)
+			}
+			former = f.ID
+		}
+		*p.updated = tx.NowFunc()
+		// GORM has called the methods of the project's model already, such as BeforeSave, if the statement was about that model.
+		isAsked := c.row != nil && isPlain(c.row) == isPlain(c.record)
+		saved := tx.Session(&gorm.Session{SkipHooks: isAsked}).Model(c.record).Select("*").Omit(clause.Associations).Updates(c.record)
+		if saved.Error != nil {
+			return fmt.Errorf("media: saving %s: %w", sh.kind, cleancommit.ErrorOf(saved))
+		}
+		if c.isDone = true; c.seen == nil && c.row != nil {
+			c.row.become(c.record)
+		}
+		return nil
+	})
+	return former, err
+}
+
+// keepOthers gives the new row what the stored one has by now, where the change has left it as it was.
+func keepOthers(db *gorm.DB, c *change, stored filed) error {
+	stmt := &gorm.Statement{DB: db}
+	if err := stmt.Parse(stored); err != nil {
+		return err
+	}
+	record, seen, now := reflect.ValueOf(c.record).Elem(), reflect.ValueOf(c.seen).Elem(), reflect.ValueOf(stored).Elem()
+	for name, f := range stmt.Schema.FieldsByDBName {
+		in := func(row reflect.Value) reflect.Value { return f.ReflectValueOf(db.Statement.Context, row) }
+		if !slices.Contains(stored.shelf().columns, name) && reflect.DeepEqual(in(record).Interface(), in(seen).Interface()) {
+			in(record).Set(in(now))
+		}
+	}
+	return nil
+}
+
+// finish does what comes when the change is stored. In a transaction of the project nobody knows when that is over, or whether it stays: the
+// old file is put away later then, see FinishReplacing.
+func (s *Store) finish(ctx context.Context, c *change, end *instead.End) {
+	if c.in == nil {
+		return
+	}
+	c.in.release()
+	end.Stored(func() {
+		if end.In != nil {
+			ctx = txctx.With(ctx, end.In)
+		} else {
+			s.tidy(context.WithoutCancel(ctx), c)
+		}
+		hooks.Fire(ctx, hooks.HookAfterSave, c.record)
+	})
+}
+
+func (s *Store) tidy(ctx context.Context, c *change) {
+	kind, id := c.record.shelf().kind, *c.record.parts().id
+	if c.hadOne {
+		if err := s.putAway(ctx, kind, id); err != nil {
+			s.logf("putting away the former file of %s %d: %v", kind, id, err)
+		}
+	}
+	if c.in.thumb != nil {
+		if err := s.keepThumbnail(ctx, c.record.(ImageModel).Base(), c.in.thumb); err != nil {
+			s.logf("thumbnail for image %d: %v", id, err)
+		}
+	}
+}
+
+// keepFile is for a plain Save. The project may have read what it stores before somebody has replaced the file, and no former file may come
+// back with it.
+func keepFile(stmt *gorm.Statement, sh *shelf, isNew bool) {
+	guard := func(set []clause.Assignment, file any) []clause.Assignment {
+		here := func(column string) clause.Column { return clause.Column{Table: clause.CurrentTable, Name: column} }
+		set = slices.Clone(set)
+		for i, a := range set {
+			if slices.Contains(sh.columns, a.Column.Name) {
+				set[i].Value = gorm.Expr("CASE WHEN ? = ? OR NOT EXISTS (SELECT 1 FROM gotail_former_files AS f WHERE f.file = ? AND f.kind = ? AND f.object_id = ?) THEN ? ELSE ? END",
+					here("file"), file, file, sh.kind, here("id"), a.Value, here(a.Column.Name))
+			}
+		}
+		return set
+	}
+	if c, ok := stmt.Clauses["ON CONFLICT"]; ok && isNew { // Save with a list
+		c.Builder = func(c clause.Clause, b clause.Builder) {
+			if conflict, ok := c.Expression.(clause.OnConflict); ok {
+				conflict.DoUpdates = guard(conflict.DoUpdates, clause.Column{Table: "excluded", Name: "file"})
+				c.Expression = conflict
+			}
+			c.Builder = nil
+			c.Build(b)
+		}
+		stmt.Clauses["ON CONFLICT"] = c
+	}
+	if isNew {
+		return
+	}
+	row := rowIn(reflect.ValueOf(stmt.Dest))
+	if row == nil || *row.parts().file == "" || !takes(stmt, "File") {
+		return
+	}
+	set := guard(callbacks.ConvertToAssignments(stmt), *row.parts().file)
+	stmt.Clauses["SET"] = clause.Clause{Name: "SET", Expression: clause.Set(set), Builder: func(c clause.Clause, b clause.Builder) {
+		delete(stmt.Clauses, "SET") // as GORM does with its own: the project may go on with this statement
+		c.Builder = nil
+		c.Build(b)
+	}}
+}

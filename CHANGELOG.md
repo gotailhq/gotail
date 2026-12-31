@@ -16,6 +16,7 @@ New for developers:
 - A field can be a link to another page: `Related *page.Ref[Story]`. The editor picks the page, and the link disappears when that page goes offline. [Here is how](https://gotail.org/reference/fields-and-tags/#pagerefstory).
 - A field can be a list of images, documents, snippets or pages, such as `Gallery []media.ImageRef`. An editor adds several at once and drags them into order. [Here is how](https://gotail.org/reference/fields-and-tags/#lists-of-pictures-snippets-or-pages).
 - For tags, write `gotail:"tagby=Title"` at a list of snippets. An editor types them, gets suggestions, and adds new ones with Enter. [Here is how](https://gotail.org/reference/fields-and-tags/#tagby).
+- Images and documents are stored with plain GORM now: `db.Create(&media.Image{Title: "The ferry", Upload: file})`. To replace the file, set `Upload` again and save. Every page shows the new one, and old links lead to it. [Here is how](https://gotail.org/guides/code/#store-a-picture).
 
 Faster:
 
@@ -28,6 +29,8 @@ What to change in your code:
 - `streamfield.Block` has only the method `Type()` now. For any block, `streamfield.MetaOf(block)` and `streamfield.Validate(block)` give you what `Meta` and `Validate` say. Your own blocks can keep both, and they no longer need `Describe` or `streamfield.RegisterBlock`.
 - `page.PageQuery` takes `IDs []uint` in place of a single `ID`.
 - `streamfield.BlockView` has no `LiveOnly` any more, because blocks offer only published pages now. Take it out if a block of yours sets it.
+- `app.Media().UploadImage` and `UploadDocument` are gone. Put the file into `Upload` instead, and create the image or the document with GORM. `SaveImage` and `SaveDocument` are gone too: `db.Save` does the same.
+- `request.Media()` is gone. `request.DB()` does all that it was for.
 
 ## v0.1.3
 

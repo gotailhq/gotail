@@ -75,7 +75,7 @@ type Config struct {
 	AuditRetentionDays int
 	// DisableAudit turns the audit log off. Stored entries are kept.
 	DisableAudit bool
-	// TrashRetentionDays is how long the trash bin keeps what was deleted. 0 means
+	// TrashRetentionDays is how long the trash bin keeps what was deleted, and the library a file that somebody has replaced. 0 means
 	// DefaultTrashRetentionDays, negative keeps it until somebody empties the trash bin.
 	TrashRetentionDays int
 	// DisableTrash deletes everything right away and for good. What is in the

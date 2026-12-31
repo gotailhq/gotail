@@ -83,14 +83,14 @@ func (s *Server) apiDocumentUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
-	doc, err := s.Media.UploadDocument(r.Context(), media.Document{Title: title, DownloadFilename: name, UploadedBy: accountID(r.Context())}, file)
-	if err != nil {
+	doc := media.Document{Title: title, DownloadFilename: name, UploadedBy: accountID(r.Context()), Upload: file}
+	if err := s.DB.WithContext(r.Context()).Create(&doc).Error; err != nil {
 		s.uploadStoreError(w, r, err)
 		return
 	}
 	auditObject(r, "document", doc.ID, doc.Title)
 	s.searchDocument(r.Context(), doc.ID)
-	writeJSON(w, http.StatusCreated, H{"document": documentRowFrom(doc)})
+	writeJSON(w, http.StatusCreated, H{"document": documentRowFrom(&doc)})
 }
 
 func (s *Server) loadDocument(w http.ResponseWriter, r *http.Request) (media.DocumentModel, bool) {

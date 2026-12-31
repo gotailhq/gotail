@@ -12,10 +12,12 @@ import (
 	"sync"
 	"time"
 
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
 	"gotail.org/core/streamfield"
 	"gotail.org/internal/lookup"
+	"gotail.org/internal/migrate"
 	"gotail.org/internal/slugs"
 	"gotail.org/internal/together"
 )
@@ -26,14 +28,31 @@ type Rendition = streamfield.Rendition
 // StoredRendition is a copy that has been made.
 type StoredRendition struct {
 	ID         uint   `gorm:"primarykey"`
-	ImageID    uint   `gorm:"uniqueIndex:idx_gotail_renditions_image_spec;not null"`
-	FilterSpec string `gorm:"uniqueIndex:idx_gotail_renditions_image_spec;not null"` // see copyFor
+	ImageID    uint   `gorm:"uniqueIndex:idx_gotail_renditions_copy;not null"`
+	FilterSpec string `gorm:"uniqueIndex:idx_gotail_renditions_copy;not null"`            // see copyFor
+	Source     string `gorm:"uniqueIndex:idx_gotail_renditions_copy;not null;default:''"` // the file of the image that it was made of
 	File       string `gorm:"not null"`
 	Width      int
 	Height     int
 }
 
 func (StoredRendition) TableName() string { return "gotail_renditions" }
+
+// Migrate creates or updates the tables of the copies and of the former files. That of the images has to be there.
+func Migrate(db *gorm.DB) error {
+	if err := migrate.Tables(db, &StoredRendition{}, &FormerFile{}); err != nil {
+		return err
+	}
+	const old = "idx_gotail_renditions_image_spec" // before v0.1.4, when an image had one file for ever
+	if !db.Migrator().HasIndex(&StoredRendition{}, old) {
+		return nil
+	}
+	const fill = "UPDATE gotail_renditions SET source = COALESCE((SELECT i.file FROM ? AS i WHERE i.id = gotail_renditions.image_id), '')"
+	if err := db.Exec(fill, clause.Table{Name: ImageTable()}).Error; err != nil {
+		return err
+	}
+	return db.Migrator().DropIndex(&StoredRendition{}, old)
+}
 
 var errNoStore = errors.New("media: gotail.New has to run first")
 
@@ -74,7 +93,7 @@ func (i *Image) Renditions(ctx context.Context, specs ...string) ([]Rendition, e
 	}
 	var rows []StoredRendition
 	if err := s.db.WithContext(ctx).
-		Where("image_id = ? AND filter_spec IN ?", i.ID, wanted).
+		Where("image_id = ? AND filter_spec IN ? AND source = ?", i.ID, wanted, i.File).
 		Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("media: reading renditions: %w", err)
 	}
@@ -136,19 +155,37 @@ func (s *Store) makeRenditions(ctx context.Context, imageID uint, specs []string
 		return nil, err
 	}
 	defer release()
-	made := make([]*StoredRendition, len(specs))
+	for { // until nobody has replaced the file meanwhile
+		img, err := s.GetImage(ctx, imageID)
+		if err != nil {
+			return nil, err
+		}
+		made, err := s.renditionsOf(ctx, img, specs)
+		if isOld, errOld := s.removeOld(ctx, img); errOld != nil || !isOld {
+			return made, cmp.Or(err, errOld)
+		}
+	}
+}
+
+// removeOld deletes the copies that were just made of img, if it has another file by now. It reports whether that is so.
+func (s *Store) removeOld(ctx context.Context, img *Image) (isOld bool, err error) {
+	db, n := s.db.WithContext(ctx), int64(0)
+	if err := db.Table(ImageTable()).Where("id = ? AND file = ?", img.ID, img.File).Count(&n).Error; err != nil || n > 0 {
+		return false, err
+	}
+	return true, s.emptyCopies(ctx, db, img.ID, img.File)
+}
+
+// renditionsOf finds the copies of an image as it is in img, and makes those that are missing.
+func (s *Store) renditionsOf(ctx context.Context, img *Image, specs []string) (made []*StoredRendition, err error) {
+	made = make([]*StoredRendition, len(specs))
 	for i, spec := range specs {
-		if made[i], err = s.storedRendition(ctx, imageID, spec); err != nil {
+		if made[i], err = s.storedRendition(ctx, img.ID, spec); err != nil {
 			return nil, err
 		}
 	}
 	if !slices.Contains(made, nil) {
 		return made, nil
-	}
-
-	img, err := s.GetImage(ctx, imageID)
-	if err != nil {
-		return nil, err
 	}
 	if img.isSVG() {
 		for i, spec := range specs {
@@ -265,9 +302,18 @@ func (o *original) copy(img *Image, spec string) (*newCopy, error) {
 	return &newCopy{data, format, out.Bounds().Dx(), out.Bounds().Dy()}, nil
 }
 
+// keepThumbnail stores the thumbnail that receive has made.
+func (s *Store) keepThumbnail(ctx context.Context, img *Image, thumb *newCopy) error {
+	if _, err := s.keepCopy(ctx, img, thumbSpec, thumb); err != nil {
+		return err
+	}
+	_, err := s.removeOld(ctx, img)
+	return err
+}
+
 func (s *Store) keepCopy(ctx context.Context, img *Image, spec string, c *newCopy) (*StoredRendition, error) {
 	kept := img.copyFor(spec)
-	path, release, err := s.saveNew(ctx, renditionsDir, renditionFilename(img, kept, c.format), bytes.NewReader(c.data))
+	path, release, err := s.saveNew(ctx, s.db.WithContext(ctx), renditionsDir, renditionFilename(img, kept, c.format), bytes.NewReader(c.data))
 	if err != nil {
 		return nil, err
 	}
@@ -276,6 +322,7 @@ func (s *Store) keepCopy(ctx context.Context, img *Image, spec string, c *newCop
 	rd := StoredRendition{
 		ImageID:    img.ID,
 		FilterSpec: kept,
+		Source:     img.File,
 		File:       path,
 		Width:      c.w,
 		Height:     c.h,
@@ -302,7 +349,7 @@ func (s *Store) keepRow(ctx context.Context, rd *StoredRendition) (isNew bool, e
 		return created.Error == nil, created.Error
 	}
 	var stored StoredRendition
-	err = lookup.First(db.Where("image_id = ? AND filter_spec = ?", rd.ImageID, rd.FilterSpec), &stored)
+	err = lookup.First(db.Where("image_id = ? AND filter_spec = ? AND source = ?", rd.ImageID, rd.FilterSpec, rd.Source), &stored)
 	*rd = stored
 	return false, err
 }
@@ -334,7 +381,7 @@ func (s *Store) planned(ctx context.Context, img *Image, spec string) (*StoredRe
 		return nil, err
 	}
 	defer release()
-	rd := StoredRendition{ImageID: img.ID, FilterSpec: kept, File: path, Width: int(size.w), Height: int(size.h)}
+	rd := StoredRendition{ImageID: img.ID, FilterSpec: kept, Source: img.File, File: path, Width: int(size.w), Height: int(size.h)}
 	if _, err := s.keepRow(ctx, &rd); err != nil {
 		return nil, fmt.Errorf("media: recording rendition: %w", err)
 	}
@@ -380,6 +427,24 @@ func (s *Store) deleteCopies(ctx context.Context, images ...uint) (int64, error)
 		failed = append(failed, db.Delete(&gone).Error)
 	}
 	return int64(len(gone)), errors.Join(failed...)
+}
+
+// emptyCopies deletes the files of the copies that were made of a former file of an image. Their rows stay: somebody may have the
+// addresses, see NowAt.
+func (s *Store) emptyCopies(ctx context.Context, db *gorm.DB, imageID uint, source string) error {
+	var files []string
+	err := db.Model(&StoredRendition{}).Where("image_id = ? AND source = ?", imageID, source).Pluck("file", &files).Error
+	if err != nil || s.storage == nil {
+		return err
+	}
+	for _, file := range files {
+		if strings.HasPrefix(file, renditionsDir+"/") {
+			if err := s.storage.Delete(ctx, file); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Rendition is an image for a page, as the copy that filter describes unless that is empty.
@@ -429,7 +494,7 @@ func (s *Store) copyOf(ctx context.Context, img *Image, filter string) (*StoredR
 	rd, ok, err := together.Find(s.db, ImageTable(), img.ID, others, (StoredRendition{}).TableName(), filter, func(ids []uint) (map[uint]*StoredRendition, error) {
 		return s.storedRenditions(ctx, ids, filter)
 	})
-	if ok && err == nil && rd.FilterSpec == img.copyFor(filter) { // or the point has just been moved
+	if ok && err == nil && rd.FilterSpec == img.copyFor(filter) && rd.Source == img.File { // or either has just been changed
 		return rd, nil
 	}
 	s.makeNext(ctx, others(), filter)

@@ -88,7 +88,7 @@ func newUnheard(t *testing.T) *unheard {
 	setting.RegisterSetting(&idxSettings{})
 	trash.UseDefault(true)
 	t.Cleanup(func() { snippet.ResetSnippets(); setting.ResetSettings(); trash.UseDefault(false) })
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Document{}, &search.ContentIndex{},
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Document{}, &media.FormerFile{}, &search.ContentIndex{},
 		&idxAuthor{}, &idxBook{}, &idxShip{}, &idxRope{}, &idxSettings{}, &trash.Entry{})
 	if err := errors.Join(page.MigrateExtras(db), db.Exec("CREATE TABLE gotail_redirects (page_id bigint)").Error); err != nil {
 		t.Fatal(err)

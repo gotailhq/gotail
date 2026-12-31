@@ -98,7 +98,7 @@ And the line in `main.go`, as for every page type:
 
 ## Take a picture
 
-A form can bring a file along, and `request.Media()` puts it into the library. This returns what a field like `Cover` needs:
+A form can bring a file along, and `Upload` puts it into the library. This returns what a field like `Cover` needs:
 
 ```go {file="models/upload.go"}
 package models
@@ -109,18 +109,14 @@ import (
 )
 
 func uploaded(request *gotail.Request, field string) (media.ImageRef, error) {
-	visit := request.HTTP()
-	file, about, err := visit.FormFile(field)
+	file, about, err := request.HTTP().FormFile(field)
 	if err != nil {
 		return 0, err
 	}
 	defer file.Close()
-	info := media.Image{Title: about.Filename, OriginalFilename: about.Filename}
-	picture, err := request.Media().UploadImage(visit.Context(), info, file)
-	if err != nil {
-		return 0, err
-	}
-	return media.ImageRef(picture.ID), nil
+	picture := media.Image{OriginalFilename: about.Filename, Upload: file}
+	err = request.DB().Create(&picture).Error
+	return media.ImageRef(picture.ID), err
 }
 ```
 

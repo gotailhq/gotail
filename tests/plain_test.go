@@ -26,6 +26,7 @@ import (
 	"gotail.org/core/richtext"
 	"gotail.org/core/search"
 	"gotail.org/core/snippet"
+	"gotail.org/internal/testutil"
 )
 
 // addressOf is where another program finds the database of a test.
@@ -63,10 +64,7 @@ func TestAnotherProgramHasNothingButGORM(t *testing.T) {
 	if err := db.Create(&captain{Name: "Ada"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	ferry, err := p.Media().UploadImage(t.Context(), media.Image{Title: "Ferry", AltText: "The ferry", OriginalFilename: "ferry.jpg"}, bytes.NewReader(jpegOf(t, 800, 500)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	ferry := testutil.Stored(t, p.DB(), media.Image{Title: "Ferry", AltText: "The ferry", OriginalFilename: "ferry.jpg", Upload: bytes.NewReader(jpegOf(t, 800, 500))})
 	api := exec.Command(os.Args[0], "-test.run=^TestAnotherProgramHasNothingButGORM$", "-test.v")
 	api.Env = append(os.Environ(), "GOTAIL_TEST_API="+addressOf(t, db), fmt.Sprint("GOTAIL_TEST_IMAGE=", ferry.ID))
 	said, err := api.CombinedOutput()

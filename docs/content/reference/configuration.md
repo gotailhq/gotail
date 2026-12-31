@@ -288,7 +288,7 @@ Records nothing and hides the screen.
 
 `int`
 
-How long the trash bin keeps what was deleted, in days. Then it is gone for good, with its files and its history. `-1` keeps it until somebody empties the trash bin.
+How long the trash bin keeps what was deleted, in days. Then it is gone for good, with its files and its history. `-1` keeps it until somebody empties the trash bin. When somebody replaces the file of a picture or a document, the old one is kept just as long.
 
 Default: `30`
 
@@ -296,7 +296,7 @@ Default: `30`
 
 `bool`
 
-There is no trash bin: what somebody deletes is gone right away. What is in it already goes when its time is over.
+There is no trash bin: what somebody deletes is gone right away, and so is a file that somebody replaces. What is in it already goes when its time is over.
 
 ### DisableRedirects
 

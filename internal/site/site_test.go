@@ -68,7 +68,7 @@ func (p testPage) AllowedChildTypes() []string  { return nil }
 func (p testPage) TemplatePath() string { return testTemplatePath }
 
 func TestServePageSeeded(t *testing.T) {
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestServePageSeeded(t *testing.T) {
 }
 
 func TestServePageNoSite(t *testing.T) {
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}
@@ -169,18 +169,14 @@ func TestServePageNoSite(t *testing.T) {
 }
 
 func TestServeMedia(t *testing.T) {
-	db := testutil.NewTestDB(t, &page.BasePage{}, &media.Image{}, &media.StoredRendition{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{})
 	pages := page.NewStore(db)
 	pages.SetBaseURL("https://example.com")
 	storage := media.NewLocalBackend(t.TempDir())
 	ms := media.NewStore(db, storage)
 
-	ctx := context.Background()
 	jpegData := makeJPEG(t, 8, 8)
-	img, err := ms.UploadImage(ctx, media.Image{Title: "pic"}, bytes.NewReader(jpegData))
-	if err != nil {
-		t.Fatal(err)
-	}
+	img := testutil.Stored(t, db, media.Image{Title: "pic", Upload: bytes.NewReader(jpegData)})
 
 	r := http.NewServeMux()
 	h := site.New(site.Options{DB: db, Pages: pages, Media: ms, StaticDir: t.TempDir()})
@@ -210,7 +206,7 @@ func TestServeMedia(t *testing.T) {
 }
 
 func TestSitemapAndRobots(t *testing.T) {
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +278,7 @@ func TestSitemapAndRobots(t *testing.T) {
 }
 
 func TestServeStatic(t *testing.T) {
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{})
 	pages := page.NewStore(db)
 	pages.SetBaseURL("https://example.com")
 	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))

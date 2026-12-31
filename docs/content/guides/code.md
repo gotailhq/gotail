@@ -5,9 +5,9 @@ meta:
   title: Query and import content with Go and GORM
   description: Pages, snippets and settings are GORM models. Query them in your own code, give visitors a search page, and create pages from code.
 weight: 5
-also: test testing unit integration import migration script job cron settings setting opening hours search page full text find query gorm models
+also: test testing unit integration import migration script job cron settings setting opening hours search page full text find query gorm models upload image picture photo document file replace
 thing: braces
-things: [book, switch, magnifier, paper, pencil, stamp, bell, clipboard]
+things: [book, switch, magnifier, paper, pencil, stamp, frame, bell, clipboard]
 ---
 
 Your page types, snippets and settings are GORM models. Whatever you know about GORM works with them, in your own routes, jobs and services.
@@ -216,9 +216,35 @@ Visitors still see the old summary. In the admin, your change is already in the 
 > [!TIP]
 > Reviews, previews and the trash bin have no words in GORM. For those there is `app.Pages()`: [everything it can do](https://pkg.go.dev/gotail.org/core/page#Store).
 
+## Store a picture
+
+`Upload` takes the file of a new picture. That can be anything that Go reads from, such as an open file or a download:
+
+```go
+file, err := os.Open("ferry.jpg")
+if err != nil {
+	return err
+}
+defer file.Close()
+
+ferry := media.Image{Title: "The ferry", AltText: "It leaves at dawn.", Upload: file}
+err = app.DB().Create(&ferry).Error
+
+story.Cover = media.ImageRef(ferry.ID)
+```
+
+In the same way you give a picture another file. Every page shows the new one, and old links lead to it:
+
+```go
+ferry.Upload = newFile
+err := app.DB().Save(&ferry).Error
+```
+
+A document is a `media.Document`, and works just like that. For what visitors send with a form, there is [a function in the guide about forms](forms.md#take-a-picture).
+
 ## Notice a change
 
-A [signal](../reference/signals.md) runs a function of yours when a page goes online or somebody saves an author. Pages from your own code count as well. Only snippets and settings that you save with GORM don't: call your function yourself there.
+A [signal](../reference/signals.md) runs a function of yours when a page goes online or somebody saves an author. Pages from your own code count as well, and so does a new file of a picture or a document. What else you save with GORM doesn't: call your function yourself there.
 
 ## Test it
 

@@ -120,8 +120,8 @@ func (a *App) setupLink(addr string) string {
 // StartJobs does until Close what nobody has to press a button for. It publishes pages at the
 // time that was set for them, and once a day it removes what is too old: entries of the audit
 // log, what is in the trash bin, revisions and sessions that have ended. At the start, and then from
-// time to time, it puts right what a crash has left behind: in the search, and files of deleted
-// pictures and documents that are still online. It also looks for a newer GoTail once a day, unless
+// time to time, it puts right what a crash has left behind: in the search, and files of deleted or
+// replaced pictures and documents that are still online. It also looks for a newer GoTail once a day, unless
 // Config.DisableUpdateCheck is set. Run calls it; an app that serves Handler itself must do so too,
 // after Setup.
 func (a *App) StartJobs() {
@@ -139,6 +139,7 @@ func (a *App) StartJobs() {
 			a.emptyTrash(ctx)
 		})
 	})
+	jobs.Go(func() { a.repeat(ctx, time.Hour, a.finishReplacing) }) // finishDeleting does it at the start
 	if a.beFirst != nil {
 		jobs.Go(func() {
 			for ctx.Err() == nil {
@@ -198,6 +199,12 @@ func (a *App) finishDeleting(ctx context.Context) {
 	}
 	if n > 0 {
 		a.logger.Info("gotail: took files of deleted pictures and documents offline", "count", n)
+	}
+}
+
+func (a *App) finishReplacing(ctx context.Context) {
+	if err := a.mediaStore.FinishReplacing(ctx); err != nil && ctx.Err() == nil {
+		a.logger.Error("gotail: taking replaced files offline", "error", err)
 	}
 }
 
@@ -263,13 +270,15 @@ func (a *App) cleanUp(ctx context.Context) {
 }
 
 func (a *App) emptyTrash(ctx context.Context) {
-	if days := a.cfg.TrashRetentionDays; days >= 0 {
-		a.remove(ctx, time.Hour, "what was in the trash bin for too long", func(ctx context.Context) (int64, error) {
-			return trash.Empty(ctx, a.db, a.mediaStore.DeleteTrashed, func(q *gorm.DB) *gorm.DB {
-				return q.Where("deleted_at < ?", time.Now().UTC().AddDate(0, 0, -days))
-			})
-		})
+	days := a.cfg.TrashRetentionDays
+	if days < 0 {
+		return
 	}
+	before := time.Now().UTC().AddDate(0, 0, -days)
+	a.remove(ctx, time.Hour, "what was in the trash bin for too long", func(ctx context.Context) (int64, error) {
+		return trash.Empty(ctx, a.db, a.mediaStore.DeleteTrashed, func(q *gorm.DB) *gorm.DB { return q.Where("deleted_at < ?", before) })
+	})
+	a.remove(ctx, time.Hour, "files that were replaced long ago", func(ctx context.Context) (int64, error) { return a.mediaStore.DropFormer(ctx, before) })
 }
 
 func (a *App) remove(ctx context.Context, patience time.Duration, what string, old func(context.Context) (int64, error)) {

@@ -126,15 +126,11 @@ func TestTemplateAsksForPictures(t *testing.T) {
 	project := newProject(t, gotail.Config{ImageModel: &photo{}}, map[string]string{
 		"gallery.html": `{{.Cover.HTML "fill-40x30|format-webp"}} {{.Cover.URL "width-20"}} {{.Cover.HTML}} by {{.Cover.Get.Credit}} {{.Program.Get.Title}}!`,
 	}, &gallery{})
-	store := project.Media()
 	var file bytes.Buffer
 	if err := png.Encode(&file, image.NewRGBA(image.Rect(0, 0, 80, 40))); err != nil {
 		t.Fatal(err)
 	}
-	stored, err := store.UploadImage(context.Background(), media.Image{Title: "Crane", AltText: "A crane", OriginalFilename: "crane.png"}, &file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	stored := testutil.Stored(t, project.DB(), media.Image{Title: "Crane", AltText: "A crane", OriginalFilename: "crane.png", Upload: &file})
 	if err := project.DB().Model(&photo{}).Where("id = ?", stored.ID).Update("credit", "Ada").Error; err != nil {
 		t.Fatal(err)
 	}
@@ -191,10 +187,7 @@ func TestAnOptionalFieldThatIsEmptyPrintsNothing(t *testing.T) {
 	if err := png.Encode(&file, image.NewRGBA(image.Rect(0, 0, 80, 40))); err != nil {
 		t.Fatal(err)
 	}
-	picture, err := project.Media().UploadImage(context.Background(), media.Image{AltText: "A crane", OriginalFilename: "crane.png"}, &file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	picture := testutil.Stored(t, project.DB(), media.Image{AltText: "A crane", OriginalFilename: "crane.png", Upload: &file})
 	ada := author{Name: "Ada"}
 	if err := project.DB().Create(&ada).Error; err != nil {
 		t.Fatal(err)
@@ -245,15 +238,9 @@ func TestTheBaseTemplateOfTheStarter(t *testing.T) {
 	if err := png.Encode(&file, image.NewRGBA(image.Rect(0, 0, 80, 40))); err != nil {
 		t.Fatal(err)
 	}
-	picture, err := project.Media().UploadImage(context.Background(), media.Image{OriginalFilename: "crane.png"}, &file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	picture := testutil.Stored(t, project.DB(), media.Image{OriginalFilename: "crane.png", Upload: &file})
 	drawing := strings.NewReader(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630"><path/></svg>`)
-	logo, err := project.Media().UploadImage(context.Background(), media.Image{OriginalFilename: "logo.svg"}, drawing)
-	if err != nil {
-		t.Fatal(err)
-	}
+	logo := testutil.Stored(t, project.DB(), media.Image{OriginalFilename: "logo.svg", Upload: drawing})
 	news, other := &section{Intro: "Fresh"}, &section{Intro: "Drawn"}
 	news.OGImageID, other.OGImageID = &picture.ID, &logo.ID
 	project.publish(project.home, "news", news)

@@ -102,12 +102,12 @@ func TestFileOfExactlyTheLimitIsAccepted(t *testing.T) {
 	}
 }
 
-// An import that uses the store directly has no request body to limit.
+// An import with GORM has no request body to limit.
 func TestStoreRefusesAnOversizedUploadWithoutHTTP(t *testing.T) {
 	env := newEnv(t)
 	env.setMaxUploadSize(64)
 
-	_, err := env.media.UploadImage(t.Context(), media.Image{Title: "big.jpg"}, strings.NewReader(strings.Repeat("x", 100)))
+	err := env.db.Create(&media.Image{Title: "big.jpg", Upload: strings.NewReader(strings.Repeat("x", 100))}).Error
 	if err == nil {
 		t.Fatal("store accepted an upload over its ceiling")
 	}
@@ -132,7 +132,7 @@ func TestTheLargestNumberIsNoLimit(t *testing.T) {
 	if w := uploadStatus(t, env, "/admin/api/documents/upload", "notes.txt", []byte("notes")); w.Code != http.StatusCreated {
 		t.Errorf("a document: %d %s", w.Code, w.Body)
 	}
-	if _, err := env.media.UploadImage(t.Context(), media.Image{Title: "x"}, bytes.NewReader(makeJPEG(t, 32, 32))); err != nil {
+	if err := env.db.Create(&media.Image{Title: "x", Upload: bytes.NewReader(makeJPEG(t, 32, 32))}).Error; err != nil {
 		t.Errorf("an image from code: %v", err)
 	}
 	if _, me := doJSON(t, env, "GET", "/admin/api/me", env.admin, nil); me["max_upload_size"] != 0.0 {

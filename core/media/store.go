@@ -52,8 +52,14 @@ func humanBytes(n int64) string {
 	return fmt.Sprintf("%.1f MB", float64(n)/unit)
 }
 
+// Store is the library. A statement of GORM has one of its own, on its connection, see gorm.go.
 type Store struct {
-	db      *gorm.DB
+	db *gorm.DB
+	*shared
+}
+
+// shared is what all stores of one library have together.
+type shared struct {
 	storage StorageBackend
 	// maxUploadSize is in bytes; zero or negative means no limit.
 	maxUploadSize int64
@@ -71,11 +77,16 @@ func NewStore(db *gorm.DB, storage StorageBackend) *Store {
 	if _, isLocal := storage.(*LocalBackend); !isLocal && storage != nil {
 		storage = careful{storage}
 	}
-	return &Store{
-		db: db, storage: storage, maxUploadSize: DefaultMaxUploadSize, hasTrash: trash.On(),
+	s := &Store{db, &shared{
+		storage: storage, maxUploadSize: DefaultMaxUploadSize, hasTrash: trash.On(),
 		atWork: make(chan struct{}, megapixelsAtWork), entering: make(chan struct{}, 1), originals: make(chan struct{}, 2),
-	}
+	}}
+	s.know()
+	return s
 }
+
+// on is s with another handle.
+func (s *Store) on(db *gorm.DB) *Store { return &Store{db, s.shared} }
 
 // megapixelsAtWork is how much of all pictures together may be in memory at the same time: two photos of a phone.
 // A million pixels takes 2 to 8 MB as a rule, and Go may keep as much again. A larger picture is at work alone.
@@ -180,15 +191,6 @@ func (s *Store) openFile(r io.Reader) (io.ReadSeeker, int64, error) {
 // readUpload reads one byte past the limit, so that an upload that is too large is
 // refused instead of silently truncated.
 func (s *Store) readUpload(r io.Reader) ([]byte, error) {
-	if file, size, err := s.openFile(r); err != nil {
-		return nil, err
-	} else if file != nil {
-		data := make([]byte, size)
-		if _, err := io.ReadFull(file, data); err != nil {
-			return nil, fmt.Errorf("media: reading upload: %w", err)
-		}
-		return data, nil
-	}
 	if s.maxUploadSize <= 0 {
 		data, err := io.ReadAll(r)
 		if err != nil {
@@ -223,20 +225,21 @@ const maxStoredName = 255
 // until release, which the caller calls once a row names the file. trashed is the entry of the
 // trash bin that the file comes from, or 0.
 func (s *Store) freeName(ctx context.Context, db *gorm.DB, dir, name string, trashed uint) (path string, release func(), err error) {
-	ext := filepath.Ext(name)
-	stem := strings.TrimSuffix(name, ext)
 	candidate := name
 	for range 100 { // the second one is free, unless the storage says so of every name
 		if len(candidate) > maxStoredName {
 			break
 		}
 		path = dir + "/" + candidate
-		candidate = stem + "_" + strings.ToLower(rand.Text()[:7]) + ext
+		candidate = withSuffix(name)
 		release, _ = s.busy.take(path)
 		if release == nil {
 			continue
 		}
 		taken, err := isNamed(db, dir, path)
+		if err == nil && !taken {
+			taken, err = isFormer(db, path)
+		}
 		if err == nil && !taken {
 			taken, err = s.isNamedInTrash(db, path, trashed)
 		}
@@ -255,15 +258,20 @@ func (s *Store) freeName(ctx context.Context, db *gorm.DB, dir, name string, tra
 	return "", nil, errors.New("media: no free name is left for this file")
 }
 
+func withSuffix(name string) string {
+	ext := filepath.Ext(name)
+	return strings.TrimSuffix(name, ext) + "_" + strings.ToLower(rand.Text()[:7]) + ext
+}
+
 // saveNew stores a new file, whose path freeName finds.
-func (s *Store) saveNew(ctx context.Context, dir, name string, file io.ReadSeeker) (path string, release func(), err error) {
+func (s *Store) saveNew(ctx context.Context, db *gorm.DB, dir, name string, file io.ReadSeeker) (path string, release func(), err error) {
 	if _, isLocal := s.storage.(*LocalBackend); !isLocal {
 		if file, err = inMemory(file); err != nil {
 			return "", nil, fmt.Errorf("media: reading upload: %w", err)
 		}
 	}
 	for range 10 {
-		path, release, err = s.freeName(ctx, s.db.WithContext(ctx), dir, name, 0)
+		path, release, err = s.freeName(ctx, db, dir, name, 0)
 		if err != nil {
 			return "", nil, err
 		}
@@ -285,8 +293,11 @@ func (s *Store) saveNew(ctx context.Context, dir, name string, file io.ReadSeeke
 // inMemory is for a storage of the project. One that sends the file with net/http has a Content-Length from a bytes.Reader only, and S3
 // takes nothing without that.
 func inMemory(file io.ReadSeeker) (io.ReadSeeker, error) {
-	if already, ok := file.(*bytes.Reader); ok {
+	switch already := file.(type) {
+	case *bytes.Reader:
 		return already, nil
+	case buffered:
+		return already.Reader, nil
 	}
 	size, err := file.Seek(0, io.SeekEnd)
 	if err != nil {

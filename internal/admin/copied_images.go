@@ -18,6 +18,7 @@ import (
 	"gotail.org/core/richtext"
 	"gotail.org/core/streamfield"
 	"gotail.org/internal/formfield"
+	"gotail.org/internal/trash"
 )
 
 // Somebody copies a passage from the site into another text, and its pictures come along with the addresses of their files. Those of
@@ -127,6 +128,10 @@ func (s *Server) imageAt(r *http.Request, address string) (*media.Image, media.S
 	err = db.Table(media.ImageTable()).Select("id AS image_id", "width", "height").Where("file = ?", path).Limit(1).Scan(&file).Error
 	if err == nil && file.ImageID == 0 {
 		err = db.Where("file = ?", path).Limit(1).Find(&file).Error
+	}
+	if err == nil && file.ImageID == 0 { // or it had that file before
+		err = db.Model(&media.FormerFile{}).Select("object_id AS image_id", "width", "height").Where("file = ? AND kind = ?", path, trash.Image).
+			Order("id DESC").Limit(1).Scan(&file).Error
 	}
 	if err != nil || file.ImageID == 0 {
 		return nil, file

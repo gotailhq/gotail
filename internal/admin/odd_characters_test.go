@@ -1,13 +1,13 @@
 package admin_test
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 
 	"gotail.org/core/media"
+	"gotail.org/internal/testutil"
 )
 
 func TestCharactersThatCannotBeStored(t *testing.T) {
@@ -40,18 +40,11 @@ func TestCharactersThatCannotBeStored(t *testing.T) {
 
 func TestOddUploadNames(t *testing.T) {
 	env := newEnv(t)
-	ctx := context.Background()
-	img, err := env.media.UploadImage(ctx, media.Image{Title: "a\x00b\xff", AltText: "\x00", OriginalFilename: "c\x00\xff.jpg"}, strings.NewReader(string(makeJPEG(t, 8, 8))))
-	if err != nil {
-		t.Fatal(err)
-	}
+	img := testutil.Stored(t, env.db, media.Image{Title: "a\x00b\xff", AltText: "\x00", OriginalFilename: "c\x00\xff.jpg", Upload: strings.NewReader(string(makeJPEG(t, 8, 8)))})
 	if img.Title != "ab" || img.AltText != "" || img.OriginalFilename != "c.jpg" {
 		t.Errorf("image %q, %q, %q", img.Title, img.AltText, img.OriginalFilename)
 	}
-	doc, err := env.media.UploadDocument(ctx, media.Document{Title: "a\x00\xff", DownloadFilename: "b\x00.txt"}, strings.NewReader("text"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	doc := testutil.Stored(t, env.db, media.Document{Title: "a\x00\xff", DownloadFilename: "b\x00.txt", Upload: strings.NewReader("text")})
 	if doc.Title != "a" || doc.DownloadFilename != "b.txt" {
 		t.Errorf("document %q, %q", doc.Title, doc.DownloadFilename)
 	}

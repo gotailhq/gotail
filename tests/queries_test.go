@@ -24,6 +24,7 @@ import (
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
 	"gotail.org/core/streamfield/blocks"
+	"gotail.org/internal/testutil"
 )
 
 type sender struct {
@@ -118,17 +119,12 @@ func (p *post) send(cards int) {
 		n, name := p.cards, fmt.Sprint("n", p.cards)
 		var file bytes.Buffer
 		_ = png.Encode(&file, image.NewRGBA(image.Rect(0, 0, 40, 20)))
-		picture, err := p.Media().UploadImage(context.Background(), media.Image{Title: name, AltText: "alt " + name, OriginalFilename: name + ".png"}, &file)
-		if err != nil || picture.ID != uint(n) {
-			p.t.Fatal(picture, err)
-		}
-		picture.FocalPointX, picture.FocalPointY = new(n), new(5) // another one in every picture
-		if err := p.Media().SaveImage(context.Background(), picture); err != nil {
-			p.t.Fatal(err)
-		}
-		document, err := p.Media().UploadDocument(context.Background(), media.Document{Title: "map " + name, DownloadFilename: name + ".txt"}, strings.NewReader(name))
-		if err != nil || document.ID != uint(n) {
-			p.t.Fatal(document, err)
+		picture := testutil.Stored(p.t, p.DB(), media.Image{
+			Title: name, AltText: "alt " + name, OriginalFilename: name + ".png", FocalPointX: new(n), FocalPointY: new(5), Upload: &file, // another point in every picture
+		})
+		document := testutil.Stored(p.t, p.DB(), media.Document{Title: "map " + name, DownloadFilename: name + ".txt", Upload: strings.NewReader(name)})
+		if picture.ID != uint(n) || document.ID != uint(n) {
+			p.t.Fatal(picture, document)
 		}
 		if err := p.DB().Create(&sender{Name: "Sender " + name, Portrait: media.ImageRef(n)}).Error; err != nil {
 			p.t.Fatal(err)

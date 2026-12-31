@@ -15,7 +15,7 @@ import (
 // After that both paths are of one file, and writing to the second one would empty it.
 func TestACopyOnTheDiskIsNeverWrittenOver(t *testing.T) {
 	disk, ctx := NewLocalBackend(t.TempDir()), context.Background()
-	s := &Store{storage: disk}
+	s := &Store{shared: &shared{storage: disk}}
 	if err := errors.Join(disk.Save(ctx, "a.txt", strings.NewReader("Fish")), s.copyFile(ctx, "a.txt", "trash/a.txt")); err != nil {
 		t.Fatal(err)
 	}

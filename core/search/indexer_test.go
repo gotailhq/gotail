@@ -78,7 +78,7 @@ func TestIndexerIndexesEveryKind(t *testing.T) {
 	setting.ResetSettings()
 	setting.RegisterSetting(&idxSettings{})
 
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Document{},
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Document{}, &media.FormerFile{},
 		&search.ContentIndex{}, &idxAuthor{}, &idxSettings{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
@@ -130,21 +130,15 @@ func TestIndexerIndexesEveryKind(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	imgStore := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
-	img, err := imgStore.UploadImage(ctx, media.Image{Title: "Blue square"}, bytes.NewReader(makeJPEG(t)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	media.NewStore(db, media.NewLocalBackend(t.TempDir()))
+	img := testutil.Stored(t, db, media.Image{Title: "Blue square", Upload: bytes.NewReader(makeJPEG(t))})
 	if err := db.Model(img).Update("alt_text", "a calm blue tile").Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := indexer.IndexImage(ctx, img.ID); err != nil {
 		t.Fatal(err)
 	}
-	doc, err := imgStore.UploadDocument(ctx, media.Document{Title: "Annual accounts", DownloadFilename: "accounts.txt"}, strings.NewReader("hello"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	doc := testutil.Stored(t, db, media.Document{Title: "Annual accounts", DownloadFilename: "accounts.txt", Upload: strings.NewReader("hello")})
 	if err := indexer.IndexDocument(ctx, doc.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +213,7 @@ func TestIndexerIsIdempotentAndRebuilds(t *testing.T) {
 	snippet.RegisterSnippet(&idxAuthor{})
 	setting.ResetSettings()
 
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Document{},
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Document{}, &media.FormerFile{},
 		&search.ContentIndex{}, &idxAuthor{}, &idxSettings{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)

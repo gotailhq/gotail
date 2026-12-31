@@ -41,7 +41,7 @@ func (s *recordingStorage) Save(ctx context.Context, path string, r io.Reader) e
 
 func newProbeStore(t *testing.T) (*media.Store, *recordingStorage) {
 	t.Helper()
-	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.Document{})
+	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{}, &media.Document{})
 	rec := &recordingStorage{StorageBackend: media.NewLocalBackend(t.TempDir())}
 	return media.NewStore(db, rec), rec
 }
@@ -316,7 +316,7 @@ func TestDeletingARecordKeepsAFileAnotherRecordNames(t *testing.T) {
 	}
 	copied := *first
 	copied.ID = 0
-	if err := store.SaveImage(ctx, &copied); err != nil {
+	if err := store.DB().Save(&copied).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Delete(ctx, first.ID); err != nil {
@@ -344,31 +344,8 @@ func TestDeletingAMissingRecordIsAnError(t *testing.T) {
 	}
 }
 
-func TestSavingWhatSomebodyHasDeletedDoesNotBringItBack(t *testing.T) {
-	store, _ := newURLStore(t)
-	ctx := t.Context()
-	img, err := store.UploadImage(ctx, media.Image{Title: "one"}, bytes.NewReader(makeJPEG(t, 8, 8)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	doc, err := store.UploadDocument(ctx, media.Document{Title: "two", DownloadFilename: "two.txt"}, strings.NewReader("two"))
-	if err := errors.Join(err, store.Delete(ctx, img.ID), store.DeleteDocument(ctx, doc.ID)); err != nil {
-		t.Fatal(err)
-	}
-	for what, err := range map[string]error{"image": store.SaveImage(ctx, img), "document": store.SaveDocument(ctx, doc)} {
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			t.Errorf("saving the %s: %v", what, err)
-		}
-	}
-	_, images, _ := store.ImagesPage(ctx, media.LibraryFilter{})
-	_, docs, _ := store.DocumentsPage(ctx, media.LibraryFilter{})
-	if images+docs != 0 {
-		t.Errorf("there are %d images and %d documents again", images, docs)
-	}
-}
-
 func TestAFailedUploadLeavesNoFileAndHurtsNoOther(t *testing.T) {
-	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.Document{})
+	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{}, &media.Document{})
 	storage := &recordingStorage{StorageBackend: media.NewLocalBackend(t.TempDir())}
 	store := media.NewStore(db, storage)
 	ctx := context.Background()
@@ -440,7 +417,7 @@ func (s *slowStorage) Exists(ctx context.Context, path string) (bool, error) {
 }
 
 func TestTwoProgramsNeverWriteOverAFileOfEachOther(t *testing.T) {
-	db, storage := testutil.NewTestDB(t, &media.Image{}, &media.Document{}), media.NewLocalBackend(t.TempDir())
+	db, storage := testutil.NewTestDB(t, &media.Image{}, &media.Document{}, &media.FormerFile{}), media.NewLocalBackend(t.TempDir())
 	slow := &slowStorage{StorageBackend: storage}
 	mine, theirs := media.NewStore(db, slow), media.NewStore(db, storage)
 	upload := func(store *media.Store, text string) *media.Document {
@@ -484,7 +461,7 @@ func TestAnUploadGivesUpWhenThereIsNoPlaceForIt(t *testing.T) {
 		storages["the folder is a link to a disk that is gone"] = media.NewLocalBackend(filepath.Join(disk, "media"))
 	}
 	for name, storage := range storages {
-		store := media.NewStore(testutil.NewTestDB(t, &media.Image{}, &media.Document{}), storage)
+		store := media.NewStore(testutil.NewTestDB(t, &media.Image{}, &media.Document{}, &media.FormerFile{}), storage)
 		if _, err := store.UploadDocument(t.Context(), media.Document{Title: "Menu", DownloadFilename: "menu.pdf"}, strings.NewReader("Fish")); err == nil {
 			t.Errorf("%s, and there is no error", name)
 		}
@@ -523,7 +500,7 @@ func TestConcurrentUploadsOfOneNameKeepTheirOwnBytes(t *testing.T) {
 
 // Two stores over one database stand for two processes.
 func TestConcurrentFirstRequestsForARenditionAgree(t *testing.T) {
-	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.Document{})
+	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{}, &media.Document{})
 	storage := media.NewLocalBackend(t.TempDir())
 	stores := []*media.Store{media.NewStore(db, storage), media.NewStore(db, storage)}
 	ctx := context.Background()
@@ -572,7 +549,7 @@ func (s *waitingStorage) Get(ctx context.Context, path string) (io.ReadCloser, e
 func TestAPictureDoesNotWaitForTheFileOfAnotherOne(t *testing.T) {
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1)) // so that one picture takes all the room
 	synctest.Test(t, func(t *testing.T) {
-		db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.Document{})
+		db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{}, &media.Document{})
 		storage := &waitingStorage{StorageBackend: media.NewLocalBackend(t.TempDir()), open: make(chan struct{})}
 		stuck, store := media.NewStore(db, storage), media.NewStore(db, storage.StorageBackend)
 		upload := func(store *media.Store) uint {
@@ -611,7 +588,7 @@ func TestAPictureDoesNotWaitForTheFileOfAnotherOne(t *testing.T) {
 }
 
 func TestAPhotoIsReadOnceForSeveralSizes(t *testing.T) {
-	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.Document{})
+	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{}, &media.Document{})
 	storage := &waitingStorage{StorageBackend: media.NewLocalBackend(t.TempDir()), open: make(chan struct{})}
 	close(storage.open)
 	store := media.NewStore(db, storage)
@@ -646,7 +623,7 @@ func TestAPhotoIsReadOnceForSeveralSizes(t *testing.T) {
 }
 
 func TestImagesDeletedAtTheSameMoment(t *testing.T) {
-	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.Document{})
+	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{}, &media.Document{})
 	storage := media.NewLocalBackend(t.TempDir())
 	store := media.NewStore(db, storage)
 	ctx := context.Background()
@@ -690,7 +667,7 @@ type stuckStorage struct{ media.StorageBackend }
 func (stuckStorage) Delete(context.Context, string) error { return errors.New("disk is stuck") }
 
 func TestAFileThatCannotBeRemovedIsLogged(t *testing.T) {
-	db := testutil.NewTestDB(t, &media.Document{})
+	db := testutil.NewTestDB(t, &media.Document{}, &media.FormerFile{})
 	store := media.NewStore(db, stuckStorage{media.NewLocalBackend(t.TempDir())})
 	var log bytes.Buffer
 	logs.UseDefault(slog.New(slog.NewTextHandler(&log, nil)))
@@ -726,7 +703,7 @@ func (s *onlySizes) Save(_ context.Context, _ string, r io.Reader) (err error) {
 func TestADocumentOnTheDiskOfTheServerIsNeverInMemory(t *testing.T) {
 	const size = 40 << 20
 	folder := t.TempDir()
-	store := media.NewStore(testutil.NewTestDB(t, &media.Image{}, &media.Document{}), media.NewLocalBackend(folder))
+	store := media.NewStore(testutil.NewTestDB(t, &media.Image{}, &media.Document{}, &media.FormerFile{}), media.NewLocalBackend(folder))
 	store.SetMaxUploadSize(size)
 	file, err := os.Create(filepath.Join(t.TempDir(), "plan.pdf"))
 	if err != nil {
@@ -753,7 +730,7 @@ func TestADocumentOnTheDiskOfTheServerIsNeverInMemory(t *testing.T) {
 func TestADocumentIsInMemoryOnceForAStorageElsewhere(t *testing.T) {
 	const size = 40 << 20
 	storage := &onlySizes{StorageBackend: media.NewLocalBackend(t.TempDir())}
-	store := media.NewStore(testutil.NewTestDB(t, &media.Image{}, &media.Document{}), storage)
+	store := media.NewStore(testutil.NewTestDB(t, &media.Image{}, &media.Document{}, &media.FormerFile{}), storage)
 	store.SetMaxUploadSize(size)
 	file, err := os.Create(filepath.Join(t.TempDir(), "plan.pdf"))
 	if err != nil {

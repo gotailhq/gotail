@@ -43,7 +43,7 @@ func newMediaModelEnv(t *testing.T) *testEnv {
 	media.RegisterDocumentModel(&mediaDocumentFixture{})
 	t.Cleanup(func() { media.RegisterImageModel(nil); media.RegisterDocumentModel(nil) })
 
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, media.ImagePrototype(), &media.StoredRendition{},
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, media.ImagePrototype(), &media.StoredRendition{}, &media.FormerFile{},
 		media.DocumentPrototype(), &auth.User{}, &versioning.Revision{}, &trash.Entry{}, &author{}, &testDirectSnippet{},
 		&testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{})
 	if err := page.MigrateExtras(db); err != nil {

@@ -1,19 +1,13 @@
 package media
 
 import (
-	"bytes"
 	"context"
-	"fmt"
 	"io"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"gotail.org/core/hooks"
 	"gotail.org/internal/lookup"
-	"gotail.org/internal/refusal"
 	"gotail.org/internal/trash"
-	"gotail.org/internal/unique"
 )
 
 // Document is a non-image file in the media library (PDF, DOCX, XLSX, ...).
@@ -28,6 +22,10 @@ type Document struct {
 	UploadedBy       uint      `json:"uploaded_by"`
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
+
+	// Upload is a new file. Create and Save store it, and set the fields about the file. It is nil again then.
+	Upload     io.Reader  `gorm:"-" json:"-"`
+	UploadHook uploadHook `gorm:"-" json:"-"` // lets GORM find Upload
 }
 
 // TableName pins the table name.
@@ -51,71 +49,6 @@ var documentMimes = map[string]string{
 	".zip":  "application/zip",
 	".tar":  "application/x-tar",
 	".gz":   "application/gzip",
-}
-
-// UploadDocument stores a new file with the title, uploader and file name of info. It
-// refuses an image, whatever its name: those belong to the Images library.
-func (s *Store) UploadDocument(ctx context.Context, info Document, r io.Reader) (*Document, error) {
-	file, size, err := s.openFile(r)
-	if err != nil {
-		return nil, err
-	}
-	if file == nil {
-		data, err := s.readUpload(r)
-		if err != nil {
-			return nil, err
-		}
-		file, size = bytes.NewReader(data), int64(len(data))
-	}
-	start := make([]byte, min(size, 1<<20)) // the rest never has to be in memory
-	if _, err := io.ReadFull(file, start); err != nil {
-		return nil, fmt.Errorf("media: reading upload: %w", err)
-	}
-	title, filename := storable(info.Title), baseName(strings.TrimSpace(storable(info.DownloadFilename)))
-	ext := strings.ToLower(filepath.Ext(filename))
-	if _, _, _, err := imageHeader(start); err == nil || ext == ".svg" { // which is looked through there
-		return nil, refusal.New("This file is an image. Upload it under Images.")
-	}
-	if ext != "" && !safeExt(ext) {
-		ext = ".bin"
-	}
-	mime, known := documentMimes[ext]
-	if !known {
-		mime = "application/octet-stream"
-	}
-	path, release, err := s.saveNew(ctx, documentsDir, firstSlug(withoutExt(filename), title)+ext, file)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
-
-	doc := NewDocument()
-	base := doc.Base()
-	base.Title = title
-	base.File = path
-	base.FileSize = size
-	base.MimeType = mime
-	base.UploadedBy = info.UploadedBy
-	base.DownloadFilename = filename
-	if err := s.SaveDocument(ctx, doc); err != nil {
-		s.deleteFile(ctx, documentsDir, path)
-		return nil, err
-	}
-	return base, nil
-}
-
-func (s *Store) SaveDocument(ctx context.Context, m DocumentModel) error {
-	if err := hooks.Fire(ctx, hooks.HookBeforeSave, m); err != nil {
-		return err
-	}
-	if err := unique.Check(s.db.WithContext(ctx), m, "document"); err != nil {
-		return err
-	}
-	if err := lookup.Save(s.db.WithContext(ctx), m); err != nil {
-		return fmt.Errorf("media: saving document: %w", err)
-	}
-	hooks.Fire(ctx, hooks.HookAfterSave, m)
-	return nil
 }
 
 // DocumentsPage returns one page of documents, newest first, and how many match in total.

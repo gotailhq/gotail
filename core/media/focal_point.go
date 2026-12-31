@@ -47,11 +47,11 @@ func (i *Image) copyFor(spec string) string {
 	return spec
 }
 
-// whereCopyFor is copyFor in a query for renditions, for every image with its own focal point.
+// whereCopyFor is copyFor in a query for renditions, for every image with its own focal point and with the file that it has now.
 func whereCopyFor(db *gorm.DB, spec string) *gorm.DB {
+	db = db.Joins("JOIN ? AS i ON i.id = gotail_renditions.image_id AND i.file = gotail_renditions.source", clause.Table{Name: ImageTable()})
 	if !crops(spec) {
-		return db.Where("filter_spec = ?", spec)
+		return db.Where("gotail_renditions.filter_spec = ?", spec)
 	}
-	return db.Joins("JOIN ? AS i ON i.id = gotail_renditions.image_id", clause.Table{Name: ImageTable()}).
-		Where("gotail_renditions.filter_spec = ? || COALESCE('@' || i.focal_point_x, '') || COALESCE(',' || i.focal_point_y, '')", spec)
+	return db.Where("gotail_renditions.filter_spec = ? || COALESCE('@' || i.focal_point_x, '') || COALESCE(',' || i.focal_point_y, '')", spec)
 }

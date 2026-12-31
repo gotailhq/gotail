@@ -23,7 +23,7 @@ func focus(t *testing.T, store *media.Store, img *media.Image, at ...int) {
 		t.Fatal(err)
 	}
 	*stored.Base() = *img
-	if err := store.SaveImage(context.Background(), stored); err != nil {
+	if err := store.DB().Save(stored).Error; err != nil {
 		t.Fatal(err)
 	}
 }
@@ -190,7 +190,7 @@ func (oddImage) TableName() string { return "Order" }
 func TestCropsOfAnImageModelOfTheProject(t *testing.T) {
 	media.RegisterImageModel(&oddImage{})
 	defer media.RegisterImageModel(nil)
-	store := media.NewStore(testutil.NewTestDB(t, &oddImage{}, &media.StoredRendition{}), media.NewLocalBackend(t.TempDir()))
+	store := media.NewStore(testutil.NewTestDB(t, &oddImage{}, &media.StoredRendition{}, &media.FormerFile{}), media.NewLocalBackend(t.TempDir()))
 	ctx := context.Background()
 	img, err := store.UploadImage(ctx, media.Image{Title: "ramp"}, bytes.NewReader(rampPNG(t, 400, 200)))
 	if err != nil {

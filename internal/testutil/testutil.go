@@ -42,6 +42,15 @@ func NewTestDB(t *testing.T, models ...any) *gorm.DB {
 	return open(t, dsn+"?_pragma=synchronous(0)") // no waiting for the disk
 }
 
+// Stored creates a row, and returns it as it is then.
+func Stored[T any](t *testing.T, db *gorm.DB, row T) *T {
+	t.Helper()
+	if err := db.Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	return &row
+}
+
 // NewMemoryDB opens an empty in-memory SQLite database, closed with the test.
 func NewMemoryDB(t *testing.T) *gorm.DB {
 	t.Helper()

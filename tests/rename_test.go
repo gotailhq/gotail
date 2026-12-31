@@ -593,10 +593,7 @@ func TestARenamedFieldOfAnImage(t *testing.T) {
 		if err := png.Encode(&picture, image.NewGray(image.Rect(0, 0, 2, 2))); err != nil {
 			t.Fatal(err)
 		}
-		uploaded, err := before.Media().UploadImage(ctx, media.Image{Title: "Quay"}, &picture)
-		if err != nil {
-			t.Fatal(err)
-		}
+		uploaded := testutil.Stored(t, before.DB(), media.Image{Title: "Quay", Upload: &picture})
 		if err := db.Model(&photoBefore{}).Where("id = ?", uploaded.ID).Update("credit", "Yann").Error; err != nil {
 			t.Fatal(err)
 		}

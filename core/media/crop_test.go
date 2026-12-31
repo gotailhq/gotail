@@ -39,7 +39,7 @@ func rowOf(t *testing.T, w, h int, focalX *int, spec string) (left, right int) {
 	}
 	if focalX != nil {
 		img.FocalPointX = focalX
-		if err := store.SaveImage(ctx, img); err != nil {
+		if err := store.DB().Save(img).Error; err != nil {
 			t.Fatal(err)
 		}
 	}

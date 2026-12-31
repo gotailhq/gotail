@@ -28,7 +28,7 @@ func profileFor(space, description string) []byte {
 }
 
 func TestACopyHasTheColoursOfItsOriginal(t *testing.T) {
-	db := testutil.NewTestDB(t, &Image{}, &StoredRendition{})
+	db := testutil.NewTestDB(t, &Image{}, &StoredRendition{}, &FormerFile{})
 	s := NewStore(db, NewLocalBackend(t.TempDir()))
 	picture := image.NewRGBA(image.Rect(0, 0, 40, 30))
 	for i := range picture.Pix {

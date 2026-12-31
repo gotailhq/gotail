@@ -223,7 +223,7 @@ func (e *testEnv) setMaxUploadSize(n int64) {
 func newEnv(t *testing.T) *testEnv {
 	t.Helper()
 	t.Parallel()
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &search.ContentIndex{}, &redirect.Redirect{}, &trash.Entry{}, &author{}, &testDirectSnippet{}, &testProduct{}, &testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{}, &fieldSettings{}, &clubSettings{}, &shelf{}, &book{}, &event{}, &letter{}, &poster{}, &loan{}, &receipt{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &search.ContentIndex{}, &redirect.Redirect{}, &trash.Entry{}, &author{}, &testDirectSnippet{}, &testProduct{}, &testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{}, &fieldSettings{}, &clubSettings{}, &shelf{}, &book{}, &event{}, &letter{}, &poster{}, &loan{}, &receipt{})
 	if err := errors.Join(page.MigrateExtras(db), page.CreateViews(db), page.ReadTypes(db), audit.Migrate(db), auth.Migrate(db)); err != nil {
 		t.Fatal(err)
 	}
@@ -1114,7 +1114,7 @@ func makeMultipart(filename string, data []byte) (io.Reader, string) {
 }
 
 func TestSetupFlow(t *testing.T) {
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{}, &auth.User{}, &versioning.Revision{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{}, &auth.User{}, &versioning.Revision{})
 	if err := auth.Migrate(db); err != nil {
 		t.Fatal(err)
 	}

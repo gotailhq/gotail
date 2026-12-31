@@ -45,7 +45,7 @@ func newList(t *testing.T) (*media.Store, *readerStorage, []uint) {
 	t.Helper()
 	procs := runtime.GOMAXPROCS(8)
 	t.Cleanup(func() { runtime.GOMAXPROCS(procs) })
-	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.Document{})
+	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{}, &media.Document{})
 	if err := together.Use(db, func(reflect.Type) string { return "" }); err != nil {
 		t.Fatal(err)
 	}

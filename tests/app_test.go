@@ -511,10 +511,7 @@ func TestALoggerOfYourOwnGetsEverything(t *testing.T) {
 		t.Fatal(err)
 	}
 	project.StartJobs()
-	doc, err := project.Media().UploadDocument(t.Context(), media.Document{Title: "a"}, strings.NewReader("a"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	doc := testutil.Stored(t, project.DB(), media.Document{Title: "a", Upload: strings.NewReader("a")})
 	if err := project.Media().DeleteDocument(t.Context(), doc.ID); err != nil {
 		t.Fatal(err)
 	}

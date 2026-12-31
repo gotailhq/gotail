@@ -63,7 +63,7 @@ func TestTheSizeOfAnSVG(t *testing.T) {
 
 func TestAnSVGIsOneFileInEverySize(t *testing.T) {
 	folder := t.TempDir()
-	storage, db := media.NewLocalBackend(folder), testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{})
+	storage, db := media.NewLocalBackend(folder), testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{})
 	store := media.NewStore(db, storage)
 	media.UseDefaultStore(store)
 	defer media.UseDefaultStore(nil)
@@ -145,7 +145,7 @@ func TestAnSVGIsOneFileInEverySize(t *testing.T) {
 func TestAnSVGThatIsMoreThanAPictureIsRefused(t *testing.T) {
 	const html, box = `xmlns="http://www.w3.org/1999/xhtml"`, `viewBox="0 0 9 9"`
 	folder := t.TempDir()
-	store := media.NewStore(testutil.NewTestDB(t, &media.Image{}, &media.Document{}), media.NewLocalBackend(folder))
+	store := media.NewStore(testutil.NewTestDB(t, &media.Image{}, &media.Document{}, &media.FormerFile{}), media.NewLocalBackend(folder))
 	inHTML := func(tag string) string {
 		return drawing(box, `<foreignObject width="9" height="9">`+tag+`</foreignObject>`)
 	}

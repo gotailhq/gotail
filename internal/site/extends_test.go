@@ -116,7 +116,7 @@ func TestTemplatesExtendEachOther(t *testing.T) {
 	page.RegisterPageType(&extSectionPage{})
 	page.RegisterPageType(&extPlainPage{})
 
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}

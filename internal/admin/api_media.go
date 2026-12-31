@@ -184,15 +184,14 @@ func (s *Server) apiMediaUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
-	info := media.Image{Title: title, AltText: strings.TrimSpace(r.PostFormValue("alt_text")), OriginalFilename: name, UploadedBy: accountID(r.Context())}
-	img, err := s.Media.UploadImage(r.Context(), info, file)
-	if err != nil {
+	img := media.Image{Title: title, AltText: strings.TrimSpace(r.PostFormValue("alt_text")), OriginalFilename: name, UploadedBy: accountID(r.Context()), Upload: file}
+	if err := s.DB.WithContext(r.Context()).Create(&img).Error; err != nil {
 		s.uploadStoreError(w, r, err)
 		return
 	}
 	auditObject(r, "image", img.ID, img.Title)
 	s.searchImage(r.Context(), img.ID)
-	row := s.mediaRowFrom(r.Context(), img)
+	row := s.mediaRowFrom(r.Context(), &img)
 	writeJSON(w, http.StatusCreated, H{"image": row})
 }
 

@@ -44,18 +44,34 @@ func (s *Store) discard(ctx context.Context, model any, e trash.Entry) error {
 		return err
 	}
 	defer release()
+	for err = errReplaced; errors.Is(err, errReplaced); {
+		err = s.discardNow(ctx, model, e)
+	}
+	return err
+}
+
+var errReplaced = errors.New("somebody has replaced the file meanwhile")
+
+func (s *Store) discardNow(ctx context.Context, model any, e trash.Entry) error {
 	db := s.db.WithContext(ctx)
 	var file string
 	if err := db.Model(model).Select("file").Where("id = ?", e.ObjectID).Scan(&file).Error; err != nil {
 		return err
 	}
+	var err error
 	if s.hasTrash && file != "" { // or there is no such row any more
 		if err = s.copyToTrash(ctx, file, &e); err != nil {
 			err = cmp.Or(lookup.First(db, model, e.ObjectID), err) // another server may have been faster
 		}
 	}
 	if err == nil {
-		err = trash.Discard(ctx, db, model, &e, s.hasTrash)
+		err = rowlock.ByID(db, model, e.ObjectID, func(tx *gorm.DB) error {
+			var n int64
+			if err := tx.Model(model).Where("id = ? AND file <> ?", e.ObjectID, file).Count(&n).Error; err != nil || n > 0 {
+				return cmp.Or(err, errReplaced)
+			}
+			return trash.Discard(ctx, tx, model, &e, s.hasTrash)
+		})
 	}
 	if e.File != "" {
 		if _, err := s.settle(context.WithoutCancel(ctx), e.ID, true); err != nil { // also when the request is over
@@ -63,6 +79,9 @@ func (s *Store) discard(ctx context.Context, model any, e trash.Entry) error {
 		}
 	} else if err == nil && !s.hasTrash {
 		s.deleteFile(ctx, dirOf(e.Kind), file)
+		if err := s.forgetAll(context.WithoutCancel(ctx), &e); err != nil {
+			s.logf("deleting the former files of %s %d: %v", e.Kind, e.ObjectID, err)
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("media: deleting %s %d: %w", e.Kind, e.ObjectID, err)
@@ -84,11 +103,19 @@ func (s *Store) copyToTrash(ctx context.Context, file string, e *trash.Entry) er
 	return s.copyFile(ctx, file, to)
 }
 
-func dirOf(kind string) string {
-	if kind == trash.Document {
-		return documentsDir
+func dirOf(kind string) string { return shelfOf(kind).dir }
+
+// forgetAll deletes the former files of what e has deleted for good. Whoever calls it has the turn of e.
+func (s *Store) forgetAll(ctx context.Context, e *trash.Entry) error {
+	var former []uint
+	if err := s.db.WithContext(ctx).Model(&FormerFile{}).Where("kind = ? AND object_id = ?", e.Kind, e.ObjectID).Pluck("id", &former).Error; err != nil {
+		return err
 	}
-	return originalDir
+	var failed []error
+	for _, id := range former {
+		failed = append(failed, s.forgetFormer(ctx, id))
+	}
+	return errors.Join(failed...)
 }
 
 // copyFile needs no room on the disk: people delete pictures because it is full.
@@ -117,16 +144,19 @@ func (s *Store) turn(ctx context.Context, e *trash.Entry) (release func(), err e
 // locked runs fn with an entry as it is now, and no other server changes it meanwhile. With SQLite there is only one, and a
 // transaction would keep everybody from saving anything while a storage copies the file.
 func (s *Store) locked(ctx context.Context, trashed uint, fn func(db *gorm.DB, e *trash.Entry) error) error {
+	return lockedRow(s.db.WithContext(ctx), trashed, fn)
+}
+
+func lockedRow[T any](db *gorm.DB, id uint, fn func(db *gorm.DB, row *T) error) error {
 	do := func(db *gorm.DB) error {
-		e, err := trash.Find(db, trashed)
-		if err != nil {
+		row := new(T)
+		if err := lookup.First(db, row, id); err != nil {
 			return err
 		}
-		return fn(db, e)
+		return fn(db, row)
 	}
-	db := s.db.WithContext(ctx)
 	if db.Dialector.Name() == "postgres" {
-		return rowlock.ByID(db, &trash.Entry{}, trashed, do)
+		return rowlock.ByID(db, new(T), id, do)
 	}
 	return do(db)
 }
@@ -228,7 +258,7 @@ func (s *Store) FinishDeleting(ctx context.Context) (n int64, err error) {
 		}
 	}
 	copies, err := s.deleteCopies(ctx)
-	return n + copies, errors.Join(append(failed, err)...)
+	return n + copies, errors.Join(append(failed, err, s.finishFormer(ctx))...)
 }
 
 // DeleteTrashed deletes the file of an entry of the trash bin for good. GoTail calls it, applications never do.
@@ -242,12 +272,15 @@ func (s *Store) DeleteTrashed(ctx context.Context, trashed uint) error {
 		return err
 	}
 	defer release()
-	return s.locked(ctx, trashed, func(db *gorm.DB, e *trash.Entry) error {
+	if err := s.locked(ctx, trashed, func(db *gorm.DB, e *trash.Entry) error {
 		if _, err := s.hide(ctx, db, e, false); err != nil {
 			return err
 		}
 		return s.storage.Delete(ctx, e.File)
-	})
+	}); err != nil {
+		return err
+	}
+	return s.forgetAll(ctx, e)
 }
 
 // Restore brings an image or a document back from the trash bin, under its old ID. trashed is the ID

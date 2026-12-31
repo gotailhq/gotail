@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"image/gif"
+	"image/png"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -16,11 +17,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"testing/iotest"
 	"time"
+
+	"gorm.io/gorm"
 
 	"gotail.org/core/media"
 	"gotail.org/core/page"
@@ -31,13 +35,13 @@ import (
 	"gotail.org/internal/testutil"
 )
 
-func newMediaEnv(t *testing.T, storage media.StorageBackend) (*media.Store, func(path string, header ...string) *httptest.ResponseRecorder) {
+func newMediaEnv(t *testing.T, storage media.StorageBackend) (*gorm.DB, *media.Store, func(path string, header ...string) *httptest.ResponseRecorder) {
 	t.Helper()
-	db := testutil.NewTestDB(t, &page.BasePage{}, &media.Image{}, &media.StoredRendition{}, &media.Document{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{}, &media.Document{})
 	store := media.NewStore(db, storage)
 	mux := http.NewServeMux()
 	site.New(site.Options{DB: db, Pages: page.NewStore(db), Media: store, StaticDir: t.TempDir()}).RegisterAssets(mux)
-	return store, func(path string, header ...string) *httptest.ResponseRecorder {
+	return db, store, func(path string, header ...string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", "/media/"+path, nil)
 		for i := 0; i+1 < len(header); i += 2 {
 			r.Header.Set(header[i], header[i+1])
@@ -51,13 +55,10 @@ func newMediaEnv(t *testing.T, storage media.StorageBackend) (*media.Store, func
 // A deleted file's name is free again, so the same URL can come to mean another file.
 func TestMediaIsRevalidatedWhenItsNameIsReused(t *testing.T) {
 	dir := t.TempDir()
-	store, get := newMediaEnv(t, media.NewLocalBackend(dir))
+	db, store, get := newMediaEnv(t, media.NewLocalBackend(dir))
 	ctx := context.Background()
 
-	img, err := store.UploadImage(ctx, media.Image{Title: "pic"}, bytes.NewReader(makeJPEG(t, 8, 8)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	img := testutil.Stored(t, db, media.Image{Title: "pic", Upload: bytes.NewReader(makeJPEG(t, 8, 8))})
 	before := time.Now().Add(-time.Hour)
 	if err := os.Chtimes(filepath.Join(dir, img.File), before, before); err != nil {
 		t.Fatal(err)
@@ -74,10 +75,7 @@ func TestMediaIsRevalidatedWhenItsNameIsReused(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := makeJPEG(t, 16, 16)
-	again, err := store.UploadImage(ctx, media.Image{Title: "pic"}, bytes.NewReader(other))
-	if err != nil {
-		t.Fatal(err)
-	}
+	again := testutil.Stored(t, db, media.Image{Title: "pic", Upload: bytes.NewReader(other)})
 	if again.File != img.File {
 		t.Fatalf("the name was not reused: %q, %q", img.File, again.File)
 	}
@@ -87,7 +85,7 @@ func TestMediaIsRevalidatedWhenItsNameIsReused(t *testing.T) {
 }
 
 func TestALargePictureInATextIsSmaller(t *testing.T) {
-	db := testutil.NewTestDB(t, &page.BasePage{}, &media.Image{}, &media.StoredRendition{}, &media.Document{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{}, &media.Document{})
 	store := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 	handler := site.New(site.Options{DB: db, Pages: page.NewStore(db), Media: store, StaticDir: t.TempDir()})
 	ctx := streamfield.WithResolvers(context.Background(), handler.Resolvers())
@@ -107,10 +105,7 @@ func TestALargePictureInATextIsSmaller(t *testing.T) {
 		{"longest", makeJPEG(t, 10, 16384), `<img src="/media/images/renditions/longest.max-1600x16383.format-webp.webp" alt="" width="10" height="16383">`},
 		{"moves", moves.Bytes(), `<img src="/media/images/original/moves.gif" alt="" width="1800" height="2">`},
 	} {
-		img, err := store.UploadImage(ctx, media.Image{Title: c.title}, bytes.NewReader(c.data))
-		if err != nil {
-			t.Fatal(err)
-		}
+		img := testutil.Stored(t, db, media.Image{Title: c.title, Upload: bytes.NewReader(c.data)})
 		if got, err := richtext.HTML(ctx, fmt.Sprintf(`<img src="image:%d">`, img.ID)); err != nil || string(got) != c.want {
 			t.Errorf("%s: %v\n%s\nwant\n%s", c.title, err, got, c.want)
 		}
@@ -124,13 +119,10 @@ func TestALargePictureInATextIsSmaller(t *testing.T) {
 // Not everybody copies the folder with the copies, because they can be made again.
 func TestACopyWhoseFileIsGoneIsMadeAgain(t *testing.T) {
 	dir := t.TempDir()
-	store, get := newMediaEnv(t, media.NewLocalBackend(dir))
-	img, err := store.UploadImage(t.Context(), media.Image{Title: "pic"}, bytes.NewReader(makeJPEG(t, 80, 40)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	db, store, get := newMediaEnv(t, media.NewLocalBackend(dir))
+	img := testutil.Stored(t, db, media.Image{Title: "pic", Upload: bytes.NewReader(makeJPEG(t, 80, 40))})
 	img.FocalPointX, img.FocalPointY = new(70), new(10)
-	if err := store.SaveImage(t.Context(), img); err != nil {
+	if err := db.Save(img).Error; err != nil {
 		t.Fatal(err)
 	}
 	before := map[string][]byte{}
@@ -163,30 +155,60 @@ func TestACopyWhoseFileIsGoneIsMadeAgain(t *testing.T) {
 	}
 }
 
-func TestMediaAnswersARange(t *testing.T) {
-	store, get := newMediaEnv(t, media.NewLocalBackend(t.TempDir()))
-	doc, err := store.UploadDocument(context.Background(), media.Document{Title: "a", DownloadFilename: "a.txt"}, strings.NewReader("0123456789"))
+// Somebody has a link to a picture or to a document, and its file is replaced.
+func TestAnOldAddressGivesTheFileOfToday(t *testing.T) {
+	db, store, get := newMediaEnv(t, media.NewLocalBackend(t.TempDir()))
+	img := testutil.Stored(t, db, media.Image{Title: "pic", Upload: bytes.NewReader(makeJPEG(t, 80, 40))})
+	doc := testutil.Stored(t, db, media.Document{Title: "Menu", Upload: strings.NewReader("Fish"), DownloadFilename: "menu.txt"})
+	old, oldDoc := img.File, doc.File
+	oldCopy, err := store.MakeRendition(t.Context(), img.ID, "width-20")
 	if err != nil {
 		t.Fatal(err)
 	}
+	var drawn bytes.Buffer
+	if err := png.Encode(&drawn, image.NewGray(image.Rect(0, 0, 60, 60))); err != nil {
+		t.Fatal(err)
+	}
+	picture := slices.Clone(drawn.Bytes())
+	img.Upload, doc.Upload, doc.DownloadFilename = &drawn, strings.NewReader("Salad"), "summer.txt"
+	if err := errors.Join(db.Save(img).Error, db.Save(doc).Error); err != nil {
+		t.Fatal(err)
+	}
+	newCopy, err := store.MakeRendition(t.Context(), img.ID, "width-20")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{old: string(picture), oldCopy.File: get(newCopy.File).Body.String()} {
+		if w := get(path); w.Code != http.StatusOK || w.Body.String() != want || w.Header().Get("Content-Type") != "image/png" {
+			t.Errorf("%s answers %d with %d bytes of %s", path, w.Code, w.Body.Len(), w.Header().Get("Content-Type"))
+		}
+	}
+	if w := get(oldDoc); w.Code != http.StatusOK || w.Body.String() != "Salad" || w.Header().Get("Content-Disposition") != `attachment; filename=summer.txt` {
+		t.Errorf("%s answers %d %q, %q", oldDoc, w.Code, w.Body, w.Header().Get("Content-Disposition"))
+	}
+	if w := get("images/original/other.jpg"); w.Code != http.StatusNotFound {
+		t.Errorf("an address that never was answers %d", w.Code)
+	}
+}
+
+func TestMediaAnswersARange(t *testing.T) {
+	db, _, get := newMediaEnv(t, media.NewLocalBackend(t.TempDir()))
+	doc := testutil.Stored(t, db, media.Document{Title: "a", DownloadFilename: "a.txt", Upload: strings.NewReader("0123456789")})
 	if w := get(doc.File, "Range", "bytes=2-4"); w.Code != http.StatusPartialContent || w.Body.String() != "234" {
 		t.Errorf("range answers %d %q", w.Code, w.Body.String())
 	}
 }
 
 func TestAMediaDirectoryIsNotAFile(t *testing.T) {
-	store, get := newMediaEnv(t, media.NewLocalBackend(t.TempDir()))
-	if _, err := store.UploadDocument(context.Background(), media.Document{Title: "a", DownloadFilename: "a.txt"}, strings.NewReader("a")); err != nil {
-		t.Fatal(err)
-	}
+	db, _, get := newMediaEnv(t, media.NewLocalBackend(t.TempDir()))
+	testutil.Stored(t, db, media.Document{Title: "a", DownloadFilename: "a.txt", Upload: strings.NewReader("a")})
 	if w := get("documents"); w.Code != http.StatusNotFound {
 		t.Errorf("a directory answers %d, want 404", w.Code)
 	}
 }
 
 func TestDownloadNames(t *testing.T) {
-	store, get := newMediaEnv(t, media.NewLocalBackend(t.TempDir()))
-	ctx := context.Background()
+	db, _, get := newMediaEnv(t, media.NewLocalBackend(t.TempDir()))
 	for _, tc := range []struct{ title, filename, want string }{
 		{"Report", "Annual Report.pdf", "Annual Report.pdf"},
 		{"Report", "Annual Report.PDF", "Annual Report.PDF"},
@@ -194,10 +216,7 @@ func TestDownloadNames(t *testing.T) {
 		{"Read me", "README", "README"},
 		{"Say \"hi\"", "", "Say \"hi\""},
 	} {
-		doc, err := store.UploadDocument(ctx, media.Document{Title: tc.title, DownloadFilename: tc.filename}, strings.NewReader("x"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		doc := testutil.Stored(t, db, media.Document{Title: tc.title, DownloadFilename: tc.filename, Upload: strings.NewReader("x")})
 		header := get(doc.File).Header().Get("Content-Disposition")
 		kind, params, err := mime.ParseMediaType(header)
 		if err != nil || kind != "attachment" || params["filename"] != tc.want {
@@ -221,11 +240,8 @@ func (s streamStorage) Get(ctx context.Context, path string) (io.ReadCloser, err
 }
 
 func TestMediaFromABackendThatOnlyStreams(t *testing.T) {
-	store, get := newMediaEnv(t, streamStorage{media.NewLocalBackend(t.TempDir())})
-	doc, err := store.UploadDocument(context.Background(), media.Document{Title: "a", DownloadFilename: "a.txt"}, strings.NewReader("streamed"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	db, _, get := newMediaEnv(t, streamStorage{media.NewLocalBackend(t.TempDir())})
+	doc := testutil.Stored(t, db, media.Document{Title: "a", DownloadFilename: "a.txt", Upload: strings.NewReader("streamed")})
 	if w := get(doc.File); w.Code != http.StatusOK || w.Body.String() != "streamed" {
 		t.Errorf("answers %d %q", w.Code, w.Body.String())
 	}
@@ -281,11 +297,8 @@ func TestAFileOfAStorageThatDoesNotAnswerIsNotMissing(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
 	defer slog.SetDefault(old)
 	storage := &remoteStorage{StorageBackend: media.NewLocalBackend(t.TempDir())}
-	store, get := newMediaEnv(t, storage)
-	doc, err := store.UploadDocument(t.Context(), media.Document{Title: "a", DownloadFilename: "a.txt"}, strings.NewReader("a"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	db, _, get := newMediaEnv(t, storage)
+	doc := testutil.Stored(t, db, media.Document{Title: "a", DownloadFilename: "a.txt", Upload: strings.NewReader("a")})
 	for _, isAway := range []bool{true, false} {
 		storage.isAway = isAway
 		for _, path := range []string{"documents/b.txt", "documents/" + strings.Repeat("b", 300), "documents%5C..%5C..%5Cb", "documents"} {
@@ -318,14 +331,11 @@ func TestADownloadThatBreaksOffDoesNotLookComplete(t *testing.T) {
 	for _, isSeekable := range []bool{false, true} {
 		var logged bytes.Buffer
 		storage := &remoteStorage{StorageBackend: media.NewLocalBackend(t.TempDir()), isSeekable: isSeekable}
-		db := testutil.NewTestDB(t, &page.BasePage{}, &media.Image{}, &media.StoredRendition{}, &media.Document{})
+		db := testutil.NewTestDB(t, &page.BasePage{}, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{}, &media.Document{})
 		store, mux := media.NewStore(db, storage), http.NewServeMux()
 		log := slog.New(slog.NewTextHandler(&logged, nil))
 		site.New(site.Options{DB: db, Pages: page.NewStore(db), Media: store, StaticDir: t.TempDir(), Logger: log}).RegisterAssets(mux)
-		doc, err := store.UploadDocument(t.Context(), media.Document{Title: "film", DownloadFilename: "film.bin"}, bytes.NewReader(make([]byte, 100_000)))
-		if err != nil {
-			t.Fatal(err)
-		}
+		doc := testutil.Stored(t, db, media.Document{Title: "film", DownloadFilename: "film.bin", Upload: bytes.NewReader(make([]byte, 100_000))})
 		calm := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { // Gin does the same
 			defer func() { _ = recover() }()
 			mux.ServeHTTP(w, r)

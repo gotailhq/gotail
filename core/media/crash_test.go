@@ -17,6 +17,7 @@ import (
 	"gorm.io/gorm"
 
 	"gotail.org/core/media"
+	"gotail.org/internal/cleancommit"
 	"gotail.org/internal/trash"
 )
 
@@ -73,6 +74,7 @@ func (m *mortal) Exists(ctx context.Context, path string) (bool, error) {
 type scene struct {
 	*testing.T
 	moment string
+	isLate bool
 	store  *media.Store // of the program that runs now
 	db     *gorm.DB
 	dir    string
@@ -84,9 +86,10 @@ type scene struct {
 func crashes(t *testing.T, prepare func(store *media.Store) (id uint), do func(store *media.Store, db *gorm.DB, id uint) error, look func(s scene)) {
 	t.Helper()
 	_, db, dir := newTrashStore(t, nil)
+	cleancommit.Use(db) // as in gotail.New: the end of a program is a panic for it, and the transaction ends
 	for moment, isOver := 1, false; !isOver; moment++ {
 		for _, isLate := range []bool{false, true} {
-			for _, rows := range []any{&media.Image{}, &media.StoredRendition{}, &trash.Entry{}} {
+			for _, rows := range []any{&media.Image{}, &media.StoredRendition{}, &media.FormerFile{}, &trash.Entry{}} {
 				if err := errors.Join(db.Where("1 = 1").Delete(rows).Error, os.RemoveAll(filepath.Join(dir, "images")), os.RemoveAll(filepath.Join(dir, "trash"))); err != nil {
 					t.Fatal(err)
 				}
@@ -104,7 +107,7 @@ func crashes(t *testing.T, prepare func(store *media.Store) (id uint), do func(s
 				isOver = true
 			}()
 			<-ended
-			s := scene{t, fmt.Sprintf("after a crash at moment %d, late: %v,", moment, isLate), media.NewStore(db, media.NewLocalBackend(dir)), db, dir, id}
+			s := scene{t, fmt.Sprintf("after a crash at moment %d, late: %v,", moment, isLate), isLate, media.NewStore(db, media.NewLocalBackend(dir)), db, dir, id}
 			if !isLate {
 				if _, err := s.store.FinishDeleting(t.Context()); err != nil {
 					t.Fatal(err)

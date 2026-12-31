@@ -186,7 +186,7 @@ func newSite(t *testing.T) (*gorm.DB, *page.Store) {
 	setting.RegisterSetting(&footer{})
 	media.RegisterImageModel(&photo{})
 	t.Cleanup(func() { media.RegisterImageModel(nil) })
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &author{}, &hours{}, &film{}, &footer{}, &photo{}, &media.StoredRendition{}, &media.Document{}, &auth.User{}, &redirect.Redirect{}, &versioning.Revision{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &author{}, &hours{}, &film{}, &footer{}, &photo{}, &media.StoredRendition{}, &media.FormerFile{}, &media.Document{}, &auth.User{}, &redirect.Redirect{}, &versioning.Revision{})
 	if err := errors.Join(page.MigrateExtras(db), page.CreateViews(db), page.ReadTypes(db)); err != nil {
 		t.Fatal(err)
 	}
@@ -255,6 +255,7 @@ func TestARecordIsFoundWhereverItIsUsed(t *testing.T) {
 	create("no-quotes", &story{Intro: `<img alt="" src=image:12>`})
 	create("html", &story{Body: items(t, "raw_html", `"<img src=\"image:12\"> <a href='page:12'>There</a>"`)})
 	create("copied", &story{Intro: `<img src="https://harbour.example/media/images/renditions/pier.max-1600x1600.format-webp.webp" alt="The pier">`})
+	create("former", &story{Intro: `<img src="/media/images/original/old-pier.png"> <a href="/media/documents/old-menu.pdf">`})
 	create("copied-block", &story{Body: items(t, "rich_text", `"<img src=\"/media/images/renditions/pier.width-400.webp\">"`)})
 	// None of these is picture 12.
 	create("other", &story{Cover: pic(112), Gallery: []media.ImageRef{120, 1}, Price: 12, More: "/media/images/renditions/pier.width-400_k3j2h1a.webp",
@@ -271,7 +272,8 @@ func TestARecordIsFoundWhereverItIsUsed(t *testing.T) {
 	for _, row := range []any{&author{ID: 5, Name: "Ada", Portrait: pic(12)}, &author{ID: 6, Name: "Ines"}, &footer{ID: 1, Note: `<img src="image:12">`}, &photo{Image: media.Image{ID: 7, Title: "By Ada"}, By: &by},
 		&photo{Image: media.Image{ID: 12, File: "images/original/pier.jpg"}},
 		&media.StoredRendition{ImageID: 12, FilterSpec: "a", File: "images/renditions/pier.max-1600x1600.format-webp.webp"}, &media.StoredRendition{ImageID: 12, FilterSpec: "b", File: "images/renditions/pier.width-400.webp"},
-		&media.StoredRendition{ImageID: 13, FilterSpec: "b", File: "images/renditions/pier.width-400_k3j2h1a.webp"}, &media.Document{ID: 12, File: "documents/menu.pdf"}, &redirect.Redirect{ID: 2, SiteID: 1, OldPath: "/menu", URL: "/media/documents/menu.pdf"}} {
+		&media.StoredRendition{ImageID: 13, FilterSpec: "b", File: "images/renditions/pier.width-400_k3j2h1a.webp"}, &media.Document{ID: 12, File: "documents/menu.pdf"}, &redirect.Redirect{ID: 2, SiteID: 1, OldPath: "/menu", URL: "/media/documents/menu.pdf"},
+		&media.FormerFile{Kind: "image", ObjectID: 12, File: "images/original/old-pier.png"}, &media.FormerFile{Kind: "document", ObjectID: 12, File: "documents/old-menu.pdf"}} {
 		if err := db.Create(row).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -282,11 +284,11 @@ func TestARecordIsFoundWhereverItIsUsed(t *testing.T) {
 		id   uint
 		want string
 	}{
-		{"image", 12, "authors 5, block, copied, copied-block, cover, footers 1, gallery, html, intro, nested, no-quotes, online, own, own-inside, quotes, shared, text-block"},
+		{"image", 12, "authors 5, block, copied, copied-block, cover, footers 1, former, gallery, html, intro, nested, no-quotes, online, own, own-inside, quotes, shared, text-block"},
 		{"image", 13, "online (draft), other"},
 		{"image", 1, "other"},
 		{"image", 2, ""},
-		{"document", 12, "document, redirect 2, typed, typed-block, typed-text"},
+		{"document", 12, "document, former, redirect 2, typed, typed-block, typed-text"},
 		{"page", 12, "html, link"},
 		{"authors", 3, "by, image 7, own, own-inside"},
 		{"films", 12, "silent"},

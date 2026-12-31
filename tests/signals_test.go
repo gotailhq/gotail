@@ -20,6 +20,7 @@ import (
 	"gotail.org/core/page"
 	"gotail.org/core/setting"
 	"gotail.org/core/snippet"
+	"gotail.org/internal/testutil"
 )
 
 type diary struct {
@@ -97,16 +98,17 @@ func TestEverySignalMaySaveSomething(t *testing.T) {
 	ask("PUT", writer, map[string]string{"name": "Yann Le Goff"})
 	deleteAndUndo(writer)
 	ask("PUT", "/settings/footers", map[string]string{"text": "The end"})
-	picture, err := app.Media().UploadImage(ctx, media.Image{Title: "Logo"}, strings.NewReader(`<svg xmlns="http://www.w3.org/2000/svg"/>`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	picture := testutil.Stored(t, app.DB(), media.Image{Title: "Logo", Upload: strings.NewReader(`<svg xmlns="http://www.w3.org/2000/svg"/>`)})
 	ask("PUT", fmt.Sprint("/media/", picture.ID), map[string]string{"title": "Anchor"})
-	deleteAndUndo(fmt.Sprint("/media/", picture.ID))
-	menu, err := app.Media().UploadDocument(ctx, media.Document{Title: "Menu"}, strings.NewReader("Fish"))
-	if err != nil {
-		t.Fatal(err)
+	picture.Upload = strings.NewReader(`<svg xmlns="http://www.w3.org/2000/svg" width="9"/>`)
+	if err := app.DB().Save(picture).Error; err != nil {
+		t.Error(err)
 	}
+	if former, err := app.Media().FormerFiles(ctx, "image", picture.ID); err != nil || len(former) != 1 || app.Media().UseAgain(ctx, former[0].ID) != nil {
+		t.Errorf("the former files are %+v, %v", former, err)
+	}
+	deleteAndUndo(fmt.Sprint("/media/", picture.ID))
+	menu := testutil.Stored(t, app.DB(), media.Document{Title: "Menu", Upload: strings.NewReader("Fish")})
 	ask("PUT", fmt.Sprint("/documents/", menu.ID), map[string]string{"title": "Menu of the day"})
 	deleteAndUndo(fmt.Sprint("/documents/", menu.ID))
 	ask("PUT", fmt.Sprint("/users/", ada.ID), map[string]string{"first_name": "Ada", "email": "ada@test.dev"})

@@ -67,10 +67,7 @@ func TestARestoredPageIsOnTheSiteAgain(t *testing.T) {
 
 func TestNobodySeesAFileInTheTrash(t *testing.T) {
 	project := newProject(t, gotail.Config{}, map[string]string{"section.html": ``}, &section{})
-	doc, err := project.Media().UploadDocument(t.Context(), media.Document{Title: "Menu", DownloadFilename: "menu.txt"}, strings.NewReader("Fish"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	doc := testutil.Stored(t, project.DB(), media.Document{Title: "Menu", DownloadFilename: "menu.txt", Upload: strings.NewReader("Fish")})
 	if code, body := project.visit(doc.URL()); code != http.StatusOK || body != "Fish" {
 		t.Fatalf("the file answers %d %q", code, body)
 	}
@@ -108,18 +105,12 @@ func TestNobodySeesWhatACrashHasLeftOfTheThingsInTheTrash(t *testing.T) {
 	storage := &farStorage{StorageBackend: media.NewLocalBackend(t.TempDir())}
 	project := newProject(t, gotail.Config{Storage: storage}, map[string]string{"section.html": ``}, &section{})
 	library, ctx := project.Media(), t.Context()
-	doc, err := library.UploadDocument(ctx, media.Document{Title: "Menu", DownloadFilename: "menu.txt"}, strings.NewReader("Fish"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	doc := testutil.Stored(t, project.DB(), media.Document{Title: "Menu", DownloadFilename: "menu.txt", Upload: strings.NewReader("Fish")})
 	var picture bytes.Buffer
 	if err := png.Encode(&picture, image.NewGray(image.Rect(0, 0, 40, 40))); err != nil {
 		t.Fatal(err)
 	}
-	img, err := library.UploadImage(ctx, media.Image{Title: "Quay"}, &picture)
-	if err != nil {
-		t.Fatal(err)
-	}
+	img := testutil.Stored(t, project.DB(), media.Image{Title: "Quay", Upload: &picture})
 	small, err := library.MakeRendition(ctx, img.ID, "width-20")
 	if err != nil {
 		t.Fatal(err)
@@ -181,10 +172,7 @@ func TestAStorageThatPanicsDoesNotEndTheProgram(t *testing.T) {
 	project := newProject(t, gotail.Config{Storage: brokenStorage{media.NewLocalBackend(t.TempDir())}, Logger: slog.New(log)}, map[string]string{"section.html": ``}, &section{})
 	defer logs.UseDefault(nil)
 	ctx := t.Context()
-	doc, err := project.Media().UploadDocument(ctx, media.Document{Title: "Menu", DownloadFilename: "menu.txt"}, strings.NewReader("Fish"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	doc := testutil.Stored(t, project.DB(), media.Document{Title: "Menu", DownloadFilename: "menu.txt", Upload: strings.NewReader("Fish")})
 	if err := project.Media().DeleteDocument(ctx, doc.ID); err != nil {
 		t.Errorf("the document is not in the trash bin because its file is still there: %v", err)
 	}
@@ -313,10 +301,7 @@ func TestWithoutATrashThingsAreGoneRightAway(t *testing.T) {
 	}
 	env := &testEnv{app: app, cookie: signIn(t, app, "admin@test.dev", "pw-admin")}
 	about := env.must(t, "POST", "pages", `{"parent":"2","content_type":"e2e.E2EPage","title":"About","slug":"about"}`)["id"]
-	doc, err := app.Media().UploadDocument(t.Context(), media.Document{Title: "Menu"}, strings.NewReader("Fish"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	doc := testutil.Stored(t, app.DB(), media.Document{Title: "Menu", Upload: strings.NewReader("Fish")})
 	for _, path := range []string{"pages/" + fmt.Sprint(about), "documents/" + fmt.Sprint(doc.ID)} {
 		if w, _ := env.do(t, "DELETE", "/admin/api/"+path, ""); w.Code != http.StatusNoContent {
 			t.Errorf("DELETE %s: %d %s", path, w.Code, w.Body)
@@ -560,10 +545,7 @@ func TestAThingComesBackIntoATableThatHasChanged(t *testing.T) {
 	if err := db.Create(&ropeInMetres{Name: "Hawser", Size: 8}).Error; err != nil {
 		t.Fatal(err)
 	}
-	img, err := p.Media().UploadImage(t.Context(), media.Image{Title: "Crane"}, onePixel(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	img := testutil.Stored(t, p.DB(), media.Image{Title: "Crane", Upload: onePixel(t)})
 	photo := env.must(t, "DELETE", fmt.Sprintf("media/%d", img.ID), "")["trashed"]
 	rope := env.must(t, "DELETE", "snippets/ropes/1", "")["trashed"]
 	_ = p.Close()

@@ -13,7 +13,6 @@ import (
 	"gorm.io/gorm"
 
 	"gotail.org/core/auth"
-	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/streamfield"
 	"gotail.org/internal/admin"
@@ -73,9 +72,8 @@ func (r *Request) Site() page.SiteTree { return r.site }
 
 func (r *Request) DB() *gorm.DB { return r.app.DB().WithContext(visit{r}.In(context.Background())) }
 
-func (r *Request) Config() Config      { return r.app.Config() }
-func (r *Request) Pages() *page.Store  { return r.app.Pages() }
-func (r *Request) Media() *media.Store { return r.app.Media() }
+func (r *Request) Config() Config     { return r.app.Config() }
+func (r *Request) Pages() *page.Store { return r.app.Pages() }
 
 // IsPreview reports whether an editor, or somebody with a link, only looks at the page.
 func (r *Request) IsPreview() bool { return page.IsPreview(r.http.Context()) }

@@ -59,7 +59,7 @@ func Of(ctx context.Context, db *gorm.DB, kind string, ids ...uint) ([]Use, erro
 	db = db.WithContext(ctx)
 	w := wanted{kind: kind, ids: ids}
 	var err error
-	var copies []string
+	var copies, former []string
 	switch kind {
 	case "image":
 		err = errors.Join(db.Table(media.ImageTable()).Where("id IN ?", ids).Pluck("file", &w.files).Error,
@@ -68,6 +68,10 @@ func Of(ctx context.Context, db *gorm.DB, kind string, ids ...uint) ([]Use, erro
 		err = db.Table(media.DocumentTable()).Where("id IN ?", ids).Pluck("file", &w.files).Error
 	case "page":
 		err = db.Model(&page.BasePage{}).Where("id IN ?", ids).Pluck("path", &w.paths).Error
+	}
+	if err == nil && len(w.files) > 0 { // the addresses that they had before lead to them as well
+		err = db.Model(&media.FormerFile{}).Where("kind = ? AND object_id IN ?", kind, ids).Pluck("file", &former).Error
+		w.files = append(w.files, former...)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("usage: reading %s %v: %w", kind, ids, err)
