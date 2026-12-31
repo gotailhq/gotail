@@ -82,7 +82,7 @@ export function useUnsavedChanges(hasEdits: () => boolean, leave?: () => void): 
 }
 
 // useSaveShortcut runs save on Ctrl+S. During a save it waits for the end of that one, and
-// then saves what was typed meanwhile. In the form of a dialog, such as that of a new entry, it is for that one.
+// then saves what was typed meanwhile. In a dialog with a form, such as that of a new entry, it is for that one.
 export function useSaveShortcut(save: () => void | Promise<void>, busy: boolean, hasEdits: () => boolean) {
   const latest = useLatest({ save, busy, hasEdits });
   const again = useRef(false);
@@ -93,8 +93,10 @@ export function useSaveShortcut(save: () => void | Promise<void>, busy: boolean,
       e.preventDefault();
       if (e.repeat) return; // the keys are held down
       setTimeout(() => {
-        const inDialog = document.activeElement?.closest<HTMLFormElement>("[role=dialog] form");
-        if (inDialog) return inDialog.requestSubmit();
+        // The one on top. The keyboard may be on its button, or nowhere after something was chosen in it.
+        const dialog = [...document.querySelectorAll(":is(.modal__dialog, .alert-dialog__dialog):not([data-exiting] *)")].at(-1);
+        const form = dialog?.querySelector<HTMLButtonElement>("button[type=submit]")?.form;
+        if (form) return form.requestSubmit();
         again.current = latest.current.busy;
         if (!again.current) void latest.current.save();
       });

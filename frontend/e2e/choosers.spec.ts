@@ -93,6 +93,32 @@ test("Ctrl+S in the form of a new entry saves the entry, and not the page below 
   expect(await cms.field(path, "headline")).toBe("Half done");
 });
 
+test("Ctrl+S saves a new entry also from the button of its dialog, and after something was chosen in it", async ({ page, cms }) => {
+  await cms.snippet("authors", { Name: "Ada" });
+  const path = await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "movies", snippet_id: 0 } }) });
+  await page.goto(`.${path}`);
+  await page.getByLabel("Headline").fill("Half done");
+  const dialog = page.getByRole("dialog").last();
+  await page.getByRole("button", { name: "Add authors" }).click();
+  await dialog.getByRole("button", { name: "New entry" }).click();
+  await dialog.getByLabel("Name").fill("Ines Mor");
+  await dialog.getByRole("button", { name: "Save and add" }).focus();
+  await saveKey(page);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Ines Mor" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Choose snippet" }).click();
+  await dialog.getByRole("button", { name: "New entry" }).click();
+  await dialog.getByLabel("Name").fill("Mirror");
+  await dialog.getByRole("button", { name: "Choose snippet" }).click();
+  await dialog.getByRole("option", { name: "Ada" }).dblclick();
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await saveKey(page);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("Mirror", { exact: true })).toBeVisible();
+  expect([await count(cms, "authors", "Ines"), await count(cms, "movies", "Mirror"), await cms.field(path, "headline")]).toEqual([1, 1, "Old"]);
+});
+
 test("Back asks before the words in a dialog are lost, and not after they were discarded", async ({ page, cms }) => {
   await cms.page({ title: "The first ferry" }, "2");
   await page.goto("./pages?section=2");
