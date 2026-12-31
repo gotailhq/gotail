@@ -143,7 +143,10 @@ function Sorted({ of, ids, onChange, label, limits, table = "", nouns, choices, 
     <button
       type="button"
       data-adds
-      onClick={() => setOpen(true)}
+      onClick={() => {
+        say(""); // or the same words after it would not be said again
+        setOpen(true);
+      }}
       className={`flex w-full cursor-pointer items-center justify-center gap-1.5 border border-dashed border-border text-sm font-medium text-accent-soft-foreground hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus ${isGrid ? "h-full min-h-24 rounded-xl" : "rounded-lg px-3 py-2"}`}
     >
       <PlusIcon className="size-4" />

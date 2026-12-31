@@ -9,6 +9,19 @@ const publishing = async (page: Page, name: RegExp) => {
   await page.getByRole("menuitem", { name }).click();
 };
 
+test("each entry that is added to a list is said, also when it is one again", async ({ page, cms }) => {
+  for (const Name of ["Ada", "Ines"]) await cms.snippet("authors", { Name });
+  await page.goto(`.${await cms.page()}`);
+  const authors = page.getByRole("group", { name: "Authors", exact: true });
+  for (const name of ["Ada", "Ines"]) {
+    await authors.getByRole("button", { name: "Add authors" }).click();
+    await expect(authors.locator("[role=status]")).toHaveText(""); // or nothing would change in there, and nobody would hear of it
+    await page.getByRole("dialog").getByRole("option", { name }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Add 1 entry" }).click();
+    await expect(authors.locator("[role=status]")).toHaveText("1 snippet added");
+  }
+});
+
 test("a dialog says more than its title when it opens", async ({ page, context, cms }) => {
   const path = await cms.page({ title: "The ferry" });
   await cms.send("POST", `${path}/publish`, {});
