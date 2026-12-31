@@ -180,6 +180,11 @@ func ListOf(list reflect.Type, value string) string {
 	return string(out)
 }
 
+// IsListText reports whether a text is the JSON of a list, from before its field was a single choice.
+func IsListText(text string) bool {
+	return strings.HasPrefix(text, "[") && json.Unmarshal([]byte(text), new([]json.RawMessage)) == nil
+}
+
 // TagBy is the field in which an editor types the entries of f, a list of snippets, instead of choosing them:
 //
 //	Tags []snippet.Ref[Tag] `gotail:"tagby=Title"`

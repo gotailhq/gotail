@@ -634,6 +634,43 @@ func TestOneValueInADraftBecomesAListWithATag(t *testing.T) {
 	}
 }
 
+// Several topics cannot become one, and visitors do not read ["News"].
+func TestAListDoesNotFitInOneValue(t *testing.T) {
+	type reportWithList struct {
+		Report
+		Column []column `json:"column"`
+	}
+	type reportWithOne struct {
+		Report
+		Column *column `json:"column"`
+	}
+	t.Chdir(t.TempDir())
+	db := testutil.NewTestDB(t)
+	before, _ := versionOf(t, db, &reportWithList{}, nil)
+	fog := &reportWithList{Column: []column{news}}
+	before.publish(before.home, "fog", fog)
+	fog.Column = []column{sport}
+	if err := db.Scopes(page.Revision()).Save(fog).Error; err != nil {
+		t.Fatal(err)
+	}
+	func() {
+		defer func() {
+			if why := fmt.Sprint(recover()); !strings.Contains(why, `the column "column" of "news_report" is tests.column now, and "[\"News\"]" does not fit`) {
+				t.Errorf("a start with one choice in place of a list says %s", why)
+			}
+		}()
+		versionOf(t, db, &reportWithOne{}, nil)
+	}()
+	if err := db.Exec(`UPDATE news_report SET "column" = CASE "column" WHEN '["News"]' THEN 'News' END`).Error; err != nil {
+		t.Fatal(err)
+	}
+	versionOf(t, db, &reportWithOne{}, nil)
+	var online, draft reportWithOne
+	if err := errors.Join(db.First(&online, fog.ID).Error, db.Scopes(page.Revision()).First(&draft, fog.ID).Error); err != nil || *online.Column != news || *draft.Column != news {
+		t.Errorf("then the page has %v and its draft %v, %v", online.Column, draft.Column, err)
+	}
+}
+
 func TestAListGetsAColumnWithJSONB(t *testing.T) {
 	t.Chdir(t.TempDir())
 	db := testutil.NewTestDB(t)

@@ -171,6 +171,9 @@ func (v Value) SetOn(ctx context.Context, f *schema.Field, row reflect.Value) er
 	if n, isFloat := value.(float64); isFloat && isWhole(kind) {
 		return fmt.Errorf("%v is no whole number", n) // GORM would cut it
 	}
+	if text, isText := value.(string); isText && formfield.HasChoices(f.IndirectFieldType) && formfield.IsListText(text) {
+		return fmt.Errorf("%s is a list", text)
+	}
 	return f.Set(ctx, row, value)
 }
 

@@ -165,7 +165,7 @@ func tables(db *gorm.DB, models []any) (changed map[string][]Day, err error) {
 		}
 	}
 	for _, s := range schemas {
-		if err := cmp.Or(makeLists(db, s), checkSerialized(db, s)); err != nil {
+		if err := cmp.Or(makeLists(db, s), checkSerialized(db, s), checkOnes(db, s)); err != nil {
 			return nil, err
 		}
 	}
@@ -437,6 +437,27 @@ func checkSerialized(db *gorm.DB, s *schema.Schema) error {
 		}
 		if len(values) > 0 && !slices.ContainsFunc(values, isRead) {
 			return doesNotFit(s.Table, f, f.FieldType.String(), values[0])
+		}
+	}
+	return nil
+}
+
+// checkOnes refuses a single choice when its column has lists. For a number the database does so itself, but a text can be ["News"] as well,
+// and that is what visitors would read.
+func checkOnes(db *gorm.DB, s *schema.Schema) error {
+	for _, f := range s.Fields {
+		t := f.IndirectFieldType
+		if t.Kind() != reflect.String || !formfield.HasChoices(t) || f.DBName == "" || f.IgnoreMigration {
+			continue
+		}
+		var values []string
+		column := "CAST(" + db.Statement.Quote(f.DBName) + " AS text)"
+		if err := db.Raw("SELECT DISTINCT " + column + " FROM " + db.Statement.Quote(s.Table) + " WHERE " + column + " LIKE '[%]'").Scan(&values).Error; err != nil {
+			return err
+		}
+		slices.SortFunc(values, func(a, b string) int { return len(b) - len(a) }) // [] would say little
+		if i := slices.IndexFunc(values, formfield.IsListText); i >= 0 {
+			return doesNotFit(s.Table, f, t.String(), values[i])
 		}
 	}
 	return nil
