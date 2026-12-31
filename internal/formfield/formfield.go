@@ -40,6 +40,10 @@ func Of(t reflect.Type) []reflect.StructField {
 }
 
 func stored(t reflect.Type) []reflect.StructField {
+	return slices.DeleteFunc(withColumn(t), func(f reflect.StructField) bool { return !editable(f.Type) })
+}
+
+func withColumn(t reflect.Type) []reflect.StructField {
 	if ownForm[t.String()] {
 		return nil
 	}
@@ -50,11 +54,11 @@ func stored(t reflect.Type) []reflect.StructField {
 			if !f.IsExported() {
 				continue
 			}
-			for _, inner := range stored(f.Type) {
+			for _, inner := range withColumn(f.Type) {
 				inner.Index = append([]int{i}, inner.Index...)
 				out = append(out, inner)
 			}
-		} else if f.IsExported() && hasColumn(f) && editable(f.Type) {
+		} else if f.IsExported() && hasColumn(f) {
 			out = append(out, f)
 		}
 	}
@@ -159,6 +163,9 @@ func CheckEmbedded(t reflect.Type) {
 // tag would be ignored. taken are the names of the fields that the form has anyway.
 func CheckFields(t reflect.Type, taken ...string) {
 	called := map[string]string{}
+	for _, f := range withColumn(t) {
+		checkColumn(t, f)
+	}
 	for _, f := range Of(t) {
 		name := Name(f)
 		if slices.Contains(taken, name) {

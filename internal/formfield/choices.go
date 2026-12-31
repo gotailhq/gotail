@@ -2,6 +2,7 @@ package formfield
 
 import (
 	"bytes"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"gorm.io/gorm/schema"
 )
 
 // Choice is one of the values that a field can have, when its type has a list of them.
@@ -187,6 +190,27 @@ func checkList(t reflect.Type, f reflect.StructField) {
 		return
 	}
 	panic(fmt.Sprintf("gotail: %s: the field %s needs the tag gorm:\"json\", or GORM has no column for a list", t, f.Name))
+}
+
+// checkColumn panics when GORM would refuse a list of texts or numbers, which it does without saying what to do.
+func checkColumn(t reflect.Type, f reflect.StructField) {
+	list := Base(f.Type)
+	if list.Kind() != reflect.Slice || editable(f.Type) || option(f, "JSON")+option(f, "SERIALIZER")+option(f, "TYPE") != "" {
+		return
+	}
+	of, sees := Base(list.Elem()), reflect.PointerTo(list) // which has the methods of both
+	if of.Kind() != reflect.String && !isNumber(of.Kind()) || of == reflect.TypeFor[uint8]() || sees.Implements(reflect.TypeFor[driver.Valuer]()) || sees.Implements(reflect.TypeFor[schema.GormDataTypeInterface]()) {
+		return
+	}
+	if IsList(reflect.SliceOf(of)) {
+		panic(fmt.Sprintf("gotail: %s: the field %s has to be a []%s: without a pointer, it may stay empty as well", t, f.Name, of))
+	}
+	way := `store it with the tag gorm:"serializer:json"`
+	if of.PkgPath() != "" {
+		checkChoices(t, reflect.StructField{Name: f.Name, Type: of})
+		way = fmt.Sprintf("give %s a method Choices() []%s for an editor to choose from, or %s", of, of.Name(), way)
+	}
+	panic(fmt.Sprintf("gotail: %s: GORM has no column for the field %s, a %s: %s", t, f.Name, f.Type, way))
 }
 
 func hasChoices(t reflect.Type) bool {

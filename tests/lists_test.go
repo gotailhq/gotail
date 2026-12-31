@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"database/sql/driver"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -263,7 +264,37 @@ type (
 		page.BasePage
 		Areas []column `gotail:"choices"`
 	}
+	unnamed struct {
+		page.BasePage
+		Areas []area
+	}
+	misnamed struct {
+		page.BasePage
+		Areas []zone
+	}
+	starred struct {
+		page.BasePage
+		Areas *[]column
+	}
+	noted struct {
+		page.BasePage
+		Areas inLines
+		Notes []string `gorm:"serializer:json"`
+		Raw   []byte
+		Words []string
+	}
+
+	area string // without choices
+	zone string // and with some of another type
 )
+
+func (zone) Choices() []string { return []string{"North"} }
+
+// inLines is a list that a project stores in a way of its own.
+type inLines []string
+
+func (l inLines) Value() (driver.Value, error) { return strings.Join(l, "\n"), nil }
+func (l *inLines) Scan(value any) error        { *l = strings.Split(fmt.Sprint(value), "\n"); return nil }
 
 func (untagged) TableName() string       { return "untagged" }
 func (untagged) DisplayName() string     { return "Untagged" }
@@ -271,6 +302,14 @@ func (misplaced) ContentType() string    { return "tests.Misplaced" }
 func (misplaced) TemplatePath() string   { return "" }
 func (oddlyTagged) ContentType() string  { return "tests.OddlyTagged" }
 func (oddlyTagged) TemplatePath() string { return "" }
+func (unnamed) ContentType() string      { return "tests.Unnamed" }
+func (unnamed) TemplatePath() string     { return "" }
+func (misnamed) ContentType() string     { return "tests.Misnamed" }
+func (misnamed) TemplatePath() string    { return "" }
+func (starred) ContentType() string      { return "tests.Starred" }
+func (starred) TemplatePath() string     { return "" }
+func (noted) ContentType() string        { return "tests.Noted" }
+func (noted) TemplatePath() string       { return "" }
 
 func TestHowManyChoicesThereHaveToBe(t *testing.T) {
 	p := newTicked(t, &picked{})
@@ -308,9 +347,13 @@ func TestHowManyChoicesThereHaveToBe(t *testing.T) {
 func TestAListOfChoicesThatCannotBeStored(t *testing.T) {
 	t.Cleanup(func() { snippet.ResetSnippets(); page.ResetPageTypes() })
 	for want, register := range map[string]func(){
-		`tests.untagged: the field Areas needs the tag gorm:"json"`:       func() { snippet.RegisterSnippet(&untagged{}) },
-		`tests.misplaced: put page.BasePage above the field Areas`:        func() { page.RegisterPageType(&misplaced{}) },
-		`tests.oddlyTagged: the field Areas has the tag gotail:"choices"`: func() { page.RegisterPageType(&oddlyTagged{}) },
+		`tests.untagged: the field Areas needs the tag gorm:"json"`:                                                                      func() { snippet.RegisterSnippet(&untagged{}) },
+		`tests.misplaced: put page.BasePage above the field Areas`:                                                                       func() { page.RegisterPageType(&misplaced{}) },
+		`tests.oddlyTagged: the field Areas has the tag gotail:"choices"`:                                                                func() { page.RegisterPageType(&oddlyTagged{}) },
+		`tests.unnamed: GORM has no column for the field Areas, a []tests.area: give tests.area a method Choices() []area for an editor`: func() { page.RegisterPageType(&unnamed{}) },
+		`tests.misnamed: the type of Areas has to have the method Choices() []zone`:                                                      func() { page.RegisterPageType(&misnamed{}) },
+		`tests.starred: the field Areas has to be a []tests.column: without a pointer, it may stay empty as well`:                        func() { page.RegisterPageType(&starred{}) },
+		`tests.noted: GORM has no column for the field Words, a []string: store it with the tag gorm:"serializer:json"`:                  func() { page.RegisterPageType(&noted{}) },
 	} {
 		func() {
 			defer func() {
