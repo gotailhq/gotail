@@ -351,6 +351,8 @@ export function ChooseModal<T>({
     if (ids.length === 0 || (await onPick(ids[0], ids)) !== false) onOpenChange(false);
   };
 
+  const take = (...ids: number[]) => leaveBy(() => void pick(...ids)); // there may be words for a file that is not uploaded yet
+
   const handleNew = (id: number) => {
     void invalidateApi(resource);
     void pick(...(several ? ids.slice(0, room - 1) : []), id);
@@ -469,7 +471,7 @@ export function ChooseModal<T>({
                   </div>
                 ) : (
                   <div ref={choices} className="flex min-h-0 flex-col">
-                    <ChooserRows noun={noun} items={items} chosen={chosen} onTake={(id) => (ids.length > 0 && several ? void pick(...ids) : chosen.inList?.includes(id) || void pick(id))} />
+                    <ChooserRows noun={noun} items={items} chosen={chosen} onTake={(id) => (ids.length > 0 && several ? take(...ids) : chosen.inList?.includes(id) || take(id))} />
                   </div>
                 )}
 
@@ -516,7 +518,7 @@ export function ChooseModal<T>({
                       variant="primary"
                       isPending={actionPending}
                       isDisabled={ids.length === 0}
-                      onPress={() => pick(...ids)}
+                      onPress={() => take(...ids)}
                     >
                       {actionLabel ?? (
                         <span>

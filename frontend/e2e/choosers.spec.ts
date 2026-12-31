@@ -138,6 +138,25 @@ test("the dialog for images asks before it closes only when words were typed", a
   await expect(dialog).toHaveCount(0);
 });
 
+test("whoever takes another image is asked about the words for a file that is not uploaded yet", async ({ page, cms }) => {
+  await cms.image("quay.png");
+  await page.goto(`.${await cms.page()}`);
+  const [dialog, question] = [page.getByRole("dialog", { name: "Choose image" }), page.getByRole("alertdialog", { name: "Discard what you have typed?" })];
+  await page.getByRole("button", { name: "Choose image" }).first().click();
+  await dialog.getByLabel("choose a file").setInputFiles({ name: "crane.png", mimeType: "image/png", buffer: PNG });
+  await dialog.getByLabel("Alt text").fill("The crane at the quay");
+  for (const take of [() => dialog.getByRole("option", { name: /quay/ }).dblclick(), () => dialog.getByRole("button", { name: "Select image" }).click()]) {
+    await take();
+    await question.getByRole("button", { name: "Cancel" }).click();
+    await expect(question).toHaveCount(0);
+    await expect(dialog.getByLabel("Alt text")).toHaveValue("The crane at the quay");
+  }
+  await dialog.getByRole("button", { name: "Select image" }).click();
+  await question.getByRole("button", { name: "Discard" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("quay.png", { exact: true })).toBeVisible();
+});
+
 test("a field says that its image was deleted", async ({ page, cms }) => {
   const image = await cms.image();
   const path = await cms.page({ cover: image.split("/").pop() });
