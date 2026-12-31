@@ -3,6 +3,7 @@ package media_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -546,6 +547,51 @@ func TestNoFileStaysWhenSomebodyLeaves(t *testing.T) {
 		}
 		if got := filesIn(t, dir); !slices.Equal(got, files) {
 			t.Errorf("%s: there are %q, want %q", name, got, files)
+		}
+	}
+}
+
+// lastMoment is a connection over which nobody hears that the database has stored something, because the browser is closed right then.
+type lastMoment struct {
+	*sql.DB
+	leave func()
+}
+
+func (c lastMoment) BeginTx(ctx context.Context, opts *sql.TxOptions) (gorm.ConnPool, error) {
+	tx, err := c.DB.BeginTx(context.WithoutCancel(ctx), opts)
+	return &leftTx{tx, c.leave}, err
+}
+
+type leftTx struct {
+	*sql.Tx
+	leave func()
+}
+
+func (t *leftTx) Commit() error {
+	err := t.Tx.Commit()
+	t.leave()
+	return errors.Join(err, context.Canceled)
+}
+
+func TestAFileStaysWhenItsRowIsStoredAfterAll(t *testing.T) {
+	store, db, _ := newTrashStore(t, nil)
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, isSkipped := range []bool{false, true} { // GORM's own transaction, which a project can do without
+		ctx, leave := context.WithCancel(t.Context())
+		handle := db.Session(&gorm.Session{Context: ctx, SkipDefaultTransaction: isSkipped})
+		handle.Statement.ConnPool = lastMoment{pool, leave}
+		if err := handle.Create(&media.Image{Title: "Quay", Upload: bytes.NewReader(makeJPEG(t, 80, 40))}).Error; !errors.Is(err, context.Canceled) {
+			t.Fatalf("SkipDefaultTransaction %v: %v", isSkipped, err)
+		}
+		var img media.Image
+		if err := db.Last(&img).Error; err != nil {
+			t.Fatal(err)
+		}
+		if isThere, err := store.Storage().Exists(t.Context(), img.File); !isThere || err != nil {
+			t.Errorf("SkipDefaultTransaction %v: %s is not there, %v", isSkipped, img.File, err)
 		}
 	}
 }

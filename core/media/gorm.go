@@ -288,9 +288,9 @@ func begin(row filed) *change {
 	return c
 }
 
-// undo leaves no traces of a change that has failed, so that the project can try it again. isOver says that the statement had come to its
-// COMMIT, and the database may have stored the row even though that has failed.
-func (s *Store) undo(ctx context.Context, isOver bool, all ...*change) {
+// undo leaves no traces of a change that has failed, so that the project can try it again.
+func (s *Store) undo(ctx context.Context, all ...*change) {
+	_, inTx := s.db.Statement.ConnPool.(gorm.TxCommitter)
 	for _, c := range all {
 		c.was()
 		if c.in == nil {
@@ -299,9 +299,9 @@ func (s *Store) undo(ctx context.Context, isOver bool, all ...*change) {
 		*c.row.parts().upload = c.in.again()
 		switch file := *c.in.file; {
 		case file == "":
-		case !isOver && ctx.Err() != nil: // the request has taken its transaction along, which has stored nothing and answers no question
+		case inTx && ctx.Err() != nil: // the request has taken its transaction along, which has stored nothing and answers no question
 			s.dropFile(ctx, file)
-		default:
+		default: // unless the row is there: a COMMIT that has failed may have stored it
 			s.deleteFile(ctx, c.row.shelf().dir, file)
 		}
 		c.in.release()
@@ -374,20 +374,20 @@ func (s *Store) create(stmt *gorm.Statement, rows []filed, library *Store, end *
 		})
 	}
 	if err != nil {
-		s.undo(ctx, false, all...)
+		s.undo(ctx, all...)
 		return 0, err
 	}
 	ids := make([]uint, len(all))
 	for i, c := range all {
 		if !c.isDone { // there was one already
-			s.undo(ctx, false, c)
+			s.undo(ctx, c)
 			continue
 		}
 		n++
 		ids[i] = *c.row.parts().id
 		library.finish(ctx, c, end)
 	}
-	end.Undone(func() { library.undo(ctx, true, all...) })
+	end.Undone(func() { library.undo(ctx, all...) })
 	instead.ReturnIDs(stmt, ids)
 	return n, nil
 }
@@ -457,7 +457,7 @@ func (s *Store) update(stmt *gorm.Statement, rows []filed, library *Store, end *
 	switch isSave := stmt.Dest == any(row) && slices.Equal(stmt.Selects, []string{"*"}) && len(stmt.Omits) == 0; {
 	case err != nil:
 	case len(found) == 0: // Save goes on with a Create
-		s.undo(ctx, false, c)
+		s.undo(ctx, c)
 		return 0, nil
 	case len(found) > 1:
 		err = errOneFile
@@ -472,7 +472,7 @@ func (s *Store) update(stmt *gorm.Statement, rows []filed, library *Store, end *
 		_, err = s.exchange(ctx, c, nil)
 	}
 	if err != nil {
-		s.undo(ctx, false, c)
+		s.undo(ctx, c)
 		return 0, err
 	}
 	for v := range instead.RowsOf(stmt) { // db.Model(&photo).Updates
@@ -485,7 +485,7 @@ func (s *Store) update(stmt *gorm.Statement, rows []filed, library *Store, end *
 		}
 	}
 	library.finish(ctx, c, end)
-	end.Undone(func() { library.undo(ctx, true, c) })
+	end.Undone(func() { library.undo(ctx, c) })
 	return 1, nil
 }
 
