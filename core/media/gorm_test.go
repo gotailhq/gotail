@@ -465,6 +465,49 @@ func TestAFailedStatementLeavesNoFile(t *testing.T) {
 	}
 }
 
+// impatient is a storage that somebody waits for, and then leaves.
+type impatient struct {
+	media.StorageBackend
+	leave func()
+}
+
+func (s *impatient) Save(ctx context.Context, path string, r io.Reader) error {
+	err := s.StorageBackend.Save(ctx, path, r)
+	if s.leave != nil {
+		s.leave()
+	}
+	return err
+}
+
+func TestNoFileStaysWhenSomebodyLeaves(t *testing.T) {
+	storage := &impatient{}
+	_, db, dir := newTrashStore(t, func(b media.StorageBackend) media.StorageBackend { storage.StorageBackend = b; return storage })
+	img := media.Image{Title: "Quay", Upload: bytes.NewReader(makeJPEG(t, 80, 40))}
+	if err := db.Create(&img).Error; err != nil {
+		t.Fatal(err)
+	}
+	files := filesIn(t, dir)
+	img.Upload = bytes.NewReader(rampPNG(t, 20, 10))
+	for name, store := range map[string]func(db *gorm.DB) error{
+		"a new one": func(db *gorm.DB) error {
+			return db.Create(&media.Image{Title: "Mole", Upload: bytes.NewReader(rampPNG(t, 20, 10))}).Error
+		},
+		"a document": func(db *gorm.DB) error {
+			return db.Create(&media.Document{Title: "Menu", Upload: strings.NewReader("Fish")}).Error
+		},
+		"another": func(db *gorm.DB) error { return db.Save(&img).Error },
+	} {
+		ctx, leave := context.WithCancel(t.Context())
+		storage.leave = leave
+		if err := store(db.WithContext(ctx)); err == nil {
+			t.Errorf("%s: it is stored", name)
+		}
+		if got := filesIn(t, dir); !slices.Equal(got, files) {
+			t.Errorf("%s: there are %q, want %q", name, got, files)
+		}
+	}
+}
+
 func TestWhatIsNotTakenAsAFile(t *testing.T) {
 	store, db, dir := newTrashStore(t, nil)
 	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>`)

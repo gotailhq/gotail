@@ -265,15 +265,23 @@ func begin(row filed) *change {
 	return c
 }
 
-// undo leaves no traces of a change that has failed, so that the project can try it again.
-func (s *Store) undo(ctx context.Context, all ...*change) {
+// undo leaves no traces of a change that has failed, so that the project can try it again. isOver says that the statement had come to its
+// COMMIT, and the database may have stored the row even though that has failed.
+func (s *Store) undo(ctx context.Context, isOver bool, all ...*change) {
 	for _, c := range all {
 		c.was()
-		if c.in != nil {
-			*c.row.parts().upload = c.in.again()
-			s.deleteFile(ctx, c.row.shelf().dir, *c.in.file)
-			c.in.release()
+		if c.in == nil {
+			continue
 		}
+		*c.row.parts().upload = c.in.again()
+		switch file := *c.in.file; {
+		case file == "":
+		case !isOver && ctx.Err() != nil: // the request has taken its transaction along, which has stored nothing and answers no question
+			s.dropFile(ctx, file)
+		default:
+			s.deleteFile(ctx, c.row.shelf().dir, file)
+		}
+		c.in.release()
 	}
 }
 
@@ -337,20 +345,20 @@ func (s *Store) create(stmt *gorm.Statement, rows []filed, library *Store, end *
 		})
 	}
 	if err != nil {
-		s.undo(ctx, all...)
+		s.undo(ctx, false, all...)
 		return 0, err
 	}
 	ids := make([]uint, len(all))
 	for i, c := range all {
 		if !c.isDone { // there was one already
-			s.undo(ctx, c)
+			s.undo(ctx, false, c)
 			continue
 		}
 		n++
 		ids[i] = *c.row.parts().id
 		library.finish(ctx, c, end)
 	}
-	end.Undone(func() { library.undo(ctx, all...) })
+	end.Undone(func() { library.undo(ctx, true, all...) })
 	instead.ReturnIDs(stmt, ids)
 	return n, nil
 }
@@ -420,7 +428,7 @@ func (s *Store) update(stmt *gorm.Statement, rows []filed, library *Store, end *
 	switch isSave := stmt.Dest == any(row) && slices.Equal(stmt.Selects, []string{"*"}) && len(stmt.Omits) == 0; {
 	case err != nil:
 	case len(found) == 0: // Save goes on with a Create
-		s.undo(ctx, c)
+		s.undo(ctx, false, c)
 		return 0, nil
 	case len(found) > 1:
 		err = errOneFile
@@ -435,7 +443,7 @@ func (s *Store) update(stmt *gorm.Statement, rows []filed, library *Store, end *
 		_, err = s.exchange(ctx, c, nil)
 	}
 	if err != nil {
-		s.undo(ctx, c)
+		s.undo(ctx, false, c)
 		return 0, err
 	}
 	for v := range instead.RowsOf(stmt) { // db.Model(&photo).Updates
@@ -448,7 +456,7 @@ func (s *Store) update(stmt *gorm.Statement, rows []filed, library *Store, end *
 		}
 	}
 	library.finish(ctx, c, end)
-	end.Undone(func() { library.undo(ctx, c) })
+	end.Undone(func() { library.undo(ctx, true, c) })
 	return 1, nil
 }
 

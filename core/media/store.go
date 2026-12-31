@@ -325,16 +325,17 @@ func isNamed(db *gorm.DB, dir, path string) (bool, error) {
 
 // deleteFile removes a stored file unless a row still names it. A failure is only logged.
 func (s *Store) deleteFile(ctx context.Context, dir, path string) {
-	if path == "" {
-		return
-	}
-	// The file goes even when the request that caused this is over.
-	ctx = context.WithoutCancel(ctx)
-	named, err := isNamed(s.db.WithContext(ctx), dir, path)
-	if err == nil && !named {
-		err = s.storage.Delete(ctx, path)
-	}
+	named, err := isNamed(s.db.WithContext(context.WithoutCancel(ctx)), dir, path)
 	if err != nil {
+		s.logf("removing %s: %v", path, err)
+	} else if !named {
+		s.dropFile(ctx, path)
+	}
+}
+
+// dropFile removes a stored file, also when the request that has caused this is over.
+func (s *Store) dropFile(ctx context.Context, path string) {
+	if err := s.storage.Delete(context.WithoutCancel(ctx), path); err != nil {
 		s.logf("removing %s: %v", path, err)
 	}
 }
