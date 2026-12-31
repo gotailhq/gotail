@@ -2,7 +2,7 @@
 
 import { QueryClient, QueryClientProvider, useQuery, type QueryKey, type UseQueryOptions } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { ApiError, api } from "./api";
+import { ApiError, api, SIGNED_IN } from "./api";
 import { askAlong, wasAsked } from "./opening";
 
 // Only a 5xx is retried. There is no refetch on window focus, so that nothing changes
@@ -20,6 +20,9 @@ export const queryClient = new QueryClient({
     },
   },
 });
+
+// What could not be read without a session is read now.
+window.addEventListener(SIGNED_IN, () => void queryClient.refetchQueries({ type: "active", predicate: ({ state }) => state.error instanceof ApiError && state.error.status === 401 }));
 
 export function QueryProvider({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;

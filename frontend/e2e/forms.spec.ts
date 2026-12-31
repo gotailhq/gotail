@@ -790,6 +790,45 @@ test("signing in again keeps what is typed in a dialog, and the kind of session"
   await cms.send("DELETE", path); // or it is counted as waiting in another test
 });
 
+test("after signing in again no dialog goes on saying that the session has ended", async ({ page, context, cms }) => {
+  await cms.snippet("movies", { Name: "Alien" });
+  await cms.image("quay.png");
+  const signInAgain = async () => {
+    const dialog = page.getByRole("dialog", { name: "You have been signed out" });
+    await dialog.getByLabel("Password", { exact: true }).fill("secret123");
+    await dialog.getByRole("button", { name: "Sign in" }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+  await page.goto("./snippets/movies");
+  await page.getByRole("button", { name: "Delete: Alien" }).click();
+  const question = page.getByRole("alertdialog", { name: "Delete “Alien”?" });
+  await context.clearCookies();
+  await question.getByRole("button", { name: "Delete" }).click();
+  await signInAgain();
+  await expect(question).toBeVisible();
+  await expect(page.getByText("Session expired")).toHaveCount(0);
+  await question.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText("Entry deleted")).toBeVisible();
+
+  // What could not be loaded comes by itself.
+  await page.goto(`.${await cms.page()}`);
+  await expect(page.getByRole("button", { name: "Choose image" })).toBeVisible();
+  await context.clearCookies();
+  await page.getByRole("button", { name: "Choose image" }).click();
+  await signInAgain();
+  await expect(page.getByRole("dialog", { name: "Choose image" }).getByRole("option", { name: /quay/ })).toBeVisible();
+  await expect(page.getByText("Session expired")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  const tags = page.getByRole("group", { name: "Tags", exact: true });
+  await context.clearCookies();
+  await tags.getByRole("combobox").fill("fog");
+  await tags.getByRole("combobox").press("Enter");
+  await signInAgain();
+  await expect(tags.getByText("Press Enter to add “fog”.")).toBeVisible();
+  await expect(page.getByText("Session expired")).toHaveCount(0);
+});
+
 test("the browser asks about a number that is still being typed", async ({ page, cms }) => {
   const path = await cms.page();
   await page.goto("./");

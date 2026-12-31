@@ -4,7 +4,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type ComponentProps, ty
 import { Alert, Button, Chip, TypographyRoot } from "@heroui/react";
 import { useLandmark } from "react-aria";
 import { Link } from "react-router-dom";
-import { ApiError } from "./api";
+import { ApiError, SIGNED_OUT } from "./api";
 import { ButtonLink } from "./buttons";
 import { formatDateTime, relativeTime } from "./format";
 import { useClock, type Failure } from "./hooks";
@@ -133,12 +133,14 @@ export function ErrorBanner({ children, onDismiss }: { children: ReactNode; onDi
 
 const showIt = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
 
-// DialogError says in a dialog why the server has refused. With a large zoom it would be below the edge.
-export const DialogError = ({ children, className = "text-sm" }: { children: string; className?: string }) => (
-  <p role="alert" ref={showIt} className={`text-danger-soft-foreground ${className}`}>
-    {children}
-  </p>
-);
+// DialogError says in a dialog why the server has refused. With a large zoom it would be below the edge. That somebody has been signed out
+// is for SignInAgain to say: here it would still be there after that.
+export const DialogError = ({ children, className = "text-sm" }: { children: string; className?: string }) =>
+  children !== SIGNED_OUT && (
+    <p role="alert" ref={showIt} className={`text-danger-soft-foreground ${className}`}>
+      {children}
+    </p>
+  );
 
 export function FailureBanner({ failure, retry }: { failure: Failure; retry?: () => unknown }) {
   if (!failure.message) return null;

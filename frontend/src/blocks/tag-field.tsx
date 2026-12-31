@@ -3,7 +3,7 @@
 import { type KeyboardEvent, useContext, useEffect, useId, useRef, useState } from "react";
 import { Button, Modal } from "@heroui/react";
 import { Link } from "react-router-dom";
-import { api, ApiError } from "../api";
+import { api, ApiError, SIGNED_OUT } from "../api";
 import { PERM, useCan } from "../auth";
 import { NEW_TAB } from "../buttons";
 import { snippetChoices, tagsPath } from "./chooserdata";
@@ -97,7 +97,8 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
     setComing((all) => [...all, title]);
     queue.current = queue.current.then(get).catch((err) => {
       setText((now) => now || title);
-      setRefused(reasonOf(err, "It could not be added."));
+      const why = reasonOf(err, "It could not be added.");
+      setRefused(why === SIGNED_OUT ? "" : why); // SignInAgain says that, and it would still be here after it
     });
     void queue.current.then(() => setComing((all) => all.filter((other) => other !== title)));
   };

@@ -36,6 +36,7 @@ let signedOut = (_isWrite: boolean) => false;
 // onSignedOut sets what to ask when the session has ended. After false the page loads again, by way of the sign-in screen.
 export const onSignedOut = (ask: typeof signedOut) => void (signedOut = ask);
 export const SIGNED_IN = "gotail:signed-in"; // an event on window, when the password was given
+export const SIGNED_OUT = "Session expired — sign in again.";
 
 let changedRights = () => {};
 let wasRefused = false;
@@ -59,7 +60,7 @@ async function send(path: string, init?: RequestInit, isWrite = !!init?.method &
   // The session has expired. A 401 from /me or /login is for the caller to handle.
   if (res.status === 401 && path !== "/me" && !path.startsWith("/login")) {
     if (!signedOut(isWrite)) window.location.reload();
-    throw new ApiError(401, "Session expired — sign in again.");
+    throw new ApiError(401, SIGNED_OUT);
   }
   const body = parse(await res.text()) as { error?: unknown; fields?: unknown } | null;
   const fields = Array.isArray(body?.fields) ? body.fields.map(String) : [];
