@@ -3,6 +3,7 @@ package stored
 
 import (
 	"context"
+	"database/sql"
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
@@ -157,8 +158,15 @@ func (v Value) SetOn(ctx context.Context, f *schema.Field, row reflect.Value) er
 	if f.Serializer != nil {
 		return f.Serializer.Scan(ctx, f, row, v.Any())
 	}
-	value := converted(v.forJSON(IsJSON(f)), f.IndirectFieldType.Kind())
-	if n, isFloat := value.(float64); isFloat && isWhole(f.IndirectFieldType.Kind()) {
+	kind := f.IndirectFieldType.Kind()
+	if one, ok := reflect.New(f.IndirectFieldType).Interface().(sql.Scanner); ok && v.Any() != nil && (kind <= reflect.Float64 || kind == reflect.String) {
+		if err := one.Scan(v.Any()); err != nil { // it may be 2 in Go and "gold" in the database, and GORM would not ask
+			return err
+		}
+		return f.Set(ctx, row, one)
+	}
+	value := converted(v.forJSON(IsJSON(f)), kind)
+	if n, isFloat := value.(float64); isFloat && isWhole(kind) {
 		return fmt.Errorf("%v is no whole number", n) // GORM would cut it
 	}
 	return f.Set(ctx, row, value)

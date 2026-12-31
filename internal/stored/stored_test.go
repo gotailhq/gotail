@@ -1,7 +1,10 @@
 package stored_test
 
 import (
+	"database/sql/driver"
+	"fmt"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -11,6 +14,19 @@ import (
 	"gotail.org/internal/stored"
 )
 
+// medal is a number in Go, and "gold" in the database.
+type medal int
+
+func (m medal) Value() (driver.Value, error) { return []string{"none", "silver", "gold"}[m], nil }
+
+func (m *medal) Scan(value any) error {
+	*m = medal(slices.Index([]string{"none", "silver", "gold"}, fmt.Sprint(value)))
+	if *m < 0 {
+		return fmt.Errorf("%v is no medal", value)
+	}
+	return nil
+}
+
 // A draft has kept a value, and its field has another type now.
 func TestAValueFitsItsField(t *testing.T) {
 	type fields struct {
@@ -19,6 +35,8 @@ func TestAValueFitsItsField(t *testing.T) {
 		Price  float64
 		Sold   *bool
 		Body   *string `gorm:"type:jsonb"`
+		First  medal
+		Second *medal
 	}
 	model, err := schema.Parse(&fields{}, &sync.Map{}, schema.NamingStrategy{})
 	if err != nil {
@@ -37,6 +55,7 @@ func TestAValueFitsItsField(t *testing.T) {
 		{19.75, false, "Number", nil}, {"19.75", false, "Number", nil}, {3.0, false, "Number", 3}, {"3.00", false, "Number", 3}, {"0.00", false, "Number", 0}, {"3", false, "Price", 3.0},
 		{`"To be"`, false, "Body", `"\"To be\""`}, {"2026", false, "Body", `"2026"`}, {`{"items":[]}`, false, "Body", `{"items":[]}`},
 		{`"Fog"`, true, "Body", `"Fog"`}, {`"Fog"`, true, "Text", "Fog"}, {`{"items":[]}`, true, "Text", `{"items":[]}`},
+		{medal(2), false, "First", medal(2)}, {medal(1), false, "Second", medal(1)}, {"bronze", false, "First", nil},
 	} {
 		of := stored.Of
 		if tc.isJSON {
