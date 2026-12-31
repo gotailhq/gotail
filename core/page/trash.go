@@ -85,19 +85,43 @@ func sectionOf(tx *gorm.DB, path Path) (pages []BasePage, err error) {
 	return pages, subtreeWhere(tx.Unscoped().Select("id", "content_type"), path, true).Order("path").Find(&pages).Error
 }
 
-// DeleteTrashed deletes the page of an entry of the trash bin for good, with everything that went with it.
-func (s *Store) DeleteTrashed(ctx context.Context, trashed uint) error {
-	return s.change(ctx, func(tx *gorm.DB) error {
-		e, err := trash.Take(tx, trashed)
+// sectionsOf is sectionOf for some entries of the trash bin. Most pages have none below them, and are read together.
+func sectionsOf(tx *gorm.DB, entries []trash.Entry) (pages []BasePage, err error) {
+	var alone []Path
+	for _, e := range entries {
+		if e.Below == 0 {
+			alone = append(alone, asidePath(e.ObjectID))
+			continue
+		}
+		section, err := sectionOf(tx, asidePath(e.ObjectID))
 		if err != nil {
+			return nil, err
+		}
+		pages = append(pages, section...)
+	}
+	var single []BasePage
+	err = tx.Unscoped().Select("id", "content_type").Where("path IN ?", alone).Find(&single).Error
+	return append(pages, single...), err
+}
+
+// DeleteTrashed deletes the pages of some entries of the trash bin for good, with everything that went with them. It returns how many of the
+// entries were still there. GoTail calls it, applications never do.
+func (s *Store) DeleteTrashed(ctx context.Context, trashed []uint) (n int64, err error) {
+	var taken []trash.Entry
+	err = s.change(ctx, func(tx *gorm.DB) (err error) {
+		if taken, err = trash.Take(tx, trashed...); err != nil {
 			return err
 		}
-		pages, err := sectionOf(tx, asidePath(e.ObjectID))
+		pages, err := sectionsOf(tx, taken)
 		if err != nil {
 			return err
 		}
 		return deleteForGood(ctx, tx, pages)
 	})
+	if err != nil {
+		return 0, err
+	}
+	return int64(len(taken)), nil
 }
 
 // leaveTrash takes a page off the list of the trash bin. One that went there with its section leaves that.

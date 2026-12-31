@@ -85,7 +85,7 @@ func keptFile(t *testing.T, db *gorm.DB, kind string, id uint) string {
 
 func emptyTrash(ctx context.Context, store *media.Store, db *gorm.DB) (int64, error) {
 	everything := func(q *gorm.DB) *gorm.DB { return q }
-	return trash.Empty(ctx, db, everything, func(ctx context.Context, e *trash.Entry) error { return store.DeleteTrashed(ctx, e.ID) })
+	return trash.Empty(ctx, db, everything, store.DeleteTrashed)
 }
 
 func lastTrashed(t *testing.T, db *gorm.DB) *trash.Entry {
@@ -251,6 +251,21 @@ func TestAnEntryWhoseFileIsGoneSaysSo(t *testing.T) {
 	}
 	if n, err := emptyTrash(ctx, store, db); n != 1 || err != nil {
 		t.Errorf("deleting it for good: %d, %v", n, err)
+	}
+}
+
+// The project has deleted a row with SQL of its own, or has a model with another table now.
+func TestAnEntryWithoutItsRowLeavesTheTrashBin(t *testing.T) {
+	store, db, dir := newTrashStore(t, nil)
+	documents := []media.Document{{Title: "a", Upload: strings.NewReader("a")}, {Title: "b", Upload: strings.NewReader("b")}}
+	if err := errors.Join(db.Create(&documents).Error, db.Delete(&documents).Error, db.Exec("DELETE FROM gotail_documents WHERE id = ?", documents[0].ID).Error); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := emptyTrash(t.Context(), store, db); n != 2 || err != nil || len(binOf(t, db)) != 0 {
+		t.Errorf("%d are gone, %v, and the trash bin has %q", n, err, binOf(t, db))
+	}
+	if err := store.FinishDeleting(t.Context()); err != nil || len(filesIn(t, dir)) != 0 {
+		t.Errorf("there are %q, %v", filesIn(t, dir), err)
 	}
 }
 
@@ -519,6 +534,10 @@ func TestTheProjectKeepsItsRowsWhileAFileIsInTheTrash(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		others := []media.Document{{Title: "b", Upload: strings.NewReader("b")}, {Title: "c", Upload: strings.NewReader("c")}}
+		if err := errors.Join(db.Create(&others).Error, db.Delete(&others).Error); err != nil {
+			t.Fatal(err)
+		}
 		testutil.KeepForeignKeys(t, db)
 		for _, sql := range []string{"CREATE TABLE menus (document_id bigint REFERENCES gotail_documents (id) ON DELETE " + onDelete + ")", fmt.Sprintf("INSERT INTO menus VALUES (%d)", doc.ID)} {
 			if err := db.Exec(sql).Error; err != nil {
@@ -536,20 +555,112 @@ func TestTheProjectKeepsItsRowsWhileAFileIsInTheTrash(t *testing.T) {
 			t.Errorf("%s: %d menus have it in the trash bin, %v", onDelete, menus(), err)
 		}
 		e := lastTrashed(t, db)
-		_, err = emptyTrash(ctx, store, db)
+		n, err := emptyTrash(ctx, store, db)
 		if onDelete == "SET NULL" {
-			if err != nil || menus() != 0 || len(filesIn(t, dir)) != 0 {
-				t.Errorf("it is gone for good: %v, %d menus have it, and the files are %q", err, menus(), filesIn(t, dir))
+			if n != 3 || err != nil || menus() != 0 || len(filesIn(t, dir)) != 0 {
+				t.Errorf("it is gone for good: %d, %v, %d menus have it, and the files are %q", n, err, menus(), filesIn(t, dir))
 			}
 			continue
 		}
 		var kept *trash.Kept
-		if !errors.As(err, &kept) || kept.Title != "a" || !strings.Contains(strings.ToLower(err.Error()), "foreign key") || menus() != 1 {
+		if n != 2 || !slices.Equal(binOf(t, db), []string{"document a"}) || !errors.As(err, &kept) || kept.Title != "a" || !strings.Contains(strings.ToLower(err.Error()), "foreign key") || menus() != 1 {
 			t.Errorf("the error is %v, and %d menus have it", err, menus())
 		}
 		if err := store.Restore(ctx, e.ID); err != nil || readStored(t, store.Storage(), doc.File) != "a" || !slices.Equal(filesIn(t, dir), []string{"documents/a.txt"}) {
 			t.Errorf("it cannot come back: %v, the files are %q", err, filesIn(t, dir))
 		}
+	}
+}
+
+// Everything that belongs to them goes along: the files of today and from before, and all sizes that a page has shown.
+func TestManyFilesLeaveTheTrashBinAtOnce(t *testing.T) {
+	defer hooks.Reset()
+	store, db, dir := newTrashStore(t, nil)
+	var images []media.Image
+	var documents []media.Document
+	for i := range 12 {
+		images = append(images, media.Image{Title: fmt.Sprint("Quay ", i), Upload: bytes.NewReader(rampPNG(t, 20+i, 10))})
+		documents = append(documents, media.Document{Title: fmt.Sprint("Menu ", i), Upload: strings.NewReader(fmt.Sprint("Fish ", i))})
+	}
+	if err := errors.Join(db.Create(&images).Error, db.Create(&documents).Error); err != nil {
+		t.Fatal(err)
+	}
+	var sizes []media.StoredRendition
+	for _, img := range images {
+		for n := range 5 {
+			sizes = append(sizes, media.StoredRendition{ImageID: img.ID, FilterSpec: fmt.Sprint("width-", n+1), Source: img.File, File: fmt.Sprintf("images/renditions/%d-%d.png", img.ID, n)})
+		}
+	}
+	images[3].Upload, documents[3].Upload = bytes.NewReader(rampPNG(t, 9, 9)), strings.NewReader("Crab")
+	if err := errors.Join(db.Create(&sizes).Error, db.Save(&images[3]).Error, db.Save(&documents[3]).Error, db.Delete(&images).Error, db.Delete(&documents).Error); err != nil {
+		t.Fatal(err)
+	}
+	if former := formerRows(t, db); len(former) != 26 || len(filesIn(t, dir)) < 26 {
+		t.Fatalf("there are %d former files, and %q", len(former), filesIn(t, dir))
+	}
+	heard := 0
+	hooks.AfterDelete(func(context.Context, *media.Image) error { heard++; return nil })
+	hooks.AfterDelete(func(context.Context, *media.Document) error { heard++; return nil })
+	if n, err := emptyTrash(t.Context(), store, db); n != 24 || err != nil || heard != 0 {
+		t.Errorf("%d are gone, %v, with %d signals", n, err, heard)
+	}
+	for _, model := range []any{&media.Image{}, &media.Document{}, &media.StoredRendition{}, &media.FormerFile{}, &trash.Entry{}} {
+		var left int64
+		if err := db.Unscoped().Model(model).Count(&left).Error; err != nil || left != 0 {
+			t.Errorf("%d rows of a %T are left, %v", left, model, err)
+		}
+	}
+	if files := filesIn(t, dir); len(files) != 0 {
+		t.Errorf("there are %q", files)
+	}
+}
+
+// Who empties the trash bin gets what is still in there, and what somebody else restores meanwhile stays, with its file.
+func TestSomebodyRestoresFilesWhileOthersEmptyTheTrashBin(t *testing.T) {
+	store, db, dir := newTrashStore(t, nil)
+	ctx, other := t.Context(), store
+	if db.Dialector.Name() == "postgres" { // two servers
+		other = media.NewStore(db, store.Storage())
+	}
+	var documents []media.Document
+	for i := range 120 {
+		documents = append(documents, media.Document{Title: fmt.Sprint("Menu ", i), Upload: strings.NewReader(fmt.Sprint("Fish ", i))})
+	}
+	var entries []uint
+	if err := errors.Join(db.Create(&documents).Error, db.Delete(&documents).Error, db.Model(&trash.Entry{}).Order("id").Pluck("id", &entries).Error); err != nil {
+		t.Fatal(err)
+	}
+	var restored, deleted atomic.Int64
+	var people sync.WaitGroup
+	for i, by := range []*media.Store{store, other, store} {
+		people.Go(func() {
+			n, err := emptyTrash(ctx, by, db)
+			if deleted.Add(n); err != nil {
+				t.Errorf("emptying: %v", err)
+			}
+		})
+		people.Go(func() {
+			for at := len(entries) - 1 - i; at >= 0; at -= 3 {
+				if err := by.Restore(ctx, entries[at]); err == nil {
+					restored.Add(1)
+				} else if !errors.Is(err, gorm.ErrRecordNotFound) && err.Error() != "This cannot be restored: its file is gone." {
+					t.Errorf("restoring: %v", err)
+				}
+			}
+		})
+	}
+	people.Wait()
+	var left []media.Document
+	if err := errors.Join(store.Settle(ctx), db.Unscoped().Find(&left).Error); err != nil {
+		t.Fatal(err)
+	}
+	for _, doc := range left {
+		if got := readStored(t, store.Storage(), doc.File); doc.DeletedAt.Valid || got != strings.Replace(doc.Title, "Menu", "Fish", 1) {
+			t.Errorf("%s was restored as %+v, and its file has %q", doc.Title, doc, got)
+		}
+	}
+	if n := int(restored.Load()); n+int(deleted.Load()) != 120 || len(left) != n || len(filesIn(t, dir)) != n || len(formerRows(t, db))+len(binOf(t, db)) != 0 {
+		t.Errorf("%d are restored and %d gone. There are %d documents and %d files, and %d things in the trash bin", n, deleted.Load(), len(left), len(filesIn(t, dir)), len(binOf(t, db)))
 	}
 }
 

@@ -221,7 +221,7 @@ func TestASectionWithManyPagesGoesAndComesBack(t *testing.T) {
 }
 
 func emptyTrash(ctx context.Context, s *page.Store, which func(q *gorm.DB) *gorm.DB) (int64, error) {
-	return trash.Empty(ctx, s.DB(), which, func(ctx context.Context, e *trash.Entry) error { return s.DeleteTrashed(ctx, e.ID) })
+	return trash.Empty(ctx, s.DB(), which, func(ctx context.Context, _ string, ids []uint) (int64, error) { return s.DeleteTrashed(ctx, ids) })
 }
 
 // What a project has about a page stays as it is, and the rules of its tables count when the page is gone for good.
@@ -486,6 +486,53 @@ func TestOnlyOneOfTwoPeopleRestoresAPage(t *testing.T) {
 	}
 	if home, err := s.GetPage(context.Background(), root.ID); err != nil || home.NumChild != 1 {
 		t.Errorf("the top level counts %d pages, %v", home.NumChild, err)
+	}
+}
+
+// Who empties the trash bin gets what is still in there, and what somebody else restores meanwhile stays.
+func TestSomebodyRestoresPagesWhileOthersEmptyTheTrashBin(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx, db := context.Background(), s.DB()
+	var pages []*SectionPage
+	for i := range 240 {
+		p := newSection(fmt.Sprint("p", i))
+		p.ParentID = root.ID
+		pages = append(pages, p)
+	}
+	var entries []uint
+	if err := errors.Join(db.Create(&pages).Error, db.Delete(&pages).Error, db.Model(&trash.Entry{}).Order("id").Pluck("id", &entries).Error); err != nil {
+		t.Fatal(err)
+	}
+	var restored, deleted atomic.Int64
+	var people sync.WaitGroup
+	for i := range 3 {
+		people.Go(func() {
+			n, err := emptyTrash(ctx, s, func(q *gorm.DB) *gorm.DB { return q })
+			if deleted.Add(n); err != nil {
+				t.Errorf("emptying: %v", err)
+			}
+		})
+		people.Go(func() {
+			for at := len(entries) - 1 - i; at >= 0; at -= 3 {
+				if _, err := s.RestorePage(ctx, entries[at], nil, true); err == nil {
+					restored.Add(1)
+				} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+					t.Errorf("restoring: %v", err)
+				}
+			}
+		})
+	}
+	people.Wait()
+	var there, all, own, trashed int64
+	err := errors.Join(db.Model(&page.BasePage{}).Where("id <> ?", root.ID).Count(&there).Error, db.Unscoped().Model(&page.BasePage{}).Where("id <> ?", root.ID).Count(&all).Error,
+		db.Table("section_section_page").Count(&own).Error, db.Model(&trash.Entry{}).Count(&trashed).Error)
+	top, errTop := s.GetPage(ctx, root.ID)
+	if err := errors.Join(err, errTop); err != nil {
+		t.Fatal(err)
+	}
+	if n := restored.Load(); n+deleted.Load() != 240 || there != n || all != n || own != n || int64(top.NumChild) != n || trashed != 0 {
+		t.Errorf("%d are restored and %d gone. There are %d pages of %d with %d rows of their own, the top counts %d, and %d are in the trash bin",
+			n, deleted.Load(), there, all, own, top.NumChild, trashed)
 	}
 }
 

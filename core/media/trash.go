@@ -431,19 +431,19 @@ func (s *Store) Restore(ctx context.Context, trashed uint) error {
 	if err != nil {
 		return err
 	}
-	return oneRow(s.trashed(ctx, e).Model(shelfOf(e.Kind).blank()).UpdateColumn("deleted_at", nil))
+	return oneRow(s.trashed(ctx, e.ObjectID).Model(shelfOf(e.Kind).blank()).UpdateColumn("deleted_at", nil))
 }
 
-// DeleteTrashed deletes what an entry of the trash bin is about for good. GoTail calls it, applications never do.
-func (s *Store) DeleteTrashed(ctx context.Context, trashed uint) error {
-	e, err := s.entry(ctx, trashed)
-	if err != nil {
-		return err
+// DeleteTrashed deletes for good what some entries of the trash bin are about, all of the same kind. It returns how many of the entries were
+// still there. GoTail calls it, applications never do.
+func (s *Store) DeleteTrashed(ctx context.Context, kind string, trashed []uint) (n int64, err error) {
+	entries := s.db.WithContext(ctx).Model(&trash.Entry{}).Where("kind = ? AND id IN ?", kind, trashed).Session(&gorm.Session{})
+	done := s.trashed(ctx, entries.Select("object_id")).Delete(shelfOf(kind).blank())
+	if done.Error != nil {
+		return 0, done.Error
 	}
-	if done := s.trashed(ctx, e).Delete(shelfOf(e.Kind).blank()); done.Error != nil || done.RowsAffected > 0 {
-		return cleancommit.ErrorOf(done)
-	}
-	return oneRow(s.db.WithContext(ctx).Delete(e)) // the project has a model with another table now
+	left := entries.Delete(&trash.Entry{}) // without a row, because the project has a model with another table now
+	return done.RowsAffected + left.RowsAffected, left.Error
 }
 
 func (s *Store) entry(ctx context.Context, trashed uint) (*trash.Entry, error) {
@@ -454,9 +454,10 @@ func (s *Store) entry(ctx context.Context, trashed uint) (*trash.Entry, error) {
 	return e, err
 }
 
-// trashed does without the methods of the project's model, such as BeforeDelete: GORM has called them when it was deleted.
-func (s *Store) trashed(ctx context.Context, e *trash.Entry) *gorm.DB {
-	return s.db.Session(&gorm.Session{Context: ctx, SkipHooks: true}).Unscoped().Where("id = ? AND deleted_at IS NOT NULL", e.ObjectID)
+// trashed finds the rows with these IDs that are in the trash bin. It does without the methods of the project's model, such as BeforeDelete:
+// GORM has called them when it was deleted.
+func (s *Store) trashed(ctx context.Context, ids any) *gorm.DB {
+	return s.db.Session(&gorm.Session{Context: ctx, SkipHooks: true}).Unscoped().Where("id IN (?) AND deleted_at IS NOT NULL", ids)
 }
 
 // FinishDeleting looks once a day for what is left to do after the program has ended in the middle of something. GoTail calls it,

@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"gotail.org/core/versioning"
+	"gotail.org/internal/testutil"
 	"gotail.org/internal/trash"
 )
 
@@ -80,6 +81,46 @@ func TestTheTrashBinHasWhatCodeHasDeleted(t *testing.T) {
 		env.db.Model(&versioning.Revision{}).Where("object_id = ? AND content_type = ?", books[1].ID, "snippet:test_books").Count(&revisions).Error)
 	if rows+revisions != 0 {
 		t.Errorf("deleted for good, and %d rows and %d revisions are left", rows, revisions)
+	}
+}
+
+// They go with their history. One that a table of the project needs stays, and so does one that code brings back at the same moment.
+func TestManyEntriesLeaveTheTrashBinAtOnce(t *testing.T) {
+	env := newEnv(t)
+	testutil.KeepForeignKeys(t, env.db)
+	var books []*book
+	for i := range 6 {
+		books = append(books, &book{ISBN: fmt.Sprint(i), Shelf: fmt.Sprint(i), Grade: new(1)})
+	}
+	if err := errors.Join(env.db.Create(&books).Error, env.db.Delete(&books).Error, env.db.Exec("CREATE TABLE loans (book_id bigint REFERENCES test_books (id))").Error,
+		env.db.Exec("INSERT INTO loans VALUES (?)", books[2].ID).Error); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range books {
+		if _, err := versioning.NewStore(env.db).CreateRevision(t.Context(), "snippet:test_books", b.ID, "x", 1, "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := env.server.EmptyTrash(t.Context(), func(q *gorm.DB) *gorm.DB {
+		if err := env.db.Unscoped().Model(books[4]).Update("deleted_at", nil).Error; err != nil {
+			t.Error(err)
+		}
+		return q
+	})
+	if n != 5 || err == nil || !strings.HasPrefix(err.Error(), "“2” stays in the trash bin: ") || strings.Count(err.Error(), "stays") != 1 {
+		t.Errorf("%d are gone, %v", n, err)
+	}
+	var left, there []string
+	var versions []uint
+	if err := errors.Join(env.db.Unscoped().Model(&book{}).Order("id").Pluck("isbn", &left).Error, env.db.Model(&book{}).Pluck("isbn", &there).Error,
+		env.db.Model(&versioning.Revision{}).Where("content_type = 'snippet:test_books'").Order("object_id").Pluck("object_id", &versions).Error); err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(left, there, versions) != fmt.Sprint([]string{"2", "4"}, []string{"4"}, []uint{books[2].ID, books[4].ID}) {
+		t.Errorf("left are %v, of which %v are not deleted, and the history has %v", left, there, versions)
+	}
+	if got, _ := trashList(t, env, env.admin, ""); got != "Books 2 (<nil>)" {
+		t.Errorf("the trash bin has %q", got)
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"gotail.org/core/page"
 	"gotail.org/core/redirect"
 	"gotail.org/core/versioning"
+	"gotail.org/internal/testutil"
 	"gotail.org/internal/trash"
 )
 
@@ -279,6 +280,88 @@ func TestManyPagesGoAndComeBack(t *testing.T) {
 	}
 }
 
+// The button in the admin and the daily job take many at once. The signals have come when the pages went into the trash bin.
+func TestManyPagesLeaveTheTrashBinAtOnce(t *testing.T) {
+	e := newPlain(t)
+	var list []*article
+	for i := range 250 {
+		list = append(list, newArticle(fmt.Sprint("Page ", i), nil))
+	}
+	e.must(e.db.Create(&list))
+	boats, ferry := newArticle("Boats", nil), newArticle("Ferry", nil)
+	e.must(e.db.Create(boats))
+	ferry.ParentID = boats.ID
+	e.must(e.db.Create(ferry))
+	e.must(e.db.Delete(&list))
+	if err := e.s.DeletePage(t.Context(), boats.GetBasePage(), true); err != nil {
+		t.Fatal(err)
+	}
+	about := map[string]string{ // the columns with the page, and a row for each page
+		page.ExtrasTableName("tests.Article") + ".base_id": "",
+		"gotail_page_drafts.page_id":                       "(slug, data, page_id) SELECT slug, '{}'",
+		"gotail_page_reviews.page_id":                      "(status, submitted_by, submitted_at, page_id) SELECT 'approved', 1, '2026-05-01'",
+		"gotail_page_schedules.page_id":                    "(at, set_by, set_at, failure, page_id) SELECT '2126-05-01', 1, '2026-05-01', ''",
+		"gotail_page_previews.page_id":                     "(token, account_id, data, changed_at, page_id) SELECT 'token ' || id, 1, '{}', '2026-05-01'",
+		"gotail_redirects.page_id":                         "(site_id, old_path, page_id) SELECT 1, '/old/' || id",
+		"gotail_revisions.object_id":                       "(content_type, data, created_by, created_at, object_id) SELECT content_type, '{}', 1, '2026-05-01'",
+	}
+	for column, row := range about {
+		if table, _, _ := strings.Cut(column, "."); row != "" {
+			e.must(e.db.Exec("INSERT INTO " + table + " " + row + ", id FROM gotail_pages"))
+		}
+	}
+	e.signals = nil
+
+	statements := 0
+	count := func(*gorm.DB) { statements++ }
+	on := e.db.Callback()
+	if err := errors.Join(on.Query().After("*").Register("test:count", count), on.Update().After("*").Register("test:count", count), on.Delete().After("*").Register("test:count", count)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := emptyTrash(t.Context(), e.s, func(q *gorm.DB) *gorm.DB { return q }); err != nil || n != 251 || statements > 60 {
+		t.Errorf("%d things are gone with %d statements, %v", n, statements, err)
+	}
+	e.heard()
+	e.trashed()
+	if left := e.titles(e.db.Unscoped()); !slices.Equal(left, []string{"Home"}) {
+		t.Errorf("%q are left", left)
+	}
+	for column := range about {
+		table, _, _ := strings.Cut(column, ".")
+		var all, lost int64
+		e.must(e.db.Raw("SELECT count(*) FROM " + table).Scan(&all))
+		if e.must(e.db.Raw("SELECT count(*) FROM " + table + " WHERE " + column + " NOT IN (SELECT id FROM gotail_pages)").Scan(&lost)); all == 0 || lost > 0 {
+			t.Errorf("%s has %d rows, and %d of them are about pages that are gone", table, all, lost)
+		}
+	}
+}
+
+// A table of the project refers to one of the pages, and does not let it go.
+func TestAPageThatStaysInTheTrashBinKeepsNoOtherThere(t *testing.T) {
+	e := newPlain(t)
+	testutil.KeepForeignKeys(t, e.db)
+	list := []*article{newArticle("Quay", nil), newArticle("Ferry", new(time.Now())), newArticle("Mole", nil)}
+	e.must(e.db.Create(&list))
+	ferry := list[1]
+	ferry.Title = "The new ferry"
+	if err := e.s.SavePage(t.Context(), ferry); err != nil {
+		t.Fatal(err)
+	}
+	e.must(e.db.Exec("CREATE TABLE tickets (page_id bigint REFERENCES gotail_pages (id))"))
+	e.must(e.db.Exec("INSERT INTO tickets VALUES (?)", ferry.ID))
+	e.must(e.db.Delete(&list))
+	n, err := emptyTrash(t.Context(), e.s, func(q *gorm.DB) *gorm.DB { return q })
+	if n != 2 || err == nil || !strings.HasPrefix(err.Error(), "“Ferry” stays in the trash bin: ") || strings.Contains(err.Error(), "Quay") || strings.Contains(err.Error(), "Mole") {
+		t.Errorf("%d are gone, %v", n, err)
+	}
+	e.trashed("Ferry 0")
+	e.must(e.db.Unscoped().Model(ferry).Update("deleted_at", nil))
+	draft, err := e.s.GetDraft(t.Context(), ferry.ID)
+	if now := e.read(ferry.ID); err != nil || !now.Live || now.Excerpt != "About Ferry" || draft.GetBasePage().Title != "The new ferry" {
+		t.Errorf("it came back as %+v with the draft %+v, %v", now, draft, err)
+	}
+}
+
 type plainPage struct{ page.BasePage }
 
 func (plainPage) ContentType() string  { return "tests.Plain" }
@@ -362,7 +445,7 @@ func TestAValueOfAPageInTheTrashBinStaysTaken(t *testing.T) {
 	if _, err := create("Bread", "SKU-1"); err == nil || err.Error() != "Number is already taken by “Knife”, which is in the trash bin." {
 		t.Errorf("while it is in the trash bin: %v", err)
 	}
-	if err := s.DeleteTrashed(ctx, e.ID); err != nil {
+	if _, err := s.DeleteTrashed(ctx, []uint{e.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := create("Bread", "SKU-1"); err != nil {

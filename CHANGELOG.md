@@ -34,6 +34,7 @@ Faster:
 
 - A program that has its templates packed in no longer looks for them on the disk, unless their folder is there when it starts. On a Windows server, a page with many blocks is made about three times as fast.
 - Deleting a section of 3,000 pages takes less than half a second instead of two, and restoring it about three and a half instead of five.
+- Emptying a trash bin with 1,000 pages and 200 images is about twice as fast, and five times as fast on PostgreSQL.
 - The admin asks the database less. Opening, saving or publishing a page in which many images, documents and pages are chosen takes about a third fewer queries.
 - With PostgreSQL, your program starts in about two thirds of the time.
 

@@ -295,15 +295,23 @@ func TestACrashLeavesNothingOnlineThatIsInTheTrash(t *testing.T) {
 			}
 		})
 	})
-	t.Run("while it is deleted for good", func(t *testing.T) {
-		empty := func(store *media.Store, db *gorm.DB, _ uint) error {
-			_, err := emptyTrash(ctx, store, db)
-			return err
+	empty := func(store *media.Store, db *gorm.DB, _ uint) error {
+		_, err := emptyTrash(ctx, store, db)
+		return err
+	}
+	isGone := func(s scene) {
+		var former int64
+		err := errors.Join(empty(s.store, s.db, 0), s.store.FinishDeleting(ctx), s.db.Model(&media.FormerFile{}).Count(&former).Error)
+		if err != nil || len(filesIn(t, s.dir)) > 0 || s.trashed().ID != 0 || former > 0 {
+			s.Errorf("%s it cannot be deleted: %v, there are %q, and %d former files", s.moment, err, filesIn(t, s.dir), former)
 		}
-		crashes(t, trashed(picture), empty, func(s scene) {
-			if err := errors.Join(empty(s.store, s.db, 0), s.store.FinishDeleting(ctx)); err != nil || len(filesIn(t, s.dir)) > 0 || s.trashed().ID != 0 {
-				s.Errorf("%s it cannot be deleted: %v, there are %q", s.moment, err, filesIn(t, s.dir))
-			}
-		})
+	}
+	t.Run("while it is deleted for good", func(t *testing.T) { crashes(t, trashed(picture), empty, isGone) })
+	t.Run("while several are deleted for good", func(t *testing.T) {
+		two := func(store *media.Store) uint {
+			trashed("")(store)
+			return trashed("")(store)
+		}
+		crashes(t, two, empty, isGone)
 	})
 }

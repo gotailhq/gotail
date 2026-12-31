@@ -374,6 +374,9 @@ func aPageThatAnotherTableNeedsStays(t *testing.T, rule string) {
 		}
 	}
 	entry := env.must(t, "DELETE", fmt.Sprintf("pages/%d", news.ID), "")["trashed"] // the row stays, and so the booking still refers to it
+	for _, slug := range []string{"boats", "quay"} {
+		env.must(t, "DELETE", fmt.Sprintf("pages/%d", p.publish(p.home, slug, &section{}).ID), "")
+	}
 	if code, _ := p.visit("/news"); code != http.StatusNotFound {
 		t.Errorf("the deleted page answers %d", code)
 	}
@@ -382,6 +385,9 @@ func aPageThatAnotherTableNeedsStays(t *testing.T, rule string) {
 		if w.Code != http.StatusConflict || out["error"] != "“NEWS” stays in the trash bin, because something else still uses it." {
 			t.Errorf("%s %s answers %d %v", how.method, how.path, w.Code, out)
 		}
+	}
+	if left := env.must(t, "GET", "trash", "")["all"]; left != 1.0 {
+		t.Errorf("%v pages stay in the trash bin", left)
 	}
 	env.must(t, "POST", fmt.Sprintf("trash/%v/restore", entry), "{}")
 	if code, body := p.visit("/news"); code != http.StatusOK {

@@ -569,8 +569,11 @@ func TestAModelOfTheProjectGoesIntoTheTrashBin(t *testing.T) {
 		t.Errorf("the image is %+v, %v", got, err)
 	}
 	// Code that knows only media.Image is about the same rows.
-	if err := errors.Join(db.Delete(&media.Image{ID: quay.ID}).Error, store.DeleteTrashed(ctx, lastTrashed(t, db).ID)); err != nil {
+	if err := db.Delete(&media.Image{ID: quay.ID}).Error; err != nil {
 		t.Fatal(err)
+	}
+	if n, err := emptyTrash(ctx, store, db); err != nil || n != 1 {
+		t.Fatal(n, err)
 	}
 	if want := []string{"before keep", "before quay"}; !slices.Equal(watchedCalls, want) {
 		t.Errorf("BeforeDelete is called %q, want %q", watchedCalls, want)

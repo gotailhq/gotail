@@ -2,10 +2,12 @@
 package trash
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -94,16 +96,11 @@ func Put(ctx context.Context, tx *gorm.DB, entries ...*Entry) error {
 	return tx.CreateInBatches(entries, 100).Error
 }
 
-// Take gives an entry to one caller only, who has to do the rest in the same transaction.
-func Take(tx *gorm.DB, id uint) (*Entry, error) {
-	var taken []Entry
-	if err := tx.Clauses(clause.Returning{}).Where("id = ?", id).Delete(&taken).Error; err != nil {
-		return nil, err
-	}
-	if len(taken) == 0 {
-		return nil, gorm.ErrRecordNotFound
-	}
-	return &taken[0], nil
+// Take gives entries to one caller only, who has to do the rest in the same transaction. It leaves out those that somebody else has taken.
+func Take(tx *gorm.DB, ids ...uint) (taken []Entry, err error) {
+	// In their order, or two callers could wait for each other.
+	inOrder := tx.Model(&Entry{}).Select("id").Where("id IN ?", ids).Order("id").Clauses(clause.Locking{Strength: "UPDATE"})
+	return taken, tx.Clauses(clause.Returning{}).Where("id IN (?)", inOrder).Delete(&taken).Error
 }
 
 func Find(db *gorm.DB, id uint) (*Entry, error) {
@@ -122,28 +119,55 @@ func (k *Kept) Error() string {
 }
 func (k *Kept) Unwrap() error { return k.Err }
 
-// Empty lets remove delete for good what the entries are about that which selects, and the entries along with it. It returns how many there
-// were. The error has a Kept for each of the others.
-func Empty(ctx context.Context, db *gorm.DB, which func(q *gorm.DB) *gorm.DB, remove func(ctx context.Context, e *Entry) error) (n int64, err error) {
-	db = db.WithContext(ctx)
-	var ids []uint
-	if err := which(db.Model(&Entry{})).Order("id").Pluck("id", &ids).Error; err != nil {
+// atOnce is how many things go in one transaction, with the pages below them. Nobody else can save anything in SQLite as long.
+const atOnce = 100
+
+// Empty lets remove delete for good what the entries are about that which selects, and the entries along with it. remove gets many of one
+// kind at once, and returns how many of them were still there. If it refuses them, because something has to stay, they go one by one. Empty
+// returns how many there were. The error has a Kept for each of the others.
+func Empty(ctx context.Context, db *gorm.DB, which func(q *gorm.DB) *gorm.DB, remove func(ctx context.Context, kind string, ids []uint) (int64, error)) (n int64, err error) {
+	var entries []Entry
+	if err := which(db.WithContext(ctx).Model(&Entry{})).Order("kind, id").Find(&entries).Error; err != nil {
 		return 0, err
 	}
+	try := func(some []Entry) error {
+		ids := make([]uint, len(some))
+		for i, e := range some {
+			ids[i] = e.ID
+		}
+		gone, err := remove(ctx, some[0].Kind, ids)
+		n += gone
+		return err
+	}
+	var alone []Entry // these go one by one
+	for _, some := range portions(entries) {
+		if len(some) == 1 || ctx.Err() == nil && try(some) != nil {
+			alone = append(alone, some...)
+		}
+	}
+	// In the order in which they were deleted, because the first may still refer to the next one.
+	slices.SortFunc(alone, func(a, b Entry) int { return cmp.Compare(a.ID, b.ID) })
 	var failed []error
-	for _, id := range ids {
+	for _, e := range alone {
 		if ctx.Err() != nil {
-			return n, errors.Join(append(failed, ctx.Err())...)
+			break
 		}
-		e, err := Find(db, id)
-		if err == nil {
-			err = remove(ctx, e)
-		}
-		if err == nil {
-			n++
-		} else if !errors.Is(err, gorm.ErrRecordNotFound) { // or somebody has restored it, or another server was faster
+		if err := try([]Entry{e}); err != nil {
 			failed = append(failed, &Kept{e.Title, err})
 		}
 	}
-	return n, errors.Join(failed...)
+	return n, errors.Join(append(failed, ctx.Err())...)
+}
+
+// portions cuts entries into lists of one kind, each for one transaction.
+func portions(entries []Entry) (all [][]Entry) {
+	size := 0
+	for i, e := range entries {
+		size += 1 + e.Below
+		if i == 0 || e.Kind != entries[i-1].Kind || size > atOnce {
+			all, size = append(all, nil), 1+e.Below
+		}
+		all[len(all)-1] = append(all[len(all)-1], e)
+	}
+	return all
 }

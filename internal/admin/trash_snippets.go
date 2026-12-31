@@ -76,10 +76,10 @@ func (s *Server) restoreTrashedSnippet(ctx context.Context, reg *snippet.Registr
 			return err
 		}
 		inst, field := reg.New(), s.deletedAtOf(reg)
-		if field == nil {
+		if field == nil || len(taken) == 0 {
 			return gorm.ErrRecordNotFound
 		}
-		if err := lookup.First(tx.Unscoped(), inst, taken.ObjectID); err != nil {
+		if err := lookup.First(tx.Unscoped(), inst, taken[0].ObjectID); err != nil {
 			return err
 		}
 		if err := unique.Check(tx, inst, "entry"); err != nil { // a value may be somebody else's by now
@@ -99,39 +99,51 @@ func (s *Server) restoreTrashedSnippet(ctx context.Context, reg *snippet.Registr
 	return nil
 }
 
-// deleteForGood deletes what is in the trash bin, with its history.
-func (s *Server) deleteForGood(ctx context.Context, e *trash.Entry) error {
-	switch e.Kind {
+// deleteForGood deletes what some entries of one kind are about, with its history. It returns how many of the entries were still there.
+func (s *Server) deleteForGood(ctx context.Context, kind string, trashed []uint) (int64, error) {
+	switch kind {
 	case trash.Page:
-		return s.Pages.DeleteTrashed(ctx, e.ID)
+		return s.Pages.DeleteTrashed(ctx, trashed)
 	case trash.Image, trash.Document:
-		return s.Media.DeleteTrashed(ctx, e.ID)
+		return s.Media.DeleteTrashed(ctx, kind, trashed)
 	}
-	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if _, err := trash.Take(tx, e.ID); err != nil {
+	var taken []trash.Entry
+	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) (err error) {
+		if taken, err = trash.Take(tx, trashed...); err != nil {
 			return err
 		}
-		if err := versioning.NewStore(tx).Forget(ctx, e.Kind, e.ObjectID); err != nil {
-			return err
+		ids := make([]uint, len(taken))
+		for i, e := range taken {
+			ids[i] = e.ObjectID
 		}
-		reg, ok := trashedSnippet(e.Kind)
-		if !ok {
-			return nil // the project does not have this type any more
+		if reg, ok := trashedSnippet(kind); ok { // or the project does not have this type any more
+			if ids, err = deleteRows(tx, reg, ids); err != nil {
+				return err
+			}
 		}
-		field, inst := trash.FieldOf(tx, reg.Proto), reg.New()
-		if field == nil {
-			return nil
-		}
-		err := lookup.First(deletedRows(tx, reg, field), inst, e.ObjectID)
-		if errors.Is(err, gorm.ErrRecordNotFound) { // the code of the project was faster
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		// GORM has called the methods of the model, such as AfterDelete, when somebody deleted it.
-		return cleancommit.ErrorOf(tx.Session(&gorm.Session{SkipHooks: true}).Unscoped().Delete(inst))
+		return versioning.NewStore(tx).Forget(ctx, kind, ids...)
 	})
+	if err != nil {
+		return 0, err
+	}
+	return int64(len(taken)), nil
+}
+
+// deleteRows deletes those of these entries that are in the trash bin, and returns which. The code of the project may have brought some of
+// them back just now.
+func deleteRows(tx *gorm.DB, reg *snippet.Registration, ids []uint) (gone []uint, err error) {
+	field := trash.FieldOf(tx, reg.Proto)
+	if field == nil {
+		return nil, nil
+	}
+	key := clause.Column{Table: clause.CurrentTable, Name: field.Schema.PrioritizedPrimaryField.DBName}
+	// GORM has called the methods of the model, such as AfterDelete, when somebody deleted it.
+	rows := deletedRows(tx.Session(&gorm.Session{SkipHooks: true}), reg, field).Where("? IN ?", key, ids).Session(&gorm.Session{})
+	err = rows.Clauses(clause.Locking{Strength: "UPDATE"}).Order(clause.OrderByColumn{Column: key}).Pluck(key.Name, &gone).Error
+	if err == nil {
+		err = rows.Delete(reg.New()).Error
+	}
+	return gone, err
 }
 
 // noteDeleted brings the list of the trash bin in line with the tables.

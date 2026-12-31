@@ -84,13 +84,19 @@ func TestTheMethodsOfAModelHearOfADeletionOnce(t *testing.T) {
 	defer snippet.ResetSnippets()
 	snippet.RegisterSnippet(&voucher{})
 	project, env := trashEnv(t, gotail.Config{}, &section{})
-	path := fmt.Sprint("snippets/vouchers/", env.must(t, "POST", "snippets/vouchers", `{"name":"Tour"}`)["id"])
-	entry := env.must(t, "DELETE", path, "")["trashed"]
+	var entry any
+	for _, name := range []string{"Boat", "Quay", "Tour"} {
+		made := env.must(t, "POST", "snippets/vouchers", fmt.Sprintf(`{"name":%q}`, name))
+		entry = env.must(t, "DELETE", fmt.Sprint("snippets/vouchers/", made["id"]), "")["trashed"]
+	}
 	if w, out := env.do(t, "DELETE", fmt.Sprint("/admin/api/trash/", entry), ""); w.Code != http.StatusNoContent {
 		t.Fatal(w.Code, out)
 	}
+	if out := env.must(t, "POST", "trash/empty", `{"newest":1000}`); out["deleted"] != 2.0 {
+		t.Errorf("emptying the trash bin answers %v", out)
+	}
 	var left int64
-	if err := project.DB().Unscoped().Model(&voucher{}).Count(&left).Error; err != nil || left != 0 || fmt.Sprint(vouchersDeleted) != "[Tour]" {
+	if err := project.DB().Unscoped().Model(&voucher{}).Count(&left).Error; err != nil || left != 0 || fmt.Sprint(vouchersDeleted) != "[Boat Quay Tour]" {
 		t.Errorf("%d are left, and AfterDelete has heard of %q, %v", left, vouchersDeleted, err)
 	}
 }
