@@ -41,7 +41,7 @@ func Do(stmt *gorm.Statement, do func(db *gorm.DB, end *End) (rows int64, err er
 		run(end.undone)
 		return
 	}
-	done := &answered{ConnPool: stmt.ConnPool, rows: rows}
+	done := &answered{ConnPool: stmt.ConnPool, stmt: stmt, rows: rows}
 	if isGORMs {
 		done.end = end
 	} else {
@@ -86,11 +86,21 @@ func run(all []func()) {
 // answered is the connection for a statement that is done already.
 type answered struct {
 	gorm.ConnPool
+	stmt *gorm.Statement
 	rows int64
 	end  *End // of the transaction that GORM has begun for the statement, or nil
 }
 
+// keepQuiet lets GORM log nothing about its own statement, which seems to take as long as everything that was done in its place: with a
+// photo in it, that would be slow SQL. What GoTail has asked the database meanwhile is in the log anyway.
+func (a *answered) keepQuiet(query string) {
+	if query == a.stmt.SQL.String() {
+		a.stmt.SQL.Reset()
+	}
+}
+
 func (a *answered) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	a.keepQuiet(query)
 	if query == isDone {
 		return driver.RowsAffected(a.rows), nil
 	}
@@ -98,6 +108,7 @@ func (a *answered) ExecContext(ctx context.Context, query string, args ...any) (
 }
 
 func (a *answered) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	a.keepQuiet(query)
 	if query == isDone { // the IDs are in the rows already
 		query, args = "SELECT 1 AS id WHERE 1 = 0", nil
 	}

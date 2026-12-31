@@ -3,12 +3,15 @@ package instead_test
 import (
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"gorm.io/gorm/logger"
 	"gorm.io/gorm/schema"
 
 	"gotail.org/internal/instead"
@@ -211,6 +214,32 @@ func TestTheEndIsAfterTheCommit(t *testing.T) {
 		t.Error(err)
 	}
 	expect(t, "EMMA is stored alone")
+}
+
+// GORM warns of slow SQL, and what is done in place of a statement may read a photo or run a signal.
+func TestTheLogHasOnlyWhatTheDatabaseWasAsked(t *testing.T) {
+	db, _ := harbour(t)
+	var said strings.Builder
+	db.Logger = logger.New(log.New(&said, "", 0), logger.Config{LogLevel: logger.Info, SlowThreshold: time.Nanosecond})
+	anna := boat{Name: "Anna"}
+	if err := errors.Join(db.Create(&anna).Error, db.Model(&anna).Update("name", "x").Error, db.Delete(&anna).Error); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"INSERT INTO boats", "UPDATE boats", "DELETE FROM boats"} {
+		if !strings.Contains(said.String(), want) {
+			t.Errorf("%s is not in the log", want)
+		}
+	}
+	if strings.Contains(said.String(), "GoTail") || strings.Contains(said.String(), "AS ids") {
+		t.Errorf("the log has more:\n%s", &said)
+	}
+	said.Reset()
+	if err := db.Create(&boat{Name: "Berta", Refuse: true}).Error; err == nil {
+		t.Error("nobody has refused it")
+	}
+	if err := errors.Join(db.Create(&boat{Name: "Carla"}).Error, db.Create(&boat{Name: "Carla"}).Error); err == nil || !strings.Contains(said.String(), err.Error()) {
+		t.Errorf("%v is not in the log:\n%s", err, &said)
+	}
 }
 
 func TestAHandleKnowsNothingOfTheStatement(t *testing.T) {
