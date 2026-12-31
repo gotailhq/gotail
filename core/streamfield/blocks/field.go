@@ -150,13 +150,9 @@ func (c *fieldChoice) UnmarshalJSON(data []byte) error {
 		}
 	}
 	for _, value := range values {
-		var text string
-		if json.Unmarshal(value, &text) != nil {
-			var number json.Number
-			if err := json.Unmarshal(value, &number); err != nil {
-				return err
-			}
-			text = number.String()
+		text, err := formfield.ChoiceText(value)
+		if err != nil {
+			return err
 		}
 		if text != "" {
 			c.chosen = append(c.chosen, text)

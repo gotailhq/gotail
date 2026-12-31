@@ -40,6 +40,7 @@ type field struct {
 	reflect.StructField
 	name   string // in the stored JSON
 	isIn   bool   // the field is a block itself
+	isMenu bool   // the type has Choices, also for a list
 	look   Block  // how the admin edits and checks any other value, or nil if it cannot
 	refers string // what the number in it stands for, or each one of a list, such as "image"
 }
@@ -92,7 +93,7 @@ func newForm(t reflect.Type) *form {
 	fields := formfield.OfBlock(t)
 	made, shown := &form{names: map[string]bool{}, before: map[string]string{}, was: map[string]string{}}, len(fields) == 0
 	for _, f := range fields {
-		known := field{StructField: f, name: formfield.BlockName(f), isIn: reflect.PointerTo(formfield.Base(f.Type)).Implements(block)}
+		known := field{StructField: f, name: formfield.BlockName(f), isIn: reflect.PointerTo(formfield.Base(f.Type)).Implements(block), isMenu: formfield.HasChoices(formfield.One(f.Type))}
 		made.names[known.name], made.before[alike(f.Name)] = true, known.name
 		if was := formfield.Was(f.Tag); was != "" {
 			made.was[alike(was)] = known.name
@@ -324,7 +325,15 @@ func (f *field) readValue(to reflect.Value, value json.RawMessage) error {
 		to.SetUint(uint64(ref.ID))
 		return err
 	}
-	return json.Unmarshal(value, to.Addr().Interface())
+	err := json.Unmarshal(value, to.Addr().Interface())
+	switch { // the type of a menu may have a JSON of its own, such as "high" for 2, and the admin sends the 2
+	case err == nil || !f.isMenu:
+	case to.Kind() == reflect.Slice && formfield.SetList(to, string(value)) == nil:
+		return nil
+	case to.Kind() != reflect.Slice && formfield.SetChoice(to, value) == nil:
+		return nil
+	}
+	return err
 }
 
 // write is the JSON of b.
@@ -372,9 +381,12 @@ func (f *field) write(v reflect.Value) (json.RawMessage, error) {
 	if formfield.IsList(v.Type()) { // JSON makes one text of a []uint8
 		all := make([]any, v.Len())
 		for i := range all {
-			all[i] = v.Index(i).Interface()
+			all[i] = formfield.InJSON(v.Index(i))
 		}
 		return json.Marshal(all)
+	}
+	if f.isMenu {
+		return json.Marshal(formfield.InJSON(v))
 	}
 	return json.Marshal(v.Interface())
 }

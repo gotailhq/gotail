@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -434,6 +435,41 @@ func TestAListOfSmallNumbersInAStruct(t *testing.T) {
 	}
 	if b, err := streamfield.Decode(school{}, stored); err != nil || fmt.Sprint(b.(*school).Marks) != "[1 3]" {
 		t.Errorf("it is read as %+v, %v", b, err)
+	}
+}
+
+// grade has a text of its own in JSON, as the generators of such types write it.
+type grade int
+
+func (grade) Choices() []grade               { return []grade{1, 2} }
+func (g grade) MarshalText() ([]byte, error) { return []byte([]string{"none", "poor", "good"}[g]), nil }
+func (g *grade) UnmarshalText(text []byte) error {
+	*g = grade(slices.Index([]string{"none", "poor", "good"}, string(text)))
+	if *g < 0 {
+		return fmt.Errorf("%s is no grade", text)
+	}
+	return nil
+}
+
+func TestAMenuInAStructWhoseTypeHasAJSONOfItsOwn(t *testing.T) {
+	setup(t)
+	type school struct {
+		boxed
+		Best   grade
+		Worst  *grade
+		Grades []grade
+	}
+	stored, err := streamfield.Encode(school{Best: 2, Worst: new(grade(1)), Grades: []grade{1, 2}})
+	if want := `{"best":2,"grades":[1,2],"worst":1}`; err != nil || string(stored) != want { // as the menu has them
+		t.Errorf("it is stored as %s, %v, want %s", stored, err, want)
+	}
+	for _, payload := range []string{string(stored), `{"best":"2","grades":["1","2"],"worst":"1"}`, `{"best":"good","grades":["poor","good"],"worst":"poor"}`} {
+		if err := streamfield.ValidatePayload(school{}, json.RawMessage(payload)); err != nil {
+			t.Errorf("%s is refused: %v", payload, err)
+		}
+		if b, err := streamfield.Decode(school{}, json.RawMessage(payload)); err != nil || b.(*school).Best != 2 || *b.(*school).Worst != 1 || !slices.Equal(b.(*school).Grades, []grade{1, 2}) {
+			t.Errorf("%s is read as %+v, %v", payload, b, err)
+		}
 	}
 }
 

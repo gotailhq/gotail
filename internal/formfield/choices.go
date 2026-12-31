@@ -28,7 +28,7 @@ type Choice struct {
 func Choices(f reflect.StructField) (choices []Choice) { return ChoicesOf(Base(f.Type)) }
 
 func ChoicesOf(t reflect.Type) (choices []Choice) {
-	if !hasChoices(t) {
+	if !HasChoices(t) {
 		return nil
 	}
 	list := reflect.Zero(t).MethodByName("Choices").Call(nil)[0]
@@ -61,7 +61,7 @@ func CheckChosen(v reflect.Value) error {
 
 // IsList reports whether a field of type t has several values: []Section of a type with Choices, or references such as []media.ImageRef.
 func IsList(t reflect.Type) bool {
-	return t.Kind() == reflect.Slice && (hasChoices(t.Elem()) || IsRef(t.Elem()))
+	return t.Kind() == reflect.Slice && (HasChoices(t.Elem()) || IsRef(t.Elem()))
 }
 
 // IsRef reports whether t is a media.ImageRef, a media.DocumentRef, a snippet.Ref or a page.Ref.
@@ -102,18 +102,60 @@ func SetList(list reflect.Value, text string) error {
 	}
 	all := reflect.Zero(list.Type())
 	for _, raw := range values {
-		value := string(raw)
-		_ = json.Unmarshal(raw, &value)
 		one := reflect.New(list.Type().Elem()).Elem()
-		if one.Kind() == reflect.String {
-			one.SetString(value)
-		} else if err := json.Unmarshal([]byte(value), one.Addr().Interface()); err != nil {
-			return fmt.Errorf("cannot be “%s”", value)
+		if err := SetChoice(one, raw); err != nil {
+			return err
 		}
 		all = reflect.Append(all, one)
 	}
 	list.Set(all)
 	return nil
+}
+
+// ChoiceText is the value in JSON, "2" or 2, as a text.
+func ChoiceText(raw json.RawMessage) (text string, err error) {
+	if json.Unmarshal(raw, &text) == nil {
+		return text, nil
+	}
+	var number json.Number
+	err = json.Unmarshal(raw, &number)
+	return number.String(), err
+}
+
+// SetChoice sets one to such a value, whatever JSON the type of the project makes of itself.
+func SetChoice(one reflect.Value, raw json.RawMessage) error {
+	text, err := ChoiceText(raw)
+	if err != nil {
+		return fmt.Errorf("cannot be “%s”", raw)
+	}
+	switch {
+	case one.Kind() == reflect.String:
+		one.SetString(text)
+	case one.CanInt():
+		var n int64
+		n, err = strconv.ParseInt(text, 10, one.Type().Bits())
+		one.SetInt(n)
+	case one.CanUint():
+		var n uint64
+		n, err = strconv.ParseUint(text, 10, one.Type().Bits())
+		one.SetUint(n)
+	default:
+		var n float64
+		n, err = strconv.ParseFloat(text, one.Type().Bits())
+		one.SetFloat(n)
+	}
+	if err != nil {
+		return fmt.Errorf("cannot be “%s”", text)
+	}
+	return nil
+}
+
+// InJSON is ChoiceValue for JSON, 2 or "left".
+func InJSON(v reflect.Value) any {
+	if v.Kind() == reflect.String {
+		return v.String()
+	}
+	return json.Number(ChoiceValue(v))
 }
 
 // SetStored is SetList for what is stored, which may be from before the field was a list: News is ["News"] then, and 7 is ["7"].
@@ -173,7 +215,7 @@ func checkTagBy(t reflect.Type, f reflect.StructField) {
 		panic(fmt.Sprintf("gotail: %s: the field %s has the tag gotail:%q, and tagby= takes the name of one field of %s", t, f.Name, f.Tag.Get("gotail"), of))
 	}
 	by, ok := Find(of, name)
-	if !ok || Base(by.Type).Kind() != reflect.String || hasChoices(Base(by.Type)) || strings.HasPrefix(Base(by.Type).PkgPath(), "gotail.org/core/") {
+	if !ok || Base(by.Type).Kind() != reflect.String || HasChoices(Base(by.Type)) || strings.HasPrefix(Base(by.Type).PkgPath(), "gotail.org/core/") {
 		panic(fmt.Sprintf("gotail: %s: the field %s has the tag gotail:%q, but %s has no text field %q", t, f.Name, f.Tag.Get("gotail"), of, name))
 	}
 }
@@ -213,7 +255,8 @@ func checkColumn(t reflect.Type, f reflect.StructField) {
 	panic(fmt.Sprintf("gotail: %s: GORM has no column for the field %s, a %s: %s", t, f.Name, f.Type, way))
 }
 
-func hasChoices(t reflect.Type) bool {
+// HasChoices reports whether a value of type t is one of a few, see Choices.
+func HasChoices(t reflect.Type) bool {
 	m, ok := t.MethodByName("Choices")
 	return ok && m.Type.NumIn() == 1 && m.Type.NumOut() == 1 && m.Type.Out(0) == reflect.SliceOf(t) && (t.Kind() == reflect.String || isNumber(t.Kind()))
 }
@@ -236,7 +279,7 @@ func checkChoices(t reflect.Type, f reflect.StructField) {
 	of := One(f.Type)
 	for _, name := range []string{"Choices", "String"} { // which is what the labels come from
 		_, ok := of.MethodByName(name)
-		if _, isThere := reflect.PointerTo(of).MethodByName(name); isThere && !ok && (name == "Choices" && of.Kind() != reflect.Struct || hasChoices(of)) {
+		if _, isThere := reflect.PointerTo(of).MethodByName(name); isThere && !ok && (name == "Choices" && of.Kind() != reflect.Struct || HasChoices(of)) {
 			panic(fmt.Sprintf("gotail: %s: the type of %s has %s only as a pointer: write func (%s) %[3]s()", t, f.Name, name, of.Name()))
 		}
 	}
@@ -244,7 +287,7 @@ func checkChoices(t reflect.Type, f reflect.StructField) {
 	if !ok {
 		return
 	}
-	if !hasChoices(of) {
+	if !HasChoices(of) {
 		panic(fmt.Sprintf("gotail: %s: the type of %s has to have the method Choices() []%s, and be a text or a number, but has %s", t, f.Name, of.Name(), m.Type))
 	}
 	values, labels := map[string]bool{}, map[string]bool{}

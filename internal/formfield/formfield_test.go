@@ -183,3 +183,19 @@ func TestCheckFields(t *testing.T) {
 		}
 	}
 }
+
+// grade is "good" in JSON and 2 in the menu.
+type grade int
+
+func (grade) Choices() []grade                   { return []grade{1, 2} }
+func (grade) MarshalText() ([]byte, error)       { return []byte("good"), nil }
+func (*grade) UnmarshalText([]byte) (none error) { return fmt.Errorf("it is only good") }
+
+func TestAListIsReadAsItIsWritten(t *testing.T) {
+	for _, list := range []any{[]grade{2, 1}, []media.ImageRef{7, 12}} {
+		text, read := formfield.ListText(reflect.ValueOf(list)), reflect.New(reflect.TypeOf(list)).Elem()
+		if err := formfield.SetList(read, text); err != nil || !reflect.DeepEqual(read.Interface(), list) {
+			t.Errorf("%v is written as %s, and read as %v, %v", list, text, read, err)
+		}
+	}
+}
