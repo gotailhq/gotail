@@ -98,12 +98,12 @@ type Condition func(stored PageInterface) error
 
 func (s *Store) changePage(ctx context.Context, id uint, when []Condition, fn func(tx *gorm.DB, stored *BasePage) error) error {
 	return s.change(ctx, func(tx *gorm.DB) error {
-		stored, err := readPage(tx, id)
+		stored, err := readDrafted(tx, id)
 		if err != nil {
 			return err
 		}
 		if len(when) > 0 {
-			draft, err := inEditor(ctx, tx, stored)
+			draft, err := stored.inEditor(ctx, tx)
 			for _, met := range when {
 				if err == nil {
 					err = met(draft)
@@ -113,7 +113,7 @@ func (s *Store) changePage(ctx context.Context, id uint, when []Condition, fn fu
 				return err
 			}
 		}
-		if err := fn(tx, stored); err != nil {
+		if err := fn(tx, &stored.BasePage); err != nil {
 			return err
 		}
 		return s.callAlso(ctx, tx, id)
@@ -126,11 +126,11 @@ func (s *Store) callAlso(ctx context.Context, tx *gorm.DB, ids ...uint) error {
 		return nil
 	}
 	for _, id := range ids {
-		stored, err := readPage(tx, id)
+		stored, err := readDrafted(tx, id)
 		if err != nil {
 			return err
 		}
-		p, err := inEditor(ctx, tx, stored)
+		p, err := stored.inEditor(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -139,15 +139,6 @@ func (s *Store) callAlso(ctx context.Context, tx *gorm.DB, ids ...uint) error {
 		}
 	}
 	return nil
-}
-
-// inEditor is the page as its editors see it, also when the project does not have its type.
-func inEditor(ctx context.Context, tx *gorm.DB, stored *BasePage) (PageInterface, error) {
-	p, err := draftOf(ctx, tx, stored)
-	if errors.Is(err, ErrUnknownType) {
-		return &OrphanPage{BasePage: *stored}, nil
-	}
-	return p, err
 }
 
 // hookContext lets the hooks see what a transaction of the project has written so far.

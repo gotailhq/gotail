@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -14,6 +15,7 @@ import (
 
 	"gotail.org/core/seo"
 	"gotail.org/internal/logs"
+	"gotail.org/internal/lookup"
 	"gotail.org/internal/samejson"
 	"gotail.org/internal/stored"
 )
@@ -129,22 +131,66 @@ func extrasFields(db *gorm.DB, p PageInterface) (*extrasModel, any, []*schema.Fi
 // GetDraft loads a page as its editors see it: with its unpublished changes, if any. A draft may be
 // unfinished: Validate of a StreamField tells what is missing.
 func (s *Store) GetDraft(ctx context.Context, id uint) (PageInterface, error) {
-	base, err := s.GetPage(ctx, id)
+	_, p, err := s.WithDraft(ctx, id)
+	return p, err
+}
+
+// WithDraft is GetDraft, and the page itself.
+func (s *Store) WithDraft(ctx context.Context, id uint) (*BasePage, PageInterface, error) {
+	db := s.db.WithContext(ctx)
+	stored, err := readDrafted(db, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	s.stampURL(ctx, &stored.BasePage)
+	p, err := stored.draft(ctx, db)
+	return &stored.BasePage, p, err
+}
+
+// drafted is a page along with its unpublished changes, which are nil when it has none.
+type drafted struct {
+	BasePage
+	Changes *string
+}
+
+func readDrafted(db *gorm.DB, id uint) (*drafted, error) {
+	var found drafted
+	q, err := selectWith(db, &BasePage{}, "(SELECT data FROM gotail_page_drafts WHERE page_id = gotail_pages.id) AS changes")
+	if err == nil {
+		err = lookup.First(q, &found, id)
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("page: reading page %d: %w", id, err)
+	}
+	return &found, nil
+}
+
+// draft is the page as its editors see it.
+func (d *drafted) draft(ctx context.Context, db *gorm.DB) (PageInterface, error) {
+	if d.Changes == nil {
+		return MaterializePage(ctx, db, &d.BasePage)
+	}
+	return withContent(ctx, db, &d.BasePage, *d.Changes)
+}
+
+func draftOf(ctx context.Context, db *gorm.DB, id uint) (PageInterface, error) {
+	stored, err := readDrafted(db, id)
 	if err != nil {
 		return nil, err
 	}
-	return draftOf(ctx, s.db.WithContext(ctx), base)
+	return stored.draft(ctx, db)
 }
 
-func draftOf(ctx context.Context, db *gorm.DB, base *BasePage) (PageInterface, error) {
-	var found []pageDraft
-	if err := db.Where("page_id = ?", base.ID).Limit(1).Find(&found).Error; err != nil {
-		return nil, fmt.Errorf("page: reading the draft of page %d: %w", base.ID, err)
+// inEditor is draft, also when the project does not have the type of the page.
+func (d *drafted) inEditor(ctx context.Context, db *gorm.DB) (PageInterface, error) {
+	p, err := d.draft(ctx, db)
+	if errors.Is(err, ErrUnknownType) {
+		return &OrphanPage{BasePage: d.BasePage}, nil
 	}
-	if len(found) == 0 {
-		return MaterializePage(ctx, db, base)
-	}
-	return withContent(ctx, db, base, found[0].Data)
+	return p, err
 }
 
 // withContent is the page base with other content, as it was stored beside it.
@@ -201,11 +247,15 @@ func saveDraft(ctx context.Context, tx *gorm.DB, existing *BasePage, p PageInter
 // storeBeside makes c the draft of a page that has the content now, or drops the draft when the two are the same. What only
 // another version of the type has stays in the draft: the program may have gone back to an older one for a while.
 func (c pageContent) storeBeside(tx *gorm.DB, id uint, now pageContent) (isDraft bool, err error) {
-	if err := c.keepOthers(tx, id); err != nil {
+	had, err := c.keepOthers(tx, id)
+	if err != nil {
 		return false, err
 	}
 	if c.equal(now) {
-		return false, deleteDrafts(tx, id)
+		if had {
+			err = deleteDrafts(tx, id)
+		}
+		return false, err
 	}
 	data, err := json.Marshal(c)
 	if err != nil {
@@ -214,28 +264,28 @@ func (c pageContent) storeBeside(tx *gorm.DB, id uint, now pageContent) (isDraft
 	return true, tx.Save(&pageDraft{PageID: id, Slug: c.Slug, Data: string(data)}).Error
 }
 
-// keepOthers takes over from the stored draft what only another version of the type has.
-func (c *pageContent) keepOthers(tx *gorm.DB, id uint) error {
+// keepOthers takes over from the stored draft, if there is one, what only another version of the type has.
+func (c *pageContent) keepOthers(tx *gorm.DB, id uint) (isDraft bool, err error) {
 	var before []pageDraft
 	if err := tx.Where("page_id = ?", id).Limit(1).Find(&before).Error; err != nil || len(before) == 0 {
-		return err
+		return false, err
 	}
 	var stored pageContent
 	if err := json.Unmarshal([]byte(before[0].Data), &stored); err != nil {
-		return fmt.Errorf("page: reading the draft of page %d: %w", id, err)
+		return true, fmt.Errorf("page: reading the draft of page %d: %w", id, err)
 	}
 	if stored.Fields != nil {
 		maps.Copy(stored.Fields, c.Fields)
 		c.Fields = stored.Fields
 	}
-	return nil
+	return true, nil
 }
 
 // publishUnknown stores what the draft of p has for fields that only another version of the type knows. While the programs of a site are
 // replaced one after the other, an old one may publish the page that somebody has planned with the new one.
 func publishUnknown(ctx context.Context, tx *gorm.DB, p PageInterface) error {
 	draft, id := pageContent{}, p.GetBasePage().ID
-	if err := draft.keepOthers(tx, id); err != nil {
+	if _, err := draft.keepOthers(tx, id); err != nil {
 		return err
 	}
 	known, err := contentOf(ctx, tx, p)

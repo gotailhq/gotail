@@ -142,14 +142,11 @@ func (s *Store) Visited(ctx context.Context, path Path) (*BasePage, int64, error
 	if path == "" {
 		return nil, 0, ErrNotFound
 	}
-	db := s.db.WithContext(ctx)
-	// By name: PostgreSQL refuses a prepared SELECT * once a newer server has added a column.
-	stmt := &gorm.Statement{DB: db}
-	if err := stmt.Parse(&BasePage{}); err != nil {
+	q, err := selectWith(s.db.WithContext(ctx), &BasePage{}, "("+changes.SiteCount+") AS changes")
+	if err != nil {
 		return nil, 0, err
 	}
-	columns := append(slices.Clone(stmt.Schema.DBNames), "("+changes.SiteCount+") AS changes")
-	err := lookup.First(db.Model(&BasePage{}).Select(columns).Where("path = ?", string(path)), &found)
+	err = lookup.First(q.Where("path = ?", string(path)), &found)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, 0, ErrNotFound
 	}
@@ -158,6 +155,17 @@ func (s *Store) Visited(ctx context.Context, path Path) (*BasePage, int64, error
 	}
 	s.stampURL(ctx, &found.BasePage)
 	return &found.BasePage, found.Changes, nil
+}
+
+// selectWith selects the columns of a table and something else along with them. By name: PostgreSQL refuses a prepared SELECT * once a
+// newer server has added a column.
+func selectWith(db *gorm.DB, model any, also string) (*gorm.DB, error) {
+	stmt := &gorm.Statement{DB: db}
+	err := stmt.Parse(model)
+	if err != nil {
+		return nil, err
+	}
+	return db.Model(model).Select(append(slices.Clone(stmt.Schema.DBNames), also)), nil
 }
 
 func (s *Store) GetPageByPath(ctx context.Context, path Path) (*BasePage, error) {
@@ -248,6 +256,9 @@ func (s *Store) PageList(ctx context.Context, q PageQuery) ([]BasePage, int, err
 	if len(q.IDs) > 0 {
 		tx = tx.Where("id IN ?", q.IDs)
 	}
+	if len(q.IDs) != 1 {
+		tx = tx.Where("depth > 0")
+	}
 	if q.ChildrenOf != "" {
 		tx = childrenWhere(tx, q.ChildrenOf)
 		order = "sort_order, id"
@@ -256,9 +267,6 @@ func (s *Store) PageList(ctx context.Context, q PageQuery) ([]BasePage, int, err
 		tx = subtreeWhere(tx, q.Below, false)
 	}
 	if q.Show != "" {
-	if len(q.IDs) != 1 {
-		tx = tx.Where("depth > 0")
-	}
 		tx, order = q.Show.narrow(tx)
 	}
 	if q.Types != nil {

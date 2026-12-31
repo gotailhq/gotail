@@ -152,13 +152,13 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 		return refusePlace(p.ContentType, newParent)
 	}
 
-	oldURL := s.urlOf(ctx, p.ID)
-
+	oldURL, urlOf := "", s.urls(ctx)
 	err = s.change(ctx, func(tx *gorm.DB) error {
 		stored, err := readPage(tx, p.ID)
 		if err != nil {
 			return err
 		}
+		oldURL = urlOf(*stored)
 		dest, err := readPage(tx, newParent.ID)
 		if err != nil {
 			return err

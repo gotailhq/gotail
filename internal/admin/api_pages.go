@@ -315,21 +315,17 @@ func (s *Server) loadPage(w http.ResponseWriter, r *http.Request) (*page.BasePag
 
 // findPage loads one page and its concrete type. The hidden root is refused.
 func (s *Server) findPage(ctx context.Context, id uint) (*page.BasePage, page.PageInterface, error) {
-	var base page.BasePage
-	if err := lookup.First(s.DB.WithContext(ctx), &base, id); err != nil {
-		return nil, nil, err
-	}
-	if page.IsRoot(&base) {
+	base, obj, err := s.Pages.WithDraft(ctx, id)
+	if base != nil && page.IsRoot(base) {
 		return nil, nil, page.ErrNotFound
 	}
-	obj, err := s.Pages.GetDraft(ctx, id)
 	if errors.Is(err, page.ErrUnknownType) {
-		return &base, &page.OrphanPage{BasePage: base}, nil
+		return base, &page.OrphanPage{BasePage: *base}, nil
 	}
 	if err != nil {
 		return nil, nil, err
 	}
-	return &base, obj, nil
+	return base, obj, nil
 }
 
 // mayRename is mayTouchLive for a new slug. A page that is online keeps the old one until it is published.

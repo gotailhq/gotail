@@ -94,25 +94,21 @@ var maxSiteAge = 5 * time.Second
 
 func loadSites(ctx context.Context, db *gorm.DB, stamp, baseURL string) (*siteTable, error) {
 	t := &siteTable{stamp: stamp, read: time.Now(), baseURL: baseURL}
-	var sites []Site
-	if err := db.WithContext(ctx).Order("id").Find(&sites).Error; err != nil {
-		return nil, err
+	var sites []struct {
+		Site
+		RootPath *string
 	}
-	if len(sites) == 0 {
-		return t, nil
+	q, err := selectWith(db.WithContext(ctx), &Site{}, "(SELECT path FROM gotail_pages WHERE id = root_page_id AND deleted_at IS NULL) AS root_path")
+	if err == nil {
+		err = q.Order("id").Find(&sites).Error
 	}
-	ids := make([]uint, len(sites))
-	for i, site := range sites {
-		ids[i] = site.RootPageID
-	}
-	var roots []BasePage
-	if err := db.WithContext(ctx).Select("id", "path").Where("id IN ?", ids).Find(&roots).Error; err != nil {
-		return nil, err
+	if err != nil || len(sites) == 0 {
+		return t, err
 	}
 	for _, site := range sites {
-		tree := SiteTree{Site: site}
-		if i := slices.IndexFunc(roots, func(p BasePage) bool { return p.ID == site.RootPageID }); i >= 0 {
-			tree.RootPath = roots[i].Path
+		tree := SiteTree{Site: site.Site}
+		if site.RootPath != nil {
+			tree.RootPath = Path(*site.RootPath)
 		}
 		t.trees = append(t.trees, tree)
 	}

@@ -25,9 +25,10 @@ func (s *Store) SavePage(ctx context.Context, p PageInterface, when ...Condition
 		return err
 	}
 
-	oldURL := s.urlOf(ctx, base.ID)
+	oldURL, urlOf := "", s.urls(ctx)
 	renamed := false
 	err := s.changePage(ctx, base.ID, when, func(tx *gorm.DB, existing *BasePage) (err error) {
+		oldURL = urlOf(*existing)
 		// Without its type p lacks the own fields of the page, and a draft may be all that has them.
 		if _, err := NewPageInstance(existing.ContentType); err != nil {
 			return err
@@ -65,10 +66,11 @@ func (s *Store) Publish(ctx context.Context, p PageInterface) error { return s.P
 // publish calls settle in its transaction. If the draft is still there then, it has something that this program does not know.
 func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, settle func(tx *gorm.DB) error) error {
 	base := p.GetBasePage()
-	before, err := s.GetPage(ctx, base.ID)
+	before, err := readDrafted(s.db.WithContext(ctx), base.ID)
 	if err != nil {
 		return err
 	}
+	s.stampURL(ctx, &before.BasePage)
 	if err := s.askAboutChanges(ctx, before, p); err != nil {
 		return err
 	}
@@ -124,8 +126,8 @@ func (s *Store) publish(ctx context.Context, p PageInterface, when []Condition, 
 }
 
 // askAboutChanges fires BeforeSave when code has changed p since the page was stored. What is stored has been asked about already.
-func (s *Store) askAboutChanges(ctx context.Context, before *BasePage, p PageInterface) error {
-	stored, err := draftOf(ctx, s.db.WithContext(ctx), before)
+func (s *Store) askAboutChanges(ctx context.Context, before *drafted, p PageInterface) error {
+	stored, err := before.draft(ctx, s.db.WithContext(ctx))
 	if errors.Is(err, ErrUnknownType) {
 		return nil
 	}
@@ -166,7 +168,7 @@ func (s *Store) takeOffline(ctx context.Context, tx *gorm.DB, existing *BasePage
 		return map[string]any{"live": false, "published_at": nil, "has_unpublished_changes": false}
 	}
 	if existing.HasUnpublishedChanges {
-		draft, err := draftOf(ctx, tx, existing)
+		draft, err := draftOf(ctx, tx, existing.ID)
 		if err != nil && !errors.Is(err, ErrUnknownType) {
 			return err
 		}
@@ -244,12 +246,15 @@ func seoColumns(s seo.SEOFields) map[string]any {
 	}
 }
 
-func (s *Store) urlOf(ctx context.Context, id uint) string {
-	p, err := s.GetPage(ctx, id)
-	if err != nil {
-		return ""
+// urls gives the addresses that pages have before a change. It is called before the transaction, which may have the only connection.
+func (s *Store) urls(ctx context.Context) func(stored BasePage) string {
+	sites, err := s.siteTable(ctx)
+	return func(stored BasePage) string {
+		if err == nil {
+			stored.urlBase = sites.urlBaseOf(stored.Path)
+		}
+		return stored.URL()
 	}
-	return p.URL()
 }
 
 // reportMove runs the after_move hooks when p's URL is no longer oldURL.

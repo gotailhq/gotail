@@ -98,7 +98,7 @@ func (s *Store) store(ctx context.Context, p PageInterface) error {
 		if err := base.checkLive(existing); err != nil {
 			return err
 		}
-		read, oldURL := *base, s.urlOf(ctx, base.ID)
+		read, oldURL := *base, s.urls(ctx)(*existing)
 		renamed, err := s.saveContent(ctx, existing, p)
 		if err != nil {
 			return err
@@ -169,7 +169,7 @@ func (s *Store) saveContent(ctx context.Context, existing *BasePage, p PageInter
 	base.takePlace(existing)
 	var draft PageInterface // of an editor
 	if existing.Live && existing.HasUnpublishedChanges {
-		if draft, err = draftOf(ctx, s.db, existing); err != nil {
+		if draft, err = draftOf(ctx, s.db, existing.ID); err != nil {
 			return false, err
 		}
 		theirs, err := contentOf(ctx, s.db, draft)
