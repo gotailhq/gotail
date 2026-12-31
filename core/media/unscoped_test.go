@@ -160,6 +160,31 @@ func TestGORMDeletesAndRestoresManyFiles(t *testing.T) {
 	}
 }
 
+// All sizes of a picture go along, however many there are of all pictures together.
+func TestTheSizesOfManyPicturesAreDeletedForGood(t *testing.T) {
+	_, db, _ := newTrashStore(t, nil)
+	var images []media.Image
+	for i := range 6 {
+		images = append(images, media.Image{Title: fmt.Sprint("Quay ", i), Upload: bytes.NewReader(rampPNG(t, 20+i, 10))})
+	}
+	if err := db.Create(&images).Error; err != nil {
+		t.Fatal(err)
+	}
+	var sizes []media.StoredRendition
+	for _, img := range images {
+		for n := range 200 {
+			sizes = append(sizes, media.StoredRendition{ImageID: img.ID, FilterSpec: fmt.Sprint("width-", n+1), Source: img.File, File: fmt.Sprintf("images/renditions/%d-%d.png", img.ID, n)})
+		}
+	}
+	if err := errors.Join(db.CreateInBatches(&sizes, 200).Error, db.Delete(&images).Error, db.Unscoped().Delete(&images).Error); err != nil {
+		t.Fatal(err)
+	}
+	var left int64
+	if err := db.Model(&media.StoredRendition{}).Count(&left).Error; err != nil || left != 0 {
+		t.Errorf("%d sizes are left, %v", left, err)
+	}
+}
+
 // Code counts or reads some images first, and goes on with the same handle.
 func TestAHandleThatHasReadDeletesImagesToo(t *testing.T) {
 	_, db, _ := newTrashStore(t, nil)

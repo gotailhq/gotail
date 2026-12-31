@@ -407,36 +407,45 @@ func (s *Store) isLost(ctx context.Context, rd *StoredRendition) bool {
 	return err == nil && !there
 }
 
-// deleteCopies deletes the copies of these images, or of all, if they are not in the library any more. It returns how many there
-// were. The files go first: after a crash only the rows tell where they are.
-func (s *Store) deleteCopies(ctx context.Context, images ...uint) (int64, error) {
+// deleteCopies deletes the copies of these images, or of all, if they are not in the library any more. The files go first: after a crash
+// only the rows tell where they are.
+func (s *Store) deleteCopies(ctx context.Context, images ...uint) error {
 	db := s.db.WithContext(ctx)
 	inLibrary := db.Model(NewImage()).Select("1").Where("id = gotail_renditions.image_id")
 	which := db.Where("NOT EXISTS (?)", inLibrary)
 	if len(images) > 0 {
 		which = which.Where("image_id IN ?", images)
+	} else {
+		which = which.Limit(atOnce) // if there are more, the next FinishDeleting goes on
 	}
-	var copies, gone []StoredRendition
-	if err := which.Limit(1000).Find(&copies).Error; err != nil { // if there are more, the next FinishDeleting goes on
-		return 0, err
+	var copies []StoredRendition
+	if err := which.Find(&copies).Error; err != nil {
+		return err
 	}
 	var failed []error
-	for _, c := range copies {
-		var others int64 // with the same file
-		err := db.Model(&StoredRendition{}).Where("file = ? AND EXISTS (?)", c.File, inLibrary).Count(&others).Error
-		if err == nil && others == 0 && strings.HasPrefix(c.File, renditionsDir+"/") { // anywhere else a file may be an original
-			err = s.storage.Delete(ctx, c.File)
+	for some := range slices.Chunk(copies, atOnce) {
+		var gone []StoredRendition
+		var files, shared []string // with a copy of an image that is there
+		for _, c := range some {
+			files = append(files, c.File)
 		}
-		if err != nil {
-			failed = append(failed, err)
-			continue
+		if err := db.Model(&StoredRendition{}).Where("file IN ? AND EXISTS (?)", files, inLibrary).Pluck("file", &shared).Error; err != nil {
+			return errors.Join(append(failed, err)...)
 		}
-		gone = append(gone, c)
+		for _, c := range some {
+			if !slices.Contains(shared, c.File) && strings.HasPrefix(c.File, renditionsDir+"/") { // anywhere else a file may be an original
+				if err := s.storage.Delete(ctx, c.File); err != nil {
+					failed = append(failed, err)
+					continue
+				}
+			}
+			gone = append(gone, c)
+		}
+		if len(gone) > 0 {
+			failed = append(failed, db.Delete(&gone).Error)
+		}
 	}
-	if len(gone) > 0 {
-		failed = append(failed, db.Delete(&gone).Error)
-	}
-	return int64(len(gone)), errors.Join(failed...)
+	return errors.Join(failed...)
 }
 
 // emptyCopies deletes the files of the copies that were made of a former file of an image. Their rows stay: somebody may have the

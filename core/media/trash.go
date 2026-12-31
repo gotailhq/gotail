@@ -224,8 +224,7 @@ func (s *Store) follow(ctx context.Context, sh *shelf, ids []uint, isForGood boo
 		if isForGood {
 			err = s.eachFormer(ctx, about(s.db, sh, some), s.forgetFormer)
 			if sh == images {
-				_, failed := s.deleteCopies(ctx, some...)
-				err = errors.Join(err, failed)
+				err = errors.Join(err, s.deleteCopies(ctx, some...))
 			}
 		} else {
 			err = s.settle(ctx, sh.kind, some...)
@@ -459,8 +458,7 @@ func (s *Store) trashed(ctx context.Context, e *trash.Entry) *gorm.DB {
 // FinishDeleting looks once a day for what is left to do after the program has ended in the middle of something. GoTail calls it,
 // applications never do.
 func (s *Store) FinishDeleting(ctx context.Context) error {
-	_, err := s.deleteCopies(ctx)
-	return errors.Join(err, s.finishFormer(ctx))
+	return errors.Join(s.deleteCopies(ctx), s.finishFormer(ctx))
 }
 
 // turn waits until nobody else in this program moves the file of the same image or document.
