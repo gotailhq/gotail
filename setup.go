@@ -248,6 +248,31 @@ func (a *App) warnOfReferences(model any) {
 				}
 			}
 		}
+		if stream, ok := reflect.Zero(to).Interface().(streamfield.DescribableSchema); ok {
+			for _, b := range stream.AllowedBlocks() {
+				a.warnOfChoosers(t.String()+"."+f.Name+"."+b.Type(), streamfield.DescribeBlock(b))
+			}
+		}
+	}
+}
+
+// warnOfChoosers is warnOfReferences for what is in a block.
+func (a *App) warnOfChoosers(at string, v streamfield.BlockView) {
+	for _, table := range v.SnippetTypes {
+		if _, known := snippet.LookupSnippet(table); !known {
+			a.logger.Warn("gotail: a block refers to a snippet type that is not registered", "block", at, "type", table)
+		}
+	}
+	for _, contentType := range v.PageTypes {
+		if _, known := page.LookupPageType(contentType); !known {
+			a.logger.Warn("gotail: a block refers to a page type that is not registered", "block", at, "type", contentType)
+		}
+	}
+	for _, f := range v.Fields {
+		a.warnOfChoosers(at+"."+f.Name, f.Block)
+	}
+	for _, inner := range v.Allowed {
+		a.warnOfChoosers(at+"."+inner.Type, inner)
 	}
 }
 

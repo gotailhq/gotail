@@ -197,6 +197,44 @@ func TestTheLogNamesPageTypesThatAreNotRegistered(t *testing.T) {
 	}
 }
 
+// byline is a block with an entry of a type that nobody has registered, and a link to a page of such a type.
+type byline struct {
+	By   snippet.Ref[captain]
+	Next *page.Ref[garage]
+	Side streamfield.Schema[bylines]
+}
+
+type bylines struct{}
+
+func (byline) Type() string                 { return "startup_byline" }
+func (byline) TemplatePath() string         { return "" }
+func (bylines) Blocks() []streamfield.Block { return []streamfield.Block{blocks.PageChooserBlock{}} }
+
+type shed struct {
+	page.BasePage
+	Body streamfield.Schema[shedBody]
+}
+
+type shedBody struct{}
+
+func (shed) ContentType() string             { return "cars.Shed" }
+func (shed) TemplatePath() string            { return "" }
+func (shedBody) Blocks() []streamfield.Block { return []streamfield.Block{byline{}} }
+
+func TestTheLogNamesWhatBlocksReferTo(t *testing.T) {
+	var log bytes.Buffer
+	defer captureDefaultLog(&log)()
+	start(t, testutil.NewTestDB(t), &shed{})
+	for _, want := range []string{"block=tests.shed.Body.startup_byline.by type=captains", "block=tests.shed.Body.startup_byline.next type=cars.Garage"} {
+		if !strings.Contains(log.String(), want) {
+			t.Errorf("the log says nothing about %s:\n%s", want, &log)
+		}
+	}
+	if n := strings.Count(log.String(), "\n"); n != 2 {
+		t.Errorf("the log has %d lines:\n%s", n, &log)
+	}
+}
+
 func TestPagesTableChangesBetweenStarts(t *testing.T) {
 	db := testutil.NewTestDB(t)
 	start(t, db, &oldCar{})
