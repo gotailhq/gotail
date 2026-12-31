@@ -101,8 +101,8 @@ func TestAListNamesWhatItRefersTo(t *testing.T) {
 	env := newEnv(t)
 	contract := media.DocumentRef(1)
 	env.db.Create(&[]author{{Name: "Ada"}, {Name: "Yann"}})
-	env.db.Create(&media.Image{Title: "Harbour"})
-	env.db.Create(&media.Document{Title: "Terms"})
+	env.db.Create(&media.Image{Title: "Harbour", File: "images/original/quay.jpg"})
+	env.db.Create(&media.Document{Title: "Terms", File: "documents/loan.pdf"})
 	env.db.Create(&[]loan{{By: 2, Photo: 1, Contract: &contract}, {By: 1}, {By: 9}})
 	ask := func(query, session string) string {
 		_, out := doJSON(t, env, "GET", "/admin/api/snippets/test_loans"+query, session, nil)

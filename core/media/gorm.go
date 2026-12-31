@@ -128,6 +128,9 @@ func (of storing) ModifyStatement(stmt *gorm.Statement) {
 	if err == nil && isOurs {
 		err = refusesByHand(stmt, sh, library, of.isNew)
 	}
+	if err == nil && isOurs && of.isNew {
+		err = needsFile(stmt)
+	}
 	switch {
 	case err != nil:
 	case rows == nil && isOurs && !of.isNew && restores(stmt):
@@ -199,6 +202,25 @@ func newFiles(stmt *gorm.Statement) (rows []filed, err error) {
 		return nil, nil
 	}
 	return rows, nil
+}
+
+// needsFile refuses a new image or document without a file, which nobody could show. FirstOrCreate loses an Upload that is in Attrs, because
+// that has no column. A row of the project may refer to one that is there and know only its ID: GORM saves that along, and changes nothing.
+func needsFile(stmt *gorm.Statement) error {
+	if stmt.ReflectValue.Kind() == reflect.Map || !takes(stmt, "Upload") {
+		return nil
+	}
+	conflict, _ := stmt.Clauses["ON CONFLICT"].Expression.(clause.OnConflict)
+	for v := range instead.RowsOf(stmt) {
+		row := rowIn(v)
+		if row == nil || conflict.DoNothing && *row.parts().id != 0 {
+			continue
+		}
+		if *row.parts().upload == nil && *row.parts().file == "" {
+			return fmt.Errorf("media: %s has no file: put one into Upload", stmt.Schema.Name)
+		}
+	}
+	return nil
 }
 
 var errOneFile = errors.New("media: an Upload is for one image or document, because a file is read only once")

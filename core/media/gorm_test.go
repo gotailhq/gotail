@@ -621,3 +621,59 @@ func TestUploadNeedsTheLibrary(t *testing.T) {
 		t.Errorf("the image is %+v, %v", img, err)
 	}
 }
+
+// Nobody could show it. GORM leaves out what is in Attrs and has no column, and says nothing.
+func TestAnImageNeedsAFile(t *testing.T) {
+	_, db, _ := newTrashStore(t, nil)
+	file := func() *bytes.Reader { return bytes.NewReader(makeJPEG(t, 80, 40)) }
+	for what, err := range map[string]error{
+		"nothing":    db.Create(&media.Image{Title: "Quay"}).Error,
+		"Attrs":      db.Where("title = ?", "Quay").Attrs(media.Image{Upload: file()}).FirstOrCreate(&media.Image{Title: "Quay"}).Error,
+		"one of two": db.Create(&[]media.Image{{Title: "Quay", File: "images/original/quay.jpg"}, {Title: "Pier"}}).Error,
+		"a document": db.Create(&media.Document{Title: "Menu"}).Error,
+	} {
+		if err == nil || !strings.Contains(err.Error(), "has no file: put one into Upload") {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	quay := media.Image{Title: "Quay", Upload: file()}
+	if err := db.Where("title = ?", "Quay").FirstOrCreate(&quay).Error; err != nil || quay.File == "" {
+		t.Errorf("%+v, %v", quay, err)
+	}
+	if err := db.Create(&media.Image{Title: "Pier", File: "images/original/pier.jpg"}).Error; err != nil { // which an import has put there
+		t.Error(err)
+	}
+}
+
+// GORM saves along what a row of the project refers to. That may be nothing but an ID, and the image itself stays as it is.
+func TestATableRefersToAnImageByItsID(t *testing.T) {
+	type poster struct {
+		ID         uint
+		ImageID    uint
+		Image      media.Image
+		DocumentID uint
+		Document   *media.Document
+		Others     []media.Image `gorm:"many2many:poster_images"`
+	}
+	_, db, _ := newTrashStore(t, nil)
+	if err := db.AutoMigrate(&poster{}); err != nil {
+		t.Fatal(err)
+	}
+	quay := media.Image{Title: "Quay", Upload: bytes.NewReader(makeJPEG(t, 80, 40))}
+	menu := media.Document{Title: "Menu", Upload: fileOf("menu.txt", []byte("Fish"))}
+	if err := errors.Join(db.Create(&quay).Error, db.Create(&menu).Error); err != nil {
+		t.Fatal(err)
+	}
+	p := poster{Image: media.Image{ID: quay.ID}, Document: &media.Document{ID: menu.ID}, Others: []media.Image{{ID: quay.ID}}}
+	if err := errors.Join(db.Create(&p).Error, db.Save(&p).Error, db.Model(&p).Association("Others").Append(&media.Image{ID: quay.ID})); err != nil {
+		t.Fatal(err)
+	}
+	var got poster
+	if err := db.Preload("Image").Preload("Document").Preload("Others").First(&got).Error; err != nil || got.Image.File != quay.File || got.Document.Title != "Menu" ||
+		len(got.Others) != 1 || got.Others[0].Title != "Quay" {
+		t.Errorf("the poster is %+v, %v", got, err)
+	}
+	if err := db.Session(&gorm.Session{FullSaveAssociations: true}).Save(&poster{ID: p.ID, Image: media.Image{ID: quay.ID}}).Error; err == nil {
+		t.Error("the image is overwritten with an empty one")
+	}
+}

@@ -324,8 +324,11 @@ func TestWhatIsInTheIndexIsNotWrittenAgain(t *testing.T) {
 }
 
 func TestARefreshTakesFewStatementsForWhatHasNoText(t *testing.T) {
-	u := newUnheard(t)
-	u.must(u.db.CreateInBatches(make([]media.Image, 150), 50).Error, u.db.CreateInBatches(make([]idxBook, 150), 50).Error)
+	u, images := newUnheard(t), make([]media.Image, 150)
+	for i := range images {
+		images[i].File = fmt.Sprint("images/original/", i, ".jpg")
+	}
+	u.must(u.db.CreateInBatches(images, 50).Error, u.db.CreateInBatches(make([]idxBook, 150), 50).Error)
 	if statements := u.statementsOf(func() error { return u.indexer.Refresh(t.Context()) }); len(statements) > 15 {
 		t.Errorf("a refresh takes %d statements", len(statements))
 	}

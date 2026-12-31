@@ -41,6 +41,7 @@ What to change in your code:
 - `page.PageQuery` takes `IDs []uint` in place of a single `ID`.
 - `streamfield.BlockView` has no `LiveOnly` any more, because blocks offer only published pages now. Take it out if a block of yours sets it.
 - `app.Media().UploadImage` and `UploadDocument` are gone. Put the file into `Upload` instead, and create the image or the document with GORM. `SaveImage` and `SaveDocument` are gone too: use `db.Save`. It calls your signals when there is a new file, and not for a new title.
+- An image or a document can't be created without a file any more. Put one into `Upload`.
 - `request.Media()` is gone. `request.DB()` does all that it was for.
 - To keep the trash bin for a type of snippets, give it a field `DeletedAt gorm.DeletedAt`. Without it, an entry is gone right away now, also in the admin.
 - A project without pages has a trash bin only when one of its snippets has a `DeletedAt`. Without a trash bin, images and documents are gone right away as well.

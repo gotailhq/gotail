@@ -269,7 +269,7 @@ func TestARecordIsFoundWhereverItIsUsed(t *testing.T) {
 	if err := store.SavePage(ctx, online); err != nil {
 		t.Fatal(err)
 	}
-	for _, row := range []any{&author{ID: 5, Name: "Ada", Portrait: pic(12)}, &author{ID: 6, Name: "Ines"}, &footer{ID: 1, Note: `<img src="image:12">`}, &photo{Image: media.Image{ID: 7, Title: "By Ada"}, By: &by},
+	for _, row := range []any{&author{ID: 5, Name: "Ada", Portrait: pic(12)}, &author{ID: 6, Name: "Ines"}, &footer{ID: 1, Note: `<img src="image:12">`}, &photo{Image: media.Image{ID: 7, Title: "By Ada", File: "images/original/quay.jpg"}, By: &by},
 		&photo{Image: media.Image{ID: 12, File: "images/original/pier.jpg"}},
 		&media.StoredRendition{ImageID: 12, FilterSpec: "a", File: "images/renditions/pier.max-1600x1600.format-webp.webp"}, &media.StoredRendition{ImageID: 12, FilterSpec: "b", File: "images/renditions/pier.width-400.webp"},
 		&media.StoredRendition{ImageID: 13, FilterSpec: "b", File: "images/renditions/pier.width-400_k3j2h1a.webp"}, &media.Document{ID: 12, File: "documents/menu.pdf"}, &redirect.Redirect{ID: 2, SiteID: 1, OldPath: "/menu", URL: "/media/documents/menu.pdf"},
