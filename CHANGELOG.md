@@ -4,15 +4,18 @@ What is new in each version of GoTail, and what you have to change in your code 
 
 ## v0.1.4
 
+This version lets editors duplicate pages and replace files, makes blocks as easy to write as pages, and improves stability.
+
 New in the admin:
 
 - You can duplicate a page, in the menu beside "Save draft" or in the list of pages, there also several at once. The copy is a draft with the same content. Its SEO and social texts start empty, because they describe the original.
-- The address of a new page follows its title until you publish the page for the first time, unless you have typed an address yourself.
+- The address of a new page follows its title until you publish the page for the first time or add another one below it, unless you have typed an address yourself.
 - When you choose a page, the list starts in the section of the page you are editing.
 - When you choose a snippet and it isn't there yet, "New entry" opens a form that begins with what you searched for.
 - The block "Link to a page" offers only published pages. A draft that you have already chosen stays.
 - "Replace file" gives an image or a document another file. Every page shows the new one right away, and old links lead to it.
 - "History" beside it shows the earlier files of an image or a document, and brings one back.
+- Before you delete something, the admin names it and says in plain words what will happen.
 - When you delete a page, redirects to it stay in the list and say that the page is in the trash bin. They work again when it is back.
 
 New for developers:
@@ -30,6 +33,22 @@ Faster:
 
 - A program that has its templates packed in no longer looks for them on the disk, unless their folder is there when it starts. On a Windows server, a page with many blocks is made about three times as fast.
 - Deleting a section of 3,000 pages takes less than half a second instead of two, and restoring it about three and a half instead of five.
+- The admin asks the database less. Opening, saving or publishing a page in which many images, documents and pages are chosen takes about a third fewer queries.
+- With PostgreSQL, your program starts in about two thirds of the time.
+
+Fixes:
+
+- What you have typed in a dialog, such as the one for a new entry, is no longer lost when you press Back or take another image. The admin asks first.
+- Ctrl+S in the form of a new entry saves that entry, and not the page behind it.
+- When your session ends while a dialog is open, the dialog works again as soon as you have signed in.
+- If a group may not take pages offline, its members no longer see "Delete" on published ones.
+- When you delete a page that waits for a review, it is gone from the dashboard at once. Redirects and sites show right away when a page gets another name.
+- When your code deletes an image or a document, the pages that show it change right away. Before, they had a broken image for up to a minute.
+- `{{if .IsSold}}` is false when an optional switch, such as `IsSold *bool`, is off. Before, it was true as soon as somebody had saved the page.
+- A draft keeps what an editor chooses in a field whose type has a `Value` method of its own.
+- `db.Model(&story).Where("featured = ?", false).Delete(&models.Story{})` deletes only this one story, as with GORM alone. Before, it deleted all that met the condition.
+- If your API is a program of its own and uses SQLite, the second page of a list is no longer empty when you read it with the same query as the first.
+- With `SkipDefaultTransaction` and SQLite, you can change a page twice with the same query, such as `q := db.Model(&story)`. Before, the second change was lost, and nobody could save anything until a restart.
 
 What to change in your code:
 
@@ -37,6 +56,7 @@ What to change in your code:
 - In a block, a field has to be filled in before the page goes online, as on a page. If it may stay empty, make it a pointer, such as `*string`.
 - `streamfield.Block` has only the method `Type()` now. For any block, `streamfield.MetaOf(block)` and `streamfield.Validate(block)` give you what `Meta` and `Validate` say. Your own blocks can keep both, and they no longer need `Describe` or `streamfield.RegisterBlock`.
 - A block of yours without `json` tags stores its field `DaysLeft` as `days_left` now. GoTail still finds what is stored already. If a script or a front end of yours reads the old name, give the field the tag `json:"DaysLeft"`.
+- If the type of a field has a method `Choices` for something else, such as `Choices() []string`, give that another name. GoTail makes a menu of `Choices` now, and the program doesn't start when it has another form.
 - The program does not start when a tag does nothing for its field, such as `gotail:"max=80"` on a text. Take the tag out. For a text it is `gorm:"size:80"`.
 - `page.PageQuery` takes `IDs []uint` in place of a single `ID`, and has no `NotIn` any more. `PageList` leaves out the hidden page above all others by itself.
 - `streamfield.BlockView` has no `LiveOnly` any more, because blocks offer only published pages now. Take it out if a block of yours sets it.
@@ -51,7 +71,6 @@ What to change in your code:
 - `clause.Returning{}` is refused when you change or delete pages, images and documents, because GoTail does that itself. Read them with `Find` first.
 - `db.Delete` needs the type of a page, such as `db.Delete(&models.Story{}, 12)`. For a `page.BasePage`, such as the one that a signal gets, call `app.Pages().DeletePage`.
 - A page type, or a model of your own for images or documents, can't have a field `DeletedAt` of its own any more, because GoTail has one now.
-- If your code deletes snippets that have a `DeletedAt`, they are in the trash bin now, and gone for good after 30 days. To keep them forever, set `TrashRetentionDays` to `-1`.
 - If several programs use your database, such as two servers or an API of its own, stop all of them before the first one starts with this version. One that still has v0.1.3 can't upload or delete anything any more.
 - If your code deletes snippets that have a `DeletedAt`, they are in the trash bin now, and gone for good after 30 days. The same goes for those that it has deleted before the update. To keep them forever, set `TrashRetentionDays` to `-1`.
 
