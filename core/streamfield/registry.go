@@ -109,11 +109,15 @@ func checkInside(b Block, above []reflect.Type) {
 		}
 		checkInside(inner, above)
 		start := reflect.Indirect(v.FieldByIndex(f.Index))
-		if f.isIn || !start.IsValid() || start.IsZero() {
+		if f.isIn || !start.IsValid() || start.IsZero() || start.Kind() == reflect.Slice && start.Len() == 0 {
 			continue
 		}
 		if f.refers != "" {
-			panic(fmt.Sprintf("gotail: %s: a new block cannot start with %s %d in the field %s, which may not be there", t, f.refers, start.Uint(), f.Name))
+			id := start
+			if start.Kind() == reflect.Slice {
+				id = start.Index(0)
+			}
+			panic(fmt.Sprintf("gotail: %s: a new block cannot start with %s %d in the field %s, which may not be there", t, f.refers, id.Uint(), f.Name))
 		}
 		if value, err := f.write(start); err != nil || ValidatePayload(inner, value) != nil {
 			panic(fmt.Sprintf("gotail: %s: a new block cannot start with %s in the field %s: %v", t, value, f.Name, cmp.Or(err, ValidatePayload(inner, value))))

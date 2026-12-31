@@ -493,6 +493,10 @@ func TestAStructThatCannotWork(t *testing.T) {
 		boxed
 		Photo media.ImageRef
 	}
+	type withAlbum struct {
+		boxed
+		Album []media.ImageRef
+	}
 	type badLink struct {
 		boxed
 		To page.Ref[string]
@@ -502,6 +506,7 @@ func TestAStructThatCannotWork(t *testing.T) {
 		`GoTail does not know "required"`:                                            {badTag{}},
 		`a new block cannot start with "top" in the field Side`:                      {badChoice{Side: "top"}},
 		`a new block cannot start with image 7 in the field Photo, which may not be`: {withPhoto{Photo: 7}},
+		`a new block cannot start with image 8 in the field Album, which may not be`: {withAlbum{Album: []media.ImageRef{8, 9}}},
 		`the field To cannot be a page.Ref[string]`:                                  {badLink{}},
 		`matryoshka can be put inside of itself`:                                     {matryoshka{}},
 		`mirror can be put inside of itself`:                                         {mirror{}},
@@ -520,6 +525,9 @@ func TestAStructThatCannotWork(t *testing.T) {
 			streamfield.Schema[listOf]{}.RegisterBlocks()
 		})
 	}
+	setup(t)
+	listed = []streamfield.Block{withAlbum{Album: []media.ImageRef{}}}
+	streamfield.Schema[listOf]{}.RegisterBlocks()
 	setup(t)
 	listed = []streamfield.Block{countdown{Event: "The parade"}, blocks.CharBlock{MaxLength: 5}, blocks.RegisterStreamBlock("inner", stop{})}
 	streamfield.RegisterBlock(countdown{}) // which is not needed any more
