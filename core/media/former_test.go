@@ -14,6 +14,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"gotail.org/core/hooks"
 	"gotail.org/core/media"
 	"gotail.org/internal/refusal"
 	"gotail.org/internal/testutil"
@@ -377,6 +378,40 @@ func TestCopiesAreMadeAgainForAStorageWithAddressesOfItsOwn(t *testing.T) {
 		t.Fatal(err)
 	}
 	look("with the first file again")
+}
+
+// Its file is on the way home then, and must not become a former one a second time.
+func TestAFileIsUsedAgainWhileThePictureComesBack(t *testing.T) {
+	defer hooks.Reset()
+	store, db, _ := newTrashStore(t, nil)
+	foreign := anotherProgram(t, db)
+	a, b := string(makeJPEG(t, 80, 40)), string(rampPNG(t, 20, 10))
+	img := media.Image{Title: "Quay", Upload: strings.NewReader(a)}
+	if err := db.Create(&img).Error; err != nil {
+		t.Fatal(err)
+	}
+	first := img.File
+	img.Upload = strings.NewReader(b)
+	if err := db.Save(&img).Error; err != nil {
+		t.Fatal(err)
+	}
+	second := img.File
+	former, err := store.FormerFiles(t.Context(), "image", img.ID)
+	if err != nil || len(former) != 1 {
+		t.Fatal(former, err)
+	}
+	hooks.BeforeSave(func(context.Context, *media.Image) error { // while this one is at work
+		return errors.Join(db.Delete(&media.Image{ID: img.ID}).Error, foreign.Unscoped().Model(&media.Image{ID: img.ID}).Update("deleted_at", nil).Error)
+	}, &media.Image{})
+	if err := errors.Join(store.UseAgain(t.Context(), former[0].ID), store.Settle(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	if readStored(t, store.Storage(), first) != a || now(t, store, second) != a {
+		t.Errorf("the image is %+v", storedImage(t, db, img.ID))
+	}
+	if former, err = store.FormerFiles(t.Context(), "image", img.ID); err != nil || len(former) != 1 || former[0].File != second {
+		t.Errorf("the former files are %+v, %v", former, err)
+	}
 }
 
 func TestFormerFilesGoAlongWithTheirImage(t *testing.T) {

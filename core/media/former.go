@@ -384,12 +384,20 @@ func (s *Store) UseAgain(ctx context.Context, former uint) error {
 	if err := s.ask(ctx, db, c.record); err != nil {
 		return err
 	}
-	if err := s.swap(ctx, &f, c); err != nil {
+	err := s.swap(ctx, &f, c)
+	for errors.Is(err, errOnItsWay) { // another program has brought it back from the trash bin just now
+		if err = s.comeHome(ctx, f.Kind, f.ObjectID); err == nil {
+			err = s.swap(ctx, &f, c)
+		}
+	}
+	if err != nil {
 		return err
 	}
 	hooks.Fire(ctx, hooks.HookAfterSave, c.record)
 	return nil
 }
+
+var errOnItsWay = errors.New("media: the file of today is not back from the trash bin yet")
 
 func (s *Store) swap(ctx context.Context, f *FormerFile, c *change) error {
 	release, err := s.turn(ctx, f.Kind, f.ObjectID)

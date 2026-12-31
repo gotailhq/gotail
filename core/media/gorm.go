@@ -568,7 +568,9 @@ func (s *Store) exchange(ctx context.Context, c *change, used *FormerFile) (form
 			var turned []FormerFile
 			if used != nil { // what is kept of that has to go
 				f.Kept = used.Kept
-				err = tx.Delete(used).Error
+				if err = noneOnItsWay(tx, sh, *p.id); err == nil {
+					err = tx.Delete(used).Error
+				}
 			} else {
 				turned, err = turnAround(tx, sh, []uint{*p.id}, map[string]any{"replaced_by": f.ReplacedBy, "replaced_at": f.ReplacedAt})
 			}
@@ -595,6 +597,14 @@ func (s *Store) exchange(ctx context.Context, c *change, used *FormerFile) (form
 		return nil
 	})
 	return former, err
+}
+
+func noneOnItsWay(tx *gorm.DB, sh *shelf, id uint) error {
+	var n int64
+	if err := about(tx, sh, []uint{id}).Model(&FormerFile{}).Where("is_back").Count(&n).Error; err != nil || n == 0 {
+		return err
+	}
+	return errOnItsWay
 }
 
 // keepOthers gives the new row what the stored one has by now, where the change has left it as it was.
