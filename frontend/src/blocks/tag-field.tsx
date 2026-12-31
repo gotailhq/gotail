@@ -192,7 +192,7 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
             aria-invalid={!!refused || undefined}
             value={text}
             disabled={!mayView}
-            placeholder={ids.length === 0 ? "Type to find or add" : ""}
+            placeholder={ids.length === 0 ? `Type to find${canAdd ? " or add" : ""}` : ""}
             onChange={(e) => {
               setText(e.target.value);
               setAt(0);

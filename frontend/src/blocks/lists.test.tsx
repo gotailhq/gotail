@@ -82,6 +82,7 @@ it("who may not add snippets chooses only from those that are there", async () =
   const sent = answer("post", "/snippets/tags", {}, 403);
   const user = await openPage(TAGS, { ...superuser, is_superuser: false, permissions: ["admin:access", "page:view", "page:edit", "snippet:view"] });
   const box = await screen.findByRole("combobox", { name: "Tags" });
+  expect(box).toHaveAttribute("placeholder", "Type to find");
   await user.type(box, "ferry");
   await waitFor(() => expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["night ferry"]));
   await user.type(box, "man{Enter}");
