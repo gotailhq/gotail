@@ -534,7 +534,7 @@ func (o *form) refer(b Block, add func(kind string, id uint)) {
 		case f.refers != "":
 			add(f.refers, uint(v.Uint()))
 		case f.isIn:
-			refer(v.Interface().(Block), add)
+			refer(f.in(b), add)
 		default:
 			if known, ok := v.Interface().(ReferringBlock); ok {
 				known.References(add)

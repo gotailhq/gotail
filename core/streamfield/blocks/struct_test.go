@@ -143,6 +143,34 @@ func TestAStructIsABlock(t *testing.T) {
 	}
 }
 
+// stamp has a pointer in its methods.
+type stamp struct{ Photo media.ImageRef }
+
+func (*stamp) Type() string { return "stamp" }
+
+func TestABlockInAStructCanHavePointersInItsMethods(t *testing.T) {
+	setup(t)
+	type letter struct {
+		boxed
+		Front stamp
+		Back  *stamp
+	}
+	stored, err := streamfield.Encode(letter{Front: stamp{3}, Back: &stamp{4}})
+	if want := `{"back":{"photo":4},"front":{"photo":3}}`; err != nil || string(stored) != want {
+		t.Fatalf("it is stored as %s, %v, want %s", stored, err, want)
+	}
+	if read, err := streamfield.Decode(letter{}, stored); err != nil || read.(*letter).Front.Photo != 3 || read.(*letter).Back.Photo != 4 {
+		t.Errorf("it is read as %+v, %v", read, err)
+	}
+	var names []string
+	streamfield.ItemReferences([]streamfield.Block{letter{}}, []streamfield.TypedBlock{{Type: "boxed", Value: stored}, {Type: "boxed", Value: json.RawMessage(`{"front":{"photo":5}}`)}}, func(kind string, id uint) {
+		names = append(names, fmt.Sprint(kind, id))
+	})
+	if got := strings.Join(names, " "); got != "image3 image4 image5" {
+		t.Errorf("it refers to %s", got)
+	}
+}
+
 func TestTheFormOfAStruct(t *testing.T) {
 	setup(t)
 	v := streamfield.DescribeBlock(teaser{Title: "Hello", IsLoud: true, Topics: []side{"left"}})
