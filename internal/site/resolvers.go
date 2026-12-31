@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"html/template"
-	"path"
 
 	"gotail.org/core/media"
 	"gotail.org/core/page"
@@ -17,15 +16,13 @@ import (
 // Resolvers find what rich text and blocks refer to, in the database of this site.
 func (h *Handler) Resolvers() streamfield.Resolvers {
 	return streamfield.Resolvers{
-		Media:        h.Media.Shown,
-		Document:     h.document,
-		Snippet:      h.snippet,
-		Page:         h.Pages.LiveAddress,
-		PageInfo:     h.Pages.TypeOf,
-		DocumentType: h.documentType,
-		ImageType:    h.imageType,
-		Block:        h.RenderBlock,
-		Announce:     h.readTogether,
+		Media:    h.Media.Shown,
+		Document: h.document,
+		Snippet:  h.snippet,
+		Page:     h.Pages.LiveAddress,
+		PageInfo: h.Pages.TypeOf,
+		Block:    h.RenderBlock,
+		Announce: h.readTogether,
 	}
 }
 
@@ -35,18 +32,6 @@ func (h *Handler) document(ctx context.Context, id uint) (url, title string, err
 		return "", "", err
 	}
 	return m.Base().URL(), m.Base().Title, nil
-}
-
-func (h *Handler) documentType(ctx context.Context, id uint) (ext string, err error) {
-	m := media.NewDocument()
-	err = together.First(h.DB.WithContext(ctx), m, id)
-	return path.Ext(m.Base().File), err
-}
-
-func (h *Handler) imageType(ctx context.Context, id uint) (ext string, err error) {
-	m := media.NewImage()
-	err = together.First(h.DB.WithContext(ctx), m, id)
-	return path.Ext(m.Base().File), err
 }
 
 // snippet is an entry as its own template has it, or else as its type says.

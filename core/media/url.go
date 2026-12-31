@@ -61,7 +61,7 @@ func (DocumentRef) QueryClauses(*schema.Field) []clause.Interface { return plain
 func init() {
 	streamfield.WithoutApp(func(r *streamfield.Resolvers) {
 		s := library()
-		r.Media, r.Document, r.DocumentType, r.ImageType = s.Shown, s.document, s.documentType, s.imageType
+		r.Media, r.Document = s.Shown, s.document
 	})
 }
 
@@ -71,12 +71,6 @@ func (s *Store) document(ctx context.Context, id uint) (url, title string, err e
 		return "", "", err
 	}
 	return m.Base().URL(), m.Base().Title, nil
-}
-
-func (s *Store) documentType(ctx context.Context, id uint) (ext string, err error) {
-	m := NewDocument()
-	err = together.First(s.db.WithContext(ctx), m, id)
-	return path.Ext(m.Base().File), err
 }
 
 func (s *Store) imageType(ctx context.Context, id uint) (ext string, err error) {

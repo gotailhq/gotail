@@ -155,8 +155,8 @@ func livePage(ctx context.Context, id uint) (any, error) {
 //	blocks.RegisterPageChooser("related_story", &models.Story{})
 //
 // Editors see "Related story". This one and the choosers for documents and images need a name for
-// each set of what they accept, because a stored block holds only its type and an id. A stored
-// reference that is no longer allowed renders nothing and is logged.
+// each set of what they accept, because a stored block holds only its type and an id. A page
+// that is of another type by now is not shown, and the log says so.
 func RegisterPageChooser(typeID string, protos ...page.PageInterface) streamfield.Block {
 	var types []string
 	for _, proto := range protos {
@@ -204,8 +204,10 @@ func (p *pageChooserInstance) accepts(ctx context.Context) (bool, error) {
 		return false, err
 	case !live: // nobody's mistake
 		return false, nil
-	case !slices.Contains(p.types, contentType):
-		return refuse(ctx, p.typeID, "page #%d of type %q, which it does not allow (%s)", p.PageID, contentType, strings.Join(p.types, ", "))
+	case !slices.Contains(p.types, contentType): // no error: one stale reference does not fail the page
+		reason := fmt.Sprintf("page #%d of type %q, which it does not allow (%s)", p.PageID, contentType, strings.Join(p.types, ", "))
+		logs.For(ctx).Error("gotail: streamfield: nothing rendered", "block", p.typeID, "reason", reason)
+		return false, nil
 	}
 	return true, nil
 }
@@ -223,8 +225,8 @@ func (p *pageChooserInstance) Describe() streamfield.BlockView {
 	return v
 }
 
-// RegisterDocumentChooser registers a document chooser restricted to the given
-// extensions, such as "pdf". With no extensions it accepts any document.
+// RegisterDocumentChooser registers a document chooser in which an editor can choose only files with the given
+// extensions, such as "pdf". With no extensions it offers any document.
 func RegisterDocumentChooser(typeID string, extensions ...string) streamfield.Block {
 	return streamfield.RegisterBlock(&documentChooserInstance{typeID: typeID, extensions: normalizeList(typeID, extensions)})
 }
@@ -242,32 +244,14 @@ func (d *documentChooserInstance) Meta() streamfield.BlockMeta {
 	return own(d.DocumentChooserBlock, d.typeID, "Only ", upper(d.extensions))
 }
 
-func (d *documentChooserInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
-	if ok, err := d.accepts(ctx); !ok {
-		return "", err
-	}
-	return d.DocumentChooserBlock.RenderPublic(ctx)
-}
-
-func (d *documentChooserInstance) accepts(ctx context.Context) (bool, error) {
-	return acceptsFile(ctx, d.typeID, "document", d.DocumentID, d.extensions, streamfield.ResolversFrom(ctx).DocumentType)
-}
-
-func (d *documentChooserInstance) TemplateData(ctx context.Context) (any, error) {
-	if ok, err := d.accepts(ctx); !ok {
-		return media.DocumentRef(0), err
-	}
-	return media.DocumentRef(d.DocumentID), nil
-}
-
 func (d *documentChooserInstance) Describe() streamfield.BlockView {
 	v := streamfield.ViewOf(d, "document_chooser")
 	v.DocumentTypes = d.extensions
 	return v
 }
 
-// RegisterImageChooser registers an image chooser restricted to the given formats,
-// such as "jpeg". With no formats it accepts any image but an SVG.
+// RegisterImageChooser registers an image chooser in which an editor can choose only pictures of the given formats,
+// such as "jpeg". With no formats it offers any image but an SVG. A picture that gets a file of another format later stays.
 func RegisterImageChooser(typeID string, formats ...string) streamfield.Block {
 	return streamfield.RegisterBlock(&imageChooserInstance{typeID: typeID, formats: normalizeList(typeID, formats)})
 }
@@ -285,50 +269,12 @@ func (i *imageChooserInstance) Meta() streamfield.BlockMeta {
 	return own(i.ImageChooserBlock, i.typeID, "Only ", upper(i.formats))
 }
 
-func (i *imageChooserInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
-	if ok, err := i.accepts(ctx); !ok {
-		return "", err
-	}
-	return i.ImageChooserBlock.RenderPublic(ctx)
-}
-
-func (i *imageChooserInstance) accepts(ctx context.Context) (bool, error) {
-	return acceptsFile(ctx, i.typeID, "image", i.ImageID, i.formats, streamfield.ResolversFrom(ctx).ImageType)
-}
-
-func (i *imageChooserInstance) TemplateData(ctx context.Context) (any, error) {
-	if ok, err := i.accepts(ctx); !ok {
-		return media.ImageRef(0), err
-	}
-	return media.ImageRef(i.ImageID), nil
-}
-
 func (i *imageChooserInstance) Describe() streamfield.BlockView {
 	v := streamfield.ViewOf(i, "image_chooser")
 	if v.ImageTypes = i.formats; len(i.formats) == 0 {
 		v.ImageTypes = formfield.Photos
 	}
 	return v
-}
-
-func acceptsFile(ctx context.Context, typeID, what string, id uint, allowed []string, extOf func(context.Context, uint) (string, error)) (bool, error) {
-	if id == 0 || len(allowed) == 0 || extOf == nil {
-		return true, nil
-	}
-	ext, err := extOf(ctx, id)
-	if err != nil {
-		return false, err
-	}
-	if !slices.Contains(allowed, streamfield.CanonicalExt(ext)) {
-		return refuse(ctx, typeID, "%s #%d (%s), which it does not allow (%s)", what, id, ext, strings.Join(allowed, ", "))
-	}
-	return true, nil
-}
-
-// refuse logs why nothing is shown. It is no error: one stale reference does not fail the page.
-func refuse(ctx context.Context, typeID, reason string, args ...any) (bool, error) {
-	logs.For(ctx).Error("gotail: streamfield: nothing rendered", "block", typeID, "reason", fmt.Sprintf(reason, args...))
-	return false, nil
 }
 
 // extension is what an upload can have as its own. Any other is stored as .bin.

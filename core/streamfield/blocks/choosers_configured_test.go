@@ -127,18 +127,12 @@ func TestConstrainedDocumentAndImageChoosers(t *testing.T) {
 		t.Errorf("document types = %v, want one canonical pdf", dv.DocumentTypes)
 	}
 
-	docCtx := func(ext string) context.Context {
-		return streamfield.WithResolvers(context.Background(), streamfield.Resolvers{
-			Document:     func(context.Context, uint) (string, string, error) { return "/media/brochure.pdf", "The brochure", nil },
-			DocumentType: func(context.Context, uint) (string, error) { return ext, nil },
-		})
-	}
-	doc := decode(t, "document_chooser.brochure", "3")
-	if out, err := streamfield.Render(docCtx(".pdf"), doc); err != nil || !strings.Contains(string(out), `href="/media/brochure.pdf"`) {
-		t.Errorf("an allowed document rendered %q, %v", out, err)
-	}
-	if out, err := streamfield.Render(docCtx(".txt"), doc); err != nil || out != "" {
-		t.Errorf("a document outside the list rendered %q, %v", out, err)
+	// The formats are about what somebody can choose. A file that is of another one by now stays.
+	docCtx := streamfield.WithResolvers(context.Background(), streamfield.Resolvers{
+		Document: func(context.Context, uint) (string, string, error) { return "/media/brochure.txt", "The brochure", nil },
+	})
+	if out, err := streamfield.Render(docCtx, decode(t, "document_chooser.brochure", "3")); err != nil || !strings.Contains(string(out), `href="/media/brochure.txt"`) {
+		t.Errorf("the document rendered %q, %v", out, err)
 	}
 
 	// "JPG" and "jpeg" are one format, and "image/png" is "png".
@@ -155,23 +149,18 @@ func TestConstrainedDocumentAndImageChoosers(t *testing.T) {
 		}
 	}
 
-	imgCtx := func(ext string, err error) context.Context {
+	imgCtx := func(err error) context.Context {
 		return streamfield.WithResolvers(context.Background(), streamfield.Resolvers{
 			Media: func(context.Context, uint, string) (streamfield.Rendition, error) {
-				return streamfield.Rendition{URL: "/media/portrait.jpg", Alt: "A portrait"}, nil
+				return streamfield.Rendition{URL: "/media/portrait.gif", Alt: "A portrait"}, err
 			},
-			ImageType: func(context.Context, uint) (string, error) { return ext, err },
 		})
 	}
 	img := decode(t, "image_chooser.portrait", "9")
-	if out, err := streamfield.Render(imgCtx(".jpg", nil), img); err != nil || !strings.Contains(string(out), `src="/media/portrait.jpg"`) {
-		t.Errorf("an allowed image rendered %q, %v", out, err)
+	if out, err := streamfield.Render(imgCtx(nil), img); err != nil || !strings.Contains(string(out), `src="/media/portrait.gif"`) {
+		t.Errorf("the image rendered %q, %v", out, err)
 	}
-	if out, err := streamfield.Render(imgCtx(".gif", nil), img); err != nil || out != "" {
-		t.Errorf("an image outside the list rendered %q, %v", out, err)
-	}
-
-	if _, err := streamfield.Render(imgCtx("", errors.New("no such image")), img); err == nil {
+	if _, err := streamfield.Render(imgCtx(errors.New("no such image")), img); err == nil {
 		t.Error("an unreadable reference should be reported")
 	}
 }

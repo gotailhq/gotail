@@ -192,9 +192,6 @@ func TestChooserResolversAreInstalled(t *testing.T) {
 	if info == nil {
 		t.Fatal("no page-info resolver: a constrained page chooser could not check anything")
 	}
-	if streamfield.ResolversFrom(ctx).DocumentType == nil || streamfield.ResolversFrom(ctx).ImageType == nil {
-		t.Error("no media-type resolver: a constrained document or image chooser could not check anything")
-	}
 
 	store := page.NewStore(app.DB())
 	site, err := store.FindDefaultSite(ctx)
@@ -281,24 +278,6 @@ func TestChooserResolversAreInstalled(t *testing.T) {
 	}
 	if got := media.DocumentRef(img.ID).HTML(); got != "" {
 		t.Errorf("a missing document shows the image with its id: %s", got)
-	}
-	if typ, err := streamfield.ResolversFrom(ctx).DocumentType(ctx, img.ID); err == nil {
-		t.Errorf("a missing document has the type of the image with its id: %s", typ)
-	}
-
-	book, ok := streamfield.LookupBlock("document_chooser.book")
-	if !ok {
-		book = blocks.RegisterDocumentChooser("document_chooser.book", "epub", "jpg", "tif")
-	}
-	for name, shown := range map[string]bool{"tales.EPUB": true, "scan.tiff": true, "torn.jpeg": true, "notes.txt": false} {
-		doc := testutil.Stored(t, app.DB(), media.Document{Title: name, DownloadFilename: name, Upload: strings.NewReader("the content")})
-		chosen, err := streamfield.Decode(book, []byte(strconv.FormatUint(uint64(doc.ID), 10)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if out, err := streamfield.Render(ctx, chosen); err != nil || (out != "") != shown {
-			t.Errorf("%s in a chooser for books: %q, %v", name, out, err)
-		}
 	}
 }
 
@@ -673,8 +652,10 @@ func TestPlainGormReadsPageTypes(t *testing.T) {
 		if err := pages.DeletePage(ctx, p.GetBasePage(), true); err != nil {
 			t.Fatal(err)
 		}
-		if err := db.Unscoped().Model(p).Where("title = ?", p.GetBasePage().Title).Count(&n).Error; err != nil || n != 0 {
-			t.Errorf("%d deleted pages %s, %v; want none", n, p.GetBasePage().Title, err)
+		var all int64
+		of := db.Model(p).Where("title = ?", p.GetBasePage().Title).Session(&gorm.Session{})
+		if err := errors.Join(of.Count(&n).Error, of.Unscoped().Count(&all).Error); err != nil || n != 0 || all != 1 {
+			t.Errorf("%d pages %s are there, and %d with those in the trash bin, %v", n, p.GetBasePage().Title, all, err)
 		}
 	}
 }
