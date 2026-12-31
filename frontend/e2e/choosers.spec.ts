@@ -1,5 +1,5 @@
 import { devices } from "@playwright/test";
-import { expect, parts, PNG, test, WIDE, type CMS } from "./site";
+import { expect, parts, PNG, saveDraft, saveKey, test, WIDE, type CMS } from "./site";
 
 const count = async (cms: CMS, table: string, q: string) => (await cms.send("GET", `/snippets/${table}?q=${q}`)).total;
 
@@ -74,6 +74,23 @@ test("a click beside a chooser leaves what was typed in it, and Escape asks firs
   await expect(name).toHaveValue("");
   await beside();
   await expect(dialog).toHaveCount(0);
+});
+
+test("Ctrl+S in the form of a new entry saves the entry, and not the page below it", async ({ page, cms }) => {
+  const path = await cms.page();
+  await page.goto(`.${path}`);
+  await page.getByLabel("Headline").fill("Half done");
+  const authors = page.getByRole("group", { name: "Authors", exact: true });
+  await authors.getByRole("button", { name: "Add authors" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "New entry" }).click();
+  await page.getByRole("dialog").getByLabel("Name").fill("Ines Mor");
+  await saveKey(page);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(authors.getByRole("link", { name: "Ines Mor" })).toBeVisible();
+  expect(await count(cms, "authors", "Ines")).toBe(1);
+  expect(await cms.field(path, "headline")).toBe("Old");
+  await saveDraft(page);
+  expect(await cms.field(path, "headline")).toBe("Half done");
 });
 
 test("Back asks before the words in a dialog are lost, and not after they were discarded", async ({ page, cms }) => {
