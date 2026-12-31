@@ -234,11 +234,14 @@ func ChoiceValue(v reflect.Value) string {
 // checkChoices panics when no editor could choose something of f, or could not tell two of them apart.
 func checkChoices(t reflect.Type, f reflect.StructField) {
 	of := One(f.Type)
+	for _, name := range []string{"Choices", "String"} { // which is what the labels come from
+		_, ok := of.MethodByName(name)
+		if _, isThere := reflect.PointerTo(of).MethodByName(name); isThere && !ok && (name == "Choices" && of.Kind() != reflect.Struct || hasChoices(of)) {
+			panic(fmt.Sprintf("gotail: %s: the type of %s has %s only as a pointer: write func (%s) %[3]s()", t, f.Name, name, of.Name()))
+		}
+	}
 	m, ok := of.MethodByName("Choices")
 	if !ok {
-		if _, ok := reflect.PointerTo(of).MethodByName("Choices"); ok && of.Kind() != reflect.Struct {
-			panic(fmt.Sprintf("gotail: %s: the type of %s has Choices only as a pointer: write func (%s) Choices()", t, f.Name, of.Name()))
-		}
 		return
 	}
 	if !hasChoices(of) {

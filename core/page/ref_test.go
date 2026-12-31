@@ -16,17 +16,20 @@ type (
 	twice       string
 	withEmpty   string
 	byPointer   string
+	halfPointer int
 	noPages     struct{}
 	plainStruct struct{}
 )
 
-func (goodChoice) Choices() []goodChoice { return []goodChoice{"A", "B"} }
-func (otherSlice) Choices() []string     { return []string{"A"} }
-func (needsText) Choices() []needsText   { return []needsText{{1}} }
-func (noChoices) Choices() []noChoices   { return nil }
-func (twice) Choices() []twice           { return []twice{"A", "A"} }
-func (withEmpty) Choices() []withEmpty   { return []withEmpty{"", "A"} }
-func (*byPointer) Choices() []byPointer  { return []byPointer{"A"} }
+func (goodChoice) Choices() []goodChoice   { return []goodChoice{"A", "B"} }
+func (otherSlice) Choices() []string       { return []string{"A"} }
+func (needsText) Choices() []needsText     { return []needsText{{1}} }
+func (noChoices) Choices() []noChoices     { return nil }
+func (twice) Choices() []twice             { return []twice{"A", "A"} }
+func (withEmpty) Choices() []withEmpty     { return []withEmpty{"", "A"} }
+func (*byPointer) Choices() []byPointer    { return []byPointer{"A"} }
+func (halfPointer) Choices() []halfPointer { return []halfPointer{1} }
+func (*halfPointer) String() string        { return "One" }
 func (noPages) Pages() []page.PageInterface {
 	return nil
 }
@@ -59,6 +62,7 @@ func TestAFieldThatNobodyCouldUseEndsTheStart(t *testing.T) {
 		`has the choice "A" twice`:            &fieldPage[twice]{},
 		"one of the choices of Field is empty: make the field a *withEmpty": &fieldPage[withEmpty]{},
 		"has Choices only as a pointer":                                     &fieldPage[byPointer]{},
+		"has String only as a pointer: write func (halfPointer) String()":   &fieldPage[halfPointer]{},
 		"returns no page types: use page.Ref[page.Any]":                     &fieldPage[page.Ref[noPages]]{},
 		"this is no page type":                                              &fieldPage[page.Ref[plainStruct]]{},
 	} {
