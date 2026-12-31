@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"reflect"
-	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -166,14 +165,8 @@ func (c *fieldChoice) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func (c *fieldChoice) Validate() error {
-	for _, value := range c.chosen {
-		if !slices.ContainsFunc(c.options, func(o formfield.Choice) bool { return o.Value == value }) {
-			return fmt.Errorf("“%s” is not one of the choices", value)
-		}
-	}
-	return checkCount(len(c.chosen), c.min, c.max)
-}
+// Validate lets a choice stay that is gone from the code, as on a page: the choices are what an editor can choose now.
+func (c *fieldChoice) Validate() error { return checkCount(len(c.chosen), c.min, c.max) }
 
 // checkCount allows none as well: whether something has to be chosen at all is for the whole block to say.
 func checkCount(chosen int, min, max *float64) error {

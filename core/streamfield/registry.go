@@ -119,8 +119,9 @@ func checkInside(b Block, above []reflect.Type) {
 			}
 			panic(fmt.Sprintf("gotail: %s: a new block cannot start with %s %d in the field %s, which may not be there", t, f.refers, id.Uint(), f.Name))
 		}
-		if value, err := f.write(start); err != nil || ValidatePayload(inner, value) != nil {
-			panic(fmt.Sprintf("gotail: %s: a new block cannot start with %s in the field %s: %v", t, value, f.Name, cmp.Or(err, ValidatePayload(inner, value))))
+		value, err := f.write(start)
+		if err = cmp.Or(err, ValidatePayload(inner, value), formfield.CheckChosen(start)); err != nil {
+			panic(fmt.Sprintf("gotail: %s: a new block cannot start with %s in the field %s: %v", t, value, f.Name, err))
 		}
 	}
 }

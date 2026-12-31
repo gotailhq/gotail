@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -33,6 +34,26 @@ func ChoicesOf(t reflect.Type) (choices []Choice) {
 		choices = append(choices, Choice{ChoiceValue(v), fmt.Sprint(v.Interface())})
 	}
 	return choices
+}
+
+// CheckChosen refuses v, a value or a list of them, when its type has choices and it is none of these.
+func CheckChosen(v reflect.Value) error {
+	choices, all := ChoicesOf(One(v.Type())), []reflect.Value{v}
+	if len(choices) == 0 {
+		return nil
+	}
+	if v.Kind() == reflect.Slice {
+		all = nil
+		for i := range v.Len() {
+			all = append(all, v.Index(i))
+		}
+	}
+	for _, one := range all {
+		if value := ChoiceValue(one); !slices.ContainsFunc(choices, func(c Choice) bool { return c.Value == value }) {
+			return fmt.Errorf("“%s” is not one of the choices", value)
+		}
+	}
+	return nil
 }
 
 // IsList reports whether a field of type t has several values: []Section of a type with Choices, or references such as []media.ImageRef.
