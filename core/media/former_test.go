@@ -136,6 +136,11 @@ func TestAPlainSaveBringsNoFormerFileBack(t *testing.T) {
 	list := []media.Image{read, other}
 	list[1].AltText = "the other one"
 	check("Save with a list", db.Save(&list), "three")
+	foreign := anotherProgram(t, db)
+	read.AltText = "another program"
+	check("Save of another program", foreign.Save(&read), "another program")
+	list[0].AltText = "its list"
+	check("its Save with a list", foreign.Save(&list), "its list")
 	if got := storedImage(t, db, other.ID); got.AltText != "the other one" || got.File != other.File {
 		t.Errorf("the other image is stored as %+v", got)
 	}

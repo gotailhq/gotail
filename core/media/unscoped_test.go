@@ -421,15 +421,7 @@ func TestNothingGoesIntoTheTrashBinOrOutOfItByHand(t *testing.T) {
 // Another program of the project knows the database, and not where the files are.
 func TestFilesFollowAProgramThatDoesNotHaveThem(t *testing.T) {
 	store, db, dir := newTrashStore(t, nil)
-	foreign, err := gorm.Open(db.Dialector, &gorm.Config{Logger: db.Logger})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if pool, err := foreign.DB(); err == nil {
-			_ = pool.Close()
-		}
-	}()
+	foreign := anotherProgram(t, db)
 	doc := media.Document{Title: "Menu", Upload: fileOf("menu.txt", []byte("Fish"))}
 	if err := db.Create(&doc).Error; err != nil {
 		t.Fatal(err)

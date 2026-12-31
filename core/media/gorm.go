@@ -134,7 +134,7 @@ func (of storing) ModifyStatement(stmt *gorm.Statement) {
 			return s.restore(stmt, sh, library, end)
 		}
 	case rows == nil:
-		if library != nil && isOurs {
+		if isOurs { // also in a program without the files: it may have read the row before somebody has replaced one
 			keepFile(stmt, sh, of.isNew)
 		}
 		return

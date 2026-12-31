@@ -39,6 +39,21 @@ func newTrashStore(t *testing.T, around func(media.StorageBackend) media.Storage
 	return media.NewStore(db, storage), db, dir
 }
 
+// anotherProgram has the same database, and not the files.
+func anotherProgram(t *testing.T, db *gorm.DB) *gorm.DB {
+	t.Helper()
+	foreign, err := gorm.Open(db.Dialector, &gorm.Config{Logger: db.Logger})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if pool, err := foreign.DB(); err == nil {
+			_ = pool.Close()
+		}
+	})
+	return foreign
+}
+
 // filesIn lists the stored files, with a star for the random name of one in the trash.
 func filesIn(t *testing.T, dir string) (files []string) {
 	t.Helper()

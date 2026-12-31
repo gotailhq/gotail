@@ -527,15 +527,7 @@ func TestUploadNeedsTheLibrary(t *testing.T) {
 	}
 
 	// The project may have a handle of its own on the same database.
-	foreign, err := gorm.Open(db.Dialector, &gorm.Config{Logger: db.Logger})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if pool, err := foreign.DB(); err == nil {
-			_ = pool.Close()
-		}
-	}()
+	foreign := anotherProgram(t, db)
 	img := media.Image{Title: "a", Upload: bytes.NewReader(photo)}
 	none("a program without gotail.New", foreign.Create(&img))
 	media.UseDefaultStore(store)
