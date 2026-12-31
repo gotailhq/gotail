@@ -190,6 +190,15 @@ viewer("the Viewer group is offered nothing that it may not do", async ({ page }
   }
 });
 
+viewer("the Viewer group selects no pages in the list, because there is nothing to do with them", async ({ page }) => {
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("./pages");
+    await expect(page.getByRole("link", { name: "Home", exact: true })).toBeVisible();
+    await expect(page.getByRole("checkbox")).toHaveCount(0);
+  }
+});
+
 viewer("a link in a text that may only be read leads to its page, in a tab of its own", async ({ page, playwright, site, admin }) => {
   const request = await playwright.request.newContext({ baseURL: `${site.url}/admin/`, storageState: admin });
   const path = await new CMS(request).page({ body: `<p>To <a href="page:2">the harbour</a> and <a href="page:99999">the ferry</a></p>` });

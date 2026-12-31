@@ -116,6 +116,14 @@ it("the screen event names every screen that opens", async () => {
 });
 
 describe("an action for pages", () => {
+  it("is what a viewer selects pages for, who can do nothing else with them", async () => {
+    const { user } = await openPages([{ title: "Long" }], viewer);
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    action("Page", { label: "Count words", place: "toolbar", when: ({ pages }) => pages![0]?.label === "Long" });
+    await user.click(screen.getByRole("checkbox", { name: "Select Long" }));
+    expect(button("Count words")).toBeEnabled();
+  });
+
   it("is offered above the selected pages, or says why it does not fit them", async () => {
     action("Page", {
       label: "SEO check",

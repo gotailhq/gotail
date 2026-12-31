@@ -7,12 +7,12 @@ import { Allowed, PERM, useCan } from "../auth";
 import { ChooseModal } from "../blocks/chooser-modal";
 import { pageChoices, pagesBrowsePath, pagesPath } from "../blocks/chooserdata";
 import { ActionControls, RowActions, useActionItems } from "../action-buttons";
-import { actionContext, useActions, type ActionQuery, type ActionTarget } from "../actions";
+import { actionContext, useActions, useHasActions, type ActionQuery, type ActionTarget } from "../actions";
 import { andList, count } from "../format";
 import { reasonOf, useDocumentTitle, useFailure, useMedia } from "../hooks";
 import { useListSearch } from "../list-address";
 import { ChevronRightIcon, ChevronsUpDownIcon, CopyIcon, ExternalLinkIcon, EyeIcon, MoveIcon, PagesIcon, PencilIcon, PlusIcon, TrashIcon, UploadIcon } from "../icons";
-import { EditLink, ListPager, ListSearch, ListTable, withoutNothing } from "../list";
+import { type Column, EditLink, ListPager, ListSearch, ListTable, withoutNothing } from "../list";
 import { invalidateApi, useApiQuery } from "../query";
 import { sayDone, useDue } from "../schedule";
 import { toast } from "../toast";
@@ -283,6 +283,36 @@ const PagesTable = memo(function PagesTable({ rows: loaded, error, nothing }: { 
     onRunning: setBusy,
     onResults: (results) => report(results as BulkResult[]),
   });
+  const canAct = useHasActions("pages", "toolbar") || usable.length > 0; // or there is nothing to select them for
+  const boxes: Column<PageRow> = {
+    title: (
+      <Checkbox
+        aria-label="Select all pages of this list"
+        isSelected={allSelected}
+        isIndeterminate={someSelected}
+        onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))}
+      >
+        <Tick>
+          <span className="hidden text-xs font-medium text-muted @max-[40rem]:inline">Select all</span>
+        </Tick>
+      </Checkbox>
+    ),
+    leads: true,
+    cell: (r) => (
+      <Checkbox
+        aria-label={`Select ${r.title || "page"}`}
+        isSelected={selected.has(r.id)}
+        onChange={(on) => {
+          const next = new Set(selected);
+          if (on) next.add(r.id);
+          else next.delete(r.id);
+          setSelected(next);
+        }}
+      >
+        <Tick />
+      </Checkbox>
+    ),
+  };
 
   return (
     <>
@@ -335,35 +365,7 @@ const PagesTable = memo(function PagesTable({ rows: loaded, error, nothing }: { 
         id={(r) => r.id}
         nothing={nothing}
         columns={[
-          {
-            title: (
-              <Checkbox
-                aria-label="Select all pages of this list"
-                isSelected={allSelected}
-                isIndeterminate={someSelected}
-                onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))}
-              >
-                <Tick>
-                  <span className="hidden text-xs font-medium text-muted @max-[40rem]:inline">Select all</span>
-                </Tick>
-              </Checkbox>
-            ),
-            leads: true,
-            cell: (r) => (
-              <Checkbox
-                aria-label={`Select ${r.title || "page"}`}
-                isSelected={selected.has(r.id)}
-                onChange={(on) => {
-                  const next = new Set(selected);
-                  if (on) next.add(r.id);
-                  else next.delete(r.id);
-                  setSelected(next);
-                }}
-              >
-                <Tick />
-              </Checkbox>
-            ),
-          },
+          ...(canAct ? [boxes] : []),
           {
             title: "Title",
             names: true,

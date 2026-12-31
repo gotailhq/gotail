@@ -129,6 +129,12 @@ export function useActions(query: ActionQuery): ActionView[] {
     .flatMap((spec) => viewOf(spec, ctx, held, targets, place === "toolbar"));
 }
 
+// useHasActions reports whether scripts have anything here for the account, whatever is selected.
+export function useHasActions(resource: ActionResource, place: ActionPlace): boolean {
+  const held = useCan();
+  return useRegistry().actions.some((spec) => spec.resource === resource && placesOf(spec).includes(place) && held(spec.perm));
+}
+
 type Watch = (listener: () => void) => () => void;
 
 const answersOf = (views: ActionView[]) => JSON.stringify(views.map(({ spec, why }) => [spec.key, why]));
