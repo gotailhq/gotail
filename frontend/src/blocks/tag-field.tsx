@@ -18,6 +18,7 @@ import { CloseIcon, PlusIcon } from "../icons";
 import { fetchApiQuery, invalidateApi, useApiQuery } from "../query";
 
 const TYPING_MS = 150;
+const NONE = -1;
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -31,7 +32,7 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
   const [isOpen, setOpen] = useState(false);
-  const [at, setAt] = useState(0);
+  const [at, setAt] = useState(NONE); // what the arrow keys or the mouse have marked
   const [coming, setComing] = useState<string[]>([]); // the words that the server has not answered yet
   const [refused, setRefused] = useState("");
   const [form, setForm] = useState(""); // the title of a new entry that needs more than that
@@ -48,11 +49,11 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
   }, [words]);
   const { data, isPlaceholderData } = useApiQuery<Found>(tagsPath(table, by, q), { enabled: isOpen && mayView, placeholderData: (rows) => rows });
   const isCurrent = !!data && !isPlaceholderData && q === words; // and no answer to fewer letters
-  const found = data ? snippetChoices(data).items : [];
+  const found = (data ? snippetChoices(data).items : []).filter(({ title }) => isCurrent || title.toLowerCase().includes(words.toLowerCase()));
   const offered: (Tag | { id: 0; title: string })[] = found.filter(({ id }) => !ids.includes(id));
   const exact = isCurrent ? found.find(({ title }) => same(title, words)) : undefined;
   if (words && isCurrent && !exact && canAdd) offered.push({ id: 0, title: words });
-  const active = Math.min(at, offered.length - 1);
+  const active = at !== NONE ? Math.min(at, offered.length - 1) : isCurrent ? 0 : NONE;
   const isShown = isOpen && mayView && !isFull && offered.length > 0;
 
   const nameOf = (id: number) => itemOf(id)?.title ?? (isGone(id) ? "Deleted" : mayView ? "…" : `#${id}`);
@@ -61,7 +62,7 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
   const clear = () => {
     setText("");
     setQ("");
-    setAt(0);
+    setAt(NONE);
     setRefused("");
     setOpen(false);
   };
@@ -97,10 +98,10 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
   // change places.
   const { form: page } = useContext(FormScopeContext); // or another form that the field is in
   const queue = useRef(Promise.resolve());
-  const bring = (title: string, get: () => Promise<void>) => {
+  const bring = (title: string, get: () => unknown) => {
     clear();
     setComing((all) => [...all, title]);
-    queue.current = queue.current.then(get).catch((err) => {
+    queue.current = queue.current.then(async () => void (await get())).catch((err) => {
       setText((now) => now || title);
       const why = reasonOf(err, "It could not be added.");
       setRefused(why === SIGNED_OUT ? "" : why); // SignInAgain says that, and it would still be here after it
@@ -108,21 +109,17 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
     page?.expect(queue.current.then(() => true), () => true, "tag"); // or a save right after it would be without it
     void queue.current.then(() => setComing((all) => all.filter((other) => other !== title)));
   };
-  const choose = (tag: Tag) => {
-    if (!tag.id) return bring(tag.title, () => add(tag.title));
-    clear();
-    put(tag);
-  };
+  const choose = (tag: Tag) => bring(tag.title, () => (tag.id ? put(tag) : add(tag.title)));
   const remove = (id: number) => {
     onChange((latest.current = latest.current.filter((other) => other !== id)));
     say(`${nameOf(id)} removed`);
     requestAnimationFrame(() => input.current?.focus()); // a full list has none until then
   };
 
-  // Enter takes what is marked. Whoever is quicker than the answer sees nothing marked, and gets just what is typed.
+  // Enter takes what is marked. Whoever is quicker than the answer, or has closed the list, sees nothing marked and gets just what is typed.
   const enter = () => {
     if (exact) choose(exact);
-    else if (isCurrent && offered.length > 0) choose(offered[active]);
+    else if (isShown && active !== NONE) choose(offered[active]);
     else take(words);
   };
   const take = (words: string) =>
@@ -141,7 +138,7 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
     const rest = ended.pop()!;
     for (const word of ended) if (word.trim()) take(word.trim());
     setText(ended.length > 0 ? rest.trimStart() : rest);
-    setAt(0);
+    setAt(NONE);
     setRefused("");
     say("");
     setOpen(rest.trim() !== "");
@@ -152,11 +149,14 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
     if (e.key === "Enter" || e.key === ",") {
       e.preventDefault(); // or Enter would send the form
       if (words) enter();
-      else if (e.key === "Enter" && isShown) choose(offered[active]);
+      else if (e.key === "Enter" && isShown && active !== NONE) choose(offered[active]);
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      if (!isShown) return setOpen(true);
-      setAt((active + (e.key === "ArrowDown" ? 1 : -1) + offered.length) % offered.length);
+      if (!isShown) {
+        setAt(0);
+        return setOpen(true);
+      }
+      setAt((e.key === "ArrowDown" ? active + 1 : Math.max(active, 0) - 1 + offered.length) % offered.length);
       requestAnimationFrame(() => list.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" })); // a low window has no room for all
     } else if (e.key === "Escape" && isShown) {
       e.preventDefault();
@@ -210,7 +210,7 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
             aria-expanded={isShown}
             aria-controls={isShown ? listId : undefined}
             aria-autocomplete="list"
-            aria-activedescendant={isShown ? `${listId}-${active}` : undefined}
+            aria-activedescendant={isShown && active !== NONE ? `${listId}-${active}` : undefined}
             aria-invalid={!!refused || undefined}
             value={text}
             disabled={!mayView}

@@ -77,6 +77,52 @@ it("whoever types quickly gets each of the words, in their order", async () => {
   expect(known).toEqual(["harbour", "sea", "ice"]);
 });
 
+it("Enter takes the marked tag of the list, and without a list what is typed, as the hint says", async () => {
+  tags("winter", "wood");
+  const sent = answer("post", "/snippets/tags", { id: 9 });
+  const user = await openPage(TAGS);
+  const box = await screen.findByRole("combobox", { name: "Tags" });
+  await user.type(box, "win");
+  await waitFor(() => expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["winter", "Add “win”"]));
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("option")).not.toBeInTheDocument();
+  expect(screen.getByText("Press Enter to add “win”.")).toBeInTheDocument();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(sent.map((r) => r.body)).toEqual([{ title: "win" }]));
+});
+
+it("while the answer to the last letters is on its way, nothing in the list is marked, unless the arrow keys do so", async () => {
+  const known = ["winter", "wood"].map((title, i) => ({ id: i + 1, cells: [title] }));
+  let isSlow = false;
+  answer("get", "/snippets/tags", async ({ query }) => {
+    const asked = new URLSearchParams(query);
+    if (isSlow) await new Promise((done) => setTimeout(done, 300));
+    const rows = known.filter(({ id, cells }) => (asked.get("ids") ? asked.get("ids")!.split(",").includes(String(id)) : cells[0].includes(asked.get("q")!)));
+    return Response.json({ rows, total: rows.length });
+  });
+  const sent = answer("post", "/snippets/tags", ({ body }) => ({ id: known.push({ id: known.length + 1, cells: [body.title] }) }));
+  const user = await openPage(TAGS);
+  const box = await screen.findByRole("combobox", { name: "Tags" });
+  const type = async (more: string) => {
+    isSlow = false;
+    await user.type(box, "w");
+    await waitFor(() => expect(screen.getAllByRole("option").at(-1)).toHaveTextContent("Add “w”"));
+    expect(screen.getAllByRole("option")[0]).toHaveAttribute("aria-selected", "true");
+    isSlow = true;
+    await user.type(box, more);
+    expect(screen.getAllByRole("option").map((o) => [o.textContent, o.getAttribute("aria-selected")])).toEqual([["wood", "false"]]); // and not the others
+  };
+  await type("oo");
+  await user.keyboard("{ArrowDown}{Enter}");
+  await waitFor(() => expect(chosen("Tags")).toEqual(["wood"]));
+  expect(sent).toEqual([]);
+  await user.click(screen.getByRole("button", { name: "Remove: wood" }));
+  await type("oo");
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(chosen("Tags")).toEqual(["woo"]));
+  expect(sent.map((r) => r.body)).toEqual([{ title: "woo" }]);
+});
+
 it("who may not add snippets chooses only from those that are there", async () => {
   tags("harbour", "night ferry");
   const sent = answer("post", "/snippets/tags", {}, 403);

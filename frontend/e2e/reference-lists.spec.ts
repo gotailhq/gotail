@@ -224,6 +224,9 @@ test("in the form of a dialog the offered tags lie above it, and the dialog stay
   await expect(offers(page, "Tags").first()).toHaveText("winter");
   await box.press("Escape");
   await expect(offers(page, "Tags")).toHaveCount(0);
+  await box.press("ArrowDown"); // opens it again
+  await expect(offers(page, "Tags").first()).toHaveText("winter");
+  await expect(offers(page, "Tags").first()).toHaveAttribute("aria-selected", "true");
   await box.press("Enter");
   await expect(titles(tags)).toHaveText(["harbour", "winter"]);
   await dialog.getByRole("button", { name: "Save and select" }).click();
