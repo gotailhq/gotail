@@ -174,7 +174,7 @@ func (s *Server) apiMediaUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 	img := media.Image{Title: title, AltText: strings.TrimSpace(r.PostFormValue("alt_text")), OriginalFilename: name, UploadedBy: accountID(r.Context()), Upload: file}
-	if err := s.DB.WithContext(r.Context()).Create(&img).Error; err != nil {
+	if err := s.storing(r).Create(&img).Error; err != nil {
 		s.uploadStoreError(w, r, err)
 		return
 	}

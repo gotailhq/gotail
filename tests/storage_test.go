@@ -16,13 +16,16 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
 	"errors"
 	"gotail.org"
 	"gotail.org/core/auth"
+	"gotail.org/core/hooks"
 	"gotail.org/core/media"
+	"gotail.org/core/page"
 	"gotail.org/internal/testutil"
 )
 
@@ -212,4 +215,69 @@ func TestAnUploadSaysWhenItCannotBeReceived(t *testing.T) {
 	if w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), "No file uploaded") {
 		t.Errorf("%d %s", w.Code, w.Body)
 	}
+}
+
+// busyStorage has something else to do before it takes a new file.
+type busyStorage struct {
+	media.StorageBackend
+	first func() error
+}
+
+func (s *busyStorage) Save(ctx context.Context, path string, r io.Reader) error {
+	if !media.InTrash(path) {
+		if err := s.first(); err != nil {
+			return err
+		}
+	}
+	return s.StorageBackend.Save(ctx, path, r)
+}
+
+// Many projects have only one connection to SQLite. Visitors need it while a file is on its way, and so does a signal that looks something up.
+func TestAnUploadLeavesTheConnectionToOthers(t *testing.T) {
+	storage := &busyStorage{StorageBackend: media.NewLocalBackend(t.TempDir())}
+	p, env := trashEnv(t, gotail.Config{Storage: storage}, &section{})
+	defer hooks.Reset()
+	pool, err := p.DB().DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxOpenConns(1)
+	look := func(ctx context.Context) error {
+		ctx, stop := context.WithTimeout(ctx, 5*time.Second)
+		defer stop()
+		return p.DB().WithContext(ctx).First(&page.BasePage{}).Error
+	}
+	storage.first = func() error { return look(t.Context()) }
+	hooks.BeforeSave(func(ctx context.Context, _ any) error { return look(ctx) }, &media.Image{}, &media.Document{})
+	const drawing = `<svg xmlns="http://www.w3.org/2000/svg"/>`
+	for _, c := range []struct {
+		path, name, file string
+		code             int
+	}{
+		{"media/upload", "quay.svg", drawing, http.StatusCreated}, {"media/1/file", "pier.svg", drawing, http.StatusOK},
+		{"documents/upload", "menu.txt", "Fish", http.StatusCreated}, {"documents/1/file", "menu.txt", "Salad", http.StatusOK},
+	} {
+		if w := sendFile(t, env, c.path, c.name, c.file); w.Code != c.code {
+			t.Errorf("%s: %d %s", c.path, w.Code, w.Body)
+		}
+	}
+}
+
+func sendFile(t *testing.T, env *testEnv, path, name, content string) *httptest.ResponseRecorder {
+	t.Helper()
+	var form bytes.Buffer
+	parts := multipart.NewWriter(&form)
+	file, err := parts.CreateFormFile("file", name)
+	if err == nil {
+		_, err = io.WriteString(file, content)
+	}
+	if err := errors.Join(err, parts.Close()); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("POST", "/admin/api/"+path, &form)
+	r.Header.Set("Content-Type", parts.FormDataContentType())
+	r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: env.cookie})
+	w := httptest.NewRecorder()
+	env.app.Handler().ServeHTTP(w, r)
+	return w
 }

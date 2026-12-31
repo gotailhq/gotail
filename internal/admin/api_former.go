@@ -66,6 +66,12 @@ type named struct {
 
 func (n named) Name() string { return n.name }
 
+// storing is a handle for a new file. GORM would begin a transaction and keep its connection until the picture is read and the storage has the
+// file, and with few connections everybody else would wait. The library begins one of its own after that.
+func (s *Server) storing(r *http.Request) *gorm.DB {
+	return s.DB.Session(&gorm.Session{Context: r.Context(), SkipDefaultTransaction: true})
+}
+
 // replaceFile gives a record of the library the file of a multipart upload. change is the statement for it.
 func (s *Server) replaceFile(w http.ResponseWriter, r *http.Request, change func(db *gorm.DB, file io.Reader) *gorm.DB) bool {
 	file, _, name, ok := s.uploadedFile(w, r)
@@ -73,7 +79,7 @@ func (s *Server) replaceFile(w http.ResponseWriter, r *http.Request, change func
 		return false
 	}
 	defer file.Close()
-	changed := change(s.DB.WithContext(r.Context()), named{file, name})
+	changed := change(s.storing(r), named{file, name})
 	if changed.Error == nil && changed.RowsAffected == 0 {
 		changed.Error = gorm.ErrRecordNotFound
 	}
