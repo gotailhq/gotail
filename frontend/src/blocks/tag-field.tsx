@@ -67,10 +67,14 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
     setRefused("");
     setOpen(false);
   };
+  const hasRoom = (title: string) => {
+    const isThere = latest.current.length < (limits.max ?? Infinity);
+    if (!isThere) setRefused(`There is no room for “${title}”.`);
+    return isThere;
+  };
   const put = (tag: Tag) => {
     learn(tag);
-    if (latest.current.includes(tag.id)) return;
-    if (latest.current.length >= (limits.max ?? Infinity)) return setRefused(`There is no room for “${tag.title}”.`);
+    if (latest.current.includes(tag.id) || !hasRoom(tag.title)) return;
     onChange((latest.current = [...latest.current, tag.id]));
     say(`${tag.title} added`);
   };
@@ -79,6 +83,7 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
     return snippetChoices({ rows, total }).items.find((item) => same(item.title, title));
   };
   async function add(title: string) {
+    if (!hasRoom(title)) return; // and no entry that nobody uses
     try {
       const { id } = await api.post<{ id: number }>(`/snippets/${table}`, { [by]: title });
       put({ id, title });
@@ -118,13 +123,28 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
   const enter = () => {
     if (exact) choose(exact);
     else if (isCurrent && offered.length > 0) choose(offered[active]);
-    else
-      bring(words, async () => {
-        const there = await find(words);
-        if (there) put(there);
-        else if (canAdd) await add(words);
-        else throw new ApiError(404, `There is no “${words}”.`);
-      });
+    else take(words);
+  };
+  const take = (words: string) =>
+    bring(words, async () => {
+      const there = await find(words);
+      if (there) put(there);
+      else if (canAdd) await add(words);
+      else throw new ApiError(404, `There is no “${words}”.`);
+    });
+
+  // type is for what is in the field now. A comma ends a tag there as its key does: a phone does not say which key it was, and a list
+  // that is pasted has several.
+  const type = (value: string) => {
+    if (words && value === `${text},`) return enter();
+    const ended = value.split(",");
+    const rest = ended.pop()!;
+    for (const word of ended) if (word.trim()) take(word.trim());
+    setText(ended.length > 0 ? rest.trimStart() : rest);
+    setAt(0);
+    setRefused("");
+    say("");
+    setOpen(rest.trim() !== "");
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -193,13 +213,7 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
             value={text}
             disabled={!mayView}
             placeholder={ids.length === 0 ? `Type to find${canAdd ? " or add" : ""}` : ""}
-            onChange={(e) => {
-              setText(e.target.value);
-              setAt(0);
-              setRefused("");
-              say("");
-              setOpen(e.target.value.trim() !== "");
-            }}
+            onChange={(e) => type(e.target.value)}
             onKeyDown={onKeyDown}
             onBlur={() => setOpen(false)}
             autoComplete="off"

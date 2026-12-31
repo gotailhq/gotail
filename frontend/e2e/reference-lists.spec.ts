@@ -182,6 +182,32 @@ test("a tag is typed: a known one is offered, and another one is new", async ({ 
   await expect(titles(tags)).toHaveText(["harbour", "Wind power", "fog"]);
 });
 
+test("a comma ends a tag also with the keys of a phone, which do not say what they are, and in a list that is pasted", async ({ page, cms }) => {
+  await cms.snippet("tags", { Title: "Fog" });
+  await page.goto(`.${await cms.page()}`);
+  const tags = group(page, "Tags");
+  const box = tags.getByRole("combobox");
+  await box.focus();
+  for (const typed of ["s", "e", "a", ","]) await page.keyboard.insertText(typed); // there is a text, and no key was pressed
+  await expect(titles(tags)).toHaveText(["sea"]);
+  await expect(box).toHaveValue("");
+  await page.keyboard.insertText("fog, night ferry,, ice");
+  await expect(titles(tags)).toHaveText(["sea", "Fog", "night ferry"]);
+  await expect(box).toHaveValue("ice");
+  await box.press("Enter");
+  await expect(titles(tags)).toHaveText(["sea", "Fog", "night ferry", "ice"]);
+});
+
+test("of a list that is longer than there is room for, the rest makes no entries", async ({ page, cms }) => {
+  await page.goto(`.${await cms.page({ parts: parts({ type: "struct.columns", value: { left: { items: [] }, right: { items: [] }, days: [] } }) })}`);
+  const tags = page.getByRole("group", { name: "Tags", exact: true }).first(); // that of the block, for three
+  await tags.getByRole("combobox").focus();
+  await page.keyboard.insertText("sea, ice, fog, rain, sun,");
+  await expect(titles(tags)).toHaveText(["sea", "ice", "fog"]);
+  await expect(tags.getByText("There is no room for “sun”.")).toBeVisible();
+  expect((await cms.send("GET", "/snippets/tags")).total).toBe(3);
+});
+
 test("Backspace takes the last tag away, but does not go on with the tags when it is held down for a word", async ({ page, cms }) => {
   const ids: string[] = [];
   for (const Title of ["harbour", "winter"]) ids.push(idOf(await cms.snippet("tags", { Title })));
