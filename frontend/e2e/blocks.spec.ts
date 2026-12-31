@@ -347,7 +347,7 @@ test("what is above a new place stays where it is while that opens and closes", 
   await page.waitForTimeout(300);
   await page.keyboard.press("Escape");
   await expect(places(page)).toHaveCount(0);
-  await page.waitForTimeout(100);
+  await expect.poll(async () => (await next.jsonValue()).at(-1) === (await next.jsonValue())[0]).toBe(true); // it takes longer on a busy computer
   expect(new Set(await above.jsonValue()).size).toBe(1);
   const tops = await next.jsonValue();
   const furthest = Math.max(...tops);
