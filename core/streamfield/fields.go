@@ -534,6 +534,7 @@ func (o *form) keep(b Block, payload json.RawMessage, part func(Block, json.RawM
 			delete(values, f.name)
 		}
 	}
+	o.mark(values)
 	out, err := json.Marshal(values)
 	return out, err == nil
 }

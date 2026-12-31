@@ -486,6 +486,16 @@ func TestAPreviewOfAnUnfinishedStruct(t *testing.T) {
 	if _, ok := streamfield.ValidPart(countdown{}, json.RawMessage(`{"event":"The parade"}`)); ok {
 		t.Error("a countdown without a day is shown, though the block refuses it")
 	}
+	// The headline was the title before. It is too long, and does not become the new title.
+	type reused struct {
+		boxed
+		Headline string `gorm:"size:5" gotail:"was=title"`
+		Title    string
+	}
+	part, _ := streamfield.ValidPart(reused{}, json.RawMessage(`{"headline":"The Marie","title":"A ship"}`))
+	if b, err := streamfield.Decode(reused{}, part); err != nil || *b.(*reused) != (reused{Title: "A ship"}) {
+		t.Errorf("with a headline that is too long it shows %+v, %v", b, err)
+	}
 }
 
 // An older version of the program may have stored it.
