@@ -465,8 +465,21 @@ func TestAStructReadsWhatWasThereBefore(t *testing.T) {
 			t.Errorf("%s becomes %s, want %s", stored, got, want)
 		}
 	}
+	type chain struct {
+		boxed
+		Summary string  `gotail:"was=intro"`
+		Teaser  *string `gotail:"was=summary"`
+	}
+	for range 50 { // the values of a map come in any order
+		if got := streamfield.FlatPayload(chain{}, json.RawMessage(`{"intro":"Two","summary":"One"}`)); string(got) != `{"summary":"Two","teaser":"One"}` {
+			t.Fatalf("two names that move on at once become %s", got)
+		}
+	}
+	stored, _ := streamfield.Encode(chain{Summary: "Two"})
+	if b, err := streamfield.Decode(chain{}, stored); err != nil || b.(*chain).Teaser != nil || b.(*chain).Summary != "Two" {
+		t.Errorf("without a teaser, %s is read as %+v, %v", stored, b, err)
+	}
 	// The rest of a block is there when one of its fields cannot be read any more.
-
 	if b, err := streamfield.Decode(renamed{}, json.RawMessage(`{"headline":"One","days_left":"two"}`)); err == nil || err.Error() != "Days Left: the value is not a whole number" || b.(*renamed).Headline != "One" {
 		t.Errorf("with a field that cannot be read it is %+v, %v", b, err)
 	}

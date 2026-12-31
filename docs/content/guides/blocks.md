@@ -146,3 +146,5 @@ A field may get another name if its tag says the old one. After `Event` has beco
 ```go
 Occasion string `label:"What happens" gotail:"was=event"`
 ```
+
+Leave the old name in the tag. In a block, a field gets its new name only when somebody saves the page.

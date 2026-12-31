@@ -32,6 +32,8 @@ type form struct {
 	names  map[string]bool // in the stored JSON
 	// What a value may be stored under from before, see alike, and the name of its field now. Those in was are from a tag gotail:"was=…".
 	before, was map[string]string
+	// Fields whose old name another one has now. They are always in the JSON, or what the other one has would be read as theirs.
+	marked []string
 }
 
 type field struct {
@@ -88,7 +90,7 @@ var block = reflect.TypeFor[Block]()
 
 func newForm(t reflect.Type) *form {
 	fields := formfield.OfBlock(t)
-	made, shown := &form{make([]field, 0, len(fields)), map[string]bool{}, map[string]string{}, map[string]string{}}, len(fields) == 0
+	made, shown := &form{names: map[string]bool{}, before: map[string]string{}, was: map[string]string{}}, len(fields) == 0
 	for _, f := range fields {
 		known := field{StructField: f, name: formfield.BlockName(f), isIn: reflect.PointerTo(formfield.Base(f.Type)).Implements(block)}
 		made.names[known.name], made.before[alike(f.Name)] = true, known.name
@@ -100,6 +102,11 @@ func newForm(t reflect.Type) *form {
 		}
 		shown = shown || known.isIn || known.look != nil
 		made.fields = append(made.fields, known)
+	}
+	for _, f := range made.fields {
+		if name := made.was[alike(f.name)]; name != "" && name != f.name {
+			made.marked = append(made.marked, name)
+		}
 	}
 	if !shown {
 		return nil // the admin has a box for its JSON
@@ -137,24 +144,8 @@ func (o *form) split(payload json.RawMessage) (values map[string]json.RawMessage
 	if err := json.Unmarshal(payload, &values); err != nil {
 		return nil, false, err
 	}
-	for key, value := range values {
-		if o.names[key] && len(o.was) == 0 {
-			continue
-		}
-		name := o.was[alike(key)]
-		if name == "" && !o.names[key] {
-			name = o.before[alike(key)]
-		}
-		_, isThere := values[name]
-		if name == "" || name == key || isThere && o.names[key] { // another field is called like this one was
-			continue
-		}
-		if !isThere {
-			values[name] = value
-		}
-		delete(values, key)
-		isChanged = true
-	}
+	isRenamed := o.rename(values)
+	isChanged = o.mark(values) || isRenamed
 	for _, f := range o.fields {
 		if value, isThere := values[f.name]; isThere {
 			if now := f.fit(value); !bytes.Equal(now, value) {
@@ -163,6 +154,41 @@ func (o *form) split(payload json.RawMessage) (values map[string]json.RawMessage
 		}
 	}
 	return values, isChanged, nil
+}
+
+// rename gives what is stored under a name from before the one that its field has now.
+func (o *form) rename(values map[string]json.RawMessage) (isChanged bool) {
+	isNew := map[string]bool{}
+	for more := len(o.was); more >= 0; more-- { // a name may be free only after what had it before has got another
+		for key, value := range values {
+			if o.names[key] && len(o.was) == 0 {
+				continue
+			}
+			name := o.was[alike(key)]
+			if name == "" && !o.names[key] {
+				name = o.before[alike(key)]
+			}
+			_, isTaken := values[name]
+			if name == "" || isNew[key] || isTaken && (o.names[key] || more > 0) {
+				continue
+			}
+			if !isTaken {
+				values[name], isNew[name] = value, true
+			}
+			delete(values, key)
+			isChanged = true
+		}
+	}
+	return isChanged
+}
+
+func (o *form) mark(values map[string]json.RawMessage) (isChanged bool) {
+	for _, name := range o.marked {
+		if _, isThere := values[name]; !isThere {
+			values[name], isChanged = json.RawMessage("null"), true
+		}
+	}
+	return isChanged
 }
 
 // fit gives a value the form that its field has now. The field may have had another type before: one author is a list with this author then, and
@@ -320,6 +346,7 @@ func (o *form) write(b Block) (json.RawMessage, error) {
 		}
 		values[f.name] = value
 	}
+	o.mark(values)
 	return json.Marshal(values)
 }
 

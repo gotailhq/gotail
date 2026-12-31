@@ -284,7 +284,7 @@ Which files an editor can choose for an image or a document. Without it, an imag
 
 `gotail:"was=summary"`
 
-The name that a field had before. If its column had another name, as with `gorm:"column:short_text"`, it is that one. The content comes along at the next start: [Rename a field](../guides/changes.md#rename-a-field). It can stand beside others: `gotail:"date,was=day"`. Two fields cannot swap their names this way. Give one of them a third name first.
+The name that a field had before. If its column had another name, as with `gorm:"column:short_text"`, it is that one. The content comes along at the next start: [Rename a field](../guides/changes.md#rename-a-field). In a [block](../guides/blocks.md#rename-or-remove-a-block) the tag has to stay. It can stand beside others: `gotail:"date,was=day"`. Two fields cannot swap their names this way. Give one of them a third name first.
 
 ## GORM's struct tags
 
