@@ -9,7 +9,9 @@ import (
 	"gorm.io/gorm"
 
 	"gotail.org"
+	"gotail.org/core/page"
 	"gotail.org/core/snippet"
+	"gotail.org/internal/testutil"
 )
 
 // ticket has its rules where every GORM project has them.
@@ -90,5 +92,34 @@ func TestTheMethodsOfAModelHearOfADeletionOnce(t *testing.T) {
 	var left int64
 	if err := project.DB().Unscoped().Model(&voucher{}).Count(&left).Error; err != nil || left != 0 || fmt.Sprint(vouchersDeleted) != "[Tour]" {
 		t.Errorf("%d are left, and AfterDelete has heard of %q, %v", left, vouchersDeleted, err)
+	}
+}
+
+type footnote struct {
+	ID        uint
+	Text      string
+	SectionID uint
+	Section   section `gorm:"-:migration"`
+}
+
+// This is how guides/code.md writes a table that refers to a page. Without the tag, GORM gives the table of all pages the fields of this type.
+func TestATableOfTheProjectRefersToAPage(t *testing.T) {
+	p := newProject(t, gotail.Config{}, map[string]string{"section.html": `{{.Title}}`}, &section{})
+	columns := func() (n int) {
+		found, err := p.DB().Migrator().ColumnTypes("gotail_pages")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(found)
+	}
+	before := columns()
+	if err := p.DB().AutoMigrate(&footnote{}); err != nil || columns() != before {
+		t.Errorf("%v, and the pages have %d columns instead of %d", err, columns(), before)
+	}
+	news := testutil.Stored(t, p.DB(), section{BasePage: page.BasePage{Title: "News"}})
+	testutil.Stored(t, p.DB(), footnote{Text: "Nice", SectionID: news.ID})
+	var found footnote
+	if err := p.DB().Preload("Section").First(&found).Error; err != nil || found.Section.Title != "News" {
+		t.Errorf("%+v, %v", found, err)
 	}
 }

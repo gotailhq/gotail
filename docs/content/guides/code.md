@@ -29,6 +29,17 @@ A route of your own has no page, but it can have a [request](request.md#what-the
 
 A table that has nothing to do with the admin, such as a list of visits, needs no registration. It is a plain GORM model, and `db.AutoMigrate(&models.Visit{})` in `main.go` makes its table.
 
+If it refers to a story, as a list of comments does, tell GORM to leave the story alone. Otherwise it adds the fields of a story to a table of GoTail:
+
+```go
+type Comment struct {
+	ID      uint
+	Text    string
+	StoryID uint
+	Story   Story `gorm:"-:migration"`
+}
+```
+
 ## Keep one of a kind
 
 Opening hours, a phone number, the line at the bottom of every page: there is only one of each, so it is neither a page nor a snippet. It is a setting, a model with a single row and a form of its own under **Settings**:
@@ -170,6 +181,21 @@ If its text is made of blocks, append them before you create it:
 
 ```go
 err := story.Body.Append(blocks.RichTextBlock{HTML: "<p>Fog lay on the water.</p>"})
+```
+
+To read a block of a story, look for its type, and `Decode` gives you the struct:
+
+```go
+for _, item := range story.Body.Items {
+	if item.Type != "fact_box" {
+		continue
+	}
+	block, err := streamfield.Decode(models.FactBox{}, item.Value)
+	if err != nil {
+		return err
+	}
+	fmt.Println(block.(*models.FactBox).Title)
+}
 ```
 
 ## Change a page
