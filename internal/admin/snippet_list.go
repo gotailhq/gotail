@@ -152,8 +152,11 @@ func cellText(f reflect.StructField, v reflect.Value) string {
 	return valueText(f, v)
 }
 
-// inList finds an ID in a column with a list of them, [7,12] or ["7","12"].
-const inList = `EXISTS (SELECT 1 FROM (?) AS found WHERE ',' || REPLACE(REPLACE(REPLACE(CAST(? AS TEXT), '"', ''), '[', ''), ']', '') || ',' LIKE '%,' || CAST(found.id AS TEXT) || ',%')`
+// listed is ,7,12, for a column with a list, [7,12] or ["7", "12"], and ,7, for one with a single value.
+const listed = `',' || REPLACE(REPLACE(REPLACE(REPLACE(CAST(? AS TEXT), '"', ''), '[', ''), ']', ''), ', ', ',') || ','`
+
+// inList finds an ID in a column with a list of them.
+const inList = `EXISTS (SELECT 1 FROM (?) AS found WHERE ` + listed + ` LIKE '%,' || CAST(found.id AS TEXT) || ',%')`
 
 // searchIn looks for text in the fields with these names.
 func (s *Server) searchIn(reg *snippet.Registration, names []string, text string) *gorm.DB {
@@ -184,6 +187,11 @@ func (s *Server) searchIn(reg *snippet.Registration, names []string, text string
 			}
 		case kind != kindCheckbox:
 			found = found.Or(lookup.Contains(text, col.DBName))
+			for _, c := range formfield.ChoicesOf(formfield.One(f.Type)) { // the list shows their labels
+				if c.Label != c.Value && strings.Contains(strings.ToLower(c.Label), strings.ToLower(text)) {
+					found = found.Or(listed+" LIKE ?", clause.Column{Name: col.DBName}, "%,"+c.Value+",%")
+				}
+			}
 		}
 	}
 	return found

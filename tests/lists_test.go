@@ -3,6 +3,7 @@ package tests
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -163,11 +164,14 @@ type keeper struct {
 	Name  string
 	Days  []stars  `gorm:"json"`
 	Areas []column `gorm:"serializer:json"`
+	Rank  *stars
 }
 
 func (keeper) TableName() string    { return "keepers" }
 func (keeper) DisplayName() string  { return "Keepers" }
 func (keeper) ListFields() []string { return []string{"Name", "Days", "Areas"} }
+
+func (keeper) SearchFields() []string { return []string{"Name", "Days", "Areas", "Rank"} }
 
 func TestAListOfChoicesInTheAdmin(t *testing.T) {
 	snippet.RegisterSnippet(&keeper{})
@@ -232,6 +236,20 @@ func TestAListOfChoicesInTheAdmin(t *testing.T) {
 	}
 	if w := p.ask("GET", "/admin/api/snippets/keepers?q=News", nil); !strings.Contains(w.Body.String(), `["Ada","1 of 2, 2 of 2","News"]`) {
 		t.Errorf("the list of snippets is %d %s", w.Code, w.Body)
+	}
+	if err := db.Create(&keeper{Name: "Eva", Days: []stars{0}, Rank: new(stars(1))}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for text, want := range map[string]string{"news": "Ada", "2 OF 2": "Ada", "0 of 2": "Eva", "1 of 2": "Ada Eva", "3 of 2": ""} { // as the list has them
+		var list struct{ Rows []struct{ Cells []string } }
+		p.reads("snippets/keepers?q="+url.QueryEscape(text), &list)
+		var names []string
+		for _, row := range list.Rows {
+			names = append(names, row.Cells[0])
+		}
+		if got := strings.Join(names, " "); got != want {
+			t.Errorf("looking for %q finds %q, want %q", text, got, want)
+		}
 	}
 }
 
