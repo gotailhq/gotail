@@ -136,7 +136,7 @@ PostgreSQL knows about thirty languages, such as `french`, `german` and `spanish
 
 ## More than one server
 
-Several copies of your program can work on one database. When you start a new version, they change the tables one after the other, so you can replace them one at a time. Only if a field has [a new name](changes.md#rename-a-field) or another type, stop them all first, because the old version cannot read it any more. Two things are different with several servers:
+Several copies of your program can work on one database. When you start a new version, they change the tables one after the other, so you can replace them one at a time. Only if a field has [a new name](changes.md#rename-a-field) or another type, stop them all first, because the old version cannot read it any more. After an update of GoTail, the [changelog](https://github.com/gotailhq/gotail/blob/main/CHANGELOG.md) says whether you have to. Two things are different with several servers:
 
 **Uploads.** Every server needs the same pictures, so put the folder `media` on a disk that all of them see.
 

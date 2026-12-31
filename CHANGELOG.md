@@ -33,23 +33,24 @@ Faster:
 
 What to change in your code:
 
-- `blocks.RegisterStructBlock` is gone. Write a struct with the same fields instead, and let it name its template. There `{{.title}}` becomes `{{.Title}}`. Your content stays, because `Title` is stored as `title`.
+- `blocks.RegisterStructBlock` is gone. Write a struct with the same fields instead, and let it name its template. There `{{.title}}` becomes `{{.Title}}`, and the rest is as on a page: `{{.Text.HTML}}` for a rich text, `{{.Author.Get.Name}}` for an author. Your content stays, because `Title` is stored as `title`, and `ReadMore` as `read_more`. If a name was written in another way, say it with a tag: `json:"readMore"`.
 - In a block, a field has to be filled in before the page goes online, as on a page. If it may stay empty, make it a pointer, such as `*string`.
 - `streamfield.Block` has only the method `Type()` now. For any block, `streamfield.MetaOf(block)` and `streamfield.Validate(block)` give you what `Meta` and `Validate` say. Your own blocks can keep both, and they no longer need `Describe` or `streamfield.RegisterBlock`.
 - A block of yours without `json` tags stores its field `DaysLeft` as `days_left` now. GoTail still finds what is stored already. If a script or a front end of yours reads the old name, give the field the tag `json:"DaysLeft"`.
 - The program does not start when a tag does nothing for its field, such as `gotail:"max=80"` on a text. Take the tag out. For a text it is `gorm:"size:80"`.
 - `page.PageQuery` takes `IDs []uint` in place of a single `ID`.
 - `streamfield.BlockView` has no `LiveOnly` any more, because blocks offer only published pages now. Take it out if a block of yours sets it.
-- `app.Media().UploadImage` and `UploadDocument` are gone. Put the file into `Upload` instead, and create the image or the document with GORM. `SaveImage` and `SaveDocument` are gone too: `db.Save` does the same.
+- `app.Media().UploadImage` and `UploadDocument` are gone. Put the file into `Upload` instead, and create the image or the document with GORM. `SaveImage` and `SaveDocument` are gone too: use `db.Save`. It calls your signals when there is a new file, and not for a new title.
 - `request.Media()` is gone. `request.DB()` does all that it was for.
 - To keep the trash bin for a type of snippets, give it a field `DeletedAt gorm.DeletedAt`. Without it, an entry is gone right away now, also in the admin.
 - A project without pages has a trash bin only when one of its snippets has a `DeletedAt`. Without a trash bin, images and documents are gone right away as well.
 - The trash bin is empty after the update. Restore what you still need before that.
-- What is in the trash bin stays in its table now, with a time in `deleted_at`. GORM leaves it out by itself. If you read `gotail_pages`, `gotail_images` or `gotail_documents` with SQL of your own, add `WHERE deleted_at IS NULL`. The views of your page types, such as `page_models_story`, have only what is not deleted.
+- What is in the trash bin stays in its table now, with a time in `deleted_at`. GORM leaves it out by itself. If you read `gotail_pages`, `gotail_images` or `gotail_documents` with SQL of your own, add `WHERE deleted_at IS NULL`. The views of your page types, such as `page_models_story`, have only what is not deleted. If a view of your own in PostgreSQL uses one of them, drop it before the update, and create it again after it.
 - Rows of your own tables that refer to a page, an image or a document stay as they are while it is in the trash bin. What you have set with `OnDelete` happens when it is gone for good.
 - `db.Delete` needs the type of a page, such as `db.Delete(&models.Story{}, 12)`. For a `page.BasePage`, such as the one that a signal gets, call `app.Pages().DeletePage`.
 - A page type, or a model of your own for images or documents, can't have a field `DeletedAt` of its own any more, because GoTail has one now.
 - If your code deletes snippets that have a `DeletedAt`, they are in the trash bin now, and gone for good after 30 days. To keep them forever, set `TrashRetentionDays` to `-1`.
+- If several programs use your database, such as two servers or an API of its own, stop all of them before the first one starts with this version. One that still has v0.1.3 can't upload or delete anything any more.
 
 ## v0.1.3
 
