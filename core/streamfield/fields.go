@@ -342,6 +342,13 @@ func (f *field) write(v reflect.Value) (json.RawMessage, error) {
 	case interface{ SnippetTable() string }:
 		return json.Marshal(map[string]any{"snippet_type": x.SnippetTable(), "snippet_id": v.Uint()})
 	}
+	if formfield.IsList(v.Type()) { // JSON makes one text of a []uint8
+		all := make([]any, v.Len())
+		for i := range all {
+			all[i] = v.Index(i).Interface()
+		}
+		return json.Marshal(all)
+	}
 	return json.Marshal(v.Interface())
 }
 

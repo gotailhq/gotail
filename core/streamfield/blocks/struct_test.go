@@ -315,6 +315,29 @@ func TestHowManyChoicesInAStruct(t *testing.T) {
 	}
 }
 
+type mark uint8
+
+func (mark) Choices() []mark { return []mark{1, 2, 3} }
+
+func TestAListOfSmallNumbersInAStruct(t *testing.T) {
+	setup(t)
+	type school struct {
+		boxed
+		Best  mark
+		Marks []mark
+	}
+	stored, err := streamfield.Encode(school{Best: 1, Marks: []mark{1, 3}})
+	if err != nil || string(stored) != `{"best":1,"marks":[1,3]}` {
+		t.Errorf("it is stored as %s, %v", stored, err)
+	}
+	if err := streamfield.ValidatePayload(school{}, stored); err != nil {
+		t.Errorf("the editor cannot save it: %v", err)
+	}
+	if b, err := streamfield.Decode(school{}, stored); err != nil || fmt.Sprint(b.(*school).Marks) != "[1 3]" {
+		t.Errorf("it is read as %+v, %v", b, err)
+	}
+}
+
 func TestAPreviewOfAnUnfinishedStruct(t *testing.T) {
 	setup(t)
 	for given, want := range map[string]string{
