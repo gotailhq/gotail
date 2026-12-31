@@ -5,7 +5,7 @@ import { ApiError, api } from "../api";
 import { PERM, useAuth, useCan } from "../auth";
 import { ConfirmDialog, DeleteAction } from "../confirm";
 import { SelectList } from "../form-layout";
-import { andList, count, daysLeft, formatDateTime } from "../format";
+import { andList, count, daysLeft, formatDateTime, quoted } from "../format";
 import { ForbiddenPage } from "../guard";
 import { reasonOf, useDocumentTitle } from "../hooks";
 import { TrashIcon } from "../icons";
@@ -210,7 +210,7 @@ function Trash({ trashDays }: { trashDays: number }) {
       {homeless && (
         <MoveDialog
           pages={[{ id: 0, type: homeless.row.type ?? "", type_label: homeless.row.type_label ?? "" }]}
-          heading={`Where should “${nameOf(homeless.row)}” go?`}
+          heading={`Where should ${quoted(nameOf(homeless.row))} go?`}
           intro={homeless.why}
           actionLabel="Restore here"
           busy={busy !== 0}

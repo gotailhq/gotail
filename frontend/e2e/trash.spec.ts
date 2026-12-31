@@ -189,6 +189,28 @@ test("a page whose parent is gone gets a new place", async ({ page, cms }) => {
   expect(crumbs.map((c: { label: string }) => c.label)).toEqual(["Pages", "Home", "New section", "Orphan"]);
 });
 
+test("on a small phone a long name without a space is whole in the dialogs about pages", async ({ page, cms }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const section = await cms.page({ title: "Old_".repeat(12) }, "2");
+  const child = await cms.page({ title: "Below_".repeat(12) }, String(idOf(section)));
+  await cms.send("DELETE", child);
+  await cms.send("DELETE", section);
+  const dialog = page.locator(".modal__dialog"); // and not the menu that is closing
+  const isCut = () => dialog.locator(".modal__header, .modal__body > :not(.sr-only)").evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent));
+  await page.goto("./trash");
+  await page.getByRole("button", { name: /^Restore Below_/ }).click();
+  await expect(dialog).toContainText("is in the trash bin as well");
+  expect(await isCut()).toEqual([]);
+
+  await page.route("**/admin/api/pages/bulk", (route) => route.fulfill({ json: { results: [{ id: 2, title: "Home_".repeat(12), ok: false, error: `“${"Home_".repeat(12)}” stays.` }] } }));
+  await page.goto("./pages");
+  await page.getByRole("checkbox", { name: "Select Home" }).check({ force: true });
+  await page.getByRole("button", { name: "Actions: the selected pages" }).click();
+  await page.getByRole("menuitem", { name: "Publish", exact: true }).click();
+  await expect(dialog).toContainText("Some pages were left alone");
+  expect(await isCut()).toEqual([]);
+});
+
 test("a double click on Undo brings something back once", async ({ page, cms }) => {
   await cms.snippet("authors", { Name: "Ada" });
   await page.goto("./snippets/authors");

@@ -150,9 +150,13 @@ html:has(> body > .toast-region) {
 /* A name without a space, such as that of a file, breaks where the room ends. */
 .alert-dialog__header,
 .alert-dialog__body,
+.modal__header,
 .toast__content,
 .select__value {
   overflow-wrap: anywhere;
+}
+.modal__body {
+  overflow-wrap: break-word; /* which makes no column of a list in it narrower */
 }
 
 /* After its pages were turned with the keys. The corners of the card would cut the ring off. */
