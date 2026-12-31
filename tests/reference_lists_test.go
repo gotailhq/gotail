@@ -258,6 +258,27 @@ func TestWhatIsInAListIsInUse(t *testing.T) {
 	}
 }
 
+// A list in a snippet is stored by GORM, which knows it by its tag. This is how the reference says to change it.
+func TestAListThatGORMStores(t *testing.T) {
+	p := newExhibitions(t)
+	defer hooks.Reset()
+	db, want := p.DB(), []snippet.Ref[label]{3, 2}
+	for how, change := range map[string]func(ada *painter) error{
+		"Save":                  func(ada *painter) error { ada.Labels = want; return db.Save(ada).Error },
+		"Updates with a struct": func(ada *painter) error { return db.Model(ada).Updates(painter{Labels: want}).Error },
+	} {
+		ada := &painter{Name: how}
+		add(t, db, ada)
+		if err := change(ada); err != nil {
+			t.Errorf("%s: %v", how, err)
+		}
+		var stored painter
+		if err := db.First(&stored, ada.ID).Error; err != nil || !slices.Equal(stored.Labels, want) {
+			t.Errorf("after %s it has %v, %v", how, stored.Labels, err)
+		}
+	}
+}
+
 func TestTheAdminAsksForSeveralAtOnce(t *testing.T) {
 	p := newExhibitions(t)
 	defer hooks.Reset()

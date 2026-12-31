@@ -65,7 +65,7 @@ For several values, make it a list: `Topics []Section`. An editor ticks as many 
 
 In a template: `{{range .Topics}}{{.}} {{end}}`. In Go, ``db.Where("topics LIKE ?", `%"News"%`)`` finds all stories with that topic.
 
-This works in page types and blocks as it is. In a snippet, a setting or an account of yours, GORM needs a tag to store a list: `gorm:"json"`. Change it there with `Save` or `Updates`, because `Update` of GORM forgets that tag.
+This works in page types and blocks as it is. In a snippet, a setting or an account of yours, GORM needs a tag to store a list: `gorm:"json"`. Change it there with `Save`, or with `Updates` and a struct. With a map, or with `Update`, GORM forgets that tag.
 
 ### richtext.RichText
 
