@@ -252,6 +252,7 @@ type remoteStorage struct {
 	media.StorageBackend
 	isAway     bool
 	misses     int   // so many times Get does not find a file, as if somebody stored it right after that
+	leaves     int   // so many times Exists finds a file, as if somebody took it away right after that
 	breaksOff  int64 // after so many bytes, unless it is 0
 	isSeekable bool
 }
@@ -261,6 +262,10 @@ var errAway = errors.New("no route to the storage")
 func (s *remoteStorage) Exists(ctx context.Context, path string) (bool, error) {
 	if s.isAway {
 		return false, errAway
+	}
+	if s.leaves > 0 {
+		s.leaves--
+		return true, nil
 	}
 	return s.StorageBackend.Exists(ctx, path)
 }
@@ -311,8 +316,18 @@ func TestAFileOfAStorageThatDoesNotAnswerIsNotMissing(t *testing.T) {
 	if w := get(doc.File); w.Code != http.StatusOK || w.Body.String() != "a" {
 		t.Errorf("a file that has come in the meantime answers %d with %q", w.Code, w.Body)
 	}
+	menu := testutil.Stored(t, db, media.Document{Title: "menu", DownloadFilename: "menu.txt", Upload: strings.NewReader("Fish")})
+	was := menu.File
+	menu.Upload = strings.NewReader("Salad")
+	if err := db.Save(menu).Error; err != nil {
+		t.Fatal(err)
+	}
+	storage.leaves = 1
+	if w := get(was); w.Code != http.StatusOK || w.Body.String() != "Salad" {
+		t.Errorf("a file that is replaced in the meantime answers %d with %q", w.Code, w.Body)
+	}
 	if logged.Len() > 0 {
-		t.Errorf("files that nobody has uploaded, or that have just come, are in the log: %s", &logged)
+		t.Errorf("files that nobody has uploaded, or that have just come or gone, are in the log: %s", &logged)
 	}
 	storage.isAway = true
 	if w := get(doc.File); w.Code != http.StatusServiceUnavailable || !strings.Contains(logged.String(), errAway.Error()) {

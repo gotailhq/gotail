@@ -168,25 +168,11 @@ func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
 		h.noFile(w, r)
 		return
 	}
-	storage := h.Media.Storage()
-	rc, err := storage.Get(ctx, path)
-	if err != nil && utf8.ValidString(path) && !strings.Contains(path, "\x00") { // or PostgreSQL would not look for it
-		there, failed := storage.Exists(ctx, path)
-		switch {
-		case there: // somebody else may just have made it again
-			rc, err = storage.Get(ctx, path)
-		case failed == nil: // a copy whose file is gone, or an old address
-			var now string
-			if now, err = h.Media.NowAt(context.WithoutCancel(ctx), path); err == nil { // the next visitor wants it as well
-				path = now
-				rc, err = storage.Get(ctx, path)
-			}
-		}
-		if err != nil && (there || failed != nil) && h.isInLibrary(ctx, path) {
-			h.Logger.Error("gotail: site: the storage does not give out a file", "path", path, "error", err)
-			http.Error(w, "This file cannot be read right now.", http.StatusServiceUnavailable)
-			return
-		}
+	rc, path, isAway, err := h.openMedia(ctx, path)
+	if err != nil && isAway && h.isInLibrary(ctx, path) {
+		h.Logger.Error("gotail: site: the storage does not give out a file", "path", path, "error", err)
+		http.Error(w, "This file cannot be read right now.", http.StatusServiceUnavailable)
+		return
 	}
 	if err != nil {
 		h.noFile(w, r)
@@ -227,6 +213,36 @@ func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request) {
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Unix(1, 0))
 		panic(http.ErrAbortHandler)
 	}
+}
+
+// openMedia opens a stored file, and says where that is by now. Somebody may be moving it at this moment, so it looks several times, a little
+// later each time: on Windows, a file that somebody is still reading is there and cannot be opened any more. isAway
+// says that the storage does not give out the file, though it is there, or that it does not answer.
+func (h *Handler) openMedia(ctx context.Context, path string) (file io.ReadCloser, now string, isAway bool, err error) {
+	storage := h.Media.Storage()
+	file, err = storage.Get(ctx, path)
+	if err == nil || !utf8.ValidString(path) || strings.Contains(path, "\x00") { // which PostgreSQL would not look for
+		return file, path, false, err
+	}
+	for try := range 8 {
+		time.Sleep(time.Duration(try) * 5 * time.Millisecond)
+		there, failed := storage.Exists(ctx, path)
+		if failed != nil {
+			return nil, path, true, err
+		}
+		if !there { // a copy whose file is gone, or an old address
+			now, err := h.Media.NowAt(context.WithoutCancel(ctx), path) // the next visitor wants it as well
+			if err != nil {
+				return nil, path, false, err
+			}
+			path = now
+		}
+		if file, err = storage.Get(ctx, path); err == nil {
+			return file, path, false, nil
+		}
+		isAway = there
+	}
+	return nil, path, isAway, err
 }
 
 // watched knows why the end of a file came too early.
