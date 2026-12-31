@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"gotail.org/core/hooks"
@@ -229,6 +230,22 @@ func TestDuplicatingSeveralPages(t *testing.T) {
 	}
 	if code, _, _ := bulk(t, env, env.editor, "duplicate", []uint{last}, nil); code != http.StatusForbidden {
 		t.Errorf("several without page:create: %d", code)
+	}
+}
+
+func TestTwoCopiesAtTheSameMoment(t *testing.T) {
+	env := newEnv(t)
+	path := addPage(t, env, homePageID(t, env), testPageType, "Ferry", "ferry")
+	var isFirst atomic.Bool
+	hooks.BeforeSave(func(_ context.Context, p *testPage) error {
+		if p.Title == "Ferry (copy)" && isFirst.CompareAndSwap(false, true) {
+			copyOf(t, env, path) // somebody else is a moment faster
+		}
+		return nil
+	})
+	copied, title := copyOf(t, env, path)
+	if slug := formValues(ask(t, env, "GET", copied, nil))["slug"]; title != "Ferry (copy 2)" || slug != "ferry-copy-2" {
+		t.Errorf("the second copy is %q at %q", title, slug)
 	}
 }
 

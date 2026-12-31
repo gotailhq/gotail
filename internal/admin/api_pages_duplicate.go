@@ -36,9 +36,19 @@ func (s *Server) apiPageDuplicate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, H{"id": made.ID, "title": made.Title})
 }
 
-// duplicate makes a draft right behind the page p, as if somebody had created a page of this type and had typed in again what the form of
+// duplicate makes a copy of p. Somebody else may do so at the same moment, and be the first to have its name.
+func (s *Server) duplicate(ctx context.Context, p page.PageInterface) (made *page.BasePage, err error) {
+	for range 5 {
+		if made, err = s.copyOf(ctx, p); !errors.Is(err, page.ErrSlugTaken) {
+			break
+		}
+	}
+	return made, err
+}
+
+// copyOf makes a draft right behind the page p, as if somebody had created a page of this type and had typed in again what the form of
 // p shows. SEO and social texts stay empty: they are about p, and on the other tab nobody would notice them.
-func (s *Server) duplicate(ctx context.Context, p page.PageInterface) (*page.BasePage, error) {
+func (s *Server) copyOf(ctx context.Context, p page.PageInterface) (*page.BasePage, error) {
 	was := p.GetBasePage()
 	made, err := page.NewPageInstance(was.ContentType)
 	if err != nil {
