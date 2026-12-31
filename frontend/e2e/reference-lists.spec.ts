@@ -234,6 +234,19 @@ test("in the form of a dialog the offered tags lie above it, and the dialog stay
   expect((await cms.send("GET", "/snippets/boats")).total).toBe(1);
 });
 
+test("on a small phone a long word for a tag stays in its frame", async ({ page, cms }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto(`.${await cms.page()}`);
+  const [places, long] = [group(page, "Places"), "Haushaltssatzung_2027_Entwurf_final_v3_mit_allen_Anlagen"];
+  await places.getByRole("combobox").fill(long);
+  await page.getByLabel("Headline").focus();
+  await expect(places.getByText(`Press Enter to add “${long}”.`)).toBeVisible();
+  expect(await page.evaluate(() => document.scrollingElement!.scrollWidth - document.scrollingElement!.clientWidth)).toBeLessThanOrEqual(0);
+  await places.getByRole("combobox").press("Enter"); // and it needs more than its name
+  const title = page.getByRole("dialog").getByRole("heading", { name: `Add “${long}”` });
+  expect(await title.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+});
+
 test("a comma ends a tag also with the keys of a phone, which do not say what they are, and in a list that is pasted", async ({ page, cms }) => {
   await cms.snippet("tags", { Title: "Fog" });
   await page.goto(`.${await cms.page()}`);

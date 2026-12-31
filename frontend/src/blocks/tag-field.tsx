@@ -13,6 +13,7 @@ import { type RefListProps, useItems } from "./ref-list";
 import { ReadOnly } from "./richtext";
 import { SnippetCreatePanel } from "./snippet-chooser";
 import { howMany } from "../form-layout";
+import { quoted } from "../format";
 import { reasonOf, useLatest } from "../hooks";
 import { CloseIcon, PlusIcon } from "../icons";
 import { fetchApiQuery, invalidateApi, useApiQuery } from "../query";
@@ -260,7 +261,7 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
           ))}
         </div>
       </Popover.Content>
-      <p className={`mt-1.5 text-xs first-letter:uppercase empty:hidden ${refused ? "text-danger-soft-foreground" : "text-muted"}`}>
+      <p className={`mt-1.5 text-xs wrap-anywhere first-letter:uppercase empty:hidden ${refused ? "text-danger-soft-foreground" : "text-muted"}`}>
         {refused || (words && !isOpen ? `Press Enter to add “${words}”.` : howMany(limits.min, limits.max))}
       </p>
       {!mayView && <p className="mt-1.5 text-xs text-muted">Your group may not see snippets.</p>}
@@ -309,7 +310,7 @@ function NewTag({ table, start, onClose, onCreated }: { table: string; start: Re
         <Modal.Container placement="center">
           <Modal.Dialog className="sm:max-w-md">
             <Modal.Header>
-              <Modal.Heading>Add “{Object.values(start)[0]}”</Modal.Heading>
+              <Modal.Heading className="wrap-anywhere">Add {quoted(Object.values(start)[0])}</Modal.Heading>
               <Modal.CloseTrigger aria-label="Close" />
             </Modal.Header>
             <Modal.Body onInput={onInput}>
