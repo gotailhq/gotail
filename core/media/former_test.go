@@ -6,9 +6,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,6 +19,8 @@ import (
 
 	"gotail.org/core/hooks"
 	"gotail.org/core/media"
+	"gotail.org/internal/cleancommit"
+	"gotail.org/internal/logs"
 	"gotail.org/internal/refusal"
 	"gotail.org/internal/testutil"
 	"gotail.org/internal/trash"
@@ -411,6 +416,67 @@ func TestAFileIsUsedAgainWhileThePictureComesBack(t *testing.T) {
 	}
 	if former, err = store.FormerFiles(t.Context(), "image", img.ID); err != nil || len(former) != 1 || former[0].File != second {
 		t.Errorf("the former files are %+v, %v", former, err)
+	}
+}
+
+// Whatever several people do with one picture at the same moment: in the end every file is where the database says.
+func TestACrowdAtOnePicture(t *testing.T) {
+	logs.UseDefault(slog.New(slog.DiscardHandler)) // Windows does not delete a file that somebody else has just opened, and the next one does it
+	defer logs.UseDefault(nil)
+	store, db, dir := newTrashStore(t, nil)
+	cleancommit.Use(db)
+	foreign, ctx := anotherProgram(t, db), t.Context()
+	img := media.Image{Title: "Quay", Upload: bytes.NewReader(rampPNG(t, 20, 8))}
+	if err := db.Create(&img).Error; err != nil {
+		t.Fatal(err)
+	}
+	var width atomic.Int32
+	width.Store(20)
+	steps := []func(one *media.Image) error{
+		func(one *media.Image) error {
+			return db.Model(one).Updates(media.Image{Upload: bytes.NewReader(rampPNG(t, int(width.Add(1)), 8))}).Error
+		},
+		func(one *media.Image) error { return db.Delete(one).Error },
+		func(one *media.Image) error { return db.Unscoped().Model(one).Update("deleted_at", nil).Error },
+		func(one *media.Image) error {
+			former, err := store.FormerFiles(ctx, "image", img.ID)
+			if err != nil || len(former) == 0 {
+				return err
+			}
+			return store.UseAgain(ctx, former[len(former)/2].ID)
+		},
+		func(one *media.Image) error { return foreign.Delete(one).Error },
+		func(one *media.Image) error { return foreign.Unscoped().Model(one).Update("deleted_at", nil).Error },
+	}
+	var people sync.WaitGroup
+	for person := range 5 {
+		people.Go(func() {
+			for i := range 60 {
+				if err := steps[(i*(person+1)+person)%len(steps)](&media.Image{ID: img.ID}); err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+					t.Errorf("step %d: %v", i, err)
+				}
+			}
+		})
+	}
+	people.Wait()
+	if err := errors.Join(store.FinishDeleting(ctx), db.Unscoped().Model(&img).Update("deleted_at", nil).Error); err != nil {
+		t.Fatal(err)
+	}
+	got := storedImage(t, db, img.ID)
+	if readStored(t, store.Storage(), got.File) != string(rampPNG(t, got.Width, 8)) {
+		t.Errorf("the image has another picture: %+v", got)
+	}
+	former, err := store.FormerFiles(ctx, "image", img.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range former {
+		if file, _, err := store.OpenFormer(ctx, &f, false); err != nil || readAll(t, file) != string(rampPNG(t, f.Width, 8)) {
+			t.Errorf("a former file has another picture: %+v, %v", f, err)
+		}
+	}
+	if files := filesIn(t, filepath.Join(dir, "images", "original")); len(files) != 1 {
+		t.Errorf("%q are online, and the image has %s", files, got.File)
 	}
 }
 

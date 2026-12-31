@@ -83,7 +83,7 @@ func rowsFor(stmt *gorm.Statement, sh *shelf) (which func(db *gorm.DB) *gorm.DB,
 // locking runs fn with some rows, which nobody else changes meanwhile.
 func (s *Store) locking(stmt *gorm.Statement, sh *shelf, which func(db *gorm.DB) *gorm.DB, fn func(tx *gorm.DB, rows []filed) error) error {
 	return rowlock.Transaction(s.db.WithContext(stmt.Context), which, "title", func(tx *gorm.DB) error {
-		rows, err := sh.find(which(tx))
+		rows, err := sh.find(rowlock.Reading(which(tx)))
 		if err != nil || len(rows) == 0 {
 			return err
 		}

@@ -547,7 +547,7 @@ func (s *Store) exchange(ctx context.Context, c *change, used *FormerFile) (form
 	sh, p := c.record.shelf(), c.record.parts()
 	err = rowlock.ByID(s.db.WithContext(ctx), sh.blank(), *p.id, func(tx *gorm.DB) error {
 		stored := sh.blank()
-		if err := lookup.First(tx, stored, *p.id); err != nil {
+		if err := lookup.First(rowlock.Reading(tx), stored, *p.id); err != nil {
 			return err
 		}
 		if c.seen != nil {

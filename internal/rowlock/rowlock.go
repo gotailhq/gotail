@@ -30,6 +30,15 @@ func Transaction(db *gorm.DB, rows func(tx *gorm.DB) *gorm.DB, column string, fn
 	})
 }
 
+// Reading is for what such a transaction reads then. PostgreSQL also finds a row that was in the trash bin when the others were locked, and
+// that somebody has brought back since: this locks it as well.
+func Reading(tx *gorm.DB) *gorm.DB {
+	if tx.Dialector.Name() != "postgres" {
+		return tx
+	}
+	return tx.Clauses(clause.Locking{Strength: "NO KEY UPDATE"})
+}
+
 func ByID(db *gorm.DB, model any, id uint, fn func(tx *gorm.DB) error) error {
 	_, key, err := tableOf(db, model)
 	if err != nil {
