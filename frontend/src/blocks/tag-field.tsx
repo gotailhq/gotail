@@ -6,6 +6,7 @@ import { Link } from "react-router-dom";
 import { api, ApiError, SIGNED_OUT } from "../api";
 import { PERM, useCan } from "../auth";
 import { NEW_TAB } from "../buttons";
+import { useTyped } from "../confirm";
 import { snippetChoices, tagsPath } from "./chooserdata";
 import { type RefListProps, useItems } from "./ref-list";
 import { ReadOnly } from "./richtext";
@@ -283,8 +284,9 @@ function Marked({ text, q }: { text: string; q: string }) {
 function NewTag({ table, start, onClose, onCreated }: { table: string; start: Record<string, string>; onClose: () => void; onCreated: (id: number) => void }) {
   const formId = useId();
   const [isBusy, setBusy] = useState(false);
+  const { onInput, leaveBy, question } = useTyped();
   return (
-    <Modal isOpen onOpenChange={onClose}>
+    <Modal isOpen onOpenChange={() => leaveBy(onClose)}>
       <Modal.Backdrop isDismissable={false}>
         <Modal.Container placement="center">
           <Modal.Dialog className="sm:max-w-md">
@@ -292,7 +294,7 @@ function NewTag({ table, start, onClose, onCreated }: { table: string; start: Re
               <Modal.Heading>Add “{Object.values(start)[0]}”</Modal.Heading>
               <Modal.CloseTrigger aria-label="Close" />
             </Modal.Header>
-            <Modal.Body>
+            <Modal.Body onInput={onInput}>
               <SnippetCreatePanel
                 formId={formId}
                 table={table}
@@ -305,13 +307,14 @@ function NewTag({ table, start, onClose, onCreated }: { table: string; start: Re
               />
             </Modal.Body>
             <Modal.Footer>
-              <Button variant="ghost" onPress={onClose}>
+              <Button variant="ghost" onPress={() => leaveBy(onClose)}>
                 Cancel
               </Button>
               <Button type="submit" form={formId} isPending={isBusy}>
                 Add
               </Button>
             </Modal.Footer>
+            {question}
           </Modal.Dialog>
         </Modal.Container>
       </Modal.Backdrop>

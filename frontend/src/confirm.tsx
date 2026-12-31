@@ -1,10 +1,11 @@
 // The dialogs that ask before something is done, and the buttons that delete.
 
-import { type ReactNode, useId, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 import { AlertDialog, Button } from "@heroui/react";
 import { BarButton } from "./buttons";
 import { TrashIcon } from "./icons";
 import { DialogError } from "./ui";
+import { useEdits } from "./unsaved";
 
 // Question is the text of a dialog. If it has to be asked for, the button waits for it, and the dialog opens in one piece.
 export type Question = ReactNode | (() => Promise<ReactNode>);
@@ -136,6 +137,30 @@ export function DeleteAction({ label = "Delete", of, ...deletion }: Deletion & {
       )}
     />
   );
+}
+
+// useTyped is for a form in a dialog. What somebody has typed there is nowhere else, so whatever leaves the form asks first, and so does the
+// screen below it.
+export function useTyped(isOpen = true) {
+  const [isTyped, setTyped] = useState(false);
+  const [asked, setAsked] = useState<{ leave: () => void }>();
+  useEdits(() => isOpen && isTyped);
+  return {
+    isTyped,
+    setTyped,
+    onInput: (e: FormEvent) => e.currentTarget.contains(e.target as Node) && setTyped(true), // and not in a dialog above this one
+    leaveBy: (leave: () => void) => (isTyped ? setAsked({ leave }) : leave()),
+    question: (
+      <ConfirmDialog
+        title="Discard what you have typed?"
+        body="It has not been saved yet."
+        confirmLabel="Discard"
+        isOpen={!!asked}
+        onOpenChange={() => setAsked(undefined)}
+        action={() => asked?.leave()}
+      />
+    ),
+  };
 }
 
 // Asks before a blocked navigation throws edits away (see useUnsavedChanges).

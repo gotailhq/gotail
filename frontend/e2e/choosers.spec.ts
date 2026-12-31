@@ -76,6 +76,27 @@ test("a click beside a chooser leaves what was typed in it, and Escape asks firs
   await expect(dialog).toHaveCount(0);
 });
 
+test("Back asks before the words in a dialog are lost, and not after they were discarded", async ({ page, cms }) => {
+  await cms.page({ title: "The first ferry" }, "2");
+  await page.goto("./pages?section=2");
+  await page.getByRole("link", { name: "The first ferry", exact: true }).click();
+  const [dialog, question] = [page.getByRole("dialog"), page.getByRole("alertdialog", { name: "Unsaved changes" })];
+  await page.getByRole("button", { name: "Add authors" }).click();
+  await dialog.getByRole("button", { name: "New entry" }).click();
+  await dialog.getByLabel("Name").fill("Ines Mor");
+  await page.goBack(); // on a phone the usual way to close something
+  await question.getByRole("button", { name: "Keep editing" }).click();
+  await expect(question).toHaveCount(0);
+  await expect(dialog.getByLabel("Name")).toHaveValue("Ines Mor");
+
+  await dialog.getByLabel("Name").press("Escape");
+  await page.getByRole("alertdialog", { name: "Discard what you have typed?" }).getByRole("button", { name: "Discard" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(/pages\?section=2$/);
+  await expect(question).toHaveCount(0);
+});
+
 test("the dialog for images asks before it closes only when words were typed", async ({ page, cms }) => {
   await page.goto(`.${await cms.page()}`);
   const [dialog, question] = [page.getByRole("dialog", { name: "Choose image" }), page.getByRole("alertdialog", { name: "Discard what you have typed?" })];

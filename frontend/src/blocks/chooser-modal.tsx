@@ -1,8 +1,8 @@
 // The dialog of every chooser: a search box, a paged list and a Select button.
 
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button, ListBox, Modal, Spinner } from "@heroui/react";
-import { ConfirmDialog } from "../confirm";
+import { useTyped } from "../confirm";
 import { count } from "../format";
 import { useFailure } from "../hooks";
 import { CheckIcon, ChevronRightIcon, PlusIcon } from "../icons";
@@ -282,12 +282,7 @@ export function ChooseModal<T>({
   const [creating, setCreating] = useState(false);
   const [isAdding, setAdding] = useState(false);
   const [uploaded, setUploaded] = useState(0); // the last one from here
-  // What somebody has typed into a form in here is nowhere else. A click beside the dialog does nothing then, and whatever leaves the form
-  // asks first.
-  const [isTyped, setTyped] = useState(false);
-  const [asked, setAsked] = useState<{ leave: () => void }>();
-  const leaveBy = (leave: () => void) => (isTyped ? setAsked({ leave }) : leave());
-  const typed = { onInput: (e: FormEvent) => e.currentTarget.contains(e.target as Node) && setTyped(true) }; // and not in a dialog above this one
+  const { isTyped, setTyped, onInput, leaveBy, question } = useTyped(open);
   const selectButton = useRef<HTMLButtonElement>(null);
   const newButton = useRef<HTMLButtonElement>(null);
   const [searchBox, choices] = [useRef<HTMLDivElement>(null), useRef<HTMLDivElement>(null)];
@@ -413,11 +408,11 @@ export function ChooseModal<T>({
 
             <Modal.Body className="mt-4 flex flex-col gap-3 overflow-x-hidden">
               {isNew ? null : toolbar}
-              {form && <div {...typed}>{form.render(formId)}</div>}
+              {form && <div onInput={onInput}>{form.render(formId)}</div>}
               {inlineCreate && <div>{inlineCreate.render(handleCreated, setTyped)}</div>}
 
               {isNew ? (
-                <div {...typed}>{create.render(formId, handleNew, setAdding, query.trim())}</div>
+                <div onInput={onInput}>{create.render(formId, handleNew, setAdding, query.trim())}</div>
               ) : form ? null : (
                 <>
                 <div
@@ -536,14 +531,7 @@ export function ChooseModal<T>({
             </Modal.Footer>
             {/* The last one for the Tab key. The first gets the keyboard whenever a button goes away, and Enter would close it. */}
             <Modal.CloseTrigger aria-label={`Close ${noun} chooser`} />
-            <ConfirmDialog
-              title="Discard what you have typed?"
-              body="It has not been saved yet."
-              confirmLabel="Discard"
-              isOpen={!!asked}
-              onOpenChange={() => setAsked(undefined)}
-              action={() => asked?.leave()}
-            />
+            {question}
           </Modal.Dialog>
         </Modal.Container>
       </Modal.Backdrop>

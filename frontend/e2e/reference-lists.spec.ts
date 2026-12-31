@@ -212,6 +212,29 @@ test("a tag that needs more than its name opens its form, with the name in it", 
   await expect(places.getByRole("combobox")).toBeFocused();
 });
 
+test("the form of a tag asks before it loses what was typed in it", async ({ page, cms }) => {
+  await page.goto(`.${await cms.page()}`);
+  const [places, dialog] = [group(page, "Places"), page.getByRole("dialog", { name: "Add “Old quay”" })];
+  const question = page.getByRole("alertdialog", { name: "Discard what you have typed?" });
+  const open = async () => {
+    await places.getByRole("combobox").pressSequentially("Old quay");
+    await places.getByRole("option", { name: "Add “Old quay”" }).click();
+    await expect(dialog.getByLabel("Name")).toBeFocused();
+  };
+  await open();
+  await page.keyboard.press("Escape"); // there is nothing in it yet
+  await expect(dialog).toHaveCount(0);
+  await open();
+  await dialog.getByLabel("Town").fill("Harbour town");
+  await page.keyboard.press("Escape");
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog.getByLabel("Town")).toHaveValue("Harbour town");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await question.getByRole("button", { name: "Discard" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect((await cms.send("GET", "/snippets/places")).total).toBe(0);
+});
+
 test("lists in a block work like those of a page", async ({ page, cms }) => {
   const [quay, crane] = await pictures(cms, "quay", "crane");
   const path = await cms.page({ parts: parts({ type: "struct.columns", value: { left: { items: [] }, right: { items: [] }, days: [] } }) });

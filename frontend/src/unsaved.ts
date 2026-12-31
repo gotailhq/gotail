@@ -28,11 +28,21 @@ export function useStillMay(perm = ""): boolean {
   return may || (allowedAt.current === pathname && hasUnsavedEdits());
 }
 
+// useEdits tells the screen that something here is not saved yet, such as words in a dialog. It asks before they are lost.
+export function useEdits(hasEdits: () => boolean) {
+  const ask = useLatest(hasEdits);
+  useEffect(() => {
+    const hasEdits = () => ask.current();
+    forms.add(hasEdits);
+    return () => void forms.delete(hasEdits);
+  }, []);
+}
+
 // Guards unsaved edits with the browser's own prompt on reload or close, and with a dialog on navigation. leave is called when they
 // are discarded: the screen is still there for a moment.
 export function useUnsavedChanges(hasEdits: () => boolean, leave?: () => void): UnsavedGuard {
   const allowRef = useRef(false);
-  const ask = useLatest(hasEdits);
+  useEdits(hasEdits);
   const blocker = useBlocker(
     useCallback<BlockerFunction>(
       // Another page of a list is still the same screen.
@@ -40,12 +50,6 @@ export function useUnsavedChanges(hasEdits: () => boolean, leave?: () => void): 
       []
     )
   );
-
-  useEffect(() => {
-    const hasEdits = () => ask.current();
-    forms.add(hasEdits);
-    return () => void forms.delete(hasEdits);
-  }, []);
 
   // The blocker stays "blocked" until the next screen is drawn, and to go on twice is an error.
   const left = useRef<typeof blocker>(undefined);

@@ -7,6 +7,7 @@ import { CheckIcon, HistoryIcon, ReturnIcon } from "./icons";
 import { useApiQuery } from "./query";
 import type { PageRow, Review } from "./types";
 import { StateBanner, When } from "./ui";
+import { useEdits } from "./unsaved";
 
 type Reviewed = PageRow & { request: Review };
 
@@ -87,6 +88,7 @@ export function NoteDialog({ label, required = false, words: kept, action, ...di
 }) {
   const [words, show] = useState(kept.current);
   const setWords = (words: string) => show((kept.current = words));
+  useEdits(() => !!words.trim());
   async function send() {
     await action(words.trim());
     kept.current = "";
