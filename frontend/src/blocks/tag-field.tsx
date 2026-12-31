@@ -17,6 +17,7 @@ import { quoted } from "../format";
 import { reasonOf, useLatest } from "../hooks";
 import { CloseIcon, PlusIcon } from "../icons";
 import { fetchApiQuery, invalidateApi, useApiQuery } from "../query";
+import { useEdits } from "../unsaved";
 
 const TYPING_MS = 150;
 const NONE = -1;
@@ -42,6 +43,7 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
   const input = useRef<HTMLInputElement>(null);
   const latest = useLatest(ids);
   const words = text.trim();
+  useEdits(() => !!words); // somebody has forgotten Enter
   const isFull = ids.length >= (limits.max ?? Infinity);
 
   useEffect(() => {

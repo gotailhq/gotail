@@ -300,6 +300,21 @@ test("a save waits for a tag that is on its way, and nobody leaves without a que
   await expect(titles(tags)).toHaveText(["fog", "sea"]);
 });
 
+test("a word for a tag that nobody has pressed Enter after is not lost without a question", async ({ page, cms }) => {
+  await page.goto(`.${await cms.page()}`);
+  const tags = group(page, "Tags");
+  await tags.getByRole("combobox").pressSequentially("fog");
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(tags.getByText("Press Enter to add “fog”.")).toBeVisible();
+  await page.getByRole("link", { name: "Images", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "Unsaved changes" }).getByRole("button", { name: "Keep editing" }).click();
+  await tags.getByRole("combobox").press("Enter");
+  await expect(titles(tags)).toHaveText(["fog"]);
+  await saveDraft(page);
+  await page.getByRole("link", { name: "Images", exact: true }).click();
+  await expect(page).toHaveURL(/media$/);
+});
+
 test("Backspace takes the last tag away, but does not go on with the tags when it is held down for a word", async ({ page, cms }) => {
   const ids: string[] = [];
   for (const Title of ["harbour", "winter"]) ids.push(idOf(await cms.snippet("tags", { Title })));
