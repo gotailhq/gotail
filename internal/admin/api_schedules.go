@@ -204,8 +204,8 @@ func (s *Server) publishAtItsTime(ctx context.Context, due page.Schedule) {
 	}
 	isPatient := min(time.Since(due.At), time.Since(s.jobsSince())) < patience
 	title, err := s.publishScheduled(ctx, due)
-	if errors.Is(err, page.ErrNotScheduled) {
-		return // an edit or another server was faster
+	if errors.Is(err, page.ErrNotScheduled) || errors.Is(err, page.ErrNotFound) {
+		return // an edit or another server was faster, or somebody has just deleted the page
 	}
 	if isPatient && errors.Is(err, page.ErrUnknownType) {
 		return // another program may know it

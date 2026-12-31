@@ -234,6 +234,30 @@ func TestAMissedTimeIsToldWhenThePageIsBack(t *testing.T) {
 	}
 }
 
+// Several pages go live at the same time, and while the first one does, somebody deletes the next.
+func TestAPageThatIsDeletedAtItsTimeHasNotFailed(t *testing.T) {
+	s := newScheduled(t)
+	s.save(s.moderator, "News before a deletion")
+	s.schedule(s.moderator, newYear)
+	next := fmt.Sprint("pages/", createPage(t, s.env, s.home, "Next", "next"))
+	s.ok(s.moderator, "POST", "/"+next+"/schedule", map[string]string{"at": newYear})
+	var entry string
+	hooks.AfterPublish(func(_ context.Context, p *testPage) error {
+		if p.Title == "News before a deletion" {
+			entry = throwAway(t, s.env, s.moderator, next)
+		}
+		return nil
+	})
+	s.late(time.Minute)
+	if s.path = "/" + next; strings.Contains(s.said(), "Next” at its set time") {
+		t.Errorf("the audit log says\n%s", s.said())
+	}
+	out := restore(t, s.env, s.moderator, entry, nil)
+	if got, schedule := s.page(); out["unscheduled"] == nil || got["live"] != false || schedule != nil {
+		t.Errorf("the answer is %v, the page %v, and its schedule %v", out, got, schedule)
+	}
+}
+
 // At the set time a page goes live as if whoever has set it pressed the button at that moment.
 func TestAPageGoesLiveOnlyForWhoMayStillPublish(t *testing.T) {
 	const otherwise = " Somebody else has to publish the page or choose another time."
