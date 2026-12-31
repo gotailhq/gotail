@@ -11,6 +11,7 @@ import (
 
 	"gotail.org"
 	"gotail.org/core/hooks"
+	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/snippet"
 )
@@ -110,6 +111,49 @@ func TestAListOfChoicesNeedsNoTag(t *testing.T) {
 	must(db.Scopes(page.Revision()).First(&draft, l.ID))
 	if fmt.Sprint(draft.Topics, draft.Stars) != "[News] [1 of 2]" {
 		t.Errorf("the draft has %v %v", draft.Topics, draft.Stars)
+	}
+}
+
+// shelved has its lists in the columns that its tags name, as with any other field.
+type shelved struct {
+	page.BasePage
+	Themes []column `gorm:"column:topics;not null"`
+	Marks  []stars  `gorm:"type:jsonb"`
+	Left   Shelf    `gorm:"embedded;embeddedPrefix:left_"`
+	Right  Shelf    `gorm:"embedded;embeddedPrefix:right_"`
+	Asked  []column `gorm:"-"`
+}
+
+type Shelf struct{ Pictures []media.ImageRef }
+
+func (shelved) ContentType() string  { return "tests.Shelved" }
+func (shelved) TemplatePath() string { return "" }
+
+func TestAListHasTheColumnOfItsTags(t *testing.T) {
+	p := newTicked(t, &shelved{})
+	defer hooks.Reset()
+	db := p.DB()
+	one := &shelved{BasePage: page.BasePage{Title: "One", PublishedAt: new(time.Now())}, Themes: []column{news}, Marks: []stars{2, 1},
+		Left: Shelf{[]media.ImageRef{3}}, Right: Shelf{[]media.ImageRef{4, 5}}, Asked: []column{sport}}
+	if err := db.Create(one).Error; err != nil {
+		t.Fatal(err)
+	}
+	one.Right.Pictures = append(one.Right.Pictures, 6)
+	if err := db.Scopes(page.Revision()).Save(one).Error; err != nil {
+		t.Fatal(err)
+	}
+	for want, scope := range map[string]func(*gorm.DB) *gorm.DB{
+		"[News] [2 of 2 1 of 2] [3] [4 5] []":   func(db *gorm.DB) *gorm.DB { return db },
+		"[News] [2 of 2 1 of 2] [3] [4 5 6] []": page.Revision(),
+	} {
+		var again shelved
+		err := db.Scopes(scope).First(&again, `topics LIKE '%"News"%' AND left_pictures LIKE '%"3"%' AND right_pictures NOT LIKE '%"3"%'`).Error
+		if got := fmt.Sprint(again.Themes, again.Marks, again.Left.Pictures, again.Right.Pictures, again.Asked); err != nil || got != want {
+			t.Errorf("it is %s, %v, want %s", got, err, want)
+		}
+	}
+	if db.Migrator().HasColumn(page.ExtrasTableName("tests.Shelved"), "asked") {
+		t.Error("a list that is not to be stored has a column")
 	}
 }
 

@@ -15,21 +15,25 @@ import (
 // A field of a page type can be a list of choices or of references: []Section, []media.ImageRef. GORM has no column for that, and asks for a tag with a serializer. But while
 // it reads a type it also asks Path for clauses, before it comes to the fields below BasePage and says so.
 
-// giveColumns makes a column with JSON for each such field that has none yet: ["News","Sport"], and ["7","12"] for references.
+// giveColumns makes a column with JSON for each such field that has no serializer: ["News","Sport"], and ["7","12"] for references. Tags such as
+// column: and type: count as for any other field.
 func giveColumns(s *schema.Schema) {
 	for _, f := range s.Fields {
-		if f.DataType != "" || f.GORMDataType != "" || !formfield.IsList(f.FieldType) {
+		if f.Serializer != nil || !f.Creatable && !f.Updatable && !f.Readable || !formfield.IsList(f.FieldType) {
 			continue
 		}
 		if f.DBName == "" {
-			f.DBName = schema.NamingStrategy{IdentifierMaxLength: 64}.ColumnName(s.Table, f.Name)
+			f.DBName = prefixOf(f) + schema.NamingStrategy{IdentifierMaxLength: 64}.ColumnName(s.Table, f.Name)
 		}
-		if s.FieldsByDBName[f.DBName] != nil {
+		if other := s.FieldsByDBName[f.DBName]; other == nil {
+			s.DBNames = append(s.DBNames, f.DBName)
+			s.FieldsByDBName[f.DBName] = f
+		} else if other != f {
 			continue
 		}
-		f.DataType, f.GORMDataType = schema.String, schema.String
-		s.DBNames = append(s.DBNames, f.DBName)
-		s.FieldsByDBName[f.DBName] = f
+		if f.DataType == "" {
+			f.DataType, f.GORMDataType = schema.String, schema.String
+		}
 		f.NewValuePool = texts{}
 		f.ValueOf = func(ctx context.Context, v reflect.Value) (any, bool) {
 			list := f.ReflectValueOf(ctx, v)
@@ -42,6 +46,17 @@ func giveColumns(s *schema.Schema) {
 			return nil
 		}
 	}
+}
+
+// prefixOf is what the tags embeddedPrefix: of the structs around f put before its column. GORM does it for fields that have a column already.
+func prefixOf(f *schema.Field) (prefix string) {
+	t := f.Schema.ModelType
+	for _, name := range f.BindNames[:len(f.BindNames)-1] {
+		around, _ := t.FieldByName(name)
+		prefix += schema.ParseTagSetting(around.Tag.Get("gorm"), ";")["EMBEDDEDPREFIX"]
+		t = formfield.Base(around.Type)
+	}
+	return prefix
 }
 
 // texts gives GORM something to read such a column into.
