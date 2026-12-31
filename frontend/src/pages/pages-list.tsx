@@ -11,7 +11,7 @@ import { actionContext, useActions, type ActionQuery, type ActionTarget } from "
 import { andList, count } from "../format";
 import { reasonOf, useDocumentTitle, useFailure } from "../hooks";
 import { useListSearch } from "../list-address";
-import { ChevronRightIcon, ChevronsUpDownIcon, ExternalLinkIcon, EyeIcon, MoveIcon, PagesIcon, PencilIcon, PlusIcon, TrashIcon, UploadIcon } from "../icons";
+import { ChevronRightIcon, ChevronsUpDownIcon, CopyIcon, ExternalLinkIcon, EyeIcon, MoveIcon, PagesIcon, PencilIcon, PlusIcon, TrashIcon, UploadIcon } from "../icons";
 import { EditLink, ListPager, ListSearch, ListTable, withoutNothing } from "../list";
 import { invalidateApi, useApiQuery } from "../query";
 import { sayDone, useDue } from "../schedule";
@@ -162,7 +162,7 @@ function PagesLevel({ section, show }: { section: string; show: string }) {
 
 type BulkResult = { id: number; title: string; ok: boolean; error?: string; trashed?: number; unscheduled?: string };
 
-const DONE: Record<string, string> = { publish: "published", unpublish: "unpublished", delete: "deleted", move: "moved" };
+const DONE: Record<string, string> = { publish: "published", unpublish: "unpublished", delete: "deleted", move: "moved", duplicate: "duplicated" };
 
 type PagesAction = {
   key: string;
@@ -252,6 +252,7 @@ const PagesTable = memo(function PagesTable({ rows: loaded, error, nothing }: { 
         setMoving(true);
       },
     },
+    { key: "duplicate", label: "Duplicate", perm: PERM.pageCreate, why: "", icon: <CopyIcon className="size-4" />, run: () => send("duplicate", chosen) },
     {
       key: "delete",
       label: "Delete",

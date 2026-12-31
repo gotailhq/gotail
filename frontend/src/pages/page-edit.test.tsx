@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, it } from "vitest";
-import { openAdmin } from "../../test/admin";
+import { currentPath, openAdmin } from "../../test/admin";
 import { answer, superuser } from "../../test/server";
 import { invalidateApi } from "../query";
 
@@ -145,6 +145,50 @@ function page(id: number, title: string, slug: string, more = {}, published: str
     return {};
   });
 }
+
+it("a copy is made of what is in the form, and opens with its title marked", async () => {
+  const saved = page(5, "News", "news", {}, "2026-12-01T09:00:00Z");
+  page(9, "Newest (copy)", "newest-copy");
+  const sent = answer("post", "/pages/5/duplicate", () => {
+    expect(saved).toHaveLength(1); // before that
+    return { id: 9, title: "Newest (copy)" };
+  }, 201);
+  const user = await openAdmin("/pages/5");
+  const title = await screen.findByLabelText("Title");
+  expect(title).not.toHaveFocus();
+  await user.type(title, "est");
+  await user.click(screen.getByRole("button", { name: "Publishing actions" }));
+  const last = (await screen.findAllByRole("menuitem")).at(-1)!;
+  expect(last).toHaveTextContent("DuplicateSaves the draft and opens a copy of the page.");
+  expect(last.previousElementSibling).toHaveAttribute("role", "separator");
+  await user.click(last);
+  expect(await screen.findByText("Page duplicated")).toBeInTheDocument();
+  const copied = await screen.findByDisplayValue("Newest (copy)");
+  expect(currentPath()).toBe("/pages/9");
+  await waitFor(() => expect(copied).toHaveFocus());
+  await user.keyboard("The night ferry"); // which is what one types first
+  expect(copied).toHaveValue("The night ferry");
+  expect(sent).toHaveLength(1);
+  expect(sent[0].query).toMatch(/^\?version=/);
+});
+
+it("a page that cannot be duplicated says why, and stays open", async () => {
+  page(5, "News", "news");
+  answer("post", "/pages/5/duplicate", { error: "One of these is enough." }, 422);
+  const user = await openAdmin("/pages/5");
+  await user.click(await screen.findByRole("button", { name: "Publishing actions" }));
+  await user.click(await screen.findByRole("menuitem", { name: /^Duplicate/ }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("One of these is enough.");
+  expect(currentPath()).toBe("/pages/5");
+});
+
+it("who may create pages but not publish them has a menu for that alone", async () => {
+  page(5, "News", "news");
+  const user = await openAdmin("/pages/5", { ...superuser, is_superuser: false, permissions: ["admin:access", "page:view", "page:edit", "page:create"] });
+  await user.click(await screen.findByRole("button", { name: "More actions" }));
+  expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["DuplicateSaves the draft and opens a copy of the page."]);
+  expect(within(screen.getByRole("menu")).queryByRole("separator")).not.toBeInTheDocument();
+});
 
 it("the address follows the title until the page is online for the first time", async () => {
   const saved = page(5, "News", "news");

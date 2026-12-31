@@ -42,19 +42,44 @@ func CheckStored(db *gorm.DB, model any, column func(name string) any, what stri
 	})
 }
 
-// check gets from valueOf what the row has in a field, and whether that is as good as nothing.
-func check(db *gorm.DB, item any, what string, saysValue bool, valueOf func(f *schema.Field) (any, bool)) error {
-	db = db.Session(&gorm.Session{})
-	model, err := schema.Parse(item, &sync.Map{}, db.NamingStrategy) // ParseIndexes writes to it
-	if err != nil {
-		return err
+// Fields are the Go names of the fields of item that are in a unique index, alone or with others. A copy of its row cannot have the
+// same values there.
+func Fields(db *gorm.DB, item any) (map[string]bool, error) {
+	_, indexes, err := indexesOf(db, item)
+	names := map[string]bool{}
+	for _, index := range indexes {
+		for _, f := range index.Fields {
+			names[f.Name] = true
+		}
 	}
-	indexes := model.ParseIndexes()
+	return names, err
+}
+
+func indexesOf(db *gorm.DB, item any) (model *schema.Schema, indexes []*schema.Index, err error) {
+	model, err = schema.Parse(item, &sync.Map{}, db.NamingStrategy) // ParseIndexes writes to it
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, index := range model.ParseIndexes() {
+		if index.Class == "UNIQUE" {
+			indexes = append(indexes, index)
+		}
+	}
 	for _, constraint := range model.ParseUniqueConstraints() {
 		indexes = append(indexes, &schema.Index{Class: "UNIQUE", Fields: []schema.IndexOption{{Field: constraint.Field}}})
 	}
+	return model, indexes, nil
+}
+
+// check gets from valueOf what the row has in a field, and whether that is as good as nothing.
+func check(db *gorm.DB, item any, what string, saysValue bool, valueOf func(f *schema.Field) (any, bool)) error {
+	db = db.Session(&gorm.Session{})
+	model, indexes, err := indexesOf(db, item)
+	if err != nil {
+		return err
+	}
 	for _, index := range indexes {
-		if index.Class != "UNIQUE" || index.Where != "" && !notDeleted.MatchString(index.Where) {
+		if index.Where != "" && !notDeleted.MatchString(index.Where) {
 			continue
 		}
 		same, empty := sameValues(index, valueOf)

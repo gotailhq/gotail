@@ -6,6 +6,7 @@ What is new in each version of GoTail, and what you have to change in your code 
 
 New in the admin:
 
+- You can duplicate a page, in the menu beside "Save draft" or in the list of pages, there also several at once. The copy is a draft with the same content. Its SEO and social texts start empty, because they describe the original.
 - The address of a new page follows its title until you publish the page for the first time, unless you have typed an address yourself.
 - When you choose a page, the list starts in the section of the page you are editing.
 - The block "Link to a page" offers only published pages. A draft that you have already chosen stays.

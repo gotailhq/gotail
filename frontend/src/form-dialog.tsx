@@ -13,7 +13,7 @@ export type Asking = {
   confirmLabel: string;
   isReady: boolean;
   onClose: () => void;
-  action: () => Promise<void>;
+  action: () => Promise<unknown>;
   onRefusedField?: (err: ApiError) => void; // what is wrong is in the form behind it, which goes on from here
 };
 

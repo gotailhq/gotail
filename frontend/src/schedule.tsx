@@ -182,7 +182,7 @@ export function quickTimes(now: Date): { label: string; at: string }[] {
 // "Eastern European Time", also in summer.
 const zoneName = () => new Intl.DateTimeFormat("en", { timeZone: zone(), timeZoneName: "longGeneric" }).formatToParts().find((part) => part.type === "timeZoneName")?.value;
 
-export function ScheduleDialog({ schedule, onClose, action, ...asking }: Pick<Asking, "onClose" | "onRefusedField"> & { schedule?: Schedule; action: (at: string) => Promise<void> }) {
+export function ScheduleDialog({ schedule, onClose, action, ...asking }: Pick<Asking, "onClose" | "onRefusedField"> & { schedule?: Schedule; action: (at: string) => Promise<unknown> }) {
   const [quick] = useState(() => quickTimes(new Date()));
   const [text, setText] = useState(schedule && !isOver(schedule.at) ? `${wallTime(new Date(schedule.at)).slice(0, 16)}:00` : quick[0].at);
   const at = momentOf(text);

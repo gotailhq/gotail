@@ -24,6 +24,26 @@ it("a refused move keeps the dialog open, and can be tried again", async () => {
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 });
 
+it("several pages are duplicated at once, and those that were refused stay ticked", async () => {
+  let rows = [row(5, "News", { numchild: 3 }), row(6, "Crane")];
+  answer("get", "/pages", () => ({ rows, total: rows.length }));
+  const sent = answer("post", "/pages/bulk", () => {
+    rows = [rows[0], row(9, "News (copy)", { live: false }), rows[1]];
+    return { results: [{ id: 5, title: "News", ok: true }, { id: 6, title: "Crane", ok: false, error: "One of these is enough." }] };
+  });
+  const user = await openAdmin("/pages");
+  await user.click(await screen.findByRole("checkbox", { name: "Select all pages of this list" }));
+  expect(within(screen.getByRole("region", { name: "Selected pages" })).getAllByRole("button").map(seen)).toEqual(["Publish", "Unpublish", "Move", "Duplicate", "Delete", "Clear"]);
+  await user.click(screen.getByRole("button", { name: "Duplicate" }));
+  expect(await screen.findByText("1 page duplicated")).toBeInTheDocument();
+  expect(await screen.findByRole("dialog", { name: "Some pages were left alone" })).toHaveTextContent("CraneOne of these is enough.");
+  expect(sent.map((r) => r.body)).toEqual([{ action: "duplicate", ids: [5, 6] }]);
+  await user.keyboard("{Escape}");
+  expect(await screen.findByRole("link", { name: "News (copy)" })).toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: "Select Crane" })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "Select News" })).not.toBeChecked();
+});
+
 it("names a page that somebody else has deleted by its title", async () => {
   answer("get", "/pages", { rows: [row(5, "News")], total: 1 });
   answer("post", "/pages/bulk", { results: [{ id: 5, title: "", ok: false, error: "This no longer exists." }] });

@@ -48,6 +48,10 @@ var bulkPageActions = map[string]struct {
 	"delete": {rbac.PermPageDelete, "deleted", func(s *Server, r *http.Request, p page.PageInterface, _ *page.BasePage) error {
 		return s.Pages.DeletePage(r.Context(), p.GetBasePage(), true)
 	}},
+	"duplicate": {rbac.PermPageCreate, "duplicated", func(s *Server, r *http.Request, p page.PageInterface, _ *page.BasePage) error {
+		_, err := s.duplicate(r.Context(), p)
+		return err
+	}},
 	"move": {rbac.PermPageMove, "moved", func(s *Server, r *http.Request, p page.PageInterface, dest *page.BasePage) error {
 		return s.Pages.MovePage(r.Context(), p.GetBasePage(), dest)
 	}},
@@ -68,7 +72,7 @@ func (s *Server) apiPagesBulk(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "unknown action "+in.Action)
 		return
 	}
-	// Four actions share this route, so the permission is checked here.
+	// These actions share a route, so the permission is checked here.
 	if !s.can(r, action.perm) {
 		s.refusePerm(w, r, action.perm)
 		return

@@ -83,7 +83,7 @@ export function NoteDialog({ label, required = false, words: kept, action, ...di
   label: string;
   required?: boolean;
   words: { current: string };
-  action: (words: string) => Promise<void>;
+  action: (words: string) => Promise<unknown>;
 }) {
   const [words, show] = useState(kept.current);
   const setWords = (words: string) => show((kept.current = words));

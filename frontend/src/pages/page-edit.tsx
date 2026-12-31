@@ -1,6 +1,6 @@
-import { type FocusEvent, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import { Button, ButtonGroup, Card, Chip, Description, Dropdown, Label, Tabs } from "@heroui/react";
+import { type FocusEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate, useNavigationType, useParams } from "react-router-dom";
+import { Button, ButtonGroup, Card, Chip, Description, Dropdown, Label, Separator, Tabs } from "@heroui/react";
 import { api, ApiError } from "../api";
 import { PERM, useCan } from "../auth";
 import { ChangesDialog } from "../changes";
@@ -22,7 +22,7 @@ import { Gliding, LoadFailure, MutedText, PageHeader, PageStatus } from "../ui";
 import { ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, EyeIcon, HistoryIcon } from "../icons";
 import { toast } from "../toast";
 import { backFromDeleted, sectionsAbove, withWayBack } from "../list-address";
-import { useDocumentTitle, useFailure } from "../hooks";
+import { useDocumentTitle, useFailure, useIsOpen } from "../hooks";
 import { useSaveShortcut, useStillMay, useUnsavedChanges } from "../unsaved";
 import { publish as publishEvent } from "../extensions";
 import { Slot } from "../extension-hosts";
@@ -48,6 +48,8 @@ function tabsOf(fields: FieldView[]): FieldTab[] {
 }
 
 type FieldTab = { name: string; fields: FieldView[] };
+
+const COPY = "copy"; // says to the next screen that its page has just been made
 
 const TAB_STRIP_GAP = 12;
 
@@ -107,6 +109,16 @@ export function PageEditPage() {
 
   useSaveShortcut(save, busy, () => form.dirty);
 
+  // A copy opens with its title marked: that is the first thing that somebody changes.
+  const isOpen = useIsOpen();
+  const isCopy = useLocation().state === COPY && useNavigationType() === "PUSH";
+  useEffect(() => {
+    if (!data || !isCopy) return;
+    const field = document.querySelector<HTMLInputElement>("[data-field=title] input");
+    field?.focus();
+    field?.select();
+  }, [!data]);
+
   // Before the page is online for the first time nobody can know its address. So that follows the title, unless somebody has typed a
   // slug of their own. It is on the other tab.
   const made = useRef(""); // the slug that goes with the title, as it was when somebody entered that field
@@ -165,17 +177,18 @@ export function PageEditPage() {
   }
 
   // act changes the state of the page. What is about its content saves unsaved edits first.
-  async function act(path: string, done: string, body: unknown = {}, isAboutContent = true) {
+  async function act<A extends { unscheduled?: string }>(path: string, done: string, body: unknown = {}, isAboutContent = true): Promise<A | undefined> {
     if (!data) return;
     setBusy(true);
     failure.clear();
     let unscheduled: string | undefined;
-    const run = (version: string) => api.post<{ unscheduled?: string }>(`/pages/${id}/${path}${version}`, body);
+    const run = (version: string) => api.post<A>(`/pages/${id}/${path}${version}`, body);
     try {
       if (isAboutContent && form.dirty) unscheduled = await saveDraft();
       const answer = await send(run, isAboutContent);
       const goesLive = ["publish", "approve", "schedule"].includes(path);
       say(done, goesLive ? undefined : unscheduled ?? answer.unscheduled, path !== "send-back");
+      return answer;
     } catch (err) {
       if (unscheduled) say("Draft saved", unscheduled);
       throw err;
@@ -196,6 +209,14 @@ export function PageEditPage() {
     setAsking(null);
     refused("")(err);
   };
+  async function duplicate() {
+    try {
+      const copy = await act<{ id: number; unscheduled?: string }>("duplicate", "Page duplicated");
+      if (copy && isOpen.current) nav(`/pages/${copy.id}`, { state: COPY });
+    } catch (err) {
+      refused("Failed to duplicate the page")(err);
+    }
+  }
   const publish = () => act("publish", isLive ? "Changes published" : "Page published").catch(refused("Failed to publish"));
   const unpublish = () => {
     mine.current = data?.version;
@@ -251,6 +272,8 @@ export function PageEditPage() {
   const review = openReview(data);
   const offersUnpublish = page.live && can(PERM.pageUnpublish);
   const offersDiscard = !readOnly && page.live && !!page.has_unpublished_changes;
+  const isAboutPublishing = can(PERM.pagePublish) || offersUnpublish || offersDiscard;
+  const menuName = isAboutPublishing ? "Publishing actions" : "More actions";
   const upToDate = page.live && !page.has_unpublished_changes && !form.dirty;
   const publishLabel = page.live ? "Publish changes" : "Publish";
   const planned = plannedAt(page);
@@ -432,20 +455,20 @@ export function PageEditPage() {
             <Button type="button" isPending={busy} onPress={save}>
               Save draft
             </Button>
-            {(can(PERM.pagePublish) || offersUnpublish || offersDiscard) && (
+            {(isAboutPublishing || can(PERM.pageCreate)) && (
               <Dropdown>
                 <Button
                   type="button"
                   size="sm"
                   className="gotail-menu-trigger"
-                  aria-label="Publishing actions"
+                  aria-label={menuName}
                   isDisabled={busy}
                 >
                   <ButtonGroup.Separator />
                   <ChevronDownIcon className="gotail-menu-chevron size-3.5 sm:size-4" />
                 </Button>
                 <Dropdown.Popover placement="bottom end">
-                  <Dropdown.Menu aria-label="Publishing actions">
+                  <Dropdown.Menu aria-label={menuName}>
                     {can(PERM.pagePublish) ? (
                       <Dropdown.Item
                         id="publish"
@@ -485,6 +508,13 @@ export function PageEditPage() {
                       >
                         <Label>Unpublish</Label>
                         <Description>Takes the page off the site and keeps the draft.</Description>
+                      </Dropdown.Item>
+                    ) : null}
+                    {isAboutPublishing && can(PERM.pageCreate) ? <Separator /> : null}
+                    {can(PERM.pageCreate) ? (
+                      <Dropdown.Item id="duplicate" textValue="Duplicate" onAction={duplicate} className="flex flex-col items-start gap-1">
+                        <Label>Duplicate</Label>
+                        <Description>Saves the draft and opens a copy of the page.</Description>
                       </Dropdown.Item>
                     ) : null}
                   </Dropdown.Menu>

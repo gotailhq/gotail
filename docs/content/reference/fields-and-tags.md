@@ -302,7 +302,7 @@ The most characters that a text may have. The admin counts along.
 
 `gorm:"uniqueIndex"`
 
-No two may have the same value. In a page type use it for a `*string`, because a new page starts without a value.
+No two may have the same value. In a page type use it for a `*string`, because a new page starts without a value, and so does a copy that an editor makes of a page.
 
 ### -
 

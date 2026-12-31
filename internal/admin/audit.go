@@ -63,7 +63,7 @@ func auditAlso(ctx context.Context, what string) {
 }
 
 var auditVerbs = map[string]string{
-	"create": "Created", "update": "Changed", "delete": "Deleted", "upload": "Uploaded",
+	"create": "Created", "duplicate": "Duplicated", "update": "Changed", "delete": "Deleted", "upload": "Uploaded",
 	"publish": "Published", "unpublish": "Unpublished", "move": "Moved",
 	"schedule": "Scheduled", "unschedule": "Cancelled the schedule of",
 	"submit": "Asked for a review of", "withdraw": "Withdrew the review of", "approve": "Approved", "reject": "Sent back",
@@ -151,6 +151,7 @@ var routeActions = map[string]string{
 	"/admin/api/pages":                                           "page.create",
 	"/admin/api/pages/bulk":                                      "page.bulk",
 	"/admin/api/pages/{id}":                                      "page.update",
+	"/admin/api/pages/{id}/duplicate":                            "page.duplicate",
 	"/admin/api/pages/{id}/publish":                              "page.publish",
 	"/admin/api/pages/{id}/unpublish":                            "page.unpublish",
 	"/admin/api/pages/{id}/position":                             "page.reorder",
