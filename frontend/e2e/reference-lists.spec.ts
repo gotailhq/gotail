@@ -61,6 +61,21 @@ test("several images are added at once, dragged into order, and removed", async 
   expect(nets).toBeTruthy();
 });
 
+test("Escape closes the dialog for several, and ticks nothing that is in the list already", async ({ page, cms }) => {
+  const [quay, crane] = await pictures(cms, "quay", "crane", "ferry");
+  await page.goto(`.${await cms.page({ gallery: texts([quay, crane]) })}`);
+  const [gallery, dialog] = [group(page, "Gallery"), page.getByRole("dialog")];
+  await gallery.getByRole("button", { name: "Add images" }).click();
+  await expect(dialog.getByRole("option")).toHaveCount(3);
+  await page.keyboard.press("ArrowDown"); // from the search into the pictures
+  await expect(dialog.getByRole("option", { name: /ferry/ })).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(dialog.getByRole("button", { name: "Add 1 image" })).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(titles(gallery)).toHaveText(withPNG("quay", "crane"));
+});
+
 test("several files are uploaded at once into a gallery, and there is only room for so many", async ({ page, cms }) => {
   const ids = await pictures(cms, "quay", "crane", "ferry");
   const path = await cms.page({ gallery: texts(ids) });

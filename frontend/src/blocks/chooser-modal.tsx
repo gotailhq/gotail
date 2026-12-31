@@ -69,6 +69,7 @@ export function ChooserRows({ noun, items, chosen, onTake }: { noun: string; ite
         layout={hasPictures ? "grid" : "stack"}
         selectionMode={inList ? "multiple" : "single"}
         disallowEmptySelection={!inList}
+        escapeKeyBehavior="none" // or it would take away what is chosen, and leave the dialog open
         selectedKeys={ticked}
         disabledKeys={items.filter((item) => !canChoose(item, chosen)).map((item) => item.id)}
         onSelectionChange={(keys) => items.filter(({ id }) => (keys === "all" || keys.has(id)) !== ticked.includes(id) && (inList || !ids.includes(id))).forEach(({ id }) => toggle(id))}
