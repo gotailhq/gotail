@@ -160,6 +160,37 @@ func TestGORMDeletesAndRestoresManyFiles(t *testing.T) {
 	}
 }
 
+// PostgreSQL gives every statement the rows in an order of its own. Then each of two could have what the other one waits for.
+func TestTwoStatementsAboutTheSameFilesDoNotWaitForEachOther(t *testing.T) {
+	_, db, _ := newTrashStore(t, nil)
+	if db.Dialector.Name() != "postgres" {
+		t.Skip("SQLite lets only one write at a time")
+	}
+	for _, id := range []uint{3, 2, 1} { // whoever reads the whole table finds the last one first
+		testutil.Stored(t, db, media.Document{ID: id, Title: "Menu", File: fmt.Sprint(id)})
+	}
+	somebody := db.Begin()
+	if err := somebody.Exec("SELECT 1 FROM gotail_documents WHERE id = 2 FOR UPDATE").Error; err != nil {
+		t.Fatal(err)
+	}
+	both := make(chan error, 2)
+	go func() { both <- db.Where("title = 'Menu'").Delete(&media.Document{}).Error }()
+	go func() {
+		both <- db.Connection(func(tx *gorm.DB) error {
+			return errors.Join(tx.Exec("SET enable_seqscan = off").Error, tx.Exec("SET enable_bitmapscan = off").Error, tx.Delete(&media.Document{}, []uint{1, 2, 3}).Error)
+		})
+	}()
+	const waiting = "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+	for n, end := 0, time.Now().Add(10*time.Second); n < 2 && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if err := db.Raw(waiting).Scan(&n).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(somebody.Rollback().Error, <-both, <-both); err != nil {
+		t.Error(err)
+	}
+}
+
 // All sizes of a picture go along, however many there are of all pictures together.
 func TestTheSizesOfManyPicturesAreDeletedForGood(t *testing.T) {
 	_, db, _ := newTrashStore(t, nil)

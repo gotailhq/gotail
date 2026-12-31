@@ -69,14 +69,18 @@ func (s *Store) or(db *gorm.DB) *Store {
 	return s.on(db)
 }
 
-// rowsFor finds the rows that a statement is about.
+// rowsFor finds the rows that a statement is about. They have an order, or two statements that lock the same ones could wait for each other.
 func rowsFor(stmt *gorm.Statement, sh *shelf) (which func(db *gorm.DB) *gorm.DB, err error) {
 	about, err := instead.About(stmt)
 	return func(db *gorm.DB) *gorm.DB {
 		if stmt.Unscoped {
 			db = db.Unscoped()
 		}
-		return about(db).Model(sh.blank())
+		db = about(db).Model(sh.blank())
+		if _, hasOrder := stmt.Clauses["ORDER BY"]; hasOrder {
+			return db
+		}
+		return db.Order("id")
 	}, err
 }
 
