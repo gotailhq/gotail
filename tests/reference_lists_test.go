@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -212,6 +214,31 @@ func TestListsOfWhatIsChosen(t *testing.T) {
 	var old exhibition
 	if err := db.Scopes(page.Revision(1)).First(&old, one.ID).Error; err != nil && !strings.Contains(err.Error(), "no revision") {
 		t.Error(err)
+	}
+}
+
+// The line for a template in the reference shows nothing of a tag that somebody has deleted, not even its #.
+func TestADeletedTagIsNotOnThePage(t *testing.T) {
+	_, tagby, _ := strings.Cut(read(t, docs+"reference/fields-and-tags.md"), "\n### tagby\n")
+	line := regexp.MustCompile("In a template: `([^`]+)`").FindStringSubmatch(tagby)
+	if line == nil {
+		t.Fatal("the reference has no line for a template")
+	}
+	p := newExhibitions(t)
+	defer hooks.Reset()
+	template := strings.NewReplacer(".Tags", ".Labels").Replace(line[1])
+	if err := os.WriteFile("templates/exhibition.html", []byte(template), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	add(t, p.DB(), &exhibition{BasePage: page.BasePage{Title: "One", PublishedAt: new(time.Now())}, Labels: []snippet.Ref[label]{1, 2, 3}})
+	if code, body := p.visit("/one"); code != http.StatusOK || body != "#harbour #Ferries #night ferry " {
+		t.Errorf("it shows %d %s", code, body)
+	}
+	if w := p.ask("DELETE", "/admin/api/snippets/labels/2", nil); w.Code >= 300 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if code, body := p.visit("/one"); code != http.StatusOK || body != "#harbour #night ferry " {
+		t.Errorf("without a tag it shows %d %s", code, body)
 	}
 }
 

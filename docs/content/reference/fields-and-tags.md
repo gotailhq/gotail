@@ -269,7 +269,7 @@ type Story struct {
 
 With `uniqueIndex`, two editors cannot add the same tag at the same time. Tags have no [`DeletedAt`](#gormdeletedat) here on purpose: one in the trash bin would keep its title, and nobody could add it again. If a tag of yours has more fields that have to be filled in, their form opens when somebody adds a new one.
 
-In a template: `{{range .Tags}}#{{.Get.Title}} {{end}}`. For all stories with a tag, look for its ID in the column, [as with authors](#lists-of-pictures-snippets-or-pages).
+In a template: `{{range .Tags}}{{with .Get.Title}}#{{.}} {{end}}{{end}}`. The `with` leaves out a tag that somebody has deleted. For all stories with a tag, look for its ID in the column, [as with authors](#lists-of-pictures-snippets-or-pages).
 
 ### features, without
 
