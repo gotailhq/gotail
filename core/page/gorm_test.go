@@ -16,6 +16,7 @@ import (
 	"gotail.org/core/hooks"
 	"gotail.org/core/page"
 	"gotail.org/core/versioning"
+	"gotail.org/internal/plain"
 	"gotail.org/internal/trash"
 	"gotail.org/internal/txctx"
 )
@@ -435,6 +436,38 @@ func TestAHandleThatHasReadChangesThePagesToo(t *testing.T) {
 	all.Count(&n)
 	if e.refuses(all.Delete(&article{}), "WHERE conditions required"); n != 2 || len(e.titles(e.db)) != 2 {
 		t.Errorf("of %d pages %q are left without a condition", n, e.titles(e.db))
+	}
+}
+
+// A program with nothing but gorm.Open has no callbacks of GoTail, and can go on with a handle all the same.
+func TestAHandleIsUsedAgainWithoutTheApp(t *testing.T) {
+	e := newPlain(t)
+	for i := range 5 {
+		e.must(e.db.Create(newArticle(fmt.Sprint("Page ", i), nil)))
+	}
+	db, err := gorm.Open(e.db.Dialector, &gorm.Config{Logger: e.db.Logger})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if pool, err := db.DB(); err == nil {
+			_ = pool.Close()
+		}
+	}()
+	page.UseDefaultStore(nil)
+	plain.Forget()
+	t.Cleanup(plain.Forget)
+	var first, second []article
+	var n int64
+	q := db.Where("title LIKE ?", "Page%").Order("title DESC")
+	e.must(q.Limit(2).Find(&first))
+	e.must(q.Offset(2).Find(&second))
+	e.must(q.Limit(-1).Offset(-1).Model(&article{}).Count(&n))
+	if len(first) != 2 || len(second) != 2 || second[0].Title != "Page 2" || n != 5 {
+		t.Errorf("%d pages, then %+v, of %d", len(first), second, n)
+	}
+	if done := e.must(q.Delete(&article{})); done.RowsAffected != 5 {
+		t.Errorf("%d pages are deleted", done.RowsAffected)
 	}
 }
 

@@ -2,6 +2,7 @@ package page
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"maps"
@@ -238,6 +239,26 @@ func (some pick) Build(builder clause.Builder) {
 	stmt.Build("WHERE", "ORDER BY", "LIMIT")
 	stmt.Clauses = whole
 	_ = stmt.WriteByte(')')
+}
+
+// lent is the connection for a query of a program without gotail.New, which has no callback for giveBack. By then the SQL is complete.
+type lent struct {
+	gorm.ConnPool
+	stmt *gorm.Statement
+}
+
+func (c *lent) giveBack() gorm.ConnPool {
+	c.stmt.ConnPool = c.ConnPool
+	giveBack(c.stmt)
+	return c.ConnPool
+}
+
+func (c *lent) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	return c.giveBack().QueryContext(ctx, query, args...)
+}
+
+func (c *lent) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	return c.giveBack().QueryRowContext(ctx, query, args...)
 }
 
 // bind gives the blocks on the pages that were read what the context of the query knows, and
