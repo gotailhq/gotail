@@ -1,21 +1,26 @@
 package tests
 
 import (
+	"context"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/schema"
 
 	"gotail.org"
 	"gotail.org/core/hooks"
 	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/snippet"
+	"gotail.org/internal/testutil"
 )
 
 // ticked has several of what a clipping has one of.
@@ -364,5 +369,86 @@ func TestAListOfChoicesThatCannotBeStored(t *testing.T) {
 			}()
 			register()
 		}()
+	}
+}
+
+// inWords is a list of choices that a project stores in a way of its own, and wordsOf does it as a serializer.
+type inWords []column
+
+func (l inWords) Value() (driver.Value, error) {
+	words := make([]string, len(l))
+	for i, one := range l {
+		words[i] = string(one)
+	}
+	return strings.Join(words, " "), nil
+}
+
+func (l *inWords) Scan(value any) error {
+	*l = nil
+	for word := range strings.FieldsSeq(fmt.Sprintf("%s", value)) {
+		*l = append(*l, column(word))
+	}
+	return nil
+}
+
+type wordsOf struct{}
+
+func (wordsOf) Value(_ context.Context, _ *schema.Field, _ reflect.Value, list any) (any, error) {
+	return inWords(list.([]column)).Value()
+}
+
+func (wordsOf) Scan(ctx context.Context, f *schema.Field, row reflect.Value, value any) error {
+	var words inWords
+	err := words.Scan(value)
+	f.ReflectValueOf(ctx, row).Set(reflect.ValueOf([]column(words)))
+	return err
+}
+
+type (
+	worded struct {
+		page.BasePage
+		Areas  inWords
+		Others []column `gorm:"serializer:words"`
+	}
+	wordedSnippet struct {
+		ID     uint
+		Areas  inWords  `gorm:"type:text"`
+		Others []column `gorm:"serializer:words"`
+	}
+)
+
+func (worded) ContentType() string         { return "tests.Worded" }
+func (worded) TemplatePath() string        { return "" }
+func (wordedSnippet) TableName() string    { return "worded" }
+func (wordedSnippet) DisplayName() string  { return "Worded" }
+func (wordedSnippet) ListFields() []string { return []string{"Areas"} }
+
+func TestAListThatAProjectStoresItself(t *testing.T) {
+	schema.RegisterSerializer("words", wordsOf{})
+	defer snippet.ResetSnippets()
+	defer hooks.Reset()
+	t.Chdir(t.TempDir())
+	ctx, db := context.Background(), testutil.NewTestDB(t)
+	first, _ := versionOf(t, db, &worded{}, &wordedSnippet{})
+	one, two := &worded{Areas: inWords{news, sport}, Others: []column{sport}}, &wordedSnippet{Areas: inWords{news}, Others: []column{news, sport}}
+	first.publish(first.home, "one", one)
+	if err := db.Create(two).Error; err != nil {
+		t.Fatal(err)
+	}
+	one.Areas = inWords{sport}
+	if err := first.Pages().SavePage(ctx, one); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		now, _ := versionOf(t, db, &worded{}, &wordedSnippet{})
+		var online worded
+		var entry wordedSnippet
+		draft, err := now.Pages().GetDraft(ctx, one.ID)
+		if err := errors.Join(err, db.First(&online, one.ID).Error, db.First(&entry, `areas = 'News' AND others = 'News Sport'`).Error); err != nil {
+			t.Fatal(err)
+		}
+		if got := fmt.Sprint(online.Areas, online.Others, draft.(*worded).Areas, draft.(*worded).Others, entry.Areas, entry.Others); got != "[News Sport] [Sport] [Sport] [Sport] [News] [News Sport]" {
+			t.Errorf("the lists are %s", got)
+		}
 	}
 }

@@ -64,6 +64,11 @@ func IsList(t reflect.Type) bool {
 	return t.Kind() == reflect.Slice && (HasChoices(t.Elem()) || IsRef(t.Elem()))
 }
 
+// NeedsColumn reports whether GORM cannot store such a list by itself. A type of the project may say how, as a driver.Valuer.
+func NeedsColumn(t reflect.Type) bool {
+	return IsList(t) && !reflect.PointerTo(t).Implements(reflect.TypeFor[driver.Valuer]())
+}
+
 // IsRef reports whether t is a media.ImageRef, a media.DocumentRef, a snippet.Ref or a page.Ref.
 func IsRef(t reflect.Type) bool {
 	_, ok := t.MethodByName("Get")
@@ -222,7 +227,7 @@ func checkTagBy(t reflect.Type, f reflect.StructField) {
 
 // checkList panics when GORM would refuse a list. In a page type GoTail gives it a column, see core/page/lists.go.
 func checkList(t reflect.Type, f reflect.StructField) {
-	if !IsList(f.Type) || option(f, "JSON") != "" || option(f, "SERIALIZER") != "" {
+	if !NeedsColumn(f.Type) || option(f, "JSON") != "" || option(f, "SERIALIZER") != "" {
 		return
 	}
 	if base, ok := t.FieldByName("BasePage"); ok && base.Type.String() == "page.BasePage" {

@@ -539,8 +539,12 @@ type (
 	criticOfMany struct {
 		Critic
 		Column []column `gorm:"json"`
+		Dots   []dot    `gorm:"json"` // JSON has a text for them: "AQM="
 	}
+	dot uint8
 )
+
+func (dot) Choices() []dot { return []dot{1, 2, 3} }
 
 // A story had one author, and now it can have several: the one from before is the first of them.
 func TestOneValueBecomesAList(t *testing.T) {
@@ -574,6 +578,10 @@ func TestOneValueBecomesAList(t *testing.T) {
 		got := fmt.Sprint(online.Authors, online.Column, online.Cover, draft.Authors, draft.Column, draft.Cover, version.Authors, version.Column, version.Cover, critic.Column)
 		if want := "[7] [News] [3] [8] [Crime] [3] [8] [Crime] [3] [Sport]"; got != want {
 			t.Errorf("they are %s, want %s", got, want)
+		}
+		critic.Dots = []dot{1, 3}
+		if err := db.Save(&critic).Error; err != nil {
+			t.Fatal(err)
 		}
 	}
 	var home reportByMany

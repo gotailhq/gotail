@@ -312,7 +312,7 @@ func checkValues(db *gorm.DB, s *schema.Schema) (after []func() error, err error
 		if f == nil || f.PrimaryKey || f.IgnoreMigration || f.Serializer != nil {
 			continue
 		}
-		if formfield.IsList(f.IndirectFieldType) { // see makeLists
+		if formfield.NeedsColumn(f.IndirectFieldType) { // see makeLists
 			continue
 		}
 		if f.IndirectFieldType.Kind() == reflect.String { // it can hold anything
@@ -378,7 +378,8 @@ func checkReadable(db *gorm.DB, from, table string, f *schema.Field, kind string
 // makeLists is for a field that has become a list. What it had before is the first value then: ["News"] for News, and ["7"] for 7.
 func makeLists(db *gorm.DB, s *schema.Schema) error {
 	for _, f := range s.Fields {
-		if !formfield.IsList(f.FieldType) || f.DBName == "" || f.IgnoreMigration {
+		_, inJSON := f.Serializer.(schema.JSONSerializer)
+		if !formfield.NeedsColumn(f.FieldType) || f.Serializer != nil && !inJSON || f.DBName == "" || f.IgnoreMigration {
 			continue
 		}
 		table, column := db.Statement.Quote(s.Table), db.Statement.Quote(f.DBName)
@@ -388,6 +389,9 @@ func makeLists(db *gorm.DB, s *schema.Schema) error {
 			return err
 		}
 		for _, value := range values {
+			if inJSON && json.Unmarshal([]byte(value), reflect.New(f.FieldType).Interface()) == nil {
+				continue // JSON has one text for small numbers
+			}
 			one, list := value, reflect.New(f.FieldType).Elem()
 			if isJSON(f) {
 				_ = json.Unmarshal([]byte(value), &one)
@@ -396,7 +400,7 @@ func makeLists(db *gorm.DB, s *schema.Schema) error {
 				return doesNotFit(s.Table, f, f.FieldType.String(), value)
 			}
 			now := formfield.ListText(list)
-			if f.Serializer != nil {
+			if inJSON {
 				raw, _ := json.Marshal(list.Interface())
 				now = string(raw)
 			}
@@ -413,7 +417,7 @@ func makeLists(db *gorm.DB, s *schema.Schema) error {
 func checkSerialized(db *gorm.DB, s *schema.Schema) error {
 	for _, f := range s.Fields {
 		_, isJSON := f.Serializer.(schema.JSONSerializer)
-		isList := f.Serializer == nil && formfield.IsList(f.FieldType)
+		isList := f.Serializer == nil && formfield.NeedsColumn(f.FieldType)
 		if !isJSON && !isList || f.DBName == "" || f.IgnoreMigration {
 			continue
 		}
@@ -578,7 +582,7 @@ func textToJSON(db *gorm.DB, s *schema.Schema) error {
 				END LOOP;
 				ALTER TABLE $table ALTER COLUMN $column TYPE jsonb USING $column::jsonb;
 			END $$`)).Error
-		if err == nil && f.Serializer == nil && !formfield.IsList(f.IndirectFieldType) { // see makeLists
+		if err == nil && f.Serializer == nil && !formfield.NeedsColumn(f.IndirectFieldType) { // see makeLists
 			err = checkReadable(db, s.Table, s.Table, f, "jsonb")
 		}
 	}

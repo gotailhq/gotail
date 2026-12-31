@@ -20,7 +20,7 @@ import (
 // column: and type: count as for any other field.
 func giveColumns(s *schema.Schema) {
 	for _, f := range s.Fields {
-		if f.Serializer != nil || !f.Creatable && !f.Updatable && !f.Readable || !formfield.IsList(f.FieldType) {
+		if f.Serializer != nil || !f.Creatable && !f.Updatable && !f.Readable || !formfield.NeedsColumn(f.FieldType) {
 			continue
 		}
 		if f.DBName == "" {
