@@ -46,12 +46,12 @@ func lookOf(f reflect.StructField) (b streamfield.Block, refers string) {
 	case streamfield.DescribableSchema:
 		return &streamInstance{typeID: name, allowed: ref.AllowedBlocks()}, ""
 	}
-	if options := formfield.ChoicesOf(t); len(options) > 0 {
-		return &fieldChoice{name: name, options: options}, ""
+	if len(formfield.ChoicesOf(t)) > 0 {
+		return &fieldChoice{name: name, of: t}, ""
 	}
 	min, max, step := formfield.Limits(f)
 	if formfield.IsList(f.Type) {
-		return &fieldChoice{name: name, options: formfield.ChoicesOf(t.Elem()), isMany: true, min: min, max: max}, ""
+		return &fieldChoice{name: name, of: t.Elem(), isMany: true, min: min, max: max}, ""
 	}
 	switch kind := t.Kind(); {
 	case kind == reflect.String:
@@ -120,7 +120,7 @@ func (t *fieldText) Describe() streamfield.BlockView {
 // fieldChoice is one value of a type with Choices, or a list of them. The admin sends a number as a text.
 type fieldChoice struct {
 	name     string
-	options  []formfield.Choice
+	of       reflect.Type // its Choices may be others tomorrow, such as this year and the next one
 	isMany   bool
 	min, max *float64 // how many
 	chosen   []string
@@ -202,7 +202,7 @@ func (c *fieldChoice) Describe() streamfield.BlockView {
 	if c.isMany {
 		v.Kind, v.Min, v.Max = "multi_choice", c.min, c.max
 	}
-	for _, o := range c.options {
+	for _, o := range formfield.ChoicesOf(c.of) {
 		v.Options = append(v.Options, streamfield.BlockOption{Value: o.Value, Label: o.Label})
 	}
 	return v

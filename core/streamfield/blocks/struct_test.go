@@ -315,6 +315,28 @@ func TestHowManyChoicesInAStruct(t *testing.T) {
 	}
 }
 
+// season is this year or the next one, and the program runs for a long time.
+type season int
+
+var seasons = []season{2026, 2027}
+
+func (season) Choices() []season { return seasons }
+
+func TestChoicesThatChangeWhileTheProgramRuns(t *testing.T) {
+	setup(t)
+	type fixture struct {
+		boxed
+		Season season
+	}
+	offered := func() string { return fmt.Sprint(streamfield.DescribeBlock(fixture{}).Fields[0].Block.Options) }
+	before := offered()
+	defer func() { seasons = []season{2026, 2027} }()
+	seasons = []season{2027, 2028}
+	if before != "[{2026 2026} {2027 2027}]" || offered() != "[{2027 2027} {2028 2028}]" {
+		t.Errorf("a block offers %s, and later %s", before, offered())
+	}
+}
+
 type mark uint8
 
 func (mark) Choices() []mark { return []mark{1, 2, 3} }
