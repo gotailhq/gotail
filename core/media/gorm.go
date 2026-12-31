@@ -662,7 +662,7 @@ func here(column string) clause.Column {
 // guarded are the values of a Save without those of a former file. The project may have read what it stores before somebody has replaced it.
 func (sh *shelf) guarded(set []clause.Assignment, file any) []clause.Assignment {
 	set = slices.Clone(set)
-	if file == "" || !slices.ContainsFunc(set, func(a clause.Assignment) bool { return a.Column.Name == "file" }) {
+	if file == "" || !slices.ContainsFunc(set, setsFile) {
 		return set
 	}
 	for i, a := range set {
@@ -672,6 +672,20 @@ func (sh *shelf) guarded(set []clause.Assignment, file any) []clause.Assignment 
 		}
 	}
 	return set
+}
+
+func setsFile(a clause.Assignment) bool { return a.Column.Name == "file" }
+
+// letOthersFinish waits for somebody who is just replacing a file. PostgreSQL judges by what was stored when a statement began, so one that
+// has to wait itself does not find the former file.
+func letOthersFinish(stmt *gorm.Statement, sh *shelf) {
+	if stmt.DB.Dialector.Name() != "postgres" {
+		return
+	}
+	if which, err := rowsFor(stmt, sh); err == nil { // else all of them are new
+		var locked []int64
+		_ = stmt.AddError(rowlock.Reading(which(instead.Handle(stmt))).Select("1").Scan(&locked).Error)
+	}
 }
 
 // keepFile is for a plain Save. No former file may come back with it, and nothing goes into the trash bin or out of it.
@@ -686,6 +700,7 @@ func keepFile(stmt *gorm.Statement, sh *shelf, isNew bool) {
 		return set
 	}
 	if c, ok := stmt.Clauses["ON CONFLICT"]; ok && isNew { // Save with a list
+		letOthersFinish(stmt, sh)
 		c.Builder = func(c clause.Clause, b clause.Builder) {
 			if conflict, ok := c.Expression.(clause.OnConflict); ok {
 				conflict.DoUpdates = guard(conflict.DoUpdates, clause.Column{Table: "excluded", Name: "file"})
@@ -703,7 +718,11 @@ func keepFile(stmt *gorm.Statement, sh *shelf, isNew bool) {
 	if row == nil {
 		return
 	}
-	set := guard(callbacks.ConvertToAssignments(stmt), *row.parts().file)
+	set := callbacks.ConvertToAssignments(stmt)
+	if slices.ContainsFunc(set, setsFile) {
+		letOthersFinish(stmt, sh)
+	}
+	set = guard(set, *row.parts().file)
 	stmt.Clauses["SET"] = clause.Clause{Name: "SET", Expression: clause.Set(set), Builder: func(c clause.Clause, b clause.Builder) {
 		delete(stmt.Clauses, "SET") // as GORM does with its own: the project may go on with this statement
 		c.Builder = nil

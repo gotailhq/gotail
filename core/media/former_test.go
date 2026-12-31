@@ -165,6 +165,36 @@ func TestAPlainSaveBringsNoFormerFileBack(t *testing.T) {
 	}
 }
 
+// Code saves a picture at the moment when somebody replaces its file, and has to wait until that is stored.
+func TestASaveThatWaitsBringsNoFormerFileBack(t *testing.T) {
+	_, db, _ := newTrashStore(t, nil)
+	for name, save := range map[string]func(read *media.Image) error{
+		"Save":             func(read *media.Image) error { return db.Save(read).Error },
+		"Save with a list": func(read *media.Image) error { return db.Save(&[]*media.Image{read}).Error },
+		"another program":  func(read *media.Image) error { return anotherProgram(t, db).Save(read).Error },
+	} {
+		img := media.Image{Title: "Quay", Upload: bytes.NewReader(makeJPEG(t, 80, 40))}
+		if err := db.Create(&img).Error; err != nil {
+			t.Fatal(err)
+		}
+		read, saved := img, make(chan error)
+		read.AltText = "Boats"
+		err := db.Transaction(func(tx *gorm.DB) error {
+			img.Upload = bytes.NewReader(rampPNG(t, 20, 10))
+			err := tx.Save(&img).Error
+			go func() { saved <- save(&read) }()
+			time.Sleep(200 * time.Millisecond)
+			return err
+		})
+		if err := errors.Join(err, <-saved); err != nil {
+			t.Fatal(name, err)
+		}
+		if got := storedImage(t, db, img.ID); got.File != img.File || got.Width != 20 || got.AltText != "Boats" {
+			t.Errorf("%s: the image is stored as %+v", name, got)
+		}
+	}
+}
+
 // Code can store the address of a former file with SQL of its own. The file is not there, and the only copy is the one that is kept.
 func TestTheLastCopyIsNotLost(t *testing.T) {
 	store, db, _ := newTrashStore(t, nil)
