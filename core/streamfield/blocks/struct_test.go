@@ -348,7 +348,22 @@ func TestAStructReadsWhatWasThereBefore(t *testing.T) {
 			t.Errorf("%s becomes %s, want %s", stored, got, want)
 		}
 	}
+	// Another field may have the old name by now.
+	type reused struct {
+		boxed
+		Teaser  string `gotail:"was=summary"`
+		Summary string
+	}
+	for stored, want := range map[string]string{
+		`{"summary":"One"}`:                `{"teaser":"One"}`,
+		`{"summary":"Two","teaser":"One"}`: `{"summary":"Two","teaser":"One"}`,
+	} {
+		if got := streamfield.FlatPayload(reused{}, json.RawMessage(stored)); string(got) != want {
+			t.Errorf("%s becomes %s, want %s", stored, got, want)
+		}
+	}
 	// The rest of a block is there when one of its fields cannot be read any more.
+
 	if b, err := streamfield.Decode(renamed{}, json.RawMessage(`{"headline":"One","days_left":"two"}`)); err == nil || err.Error() != "Days Left: the value is not a whole number" || b.(*renamed).Headline != "One" {
 		t.Errorf("with a field that cannot be read it is %+v, %v", b, err)
 	}

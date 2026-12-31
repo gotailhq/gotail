@@ -126,13 +126,16 @@ func (o *form) split(payload json.RawMessage) (values map[string]json.RawMessage
 		return nil, false, err
 	}
 	for _, f := range o.fields {
-		if value, isThere := values[f.was]; isThere && f.was != "" {
-			if _, isNew := values[f.name]; !isNew {
+		_, isNew := values[f.name]
+		isTaken := isNew && slices.ContainsFunc(o.fields, func(other field) bool { return other.name == f.was }) // by a field that is called like this one was
+		if value, isThere := values[f.was]; isThere && f.was != "" && !isTaken {
+			if !isNew {
 				values[f.name] = value
 			}
 			delete(values, f.was)
 			isChanged = true
 		}
+
 		if value, isThere := values[f.name]; isThere {
 			if now := f.fit(value); !bytes.Equal(now, value) {
 				values[f.name], isChanged = now, true
