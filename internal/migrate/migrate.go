@@ -165,7 +165,7 @@ func tables(db *gorm.DB, models []any) (changed map[string][]Day, err error) {
 		}
 	}
 	for _, s := range schemas {
-		if err := errors.Join(makeLists(db, s), checkSerialized(db, s)); err != nil {
+		if err := cmp.Or(makeLists(db, s), checkSerialized(db, s)); err != nil {
 			return nil, err
 		}
 	}
