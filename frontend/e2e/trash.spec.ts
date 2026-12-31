@@ -94,6 +94,24 @@ test("the dashboard and the redirects know at once that a page is in the trash b
   await expect(waiting).toBeVisible();
 });
 
+test("a redirect goes with its page when that is deleted for good", async ({ page, cms }) => {
+  const path = await cms.page({ title: "Harbour", slug: "harbour" }, "2");
+  await cms.send("POST", `${path}/publish`);
+  await cms.send("POST", "/redirects", { site: "1", old_path: "/port", page: String(idOf(path)) });
+  await cms.send("DELETE", path);
+  await page.goto("./settings/redirects");
+  await expect(page.getByRole("row").filter({ hasText: "/port" })).toContainText("This page is in the trash bin");
+  const settings = page.getByRole("navigation", { name: "Admin sections" }).getByRole("link", { name: "Settings" });
+  await settings.click();
+  await page.getByRole("link", { name: /^Trash bin/ }).click();
+  await page.getByRole("button", { name: "Delete for good" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete for good" }).click();
+  await expect(page.getByText("The trash bin is empty")).toBeVisible();
+  await settings.click();
+  await page.getByRole("link", { name: /^Redirects/ }).click();
+  await expect(page.getByText("No redirects yet")).toBeVisible();
+});
+
 test("a double click on Restore brings back one thing, and not the next one as well", async ({ page, cms }) => {
   for (const title of ["Harbour", "Lighthouse", "Ferry"]) await cms.send("DELETE", await cms.page({ title }, "2"));
   await page.goto("./trash");
