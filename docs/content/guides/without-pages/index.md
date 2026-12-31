@@ -21,6 +21,8 @@ A model becomes a part of the admin with two methods, `TableName` and `DisplayNa
 package main
 
 import (
+	"gorm.io/gorm"
+
 	"gotail.org/core/media"
 	"gotail.org/core/snippet"
 )
@@ -31,6 +33,8 @@ type Product struct {
 	Price   float64         `json:"price" gotail:"min=0,step=0.01"`
 	InStock bool            `json:"in_stock"`
 	Picture *media.ImageRef `json:"picture"`
+
+	DeletedAt gorm.DeletedAt `json:"-"`
 }
 
 func (Product) TableName() string   { return "products" }
@@ -48,6 +52,8 @@ func (Product) Meta() snippet.SnippetMeta {
 	}
 }
 ```
+
+`DeletedAt` is not in the form. It gives your shop a trash bin: what somebody deletes goes there first, pictures and documents as well. Without this line it would be gone right away.
 
 ```go {file="shop/main.go"}
 package main

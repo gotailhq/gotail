@@ -298,6 +298,8 @@ Default: `30`
 
 There is no trash bin: what somebody deletes is gone right away, and so is a file that somebody replaces. What is in it already goes when its time is over.
 
+A project without pages has no trash bin either, unless one of its snippets has a [`DeletedAt`](fields-and-tags.md#gormdeletedat).
+
 ### DisableRedirects
 
 `bool`

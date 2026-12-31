@@ -62,7 +62,7 @@ The last 50 saves of a page are in its **History**. Compare two of them, or brin
 
 ## Get something back
 
-Before you delete a picture or an author, the admin names the stories that show it. Pages, snippets, pictures and documents go to the trash bin when somebody deletes them, a page with everything below it. **Undo** in the message brings them back at once. Later, press **Trash bin** above the list, and then **Restore**. Everything goes back to where it was, and a story that was online is online again.
+Before you delete a picture or an author, the admin names the stories that show it. Pages, pictures and documents go to the trash bin when somebody deletes them, a page with everything below it. So do your authors, because they have a `DeletedAt`. **Undo** in the message brings them back at once. Later, press **Trash bin** above the list, and then **Restore**. Everything goes back to where it was, and a story that was online is online again.
 
 When somebody replaces the file of a picture or a document, the old one stays as well. **History**, beside **Replace file**, shows all the earlier ones and brings one back.
 

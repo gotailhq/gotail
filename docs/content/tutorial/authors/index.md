@@ -17,13 +17,19 @@ Every story needs an author, with a portrait and a line about them. Nobody wants
 ```go {file="models/author.go"}
 package models
 
-import "gotail.org/core/media"
+import (
+	"gorm.io/gorm"
+
+	"gotail.org/core/media"
+)
 
 type Author struct {
 	ID       uint            `gorm:"primarykey"`
 	Name     string          `json:"name"`
 	Bio      *string         `json:"bio"`
 	Portrait *media.ImageRef `json:"portrait"`
+
+	DeletedAt gorm.DeletedAt `json:"-"`
 }
 
 func (Author) TableName() string   { return "authors" }
@@ -31,6 +37,8 @@ func (Author) DisplayName() string { return "Authors" }
 ```
 
 `Bio` and `Portrait` are pointers, and that makes them optional. A name has to be there: a `string` has to be filled in, a `*string` may stay empty.
+
+`DeletedAt` is not in the form. It gives your authors a trash bin: when somebody deletes one by mistake, you can [get them back](../review/index.md#get-something-back). Without this line they would be gone right away.
 
 One line in `main.go` tells GoTail about it:
 

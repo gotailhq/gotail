@@ -394,13 +394,19 @@ Readers of the app write letters, too. As a snippet type they are in the admin w
 ```go {file="models/letter.go"}
 package models
 
-import "time"
+import (
+	"time"
+
+	"gorm.io/gorm"
+)
 
 type Letter struct {
 	ID       uint      `json:"id"`
 	Name     string    `json:"name"`
 	Message  string    `json:"message" gorm:"type:text"`
 	Received time.Time `json:"received"`
+
+	DeletedAt gorm.DeletedAt `json:"-"`
 }
 
 func (Letter) TableName() string    { return "letters" }
@@ -529,12 +535,18 @@ Some answers are not for everybody. Partners send a key, and the keys are snippe
 ```go {file="models/partner.go"}
 package models
 
-import "crypto/rand"
+import (
+	"crypto/rand"
+
+	"gorm.io/gorm"
+)
 
 type Partner struct {
 	ID   uint
 	Name string `json:"name"`
 	Key  string `json:"key" gorm:"uniqueIndex"`
+
+	DeletedAt gorm.DeletedAt `json:"-"`
 }
 
 func (Partner) TableName() string    { return "partners" }

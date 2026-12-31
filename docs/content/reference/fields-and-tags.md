@@ -172,6 +172,12 @@ db.Where("authors LIKE ?", fmt.Sprintf(`%%"%d"%%`, author.ID)).Find(&stories)
 
 This works in page types and blocks as it is. In a snippet, a setting or an account of yours, a list needs the tag `gorm:"json"`, just like [a list of choices](#a-type-with-choices).
 
+### gorm.DeletedAt
+
+`DeletedAt gorm.DeletedAt`
+
+This one is not in the form. It gives a type of snippets a trash bin: what somebody deletes goes there first, and [can come back](../guides/code.md#get-something-back). Without it, an entry is gone right away. Pages, pictures and documents have this field already.
+
 ### streamfield.Schema[StoryBody]
 
 A list of blocks that editors put together. It may have none. In a template: `{{.Body.HTML}}`. Which blocks it offers is up to `StoryBody`; all of them are in [Blocks](blocks.md).
@@ -256,7 +262,7 @@ type Story struct {
 }
 ```
 
-With `uniqueIndex`, two editors cannot add the same tag at the same time. If a tag of yours has more fields that have to be filled in, their form opens when somebody adds a new one.
+With `uniqueIndex`, two editors cannot add the same tag at the same time. Tags have no [`DeletedAt`](#gormdeletedat) here on purpose: one in the trash bin would keep its title, and nobody could add it again. If a tag of yours has more fields that have to be filled in, their form opens when somebody adds a new one.
 
 In a template: `{{range .Tags}}#{{.Get.Title}} {{end}}`. For all stories with a tag, look for its ID in the column, [as with authors](#lists-of-pictures-snippets-or-pages).
 
@@ -302,7 +308,7 @@ The most characters that a text may have. The admin counts along.
 
 `gorm:"uniqueIndex"`
 
-No two may have the same value. In a page type use it for a `*string`, because a new page starts without a value, and so does a copy that an editor makes of a page.
+No two may have the same value, and what is in the trash bin still counts. In a page type use it for a `*string`, because a new page starts without a value, and so does a copy that an editor makes of a page.
 
 ### -
 

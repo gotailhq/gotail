@@ -14,7 +14,7 @@ choices: [way]
 
 SQLite is a good home for a site on one server, also for a busy one. PostgreSQL is the better one when many people write at the same time, when you have more than one server, or when somebody else looks after your databases.
 
-This guide goes on where [Put it online](../tutorial/online/index.md) has ended, and describes how to move your site to a hosted PostgreSQL database. Your stories and pictures [come along](#take-your-stories-along), but the trash bin does not. Empty it in the admin before you begin.
+This guide goes on where [Put it online](../tutorial/online/index.md) has ended, and describes how to move your site to a hosted PostgreSQL database. Your stories and pictures [come along](#take-your-stories-along), also those in the trash bin.
 
 ## Get a database
 

@@ -11,8 +11,9 @@ New in the admin:
 - When you choose a page, the list starts in the section of the page you are editing.
 - When you choose a snippet and it isn't there yet, "New entry" opens a form that begins with what you searched for.
 - The block "Link to a page" offers only published pages. A draft that you have already chosen stays.
-- "Replace file" gives an image or a document another file. Everything that shows it gets the new one at once, and old links lead to it.
-- "History" beside it shows the earlier files of an image or a document, and brings one back. They stay for 30 days.
+- "Replace file" gives an image or a document another file. Every page shows the new one right away, and old links lead to it.
+- "History" beside it shows the earlier files of an image or a document, and brings one back.
+- When you delete a page, redirects to it stay in the list and say that the page is in the trash bin. They work again when it is back.
 
 New for developers:
 
@@ -22,10 +23,13 @@ New for developers:
 - A field can be a list of images, documents, snippets or pages, such as `Gallery []media.ImageRef`. An editor adds several at once and drags them into order. [Here is how](https://gotail.org/reference/fields-and-tags/#lists-of-pictures-snippets-or-pages).
 - For tags, write `gotail:"tagby=Title"` at a list of snippets. An editor types them, gets suggestions, and adds new ones with Enter. [Here is how](https://gotail.org/reference/fields-and-tags/#tagby).
 - Images and documents are stored with plain GORM now: `db.Create(&media.Image{Title: "The ferry", Upload: file})`. To replace the file, set `Upload` again and save. Every page shows the new one, and old links lead to it. [Here is how](https://gotail.org/guides/code/#store-a-picture).
+- The trash bin works with GORM, too. `db.Delete(&ferry)` puts an image or a document into it with the file, as it does with a page. `db.Unscoped()` finds what is there, `Update("deleted_at", nil)` brings it back, and `db.Unscoped().Delete(&ferry)` deletes it for good. [Here is how](https://gotail.org/guides/code/#get-something-back).
+- A snippet goes to the trash bin when its type has a field `DeletedAt gorm.DeletedAt`, whether somebody deletes it in the admin or your code does. Without that field it is gone right away.
 
 Faster:
 
 - A program that has its templates packed in no longer looks for them on the disk, unless their folder is there when it starts. On a Windows server, a page with many blocks is made about three times as fast.
+- Deleting a section of 3,000 pages takes less than half a second instead of two, and restoring it about three and a half instead of five.
 
 What to change in your code:
 
@@ -36,6 +40,13 @@ What to change in your code:
 - `streamfield.BlockView` has no `LiveOnly` any more, because blocks offer only published pages now. Take it out if a block of yours sets it.
 - `app.Media().UploadImage` and `UploadDocument` are gone. Put the file into `Upload` instead, and create the image or the document with GORM. `SaveImage` and `SaveDocument` are gone too: `db.Save` does the same.
 - `request.Media()` is gone. `request.DB()` does all that it was for.
+- To keep the trash bin for a type of snippets, give it a field `DeletedAt gorm.DeletedAt`. Without it, an entry is gone right away now, also in the admin.
+- A project without pages has a trash bin only when one of its snippets has a `DeletedAt`. Without a trash bin, images and documents are gone right away as well.
+- The trash bin is empty after the update. Restore what you still need before that.
+- What is in the trash bin stays in its table now, with a time in `deleted_at`. GORM leaves it out by itself. If you read `gotail_pages`, `gotail_images` or `gotail_documents` with SQL of your own, add `WHERE deleted_at IS NULL`. The views of your page types, such as `page_models_story`, have only what is not deleted.
+- Rows of your own tables that refer to a page, an image or a document stay as they are while it is in the trash bin. What you have set with `OnDelete` happens when it is gone for good.
+- A page type, or a model of your own for images or documents, can't have a field `DeletedAt` of its own any more, because GoTail has one now.
+- If your code deletes snippets that have a `DeletedAt`, they are in the trash bin now, and gone for good after 30 days. To keep them forever, set `TrashRetentionDays` to `-1`.
 
 ## v0.1.3
 

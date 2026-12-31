@@ -5,9 +5,9 @@ meta:
   title: Query and import content with Go and GORM
   description: Pages, snippets and settings are GORM models. Query them in your own code, give visitors a search page, and create pages from code.
 weight: 5
-also: test testing unit integration import migration script job cron settings setting opening hours search page full text find query gorm models upload image picture photo document file replace
+also: test testing unit integration import migration script job cron settings setting opening hours search page full text find query gorm models upload image picture photo document file replace delete restore trash bin undelete unscoped deleted_at
 thing: braces
-things: [book, switch, magnifier, paper, pencil, stamp, frame, bell, clipboard]
+things: [book, switch, magnifier, paper, pencil, stamp, frame, buoy, bell, clipboard]
 ---
 
 Your page types, snippets and settings are GORM models. Whatever you know about GORM works with them, in your own routes, jobs and services.
@@ -191,7 +191,7 @@ story.PublishedAt = nil
 story.ParentID = archive.ID
 ```
 
-`Delete` puts it into the trash bin. `Update` and `Delete` also take many pages at once:
+`Delete` puts it into the trash bin, and you can [get it back](#get-something-back). `Update` and `Delete` also take many pages at once:
 
 ```go
 old := app.DB().Where("date < ?", time.Now().AddDate(-1, 0, 0))
@@ -214,7 +214,7 @@ Visitors still see the old summary. In the admin, your change is already in the 
 `page.Revision` can also read such a change, or an older state of a page: [here is how](https://pkg.go.dev/gotail.org/core/page#Revision).
 
 > [!TIP]
-> Reviews, previews and the trash bin have no words in GORM. For those there is `app.Pages()`: [everything it can do](https://pkg.go.dev/gotail.org/core/page#Store).
+> Reviews and previews have no words in GORM. For those there is `app.Pages()`: [everything it can do](https://pkg.go.dev/gotail.org/core/page#Store).
 
 ## Store a picture
 
@@ -242,9 +242,47 @@ err := app.DB().Save(&ferry).Error
 
 A document is a `media.Document`, and works just like that. For what visitors send with a form, there is [a function in the guide about forms](forms.md#take-a-picture).
 
+## Get something back
+
+What you delete goes to the trash bin, as in the admin, and GORM no longer finds it. With `Unscoped` it does:
+
+```go
+var deleted []models.Story
+trash := app.DB().Unscoped().Where("deleted_at IS NOT NULL")
+err := trash.Find(&deleted).Error
+```
+
+Empty `deleted_at`, and a story is back where it was, with everything below it, and online if it was online:
+
+```go
+err := app.DB().Unscoped().Model(&story).
+	Update("deleted_at", nil).Error
+```
+
+If another page has its address by now, it gets a free one, such as `/the-first-ferry-2`. If the page above it is gone, say where it goes:
+
+```go
+err := app.DB().Unscoped().Model(&story).
+	Updates(map[string]any{
+		"deleted_at": nil,
+		"parent_id":  news.ID,
+	}).Error
+```
+
+After [30 days](../reference/configuration.md#trashretentiondays) it is gone for good. If you don't want to wait:
+
+```go
+err := app.DB().Unscoped().Delete(&story).Error
+```
+
+Pictures and documents work the same way, with their files. Snippets do when their type has a field [`DeletedAt gorm.DeletedAt`](../reference/fields-and-tags.md#gormdeletedat). Without that field they are gone right away, in the admin and with `Delete`.
+
+> [!NOTE]
+> What is in the trash bin keeps its values. If a field has a [`uniqueIndex`](../reference/fields-and-tags.md#uniqueindex), nothing else can have its value until it is gone for good.
+
 ## Notice a change
 
-A [signal](../reference/signals.md) runs a function of yours when a page goes online or somebody saves an author. Pages from your own code count as well, and so does a new file of a picture or a document. What else you save with GORM doesn't: call your function yourself there.
+A [signal](../reference/signals.md) runs a function of yours when a page goes online or somebody saves an author. Pages from your own code count as well, and so do pictures and documents when they get a file or are deleted. What else you save with GORM doesn't: call your function yourself there.
 
 ## Test it
 
