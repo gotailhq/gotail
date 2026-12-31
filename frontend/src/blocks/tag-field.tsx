@@ -139,8 +139,8 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
       e.preventDefault();
       e.stopPropagation(); // and a dialog around it stays
       setOpen(false);
-    } else if (e.key === "Backspace" && !text && ids.length > 0) {
-      remove(ids[ids.length - 1]);
+    } else if (e.key === "Backspace" && !text && !e.repeat && ids.length > 0) {
+      remove(ids[ids.length - 1]); // and not when somebody still holds the key that has deleted a word
     }
   };
 

@@ -166,6 +166,22 @@ test("a tag is typed: a known one is offered, and another one is new", async ({ 
   await expect(titles(tags)).toHaveText(["harbour", "Wind power", "fog"]);
 });
 
+test("Backspace takes the last tag away, but does not go on with the tags when it is held down for a word", async ({ page, cms }) => {
+  const ids: string[] = [];
+  for (const Title of ["harbour", "winter"]) ids.push(idOf(await cms.snippet("tags", { Title })));
+  await page.goto(`.${await cms.page({ tags: texts(ids) })}`);
+  const tags = group(page, "Tags");
+  const box = tags.getByRole("combobox");
+  await expect(titles(tags)).toHaveText(["harbour", "winter"]);
+  await box.pressSequentially("fog");
+  for (let i = 0; i < 6; i++) await page.keyboard.down("Backspace"); // the key repeats, and nobody lets it go in time
+  await page.keyboard.up("Backspace");
+  await expect(box).toHaveValue("");
+  await expect(titles(tags)).toHaveText(["harbour", "winter"]);
+  await box.press("Backspace");
+  await expect(titles(tags)).toHaveText(["harbour"]);
+});
+
 test("a tag that needs more than its name opens its form, with the name in it", async ({ page, cms }) => {
   const path = await cms.page();
   await page.goto(`.${path}`);
