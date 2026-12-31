@@ -208,7 +208,7 @@ func (s *Server) apiMediaGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{
 		"image":  row,
 		"fields": s.imageFormFields(m),
-		"former": s.formerRows(r.Context(), trash.Image, m.Base().ID),
+		"former": s.formerRows(r.Context(), trash.Image, m.Base().ID, m.Base().Title),
 	})
 }
 

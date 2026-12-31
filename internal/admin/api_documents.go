@@ -105,7 +105,7 @@ func (s *Server) apiDocumentGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, H{
 		"document": documentRowFrom(m.Base()),
 		"fields":   s.documentFormFields(m),
-		"former":   s.formerRows(r.Context(), trash.Document, m.Base().ID),
+		"former":   s.formerRows(r.Context(), trash.Document, m.Base().ID, m.Base().Title),
 	})
 }
 

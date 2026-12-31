@@ -3,6 +3,7 @@ package admin_test
 import (
 	"encoding/json"
 	"fmt"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -111,6 +112,21 @@ func TestSomebodyReplacesADocument(t *testing.T) {
 	}
 	if out := ask(t, env, "POST", former[0]["url"].(string)+"/use", nil); formValues(out)["download_filename"] != "menu spring.txt" {
 		t.Errorf("the document is called %s", formValues(out)["download_filename"])
+	}
+}
+
+// Without a file name a document is called as its title, and a download has the extension of its file in any case.
+func TestAnEarlierDocumentHasAName(t *testing.T) {
+	env := newEnv(t)
+	upload(t, env, "/admin/api/documents/upload", "spring.pdf", []byte("%PDF"))
+	for name, want := range map[string][2]string{"": {"The menu", "The menu.pdf"}, "Our menu": {"Our menu", "Our menu.pdf"}, "menu.PDF": {"menu.PDF", "menu.PDF"}} {
+		ask(t, env, "PUT", "/admin/api/documents/1", map[string]string{"title": "The menu", "download_filename": name})
+		_, out := give(t, env, env.admin, "documents/1", "summer.pdf", []byte("%PDF"))
+		last := formerOf(out)[0]
+		_, download, err := mime.ParseMediaType(open(env, env.admin, last["url"].(string)).Header().Get("Content-Disposition"))
+		if last["name"] != want[0] || download["filename"] != want[1] || err != nil {
+			t.Errorf("with the file name %q an earlier file is called %q, and its download %q, %v", name, last["name"], download["filename"], err)
+		}
 	}
 }
 

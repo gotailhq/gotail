@@ -1,12 +1,15 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"io"
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"path"
 	"strconv"
+	"strings"
 
 	"gorm.io/gorm"
 
@@ -30,7 +33,8 @@ type formerRow struct {
 	Until  string `json:"until"`
 }
 
-func (s *Server) formerRows(ctx context.Context, kind string, id uint) []formerRow {
+// formerRows are about something with a title, which is also the name of a document that has no other one.
+func (s *Server) formerRows(ctx context.Context, kind string, id uint, title string) []formerRow {
 	files, err := s.Media.FormerFiles(ctx, kind, id)
 	if err != nil {
 		s.logf("the former files of %s %d: %v", kind, id, err)
@@ -48,7 +52,7 @@ func (s *Server) formerRows(ctx context.Context, kind string, id uint) []formerR
 	for i, f := range files {
 		rows[i] = formerRow{
 			ID: f.ID, URL: "/admin/api/" + folder + "/" + strconv.FormatUint(uint64(id), 10) + "/former/" + strconv.FormatUint(uint64(f.ID), 10),
-			Name: f.OriginalFilename, Width: f.Width, Height: f.Height, Size: f.FileSize, Mime: f.MimeType, By: names[f.ReplacedBy], Until: fmtTime(&f.ReplacedAt),
+			Name: cmp.Or(f.OriginalFilename, title), Width: f.Width, Height: f.Height, Size: f.FileSize, Mime: f.MimeType, By: names[f.ReplacedBy], Until: fmtTime(&f.ReplacedAt),
 		}
 	}
 	return rows
@@ -152,7 +156,16 @@ func (s *Server) apiFormerFile(kind string) http.HandlerFunc {
 		header.Set("Content-Security-Policy", "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; sandbox") // as for files on the site
 		header.Set("Cache-Control", "private, max-age=3600")
 		if kind == trash.Document {
-			header.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.OriginalFilename}))
+			name, ext := f.OriginalFilename, path.Ext(f.File)
+			if name == "" {
+				if doc, err := s.Media.GetDocument(r.Context(), f.ObjectID); err == nil {
+					name = doc.Title
+				}
+			}
+			if !strings.EqualFold(path.Ext(name), ext) { // as on the site
+				name += ext
+			}
+			header.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
 		}
 		_, _ = io.Copy(w, file)
 	}
