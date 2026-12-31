@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -456,35 +457,45 @@ func TestACrowdAtOnePicture(t *testing.T) {
 	store, db, dir := newTrashStore(t, nil)
 	cleancommit.Use(db)
 	foreign, ctx := anotherProgram(t, db), t.Context()
+	script := anotherProgram(t, db) // which has the files as well
+	cleancommit.Use(script)
+	media.NewStore(script, media.NewLocalBackend(dir))
 	img := media.Image{Title: "Quay", Upload: bytes.NewReader(rampPNG(t, 20, 8))}
 	if err := db.Create(&img).Error; err != nil {
 		t.Fatal(err)
 	}
 	var width atomic.Int32
 	width.Store(20)
-	steps := []func(one *media.Image) error{
-		func(one *media.Image) error {
+	steps := []func(db *gorm.DB, one *media.Image) error{
+		func(db *gorm.DB, one *media.Image) error {
 			return db.Model(one).Updates(media.Image{Upload: bytes.NewReader(rampPNG(t, int(width.Add(1)), 8))}).Error
 		},
-		func(one *media.Image) error { return db.Delete(one).Error },
-		func(one *media.Image) error { return db.Unscoped().Model(one).Update("deleted_at", nil).Error },
-		func(one *media.Image) error {
+		func(db *gorm.DB, one *media.Image) error { return db.Delete(one).Error },
+		func(db *gorm.DB, one *media.Image) error {
+			return db.Unscoped().Model(one).Update("deleted_at", nil).Error
+		},
+		func(_ *gorm.DB, one *media.Image) error {
 			former, err := store.FormerFiles(ctx, "image", img.ID)
 			if err != nil || len(former) == 0 {
 				return err
 			}
 			return store.UseAgain(ctx, former[len(former)/2].ID)
 		},
-		func(one *media.Image) error { return foreign.Delete(one).Error },
-		func(one *media.Image) error { return foreign.Unscoped().Model(one).Update("deleted_at", nil).Error },
+		func(_ *gorm.DB, one *media.Image) error { return foreign.Delete(one).Error },
+		func(_ *gorm.DB, one *media.Image) error {
+			return foreign.Unscoped().Model(one).Update("deleted_at", nil).Error
+		},
+		func(*gorm.DB, *media.Image) error { return store.Settle(ctx) },
 	}
 	var people sync.WaitGroup
 	for person := range 5 {
 		people.Go(func() {
 			for i := range 60 {
-				if err := steps[(i*(person+1)+person)%len(steps)](&media.Image{ID: img.ID}); err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-					t.Errorf("step %d: %v", i, err)
+				err := steps[(i*(person+1)+person)%len(steps)]([]*gorm.DB{db, script}[person%2], &media.Image{ID: img.ID})
+				if err == nil || errors.As(err, new(*fs.PathError)) || errors.Is(err, gorm.ErrRecordNotFound) || strings.Contains(err.Error(), "SQLITE_BUSY") {
+					continue // the next one does the rest
 				}
+				t.Errorf("step %d: %v", i, err)
 			}
 		})
 	}

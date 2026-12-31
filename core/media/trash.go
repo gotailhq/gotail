@@ -464,18 +464,20 @@ func (s *Store) turn(ctx context.Context, kind string, id uint) (release func(),
 	return s.busy.wait(ctx, fmt.Sprintf("the file of %s %d", kind, id))
 }
 
-// lockedRow runs fn with a row as it is now, and no other server changes it meanwhile. With SQLite there is only one, and a
-// transaction would keep everybody from saving anything while a storage copies the file.
-func lockedRow[T any](db *gorm.DB, id uint, fn func(db *gorm.DB, row *T) error) error {
+// lockedRow runs fn with a former file as it is now, and no other program moves it meanwhile, such as an import beside the site. In SQLite
+// nobody else can save anything as long. On a disk that takes no time, because a file only gets a second name. Another storage would copy
+// it, so there only the turns of this program help.
+func (s *Store) lockedRow(ctx context.Context, id uint, fn func(db *gorm.DB, f *FormerFile) error) error {
 	do := func(db *gorm.DB) error {
-		row := new(T)
-		if err := lookup.First(db, row, id); err != nil {
+		f := new(FormerFile)
+		if err := lookup.First(db, f, id); err != nil {
 			return err
 		}
-		return fn(db, row)
+		return fn(db, f)
 	}
-	if db.Dialector.Name() == "postgres" {
-		return rowlock.ByID(db, new(T), id, do)
+	db := s.db.WithContext(ctx)
+	if _, isDisk := s.storage.(*LocalBackend); isDisk || db.Dialector.Name() == "postgres" {
+		return rowlock.ByID(db, &FormerFile{}, id, do)
 	}
 	return do(db)
 }

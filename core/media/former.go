@@ -68,9 +68,9 @@ func isFormer(db *gorm.DB, file string) (bool, error) {
 	return n > 0, err
 }
 
-// lockedFormer is locked for a former file. It does nothing when that is gone.
+// lockedFormer is lockedRow, and does nothing when there is no such row any more.
 func (s *Store) lockedFormer(ctx context.Context, id uint, fn func(db *gorm.DB, f *FormerFile) error) error {
-	err := lockedRow(s.db.WithContext(ctx), id, fn)
+	err := s.lockedRow(ctx, id, fn)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
 	}
@@ -406,7 +406,7 @@ func (s *Store) swap(ctx context.Context, f *FormerFile, c *change) error {
 	}
 	defer release()
 	var next uint
-	err = lockedRow(s.db.WithContext(ctx), f.ID, func(db *gorm.DB, f *FormerFile) (err error) {
+	err = s.lockedRow(ctx, f.ID, func(db *gorm.DB, f *FormerFile) (err error) {
 		if err = s.bringBack(ctx, db, f); err == nil {
 			next, err = s.on(db).exchange(ctx, c, f)
 		}
