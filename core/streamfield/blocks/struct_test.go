@@ -393,6 +393,36 @@ func TestAnOptionalBlockInAStruct(t *testing.T) {
 	}
 }
 
+// sailing is a block with JSON of its own, which knows no empty one.
+type sailing struct{ Day time.Time }
+
+func (sailing) Type() string { return "sailing" }
+func (s *sailing) UnmarshalJSON(data []byte) (err error) {
+	s.Day, err = time.Parse(`"2 January 2006"`, string(data))
+	return err
+}
+
+// The link is a new field, and blocks from before have none.
+func TestAStartIsOnlyForNewBlocks(t *testing.T) {
+	setup(t)
+	type fixture struct {
+		boxed
+		Text string
+		Link blocks.URLBlock
+		Note blocks.CharBlock
+		Year blocks.IntegerBlock
+		Card card
+		Next sailing
+	}
+	start := fixture{Text: "More", Link: blocks.URLBlock{Value: "/contact"}, Note: blocks.CharBlock{Value: "New", MaxLength: 5}, Year: blocks.IntegerBlock{Value: new(int64(2026))}, Card: card{Head: "Read more"}}
+	for _, payload := range []string{`{"text":"One"}`, `{"text":"One","link":null,"note":"","year":null,"card":null,"next":null}`} {
+		b, err := streamfield.Decode(start, json.RawMessage(payload))
+		if want := (fixture{Text: "One", Note: blocks.CharBlock{MaxLength: 5}}); err != nil || !reflect.DeepEqual(*b.(*fixture), want) {
+			t.Errorf("%s is read as %+v, %v", payload, b, err)
+		}
+	}
+}
+
 // season is this year or the next one, and the program runs for a long time.
 type season int
 

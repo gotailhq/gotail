@@ -286,6 +286,12 @@ func (o *form) read(b Block, payload json.RawMessage) error {
 func (f *field) read(b Block, v reflect.Value, value json.RawMessage) error {
 	if f.isIn {
 		declared := f.in(b)
+		if isNothing(value) && !f.isOptional() && formOf(declared) == nil { // it is empty, and not as a new one starts
+			empty, _ := json.Marshal(reflect.New(reflect.TypeOf(declared).Elem()).Interface())
+			if _, err := Decode(declared, empty); err == nil { // a block of the project may not read that
+				value = empty
+			}
+		}
 		inner, err := Decode(declared, value)
 		if v.SetZero(); inner == nil {
 			return err
