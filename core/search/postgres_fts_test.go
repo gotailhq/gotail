@@ -2,6 +2,7 @@ package search_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"gotail.org/core/search"
 	"gotail.org/internal/testutil"
+	"gotail.org/internal/txctx"
 )
 
 func newFullText(t *testing.T, language string) (*search.PostgresFTSBackend, *gorm.DB) {
@@ -120,7 +122,7 @@ func TestFullTextFindsWhatIsBetweenAngleBrackets(t *testing.T) {
 
 // PostgreSQL refuses a row with more than a megabyte of different words, and the page could not even be found by its title.
 func TestFullTextOfAVeryLongList(t *testing.T) {
-	b, _ := newFullText(t, "simple")
+	b, db := newFullText(t, "simple")
 	var numbers, short strings.Builder
 	for i := range 150_000 {
 		fmt.Fprintf(&numbers, "part-%08d ", i)
@@ -131,7 +133,14 @@ func TestFullTextOfAVeryLongList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, query := range []string{"catalogue", "codes", "part-00000007"} {
+	err = db.Transaction(func(tx *gorm.DB) error { // of the project, which goes on after that
+		err := b.Index(txctx.With(t.Context(), tx), search.Entry{Type: "blog.Post", ID: 12, Title: "Register", Body: numbers.String()})
+		return errors.Join(err, tx.Exec("SELECT 1").Error)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"catalogue", "codes", "register", "part-00000007"} {
 		if got := fullText(t, b, query, search.SearchOptions{}); len(got) == 0 {
 			t.Errorf("%q finds nothing", query)
 		}

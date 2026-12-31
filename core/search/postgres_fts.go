@@ -10,9 +10,9 @@ import (
 
 	"gorm.io/gorm"
 
-	"gotail.org/internal/migrate"
-
 	"gotail.org/internal/lookup"
+	"gotail.org/internal/migrate"
+	"gotail.org/internal/txctx"
 )
 
 // PostgresFTSBackend is SimpleBackend with PostgreSQL's full-text search, which stays fast
@@ -65,7 +65,7 @@ func (b *PostgresFTSBackend) prepare(tx *gorm.DB) error {
 
 // Index leaves out the end of a text with more words than PostgreSQL keeps for one row, such as a catalogue of 100,000 numbers.
 func (b *PostgresFTSBackend) Index(ctx context.Context, entries ...Entry) error {
-	err := b.SimpleBackend.Index(ctx, entries...)
+	err := b.index(ctx, entries)
 	var refused interface{ SQLState() string }
 	if !errors.As(err, &refused) || refused.SQLState() != "54000" {
 		return err
@@ -77,7 +77,15 @@ func (b *PostgresFTSBackend) Index(ctx context.Context, entries ...Entry) error 
 			entries[i].Body = strings.ToValidUTF8(e.Body[:fits], "")
 		}
 	}
-	return b.SimpleBackend.Index(ctx, entries...)
+	return b.index(ctx, entries)
+}
+
+// index is for a transaction of the project, too: PostgreSQL ends all of it for a row that it refuses, unless that has a part of its own.
+func (b *PostgresFTSBackend) index(ctx context.Context, entries []Entry) error {
+	if !txctx.Has(ctx) {
+		return b.SimpleBackend.Index(ctx, entries...)
+	}
+	return b.conn(ctx).Transaction(func(tx *gorm.DB) error { return b.SimpleBackend.Index(txctx.With(ctx, tx), entries...) })
 }
 
 // Search finds the objects with every word of query, best first. A title that is what somebody has typed, or begins with it,
