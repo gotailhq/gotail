@@ -234,6 +234,36 @@ func TestTheEndIsAfterTheCommit(t *testing.T) {
 	expect(t, "EMMA is stored alone")
 }
 
+// Without a transaction of GORM, the second statement would begin half of one, and nobody could save anything in SQLite any more.
+func TestCodeGoesOnWithTheSameHandle(t *testing.T) {
+	db, names := harbour(t)
+	for _, own := range []*gorm.DB{db, db.Session(&gorm.Session{SkipDefaultTransaction: true})} {
+		creates := own.Omit("nothing")
+		anna, berta := boat{Name: "Anna"}, boat{Name: "Berta"}
+		if err := errors.Join(creates.Create(&anna).Error, creates.Create(&berta).Error); err != nil {
+			t.Fatal(err)
+		}
+		expect(t, "ANNA is stored alone", "BERTA is stored alone")
+		renames := own.Model(&anna)
+		for range 2 {
+			if done := renames.Update("name", "x"); done.Error != nil || done.RowsAffected != 1 {
+				t.Errorf("%d rows, %v", done.RowsAffected, done.Error)
+			}
+		}
+		somebody := func(tx *gorm.DB) error { return tx.Exec("DELETE FROM boats WHERE name = 'BERTA'").Error }
+		if err := db.Transaction(somebody); err != nil || names() != "ANNA!!" {
+			t.Errorf("somebody else deletes one: %v, and there are %s", err, names())
+		}
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			again := tx.Model(&anna)
+			return errors.Join(again.Update("name", "x").Error, again.Delete(&boat{}).Error, errors.New("changed my mind"))
+		}); err == nil || names() != "ANNA!!" {
+			t.Errorf("%v, and there are %s", err, names())
+		}
+		db.Delete(&anna)
+	}
+}
+
 // GORM warns of slow SQL, and what is done in place of a statement may read a photo or run a signal.
 func TestTheLogHasOnlyWhatTheDatabaseWasAsked(t *testing.T) {
 	db, _ := harbour(t)

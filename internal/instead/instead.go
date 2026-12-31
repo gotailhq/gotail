@@ -100,16 +100,22 @@ type answered struct {
 	end  *End // of the transaction that GORM has begun for the statement, or nil
 }
 
-// keepQuiet lets GORM log nothing about its own statement, which seems to take as long as everything that was done in its place: with a
-// photo in it, that would be slow SQL. What GoTail has asked the database meanwhile is in the log anyway.
-func (a *answered) keepQuiet(query string) {
+// giveBack lets the project go on with the same handle: this connection has a Commit, and would look like a transaction to the next statement.
+// GORM does it itself after a transaction of its own.
+//
+// It also lets GORM log nothing about its own statement, which seems to take as long as everything that was done in its place: with a photo
+// in it, that would be slow SQL. What GoTail has asked the database meanwhile is in the log anyway.
+func (a *answered) giveBack(query string) {
+	if a.end == nil {
+		a.stmt.ConnPool = a.ConnPool
+	}
 	if query == a.stmt.SQL.String() {
 		a.stmt.SQL.Reset()
 	}
 }
 
 func (a *answered) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	a.keepQuiet(query)
+	a.giveBack(query)
 	if query == isDone {
 		return driver.RowsAffected(a.rows), nil
 	}
@@ -117,7 +123,7 @@ func (a *answered) ExecContext(ctx context.Context, query string, args ...any) (
 }
 
 func (a *answered) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	a.keepQuiet(query)
+	a.giveBack(query)
 	if query == isDone { // the IDs are in the rows already
 		query, args = "SELECT 1 AS id WHERE 1 = 0", nil
 	}
