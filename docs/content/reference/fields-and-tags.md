@@ -181,7 +181,7 @@ db.Where(has, fmt.Sprintf("%%,%d,%%", author.ID)).Find(&books)
 
 `DeletedAt gorm.DeletedAt`
 
-This one is not in the form. It gives a type of snippets a trash bin: what somebody deletes goes there first, and [can come back](../guides/code.md#get-something-back). Without it, an entry is gone right away. Pages, pictures and documents have this field already.
+This one is not in the form. It gives a type of snippets a trash bin: what somebody deletes goes there for [30 days](configuration.md#trashretentiondays), and [can come back](../guides/code.md#get-something-back). Without it, an entry is gone right away. Pages, pictures and documents have this field already.
 
 ### streamfield.Schema[StoryBody]
 

@@ -40,6 +40,8 @@ If you go back to an older version of your program, its field will be empty. Giv
 
 Delete the line, and take the field out of your templates. The content stays in the database, and it is back when you put the line back. If the field has `gorm:"not null"`, remove its column as well. Otherwise no new page can be saved.
 
+Before you delete the [`DeletedAt`](../reference/fields-and-tags.md#gormdeletedat) of a snippet, empty the trash bin. Without that field, all entries that are still in there would be on your site again.
+
 To delete the content as well, remove its column. The view of the page type uses it, so that goes first, and GoTail makes it again at the next start:
 
 ```sql
