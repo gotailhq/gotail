@@ -304,7 +304,7 @@ function Marked({ text, q }: { text: string; q: string }) {
 function NewTag({ table, start, onClose, onCreated }: { table: string; start: Record<string, string>; onClose: () => void; onCreated: (id: number) => void }) {
   const formId = useId();
   const [isBusy, setBusy] = useState(false);
-  const { onInput, leaveBy, question } = useTyped();
+  const { setTyped, onInput, leaveBy, question } = useTyped();
   return (
     <Modal isOpen onOpenChange={() => leaveBy(onClose)}>
       <Modal.Backdrop isDismissable={false}>
@@ -320,6 +320,7 @@ function NewTag({ table, start, onClose, onCreated }: { table: string; start: Re
                 table={table}
                 start={start}
                 onBusy={setBusy}
+                onEdit={() => setTyped(true)}
                 onCreated={(id) => {
                   onCreated(id);
                   onClose();

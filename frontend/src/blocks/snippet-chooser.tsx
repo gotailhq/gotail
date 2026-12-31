@@ -91,7 +91,7 @@ export function useSnippetsToChoose(type: string): Choices {
       type && canAdd
         ? {
             heading: `New entry in ${name}`,
-            render: (formId, onCreated, onBusy, searched) => <SnippetCreatePanel formId={formId} table={type} searched={searched} onCreated={onCreated} onBusy={onBusy} />,
+            render: (formId, onCreated, onBusy, searched, onEdit) => <SnippetCreatePanel formId={formId} table={type} searched={searched} onCreated={onCreated} onBusy={onBusy} onEdit={onEdit} />,
           }
         : undefined,
     emptyHint: type ? undefined : "Pick a snippet type above.",
@@ -101,8 +101,9 @@ export function useSnippetsToChoose(type: string): Choices {
 // inSentence writes "Authors" as "authors", and "FAQs" as it is.
 export const inSentence = (name: string) => (/^\p{Lu}\P{Lu}/u.test(name) ? name[0].toLowerCase() + name.slice(1) : name);
 
-// start has values that are known already, by the names of the fields. searched is for the first one that takes a text.
-export function SnippetCreatePanel({ formId, table, start, searched, onCreated, onBusy }: { formId: string; table: string; start?: Record<string, string>; searched?: string; onCreated: (id: number) => void; onBusy: (isBusy: boolean) => void }) {
+// start has values that are known already, by the names of the fields. searched is for the first one that takes a text. onEdit also hears
+// of what nobody types: a text that is pasted, or a picture that is chosen.
+export function SnippetCreatePanel({ formId, table, start, searched, onCreated, onBusy, onEdit }: { formId: string; table: string; start?: Record<string, string>; searched?: string; onCreated: (id: number) => void; onBusy: (isBusy: boolean) => void; onEdit: () => void }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => onBusy(busy), [busy]);
   const { data, error } = useApiQuery<{ type_name: string; fields: FieldView[] }>(
@@ -115,6 +116,7 @@ export function SnippetCreatePanel({ formId, table, start, searched, onCreated, 
     return data?.fields.map((f) => (known?.[f.name] === undefined ? f : { ...f, value: known[f.name] }));
   }, [data]);
   const form = useFormState(fields ?? []);
+  useEffect(() => void (form.dirty && onEdit()), [form.dirty]);
   const failure = useFailure(error, "Failed to load the form");
   const waiting = useWaiting(form);
   const box = useRef<HTMLFormElement>(null);

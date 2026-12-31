@@ -261,7 +261,7 @@ export function ChooseModal<T>({
   form?: { label: string; render: (formId: string) => ReactNode };
   // A button in the footer that replaces the list with a form for a new record, which is then the choice. The form begins with what
   // somebody has searched for. The footer submits it by formId, so it must not have a submit button of its own.
-  create?: { heading: string; render: (formId: string, onCreated: (id: number) => void, onBusy: (isBusy: boolean) => void, searched: string) => ReactNode };
+  create?: { heading: string; render: (formId: string, onCreated: (id: number) => void, onBusy: (isBusy: boolean) => void, searched: string, onEdit: () => void) => ReactNode };
   // A creation area that is always visible above the search box, such as the upload panel. It tells whether there are words in it.
   inlineCreate?: { render: (onCreated: (id: number) => void, onTyped: (hasWords: boolean) => void) => ReactNode };
   emptyHint?: ReactNode;
@@ -414,7 +414,7 @@ export function ChooseModal<T>({
               {inlineCreate && <div>{inlineCreate.render(handleCreated, setTyped)}</div>}
 
               {isNew ? (
-                <div onInput={onInput}>{create.render(formId, handleNew, setAdding, query.trim())}</div>
+                <div onInput={onInput}>{create.render(formId, handleNew, setAdding, query.trim(), () => setTyped(true))}</div>
               ) : form ? null : (
                 <>
                 <div

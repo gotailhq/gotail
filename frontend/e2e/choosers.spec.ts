@@ -114,6 +114,34 @@ test("Back asks before the words in a dialog are lost, and not after they were d
   await expect(question).toHaveCount(0);
 });
 
+test("what was pasted or chosen in the form of a new entry is not lost without a question either", async ({ page, cms }) => {
+  await cms.snippet("authors", { Name: "Ines Mor" });
+  await page.goto(`.${await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "movies", snippet_id: 0 } }) })}`);
+  const [dialog, question] = [page.getByRole("dialog").last(), page.getByRole("alertdialog", { name: "Discard what you have typed?" })];
+  await page.getByRole("button", { name: "Add authors" }).click();
+  await dialog.getByRole("button", { name: "New entry" }).click();
+  const bio = dialog.getByRole("textbox", { name: "Bio" });
+  await bio.click();
+  await bio.evaluate((el) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", "She lives by the harbour.");
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await expect(bio).toHaveText("She lives by the harbour.");
+  await page.keyboard.press("Escape");
+  await question.getByRole("button", { name: "Discard" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Choose snippet" }).click();
+  await dialog.getByRole("button", { name: "New entry" }).click();
+  await dialog.getByRole("button", { name: "Choose snippet" }).click();
+  await dialog.getByRole("option", { name: "Ines Mor" }).dblclick();
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await dialog.getByRole("button", { name: "Back" }).click();
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog.getByText("Ines Mor", { exact: true })).toBeVisible();
+});
+
 test("the dialog for images asks before it closes only when words were typed", async ({ page, cms }) => {
   await page.goto(`.${await cms.page()}`);
   const [dialog, question] = [page.getByRole("dialog", { name: "Choose image" }), page.getByRole("alertdialog", { name: "Discard what you have typed?" })];
