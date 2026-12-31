@@ -198,6 +198,12 @@ func (f *field) fit(value json.RawMessage) json.RawMessage {
 	if f.look == nil || isNothing(value) {
 		return value
 	}
+	if list, isStream := reflect.New(formfield.Base(f.Type)).Interface().(DescribableSchema); isStream && value[0] == '"' { // a text is the first block, as in a field of a page
+		if json.Unmarshal(value, list) == nil {
+			value, _ = json.Marshal(list)
+		}
+		return value
+	}
 	one, isList := formfield.One(f.Type), formfield.IsList(f.Type)
 	_, isSnippet := reflect.Zero(one).Interface().(interface{ SnippetTable() string })
 	if !isList && value[0] == '[' && (f.isMenu || f.refers != "") { // of several, the first one stays

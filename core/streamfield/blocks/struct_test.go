@@ -621,8 +621,11 @@ func TestAFieldOfAStructGetsAnotherType(t *testing.T) {
 		Year   *string
 		Day    *time.Time `gotail:"date"`
 		Ends   *time.Time
+		Aside  streamfield.Schema[asides]
 	}
 	for stored, want := range map[string]string{
+		`{"aside":"One\nTwo"}`: `{"aside":{"items":[{"type":"char","value":"One\nTwo"}]}}`,
+		`{"aside":""}`:         `{"aside":""}`,
 		`{"by":{"snippet_type":"writers","snippet_id":7},"album":5,"topics":"left","levels":2}`: `{"album":[5],"crew":[7],"levels":[2],"topics":["left"]}`,
 		`{"by":{"snippet_type":"writers","snippet_id":0},"album":0}`:                            `{"album":[],"crew":[]}`,
 		`{"by":null,"album":[5,6],"topics":{"values":["left"]},"levels":["2"],"level":""}`:      `{"album":[5,6],"crew":null,"level":"","levels":[2],"topics":["left"]}`,
