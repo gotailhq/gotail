@@ -300,6 +300,10 @@ func TestTheAdminAsksForSeveralAtOnce(t *testing.T) {
 			t.Errorf("a new label %q: %d %s, want %s", title, w.Code, w.Body, want)
 		}
 	}
+	p.ask("POST", "/admin/api/snippets/labels", map[string]string{"title": "Harbour wall"})
+	if w := p.ask("GET", "/admin/api/snippets/labels?by=title&q=HARBOUR&page=1&per_page=1", nil); !strings.Contains(w.Body.String(), `["harbour"]`) {
+		t.Errorf("a label that is there already is not the first one: %s", w.Body)
+	}
 }
 
 type (

@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -20,7 +21,8 @@ import (
 )
 
 // apiSnippetList returns the table headers and one page of rows that match q, or one id, or several ids. For the entries that somebody types
-// by one of their fields, by names it: q is looked for there, that is the only column, and those that begin with q come first.
+// by one of their fields, by names it: q is looked for there, that is the only column, and the one that is q comes first, before those that
+// begin with it.
 func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	reg, ok := s.snippetReg(w, r)
 	if !ok {
@@ -46,8 +48,9 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		column := stmt.Schema.LookUpField(by.Name).DBName
-		order = clause.OrderBy{Expression: clause.Expr{SQL: "CASE WHEN ? THEN 0 ELSE 1 END, ?, ?",
-			Vars: []any{lookup.Begins(p.Query, column), clause.Column{Name: column}, clause.PrimaryColumn}}}
+		begins, named := lookup.Begins(p.Query, column), clause.Column{Name: column}
+		order = clause.OrderBy{Expression: clause.Expr{SQL: "CASE WHEN ? AND LENGTH(?) = ? THEN 0 WHEN ? THEN 1 ELSE 2 END, ?, ?",
+			Vars: []any{begins, named, utf8.RuneCountInString(p.Query), begins, named, clause.PrimaryColumn}}}
 	}
 	listFields := make([]reflect.StructField, len(listed))
 	for i, name := range listed {
