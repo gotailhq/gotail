@@ -289,14 +289,20 @@ func (s *Store) undo(ctx context.Context, isOver bool, all ...*change) {
 // and a signal may save something itself.
 
 // reading is a handle for what comes before that. SQLite refuses a transaction to write that has read before somebody else has saved, so
-// the one that GORM has begun for a statement reads nothing itself, unless there is no other connection.
+// the one that GORM has begun for a statement reads nothing itself, unless all connections are in use: several uploads would wait for each
+// other for ever. Then it takes the lock first, and others wait until its file is stored.
 func reading(stmt *gorm.Statement, library *Store) *gorm.DB {
-	if library != nil && instead.IsGORMs(stmt) && stmt.DB.Dialector.Name() == "sqlite" {
-		if pool, err := library.db.DB(); err == nil && pool.Stats().MaxOpenConnections != 1 {
+	db := instead.Handle(stmt)
+	if library == nil || !instead.IsGORMs(stmt) || db.Dialector.Name() != "sqlite" {
+		return db
+	}
+	if pool, err := library.db.DB(); err == nil {
+		if now := pool.Stats(); now.MaxOpenConnections == 0 || now.InUse < now.MaxOpenConnections {
 			return library.db.WithContext(stmt.Context)
 		}
 	}
-	return instead.Handle(stmt)
+	_ = db.AddError(db.Exec("UPDATE gotail_former_files SET id = id WHERE 1 = 0").Error)
+	return db
 }
 
 func (s *Store) create(stmt *gorm.Statement, rows []filed, library *Store, end *instead.End) (n int64, err error) {

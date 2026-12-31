@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -463,6 +464,45 @@ func TestAFailedStatementLeavesNoFile(t *testing.T) {
 	if got := filesIn(t, dir); !slices.Equal(got, files) {
 		t.Errorf("there are %q, want %q", got, files)
 	}
+}
+
+// A project may allow only a few connections to SQLite. Each upload has one, and must not wait for another one that the others have.
+func TestUploadsDoNotWaitForEachOthersConnection(t *testing.T) {
+	_, db, _ := newTrashStore(t, nil)
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxOpenConns(3)
+	ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
+	defer stop()
+	photo, over, people := makeJPEG(t, 400, 200), make(chan struct{}), sync.WaitGroup{}
+	stands := func(err error) bool { return err != nil && !strings.Contains(err.Error(), "SQLITE_BUSY") } // or a busy computer has taken more than five seconds
+	for range 6 {
+		people.Go(func() {
+			for range 4 {
+				if err := db.WithContext(ctx).Create(&media.Image{Title: "Quay", Upload: bytes.NewReader(photo)}).Error; stands(err) {
+					t.Error(err)
+				}
+			}
+		})
+	}
+	var other sync.WaitGroup
+	other.Go(func() {
+		for {
+			select {
+			case <-over:
+				return
+			default:
+				if err := db.WithContext(ctx).Create(&media.Document{Title: "Menu", File: "own.pdf"}).Error; stands(err) {
+					t.Error("somebody else saves: ", err)
+				}
+			}
+		}
+	})
+	people.Wait()
+	close(over)
+	other.Wait()
 }
 
 // impatient is a storage that somebody waits for, and then leaves.
