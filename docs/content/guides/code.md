@@ -246,7 +246,7 @@ Visitors still see the old summary. In the admin, your change is already in the 
 
 ## Store a picture
 
-`Upload` takes the file of a new picture. That can be anything that Go reads from, such as an open file or a download:
+`Upload` takes the file of a new picture. That can be anything that Go reads from, such as an open file or a download. GoTail puts it into your media folder, and the database only remembers where it is:
 
 ```go
 file, err := os.Open("ferry.jpg")
