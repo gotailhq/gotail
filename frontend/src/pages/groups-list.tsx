@@ -8,6 +8,7 @@ import { GroupsIcon, PlusIcon } from "../icons";
 import { EditLink, ListTable } from "../list";
 import { invalidateApi, useApiQuery } from "../query";
 import { toast } from "../toast";
+import { questionOf } from "../trash";
 import type { RoleRow } from "../types";
 import { ButtonLink, TextLink } from "../buttons";
 import { DeleteAction } from "../confirm";
@@ -85,17 +86,11 @@ export function GroupsListPage() {
               <Allowed perm={PERM.settingsEdit}>
                 <DeleteAction
                   of={r.label}
-                  title={`Delete ${r.label}?`}
+                  title={questionOf(r.label)}
                   body={
-                    r.user_count > 0 ? (
-                      <>
-                        {count(r.user_count, "account")} still in <strong>{r.label}</strong>. Move them to another group first.
-                      </>
-                    ) : (
-                      <>
-                        <strong>{r.label}</strong> will be removed for good.
-                      </>
-                    )
+                    r.user_count > 0
+                      ? `${count(r.user_count, "account")} ${r.user_count === 1 ? "is" : "are"} still in this group. Move ${r.user_count === 1 ? "it" : "them"} to another one first.`
+                      : "You can't undo this."
                   }
                   action={() => remove(r)}
                 />

@@ -5,14 +5,14 @@ import { ApiError, api } from "../api";
 import { PERM, useAuth, useCan } from "../auth";
 import { ConfirmDialog, DeleteAction } from "../confirm";
 import { SelectList } from "../form-layout";
-import { count, daysLeft, formatDateTime } from "../format";
+import { andList, count, daysLeft, formatDateTime } from "../format";
 import { ForbiddenPage } from "../guard";
 import { reasonOf, useDocumentTitle } from "../hooks";
 import { TrashIcon } from "../icons";
 import { ListPager, ListSearch, ListTable, useSearchList } from "../list";
 import { invalidateApi } from "../query";
 import { toast } from "../toast";
-import { newsOf, restore, TRASH_PERMS } from "../trash";
+import { newsOf, questionOf, restore, TRASH_PERMS } from "../trash";
 import { EmptyState, FailureBanner, MutedText, PageHeader, When } from "../ui";
 import { NotFoundPage } from "./not-found";
 import { MoveDialog } from "./pages-list";
@@ -51,6 +51,7 @@ export function TrashPage() {
   return <Trash trashDays={trashDays} />;
 }
 
+// The time that something stays is in the list, where one needs it, and in no text.
 function Trash({ trashDays }: { trashDays: number }) {
   useDocumentTitle("Trash bin");
   const crumbs = useCan()(PERM.settingsView) ? [{ label: "Settings", url: "/settings" }, { label: "Trash bin" }] : undefined;
@@ -91,7 +92,7 @@ function Trash({ trashDays }: { trashDays: number }) {
 
   async function empty() {
     const { deleted } = await api.post<{ deleted: number }>("/trash/empty", { newest: data?.newest });
-    toast("ok", `${count(deleted, "thing")} deleted for good`);
+    toast("ok", `${count(deleted, "item")} deleted for good`);
     await invalidateApi("/trash");
   }
 
@@ -111,11 +112,7 @@ function Trash({ trashDays }: { trashDays: number }) {
   const { all, may_delete: mine } = data ?? { all: 0, may_delete: 0 };
   return (
     <div>
-      <PageHeader
-        title="Trash bin"
-        description={`Deleted things stay here ${trashDays > 0 ? `for ${count(trashDays, "day")}. After that they are gone for good.` : "until somebody empties the trash bin."}`}
-        crumbs={crumbs}
-      >
+      <PageHeader title="Trash bin" description="Here you can restore what was deleted." crumbs={crumbs}>
         {mine > 0 && (
           <Button size="sm" variant="danger-soft" onPress={() => setEmptying(true)}>
             <TrashIcon className="size-4" />
@@ -125,10 +122,14 @@ function Trash({ trashDays }: { trashDays: number }) {
       </PageHeader>
       <FailureBanner failure={failure} retry={list.refetch} />
       {data && all === 0 ? (
-        <EmptyState icon={<TrashIcon className="size-5" />} title="The trash bin is empty" description="What you delete goes here first, so that you can restore it." />
+        <EmptyState
+          icon={<TrashIcon className="size-5" />}
+          title="The trash bin is empty"
+          description={`Deleted ${andList(data.kinds.map((k) => k.label.toLowerCase()), 5)} will show up here.`}
+        />
       ) : (
         <>
-          <ListSearch list={list} placeholder="Search by title" noun="thing">
+          <ListSearch list={list} placeholder="Search by title" noun="item">
             <Select aria-label="Kind" className="w-52" value={kind} onChange={(v) => showKind(String(v ?? EVERY))}>
               <SelectList options={[{ value: EVERY, label: "Every kind" }, ...(data?.kinds ?? [])]} />
             </Select>
@@ -173,13 +174,8 @@ function Trash({ trashDays }: { trashDays: number }) {
                   <DeleteAction
                     of={nameOf(row)}
                     label="Delete for good"
-                    title="Delete it for good?"
-                    body={
-                      <>
-                        <strong>{nameOf(row)}</strong> will be gone{row.kind === "page" ? ", with its history" : ""}
-                        {!!row.below && ` and the ${count(row.below, "page")} below it`}. This cannot be undone.
-                      </>
-                    }
+                    title={questionOf(nameOf(row), " for good")}
+                    body={`${row.kind === "page" ? `Its history${row.below ? ` and the ${row.below === 1 ? "page" : count(row.below, "page")} below it` : ""} will be deleted too. ` : ""}You can't undo this.`}
                     action={() => deleteForGood(row)}
                   />
                 ) : (
@@ -196,8 +192,9 @@ function Trash({ trashDays }: { trashDays: number }) {
         title="Empty the trash bin?"
         body={
           <>
-            {mine < all ? `${mine} of the ${all} things` : all === 1 ? "The one thing" : `All ${all} things`} in it will be gone{isNarrowed && ", and not only what you see here now"}.{" "}
-            {mine < all && "The others were published, and your group may not take pages offline. "}This cannot be undone.
+            {mine < all ? `${mine} of the ${all} items` : all === 1 ? "The one item in it" : all === 2 ? "Both items" : `All ${all} items`} will be deleted for good
+            {isNarrowed && ", also those that you don't see right now"}.{" "}
+            {mine < all && `The ${all - mine === 1 ? "other one was" : "others were"} published, and your group may not take pages offline. `}You can't undo this.
           </>
         }
         confirmLabel="Empty trash bin"

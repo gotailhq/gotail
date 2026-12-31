@@ -77,7 +77,7 @@ describe("the groups list", () => {
     const user = await openAdmin("/settings/groups");
     const remove = async (label: string) => {
       await user.click(within((await screen.findByText(label)).closest("tr")!).getByRole("button", { name: `Delete: ${label}` }));
-      const dialog = await screen.findByRole("alertdialog", { name: `Delete ${label}?` });
+      const dialog = await screen.findByRole("alertdialog", { name: `Delete “${label}”?` });
       await user.click(within(dialog).getByRole("button", { name: "Delete" }));
       return dialog;
     };

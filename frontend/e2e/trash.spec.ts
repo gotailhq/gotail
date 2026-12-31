@@ -10,8 +10,8 @@ test("a deleted page comes back with Undo, together with the pages below it", as
   await cms.send("POST", `${section}/publish`);
   await page.goto(`.${section}`);
   await page.getByRole("button", { name: "Delete" }).click();
-  const question = page.getByRole("alertdialog");
-  await expect(question).toContainText("Harbour goes to the trash bin, with everything below it. It can be restored for 30 days.");
+  const question = page.getByRole("alertdialog", { name: "Delete “Harbour” and everything below it?" });
+  await expect(question).toHaveAccessibleDescription("You can restore it all from the trash bin.");
   await question.getByRole("button", { name: "Delete page" }).click();
   await expect(page).toHaveURL(/pages\?section=2$/);
   await expect(page.getByText("0 pages")).toHaveCount(0);
@@ -52,7 +52,7 @@ test("a double click on Restore brings back one thing, and not the next one as w
   const first = (await page.getByRole("button", { name: "Restore Ferry" }).boundingBox())!;
   const [x, y] = [first.x + first.width / 2, first.y + first.height / 2];
   await page.mouse.click(x, y);
-  await expect(page.getByText("2 things")).toBeVisible();
+  await expect(page.getByText("2 items")).toBeVisible();
   await page.mouse.down({ clickCount: 2 });
   await page.mouse.up({ clickCount: 2 });
   await page.waitForTimeout(300);
@@ -64,7 +64,7 @@ test("a double click on Restore brings back one thing, and not the next one as w
 test("of two people at the trash, the second hears that the first was faster", async ({ page, cms }) => {
   for (const name of ["Alien", "Brazil"]) await cms.send("DELETE", await cms.snippet("movies", { Name: name }));
   await page.goto("./trash");
-  await expect(page.getByText("2 things")).toBeVisible();
+  await expect(page.getByText("2 items")).toBeVisible();
   const [brazil] = (await cms.send("GET", "/trash")).rows;
   await cms.send("POST", `/trash/${brazil.id}/restore`, {});
   await cms.send("DELETE", await cms.snippet("movies", { Name: "Casablanca" }));
@@ -77,7 +77,7 @@ test("of two people at the trash, the second hears that the first was faster", a
   await cms.send("DELETE", await cms.snippet("movies", { Name: "Diva" }));
   await page.getByRole("button", { name: "Empty trash bin" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Empty trash bin" }).click();
-  await expect(page.getByText("2 things deleted for good")).toBeVisible();
+  await expect(page.getByText("2 items deleted for good")).toBeVisible();
   expect(await trashed(cms)).toEqual(["Diva"]);
 });
 
@@ -158,8 +158,8 @@ test("the trash works with the keyboard alone", async ({ page, cms }) => {
   await expect(page.getByRole("button", { name: "Restore Brazil" })).toHaveCount(0);
   await page.getByRole("button", { name: "Delete for good" }).focus();
   await page.keyboard.press("Enter");
-  const question = page.getByRole("alertdialog", { name: "Delete it for good?" });
-  await expect(question).toContainText("Alien will be gone. This cannot be undone.");
+  const question = page.getByRole("alertdialog", { name: "Delete “Alien” for good?" });
+  await expect(question).toHaveAccessibleDescription("You can't undo this.");
   await page.keyboard.press("Escape");
   await expect(question).toHaveCount(0);
   await page.keyboard.press("Enter");
@@ -187,8 +187,8 @@ test.describe("without a trash", () => {
     await page.goto("./snippets/movies");
     await expect(page.getByRole("link", { name: "Trash bin" })).toHaveCount(0);
     await page.getByRole("button", { name: "Delete" }).click();
-    const question = page.getByRole("alertdialog");
-    await expect(question).toContainText("Alien will be deleted. It is not picked anywhere. This cannot be undone.");
+    const question = page.getByRole("alertdialog", { name: "Delete “Alien”?" });
+    await expect(question).toHaveAccessibleDescription("You can't undo this.");
     await question.getByRole("button", { name: "Delete" }).click();
     await expect(page.getByText("Entry deleted")).toBeVisible();
     await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);

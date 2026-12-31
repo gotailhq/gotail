@@ -36,7 +36,7 @@ describe("the list on the screen of an image", () => {
     await within(card).findAllByRole("link");
     expect(shown()).toEqual(["Story 1", "Story 2", "Story 3", "Story 4", "Story 5"]);
     expect(card).toHaveTextContent("Used on11 places");
-    expect(card).toHaveTextContent("Only the first 7 are listed. And 2 places that your group cannot see.");
+    expect(card).toHaveTextContent("Only the first 7 are listed. And 2 places that your group can't see.");
     await user.click(within(card).getByRole("button", { name: "2" }));
     expect(shown()).toEqual(["Story 6", "Story 7"]);
 
@@ -53,8 +53,8 @@ describe("the list on the screen of an image", () => {
   });
 
   it.each([
-    [uses(), "It is not used anywhere."],
-    [uses([], { hidden: 1 }), "1 place that your group cannot see."],
+    [uses(), "Not used anywhere yet."],
+    [uses([], { hidden: 1 }), "1 place that your group can't see."],
     [uses(stories(5)), "Story 5"],
   ])("says how it is: %#", async (found, text) => {
     const { card } = await open(found);
@@ -87,15 +87,14 @@ describe("the list on the screen of an image", () => {
 });
 
 describe("the question before a deletion", () => {
-  const goes = " goes to the trash bin.";
-  const back = "It can be restored for 30 days.";
+  const back = "You can restore it from the trash bin.";
 
   it.each([
-    [uses(), "It is not used anywhere."],
-    [uses([story(1)]), "It disappears from “Story 1”."],
-    [uses(stories(3)), "It disappears from “Story 1”, “Story 2”, and “Story 3”."],
-    [uses(stories(4), { hidden: 2 }), "It disappears from “Story 1”, “Story 2”, “Story 3”, and 3 more."],
-    [uses([], { hidden: 2 }), "It disappears from 2 places that your group cannot see."],
+    [uses(), back],
+    [uses([story(1)]), `It will disappear from “Story 1”. ${back}`],
+    [uses(stories(3)), `It will disappear from “Story 1”, “Story 2”, and “Story 3”. ${back}`],
+    [uses(stories(4), { hidden: 2 }), `It will disappear from “Story 1”, “Story 2”, “Story 3”, and 3 more. ${back}`],
+    [uses([], { hidden: 2 }), `It will disappear from 2 places that your group can't see. ${back}`],
   ])("tells what loses an image: %#", async (found, text) => {
     answer("get", "/media", { images: [image], total: 1 });
     const asked = answer("get", "/media/5/uses", found);
@@ -103,7 +102,7 @@ describe("the question before a deletion", () => {
     const button = await screen.findByRole("button", { name: /^Delete/ });
     expect(asked).toHaveLength(0);
     await user.click(button);
-    expect(await screen.findByRole("alertdialog")).toHaveTextContent(`Crane${goes} ${text} ${back}`);
+    expect(await screen.findByRole("alertdialog", { name: "Delete “Crane”?" })).toHaveAccessibleDescription(text);
   });
 
   it("tells where links to a document are", async () => {
@@ -111,23 +110,28 @@ describe("the question before a deletion", () => {
     answer("get", "/documents/7/uses", uses([story(1), story(2)]));
     const user = await openAdmin("/documents/7", superuser, withTrash);
     await user.click(await screen.findByRole("button", { name: /^Delete/ }));
-    expect(await screen.findByRole("alertdialog")).toHaveTextContent(`Menu${goes} Links to it in “Story 1” and “Story 2” stop working. ${back}`);
+    expect(await screen.findByRole("alertdialog", { name: "Delete “Menu”?" })).toHaveAccessibleDescription(`Links to it in “Story 1” and “Story 2” will stop working. ${back}`);
   });
 
   it("tells it for several pages at once", async () => {
-    const row = (id: number, title: string) => ({ id, title, type: "models.Story", type_label: "Story", live: false, numchild: 0 });
-    answer("get", "/pages", { rows: [row(5, "Boats"), row(6, "Quay")], total: 2, crumbs: [{ label: "Pages" }] });
+    const row = (id: number, title: string, numchild = 0) => ({ id, title, type: "models.Story", type_label: "Story", live: false, numchild });
+    answer("get", "/pages", { rows: [row(5, "Boats"), row(6, "Quay"), row(7, "Harbour", 2)], total: 3, crumbs: [{ label: "Pages" }] });
     const asked = answer("get", "/pages/uses", ({ query }) => (query.includes(",") ? uses([story(1)]) : uses()));
     const user = await openAdmin("/pages", superuser, withTrash);
-    await user.click(await screen.findByRole("checkbox", { name: "Select Boats" }));
-    await user.click(screen.getByRole("button", { name: /^Delete/ }));
-    const question = await screen.findByRole("alertdialog");
-    expect(question).toHaveTextContent(`Boats${goes.slice(0, -1)}, with everything below it. ${back}`);
-    await user.click(within(question).getByRole("button", { name: "Cancel" }));
-    await user.click(screen.getByRole("checkbox", { name: "Select Quay" }));
-    await user.click(screen.getByRole("button", { name: /^Delete/ }));
-    expect(await screen.findByRole("alertdialog", { name: "Delete 2 pages?" })).toHaveTextContent("Boats and Quay go to the trash bin, with everything below them. Links to them in “Story 1” stop working. They can be restored for 30 days.");
-    expect(asked.map((r) => r.query)).toEqual(["?ids=5", "?ids=5,6"]);
+    const ask = async (tick: string, name: string, text: string) => {
+      await user.click(await screen.findByRole("checkbox", { name: `Select ${tick}` }));
+      await user.click(screen.getByRole("button", { name: /^Delete/ }));
+      const question = await screen.findByRole("alertdialog", { name });
+      expect(question).toHaveAccessibleDescription(text);
+      await user.click(within(question).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(question).not.toBeInTheDocument());
+    };
+    await ask("Boats", "Delete “Boats”?", back);
+    await ask("Quay", "Delete 2 pages?", "Links to them in “Story 1” will stop working. You can restore them from the trash bin.");
+    await ask("Harbour", "Delete 3 pages and everything below them?", "Links to them in “Story 1” will stop working. You can restore them from the trash bin.");
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    await ask("Harbour", "Delete “Harbour” and everything below it?", "You can restore it all from the trash bin.");
+    expect(asked.map((r) => r.query)).toEqual(["?ids=5", "?ids=5,6", "?ids=5,6,7", "?ids=7"]);
   });
 
   it("does not wait for ever", async () => {
@@ -135,7 +139,7 @@ describe("the question before a deletion", () => {
     vi.useFakeTimers();
     const words = lossOf("image", "/media/5/uses");
     await vi.advanceTimersByTimeAsync(3000);
-    expect(await words).toBe("Pages that show it lose it.");
+    expect(await words).toBe("Pages that use it will be shown without it.");
   });
 });
 
@@ -150,17 +154,17 @@ describe("an entry", () => {
   };
 
   it("says when nothing has picked it", async () => {
-    expect(await open(true, uses())).toHaveTextContent("Ada goes to the trash bin. It is not picked anywhere. It can be restored for 30 days.");
-    expect(screen.getByRole("heading", { name: "Used on", hidden: true })).toBeInTheDocument();
+    expect(await open(true, uses())).toHaveAccessibleDescription("You can restore it from the trash bin.");
+    expect(screen.getByRole("heading", { name: "Used on", hidden: true }).closest(".card")).toHaveTextContent("Not used anywhere yet.");
   });
 
   it("says nothing when only the code of the project shows it", async () => {
-    expect(await open(false, uses())).toHaveTextContent("Ada goes to the trash bin. It can be restored for 30 days.");
+    expect(await open(false, uses())).toHaveAccessibleDescription("You can restore it from the trash bin.");
     expect(screen.queryByRole("heading", { name: "Used on", hidden: true })).not.toBeInTheDocument();
   });
 
   it("is used where a block of the project shows it", async () => {
-    expect(await open(false, uses([story(1)]))).toHaveTextContent("It disappears from “Story 1”.");
+    expect(await open(false, uses([story(1)]))).toHaveAccessibleDescription("It will disappear from “Story 1”. You can restore it from the trash bin.");
     expect(screen.getByRole("heading", { name: "Used on", hidden: true })).toBeInTheDocument();
   });
 });

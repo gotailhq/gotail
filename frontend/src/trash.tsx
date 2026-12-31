@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { api, ApiError } from "./api";
 import { PERM, useAuth, useCan } from "./auth";
 import { ButtonLink } from "./buttons";
-import { andList, count, formatDateTime } from "./format";
+import { andList, count, formatDateTime, quoted } from "./format";
 import { reasonOf } from "./hooks";
 import { TrashIcon } from "./icons";
 import { invalidateApi } from "./query";
@@ -12,32 +12,23 @@ import { router } from "./router";
 import { toast } from "./toast";
 import { lossOf } from "./uses";
 
-// What the server answers to a deletion, unless the trash is switched off.
+// What the server answers to a deletion, unless the thing is gone for good.
 export type Trashed = { trashed: number } | undefined;
 
-// WhatHappens says in the question before a deletion where a thing goes, and for how long. children is what else happens.
-export function WhatHappens({ name, isMany, withPages, children }: { name: string; isMany?: boolean; withPages?: boolean; children?: ReactNode }) {
+export const questionOf = (name: string, more = "") => `Delete ${quoted(name)}${more}?`;
+
+// AfterDeletion is what one reads below that. children says what else changes.
+export function AfterDeletion({ it = "it", children }: { it?: string; children?: ReactNode }) {
   const { trashDays } = useAuth();
-  const below = withPages && `, with everything below ${isMany ? "them" : "it"}`;
-  if (!trashDays) {
-    return (
-      <>
-        <strong>{name}</strong> will be deleted{below}. {children} This cannot be undone.
-      </>
-    );
-  }
   return (
     <>
-      <strong>{name}</strong> {isMany ? "go" : "goes"} to the trash bin{below}. {children} {isMany ? "They" : "It"} can be restored{" "}
-      {trashDays > 0 ? `for ${count(trashDays, "day")}` : "until somebody empties the trash bin"}.
+      {children} {trashDays ? `You can restore ${it} from the trash bin.` : "You can't undo this."}
     </>
   );
 }
 
-// deletionOf is the question about one record, whose path in the API it takes.
-export const deletionOf = (kind: Parameters<typeof lossOf>[0], name: string, path: string) => async () => (
-  <WhatHappens name={name}>{await lossOf(kind, `${path}/uses`)}</WhatHappens>
-);
+// deletionOf is that text for one record, whose path in the API it takes.
+export const deletionOf = (kind: Parameters<typeof lossOf>[0], path: string) => async () => <AfterDeletion>{await lossOf(kind, `${path}/uses`)}</AfterDeletion>;
 
 // toastDeleted offers to undo a deletion, if its things are in the trash. shows are the lists that they are in.
 export function toastDeleted(text: string, things: ({ trashed?: number; title?: string } | undefined)[], ...shows: string[]) {

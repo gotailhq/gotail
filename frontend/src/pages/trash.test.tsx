@@ -79,11 +79,12 @@ describe("the trash", () => {
     const user = await openAdmin("/trash?kind=page", superuser, withTrash);
     await user.click(await screen.findByRole("button", { name: "Empty trash bin" }));
     const question = within(await screen.findByRole("alertdialog", { name: "Empty the trash bin?" }));
-    expect(question.getByText("All 2 things in it will be gone, and not only what you see here now. This cannot be undone.")).toBeInTheDocument();
+    expect(question.getByText("Both items will be deleted for good, also those that you don't see right now. You can't undo this.")).toBeInTheDocument();
     await user.click(question.getByRole("button", { name: "Empty trash bin" }));
-    expect(await screen.findByText("2 things deleted for good")).toBeInTheDocument();
+    expect(await screen.findByText("2 items deleted for good")).toBeInTheDocument();
     expect(sent[0].body).toEqual({ newest: 12 });
     expect(await screen.findByText("The trash bin is empty")).toBeInTheDocument();
+    expect(screen.getByText("Deleted pages and images will show up here.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Empty trash bin" })).not.toBeInTheDocument();
   });
 
@@ -94,7 +95,19 @@ describe("the trash", () => {
     expect(within(row).queryByRole("button", { name: /^Delete for good/ })).not.toBeInTheDocument();
     expect(within(screen.getByRole("row", { name: /Quay/ })).getByRole("button", { name: /^Delete for good: / })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Empty trash bin" }));
-    expect(await screen.findByText("1 of the 2 things in it will be gone. The others were published, and your group may not take pages offline. This cannot be undone.")).toBeInTheDocument();
+    expect(await screen.findByText("1 of the 2 items will be deleted for good. The other one was published, and your group may not take pages offline. You can't undo this.")).toBeInTheDocument();
+  });
+
+  it.each([
+    [ferry, "Its history and the 2 pages below it will be deleted too. You can't undo this."],
+    [{ ...ferry, below: 1 }, "Its history and the page below it will be deleted too. You can't undo this."],
+    [{ ...ferry, below: 0 }, "Its history will be deleted too. You can't undo this."],
+    [quay, "You can't undo this."],
+  ])("asks before something is deleted for good: %#", async (row, text) => {
+    answer("get", "/trash", trash(row));
+    const user = await openAdmin("/trash", superuser, withTrash);
+    await user.click(await screen.findByRole("button", { name: /^Delete for good/ }));
+    expect(await screen.findByRole("alertdialog", { name: `Delete “${row.title}” for good?` })).toHaveAccessibleDescription(text);
   });
 
   it("is called a trash bin also when it does not load", async () => {
@@ -125,13 +138,13 @@ describe("a deletion", () => {
   };
 
   it.each([
-    [{ trash_days: 30 }, "Menu goes to the trash bin. Links to it stop working. It can be restored for 30 days."],
-    [{ trash_days: 1 }, "Menu goes to the trash bin. Links to it stop working. It can be restored for 1 day."],
-    [{ trash_days: -1 }, "Menu goes to the trash bin. Links to it stop working. It can be restored until somebody empties the trash bin."],
-    [{ trash_days: 0 }, "Menu will be deleted. Links to it stop working. This cannot be undone."],
+    [{ trash_days: 30 }, "You can restore it from the trash bin."],
+    [{ trash_days: -1 }, "You can restore it from the trash bin."], // until somebody empties it
+    [{ trash_days: 0 }, "You can't undo this."],
   ])("with %o says what is true", async (more, text) => {
     const { question } = await ask(more);
-    expect(question).toHaveTextContent(text);
+    expect(question).toHaveAccessibleName("Delete “Menu”?");
+    expect(question).toHaveAccessibleDescription(`Links to it will stop working. ${text}`);
   });
 
   it("can be undone", async () => {
@@ -180,7 +193,7 @@ describe("a deletion", () => {
       await user.click(await screen.findByRole("checkbox", { name: "Select all pages of this list" }));
       await user.click(screen.getByRole("button", { name: /^Delete/ }));
       const question = await screen.findByRole("alertdialog", { name: "Delete 3 pages?" });
-      expect(question).toHaveTextContent("Below, Above, and Beside go to the trash bin, with everything below them. They can be restored for 30 days.");
+      expect(question).toHaveAccessibleDescription("You can restore them from the trash bin.");
       await user.click(within(question).getByRole("button", { name: "Delete" }));
       await user.click(await screen.findByRole("button", { name: "Undo" }));
       return order;

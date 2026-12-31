@@ -111,7 +111,7 @@ func TestAFullDiskIsCalledThat(t *testing.T) {
 	}
 	says := func(what string, w *httptest.ResponseRecorder, out map[string]any, status int) {
 		t.Helper()
-		if w.Code != status || !strings.HasPrefix(fmt.Sprint(out["error"]), "The disk of the server is full.") {
+		if w.Code != status || !strings.HasPrefix(fmt.Sprint(out["error"]), "The server is out of disk space.") {
 			t.Errorf("%s: %d %v", what, w.Code, out)
 		}
 	}

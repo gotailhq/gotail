@@ -52,7 +52,7 @@ test("on a small phone a message with the long name of a file stays in its frame
 
 test("on a phone messages do not cover a menu or a question", async ({ page, cms }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const path = await cms.page();
+  const path = await cms.page({ title: "The ferry" });
   await cms.send("POST", `${path}/schedule`, { at: "2095-01-03T08:00:00Z" });
   await page.goto(`.${path}`);
   await page.getByRole("textbox", { name: "Headline" }).fill("New");
@@ -65,6 +65,6 @@ test("on a phone messages do not cover a menu or a question", async ({ page, cms
   await page.getByRole("button", { name: "More", exact: true }).click();
   for (const button of [page.getByRole("link", { name: "History" }), page.getByRole("button", { name: "Delete" })]) await expect.poll(() => isInReach(button)).toBe(true);
   await page.getByRole("button", { name: "Delete" }).click();
-  await expect.poll(() => isInReach(page.getByRole("heading", { name: "Delete this page?" }))).toBe(true);
+  await expect.poll(() => isInReach(page.getByRole("heading", { name: "Delete “The ferry”?" }))).toBe(true);
   await expect(inMessage(page, "Schedule again")).toBeVisible();
 });

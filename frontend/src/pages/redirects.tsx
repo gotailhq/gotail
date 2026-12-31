@@ -9,6 +9,7 @@ import { LinkIcon, PlusIcon } from "../icons";
 import { EditLink, ListPager, ListSearch, ListTable } from "../list";
 import { invalidateApi, useApiQuery } from "../query";
 import { toast } from "../toast";
+import { questionOf } from "../trash";
 import { ButtonLink, TextLink } from "../buttons";
 import { DeleteAction } from "../confirm";
 import { EmptyState, FailureBanner, MutedText, PageHeader } from "../ui";
@@ -29,6 +30,7 @@ export type RedirectRow = {
   created_at: string;
   // The destination page was deleted or unpublished, so the redirect serves nobody.
   broken?: boolean;
+  trashed?: boolean; // it is in the trash bin
 };
 
 export function RedirectsPage() {
@@ -101,7 +103,7 @@ export function RedirectsPage() {
                   <>
                     <span className={r.to_kind === "page" ? "" : "font-mono break-all"}>{r.to}</span>
                     {r.broken ? (
-                      <span className="block text-xs text-danger-soft-foreground">This page is not published, so the redirect leads nowhere.</span>
+                      <span className="block text-xs text-danger-soft-foreground">This page is {r.trashed ? "in the trash bin" : "not published"}, so the redirect leads nowhere.</span>
                     ) : (
                       r.to_url && <MutedText className="block font-mono text-xs">{r.to_url}</MutedText>
                     )}
@@ -124,12 +126,8 @@ export function RedirectsPage() {
                 <Allowed perm={PERM.settingsEdit}>
                   <DeleteAction
                     of={r.old_path}
-                    title="Delete this redirect?"
-                    body={
-                      <>
-                        Visitors of <strong className="font-mono">{r.old_path}</strong> will get the not-found page.
-                      </>
-                    }
+                    title={questionOf(r.old_path)}
+                    body="Whoever opens this address will get the not-found page."
                     action={() => remove(r)}
                   />
                 </Allowed>

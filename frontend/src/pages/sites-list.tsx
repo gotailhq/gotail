@@ -7,6 +7,7 @@ import { GlobeIcon, PlusIcon } from "../icons";
 import { EditLink, ListTable } from "../list";
 import { invalidateApi, useApiQuery } from "../query";
 import { toast } from "../toast";
+import { questionOf } from "../trash";
 import type { SiteRow } from "../types";
 import { ButtonLink, TextLink } from "../buttons";
 import { DeleteAction } from "../confirm";
@@ -68,12 +69,8 @@ export function SitesListPage() {
                   <Allowed perm={PERM.settingsEdit}>
                     <DeleteAction
                       of={s.hostname}
-                      title="Delete this site?"
-                      body={
-                        <>
-                          <strong>{s.hostname}</strong> will stop serving pages and its redirects. The pages themselves stay.
-                        </>
-                      }
+                      title={questionOf(s.hostname)}
+                      body="Whoever opens this address will see your default site instead. The pages themselves stay."
                       action={() => remove(s)}
                     />
                   </Allowed>

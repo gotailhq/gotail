@@ -60,7 +60,7 @@ export function DocumentDetailPage() {
           </div>
         )
       }
-      deletionWarning={can(PERM.mediaDelete) && deletionOf("document", title, `/documents/${id}`)}
+      deletionWarning={can(PERM.mediaDelete) && deletionOf("document", `/documents/${id}`)}
     >
       <UsedOn kind="document" uses={uses} />
     </RecordScreen>

@@ -14,13 +14,14 @@ type Use = { title: string; type: string; url: string; is_page?: boolean; live?:
 // The server names no more than 1,000 of the total. hidden are others, which the account may not see.
 type Uses = { uses: Use[]; total: number; hidden: number };
 
-const disappears = (where: string) => `It disappears from ${where}.`;
-const stops = (where: string, it: string) => `Links to ${it} in ${where} stop working.`;
+const disappears = (where: string) => `It will disappear from ${where}.`;
+const stops = (where: string, it: string) => `Links to ${it} in ${where} will stop working.`;
 
+// nothing is for the list on its screen. The question before a deletion only names what changes.
 const WORDS = {
-  image: { nothing: "It is not used anywhere.", some: disappears, unknown: "Pages that show it lose it." },
-  document: { nothing: "Nothing links to it.", some: stops, unknown: "Links to it stop working." },
-  entry: { nothing: "It is not picked anywhere.", some: disappears, unknown: "Pages that show it lose it." },
+  image: { nothing: "Not used anywhere yet.", some: disappears, unknown: "Pages that use it will be shown without it." },
+  document: { nothing: "Nothing links to it yet.", some: stops, unknown: "Links to it will stop working." },
+  entry: { nothing: "Not used anywhere yet.", some: disappears, unknown: "Pages that use it will be shown without it." },
   // The code of the project may well show these two, so it would be wrong to say that nothing does.
   "unpicked entry": { nothing: "", some: disappears, unknown: "" },
   page: { nothing: "", some: stops, unknown: "" },
@@ -31,19 +32,19 @@ export const kindOfEntry = (type?: TypeEntry): Kind => (type?.pickable ? "entry"
 
 const titleOf = (use: Use) => use.title || "(untitled)";
 
-// lossOf says what else changes when a record is deleted. path is where the API tells its uses.
+// lossOf says what else changes when a record is deleted, or nothing. path is where the API tells its uses.
 export async function lossOf(kind: Kind, path: string, it = "it"): Promise<string> {
-  const { nothing, some, unknown } = WORDS[kind];
+  const { some, unknown } = WORDS[kind];
   const late = new Promise<undefined>((done) => setTimeout(done, 3000)); // the question cannot wait for ever
   const found = await Promise.race([fetchApiQuery<Uses>(path), late]).catch(() => undefined);
   if (!found) return unknown;
   const named = found.uses.slice(0, 3).map((use) => `“${titleOf(use)}”`);
   const more = found.total + found.hidden - named.length;
   if (named.length > 0) return some(andList(more > 0 ? [...named, `${more} more`] : named), it);
-  return more > 0 ? some(unseen(more), it) : nothing;
+  return more > 0 ? some(unseen(more), it) : "";
 }
 
-const unseen = (n: number) => `${count(n, "place")} that your group cannot see`;
+const unseen = (n: number) => `${count(n, "place")} that your group can't see`;
 
 let left = { path: "", page: 1 }; // where somebody was in the list of a record, for the way back to it
 

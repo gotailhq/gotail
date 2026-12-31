@@ -9,7 +9,7 @@ import { EditLink, ListPager, ListSearch, ListTable, useSearchList } from "../li
 import { invalidateApi } from "../query";
 import { ButtonLink, TextLink } from "../buttons";
 import { DeleteAction } from "../confirm";
-import { deletionOf, toastDeleted, TrashLink, type Trashed } from "../trash";
+import { deletionOf, questionOf, toastDeleted, TrashLink, type Trashed } from "../trash";
 import { EmptyState, FailureBanner, PageHeader } from "../ui";
 import { kindOfEntry } from "../uses";
 
@@ -86,7 +86,7 @@ export function SnippetsListPage() {
                 <RowActions resource="snippets" target={{ id: r.id, label: nameOf(r), type: table }} />
                 <EditLink to={`${path}/${r.id}`} name={nameOf(r)} perm={PERM.snippetEdit} />
                 <Allowed perm={PERM.snippetDelete}>
-                  <DeleteAction of={nameOf(r)} title="Delete this entry?" body={deletionOf(kindOfEntry(type), nameOf(r), `${path}/${r.id}`)} action={() => remove(r)} />
+                  <DeleteAction of={nameOf(r)} title={questionOf(nameOf(r))} body={deletionOf(kindOfEntry(type), `${path}/${r.id}`)} action={() => remove(r)} />
                 </Allowed>
               </>
             )}

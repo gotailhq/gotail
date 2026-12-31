@@ -29,7 +29,7 @@ import { Slot } from "../extension-hosts";
 import type { FormScope } from "../actions";
 import { FormActions, ScopedForm } from "../action-buttons";
 import { SEE_ONLY } from "../record-form";
-import { toastDeleted, WhatHappens, type Trashed } from "../trash";
+import { AfterDeletion, questionOf, toastDeleted, type Trashed } from "../trash";
 import { lossOf } from "../uses";
 
 type EditData = { page: PageRow; crumbs: Crumb[]; fields: FieldView[]; version: string; review: Review | null; preview: boolean; published: string | null };
@@ -429,12 +429,8 @@ export function PageEditPage() {
         destructive={
           can(PERM.pageDelete) && (
             <ConfirmAction
-              title="Delete this page?"
-              body={async () => (
-                <WhatHappens name={title} withPages={page.numchild > 0}>
-                  {await lossOf("page", `/pages/uses?ids=${id}`)}
-                </WhatHappens>
-              )}
+              title={questionOf(title, page.numchild > 0 ? " and everything below it" : "")}
+              body={async () => <AfterDeletion it={page.numchild > 0 ? "it all" : "it"}>{await lossOf("page", `/pages/uses?ids=${id}`)}</AfterDeletion>}
               confirmLabel="Delete page"
               action={del}
             />

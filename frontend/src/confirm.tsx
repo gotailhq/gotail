@@ -76,7 +76,7 @@ export function ConfirmDialog({
           <AlertDialog.Dialog aria-describedby={told} className="sm:max-w-[440px]">
             <AlertDialog.Header>
               <AlertDialog.Icon status={danger ? "danger" : "warning"} />
-              <AlertDialog.Heading>{title}</AlertDialog.Heading>
+              <AlertDialog.Heading className="wrap-anywhere">{title}</AlertDialog.Heading>
             </AlertDialog.Header>
             <AlertDialog.Body>
               <div id={told} className="text-sm">

@@ -16,8 +16,8 @@ test("the screen of an image leads to the pages that show it, and the question b
   await page.reload();
   await expect(card.getByRole("link")).toHaveText(["HarbourArticlePublished", "PierArticleOnly in the draft"]);
   await page.getByRole("button", { name: "Delete" }).click();
-  const question = page.getByRole("alertdialog");
-  await expect(question).toContainText("quay.png goes to the trash bin. It disappears from “Harbour” and “Pier”. It can be restored for 30 days.");
+  const question = page.getByRole("alertdialog", { name: "Delete “quay.png”?" });
+  await expect(question).toHaveAccessibleDescription("It will disappear from “Harbour” and “Pier”. You can restore it from the trash bin.");
   await question.getByRole("button", { name: "Cancel" }).click();
 
   await card.getByRole("link", { name: "Pier" }).click();
@@ -35,11 +35,11 @@ test("the lists ask where something is used before it is deleted", async ({ page
 
   await page.goto("./snippets/authors");
   await page.getByRole("button", { name: "Delete" }).click();
-  await expect(question).toContainText("Ada goes to the trash bin. It disappears from “Alien”.");
+  await expect(question).toHaveAccessibleDescription("It will disappear from “Alien”. You can restore it from the trash bin.");
   await question.getByRole("button", { name: "Cancel" }).click();
 
   await page.goto("./pages?section=2");
   await page.getByRole("checkbox", { name: "Select Quay" }).check({ force: true });
   await page.getByRole("button", { name: "Delete" }).click();
-  await expect(question).toContainText("Quay goes to the trash bin, with everything below it. Links to it in “News” stop working. It can be restored for 30 days.");
+  await expect(question).toHaveAccessibleDescription("Links to it in “News” will stop working. You can restore it from the trash bin.");
 });

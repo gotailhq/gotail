@@ -28,7 +28,7 @@ func apiFieldError(w http.ResponseWriter, status int, message string, fields ...
 const (
 	serverFailure = "Something went wrong on the server. Its log has the details."
 	noDatabase    = "The database does not answer. Try again in a moment."
-	diskFull      = "The disk of the server is full. Somebody has to make room on it, for example by emptying the trash bin."
+	diskFull      = "The server is out of disk space. Free some up, for example by emptying the trash bin."
 )
 
 // failure is what to say about err when nobody here is to blame: there is no room on the disk of the database or of the pictures,

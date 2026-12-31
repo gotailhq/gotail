@@ -13,7 +13,7 @@ import type { MediaImage } from "../types";
 import { ConfirmDialog, DeleteAction, UnsavedChangesDialog } from "../confirm";
 import { EmptyState, FailureBanner, MutedText, PageHeader, Thumbnail } from "../ui";
 import { ExternalIcon, IconAction, TextLink } from "../buttons";
-import { deletionOf, toastDeleted, TrashLink, type Trashed } from "../trash";
+import { deletionOf, questionOf, toastDeleted, TrashLink, type Trashed } from "../trash";
 import { useUnsavedChanges } from "../unsaved";
 import { UploadPanel } from "../upload";
 
@@ -64,7 +64,7 @@ export function MediaListPage() {
   }
 
   const about = (img: MediaImage) => ({ resource: "media" as const, target: { id: img.id, label: img.title, type: img.mime } });
-  const deletion = (img: MediaImage) => ({ title: "Delete this image?", body: deletionOf("image", img.title, `/media/${img.id}`), action: () => remove(img) });
+  const deletion = (img: MediaImage) => ({ title: questionOf(img.title), body: deletionOf("image", `/media/${img.id}`), action: () => remove(img) });
   const actions = (img: MediaImage) => (
     <>
       <RowActions {...about(img)} />

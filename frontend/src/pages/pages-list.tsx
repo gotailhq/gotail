@@ -21,7 +21,7 @@ import { BarButton, ButtonLink, ExternalLink, IconLink, TextLink } from "../butt
 import { ConfirmDialog } from "../confirm";
 import { EmptyState, FailureBanner, MutedText, PageHeader, PageStatus, Part, When } from "../ui";
 import { SelectList, Tick } from "../form-layout";
-import { toastDeleted, TrashLink, WhatHappens } from "../trash";
+import { AfterDeletion, questionOf, toastDeleted, TrashLink } from "../trash";
 import { lossOf } from "../uses";
 import { openOrder, PagesOrder } from "./pages-order";
 
@@ -430,12 +430,12 @@ const PagesTable = memo(function PagesTable({ rows: loaded, error, nothing }: { 
       )}
 
       <ConfirmDialog
-        title={`Delete ${count(inDialog.length, "page")}?`}
-        body={
-          <WhatHappens name={andList(inDialog.map((p) => p.title || "(untitled)"), 5)} isMany={inDialog.length !== 1} withPages>
-            {loss}
-          </WhatHappens>
+        title={
+          inDialog.length === 1
+            ? questionOf(inDialog[0].title || "(untitled)", inDialog[0].numchild > 0 ? " and everything below it" : "")
+            : `Delete ${count(inDialog.length, "page")}${inDialog.some((p) => p.numchild > 0) ? " and everything below them" : ""}?`
         }
+        body={<AfterDeletion it={inDialog.length === 1 ? (inDialog[0].numchild > 0 ? "it all" : "it") : "them"}>{loss}</AfterDeletion>}
         confirmLabel="Delete"
         isOpen={deleting}
         onOpenChange={setDeleting}

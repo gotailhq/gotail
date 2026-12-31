@@ -85,7 +85,7 @@ test("the buttons of an image are a menu where its card is narrow, and no word w
   await expect(page).toHaveURL(new RegExp(`${path}$`));
   await page.goBack();
 
-  const question = page.getByRole("alertdialog", { name: "Delete this image?" });
+  const question = page.getByRole("alertdialog", { name: "Delete “crane.png”?" });
   for (const answer of ["Cancel", "Delete"]) {
     await menu.press("Enter");
     await item("Delete").press("Enter");

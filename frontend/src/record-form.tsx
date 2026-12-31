@@ -13,7 +13,7 @@ import { useSaveShortcut, useStillMay, useUnsavedChanges } from "./unsaved";
 import { OthersNotice, useShared } from "./parallel";
 import { forgetApi, invalidateApi } from "./query";
 import { toast } from "./toast";
-import { toastDeleted, type Trashed } from "./trash";
+import { questionOf, toastDeleted, type Trashed } from "./trash";
 import type { Crumb, FieldView } from "./types";
 import { ButtonLink } from "./buttons";
 import { ConfirmAction, UnsavedChangesDialog, type Question } from "./confirm";
@@ -223,7 +223,7 @@ export function RecordScreen({
             destructive={
               id && deletionWarning ? (
                 <ConfirmAction
-                  title={`Delete this ${record.noun}?`}
+                  title={questionOf(title)}
                   body={deletionWarning}
                   confirmLabel={`Delete ${record.noun}`}
                   action={async () => {

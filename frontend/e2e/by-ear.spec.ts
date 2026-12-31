@@ -10,7 +10,7 @@ const publishing = async (page: Page, name: RegExp) => {
 };
 
 test("a dialog says more than its title when it opens", async ({ page, context, cms }) => {
-  const path = await cms.page();
+  const path = await cms.page({ title: "The ferry" });
   await cms.send("POST", `${path}/publish`, {});
   await page.goto(`.${path}`);
   await headline(page).fill("New");
@@ -22,7 +22,7 @@ test("a dialog says more than its title when it opens", async ({ page, context, 
     await expect(page.getByRole(role, { name })).toHaveCount(0);
   };
   await page.getByRole("button", { name: "Delete" }).click();
-  await says("alertdialog", "Delete this page?", /goes to the trash bin/);
+  await says("alertdialog", "Delete “The ferry”?", /^You can restore it from the trash bin\.$/);
   await publishing(page, /^Discard draft/);
   await says("alertdialog", "Discard the draft?", /goes back to the version that visitors see/);
   await publishing(page, /^Publish later/);

@@ -54,7 +54,7 @@ export function MediaDetailPage() {
           </Preview>
         )
       }
-      deletionWarning={can(PERM.mediaDelete) && deletionOf("image", title, `/media/${id}`)}
+      deletionWarning={can(PERM.mediaDelete) && deletionOf("image", `/media/${id}`)}
     >
       <UsedOn kind="image" uses={uses} />
     </RecordScreen>

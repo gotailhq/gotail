@@ -10,7 +10,7 @@ import type { MediaDocument } from "../types";
 import { DeleteAction } from "../confirm";
 import { EmptyState, FailureBanner, PageHeader } from "../ui";
 import { ExternalIcon, TextLink } from "../buttons";
-import { deletionOf, toastDeleted, TrashLink, type Trashed } from "../trash";
+import { deletionOf, questionOf, toastDeleted, TrashLink, type Trashed } from "../trash";
 import { UploadPanel } from "../upload";
 
 export function DocumentsListPage() {
@@ -62,7 +62,7 @@ export function DocumentsListPage() {
                 <EditLink to={`/documents/${doc.id}`} name={doc.title} perm={PERM.mediaEdit} />
                 <ExternalIcon label={`Download ${doc.title}`} icon={<DownloadIcon className="size-4" />} href={doc.file_url} />
                 <Allowed perm={PERM.mediaDelete}>
-                  <DeleteAction of={doc.title} title="Delete this document?" body={deletionOf("document", doc.title, `/documents/${doc.id}`)} action={() => remove(doc)} />
+                  <DeleteAction of={doc.title} title={questionOf(doc.title)} body={deletionOf("document", `/documents/${doc.id}`)} action={() => remove(doc)} />
                 </Allowed>
               </>
             )}

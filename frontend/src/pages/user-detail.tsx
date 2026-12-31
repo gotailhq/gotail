@@ -70,10 +70,7 @@ export function UserDetailPage() {
       heading="Account"
       deletionWarning={
         !isSelf && !readOnly && can(PERM.userManage) && (
-          <>
-            <strong>{user?.email}</strong> will be removed and signed out everywhere. Pages and revisions they wrote stay in place. This
-            cannot be undone.
-          </>
+          <>This account will be signed out everywhere, but its pages stay. You can't undo this.</>
         )
       }
     >
