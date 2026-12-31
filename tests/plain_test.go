@@ -169,6 +169,10 @@ func theAPI(t *testing.T, address string) {
 	if _, err := v.Cover.URL("wide-300"); err == nil {
 		t.Error("a size that is none has no error")
 	}
+	crane := media.Image{Title: "Crane", Upload: bytes.NewReader(jpegOf(t, 80, 50))}
+	if err := db.Create(&crane).Error; err == nil || !strings.Contains(err.Error(), "only the program with gotail.New can store") {
+		t.Errorf("storing a picture, whose place only the site knows: %v", err)
+	}
 	if html := string(v.Notes.HTML()); !strings.Contains(html, `href="/news"`) || !strings.Contains(html, `src="/media/`) {
 		t.Errorf("the text is %s", html)
 	}

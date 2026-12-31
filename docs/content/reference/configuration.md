@@ -218,7 +218,7 @@ Default: `media.Document`
 
 `media.StorageBackend`
 
-Keeps uploads somewhere else. `URL` returns `/media/` and the path if GoTail serves the file, or else its whole address. If there is a file at the path already, `Save` can return `fs.ErrExist`, and GoTail takes another path. When `Get` fails, GoTail asks `Exists`: visitors get a 404 if the file is not there, and a 503 if the storage does not answer. Deleted files are below `trash/`, which should not be public. When you move to another storage, copy every file with the path that it has in `media`.
+Keeps uploads somewhere else. `URL` returns `/media/` and the path if GoTail serves the file, or else its whole address. With a whole address, old links to a file that was replaced lead nowhere, because nobody asks GoTail for them. If there is a file at the path already, `Save` can return `fs.ErrExist`, and GoTail takes another path. When `Get` fails, GoTail asks `Exists`: visitors get a 404 if the file is not there, and a 503 if the storage does not answer. Deleted files are below `trash/`, which should not be public. When you move to another storage, copy every file with the path that it has in `media`.
 
 Default: files on disk
 
