@@ -132,6 +132,26 @@ func run(text string, data any, isOurs bool) (string, error) {
 	return string(out), err
 }
 
+// Whoever saves a form with a switch that is off has said no.
+func TestAnOptionalSwitch(t *testing.T) {
+	type sale struct {
+		IsSold *bool
+		Note   *string
+		Any    any
+	}
+	text := `{{if .IsSold}}sold{{else if .Note}}{{.Note}}{{else}}free{{end}} {{not .IsSold}} {{if and .IsSold .Note}}both{{end}} {{if or .IsSold .Note}}one{{end}} {{if .Any}}any{{end}} {{if $x := .IsSold}}{{$x}}{{end}}`
+	for want, data := range map[string]sale{
+		"sold false both one any true": {new(true), new("Fog"), new(true)},
+		"Fog true  one  ":              {new(false), new("Fog"), new(false)},
+		"free true    ":                {new(false), nil, nil},
+		"free true   any ":             {nil, nil, 1},
+	} {
+		if got, err := run(text, data, true); err != nil || got != want {
+			t.Errorf("%+v gives %q, %v, want %q", data, got, err, want)
+		}
+	}
+}
+
 // An optional field can be compared like any other. Go would compare its pointer.
 func TestOptionalFieldsAreCompared(t *testing.T) {
 	at := time.Date(2026, 12, 29, 8, 5, 0, 0, time.UTC)

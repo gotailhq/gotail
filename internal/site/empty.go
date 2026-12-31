@@ -25,6 +25,7 @@ import (
 //	{{.Intro.HTML}}              {{(_gotail_asked "HTML" .Intro).HTML}}
 //	{{.Date.Before .Until}}      {{_gotail_called "Before" .Date .Until}}
 //	{{if eq .Tone "calm"}}       {{if eq (_gotail_plain .Tone) "calm"}}
+//	{{if .IsLoud}}               {{if .IsLoud | _gotail_switch}}
 //	{{template "card" .Parent}}  {{template "card" .Parent | _gotail_handed}}
 //
 // How functions get along with nothing is in funcs.
@@ -34,6 +35,7 @@ const (
 	called  = "_gotail_called"
 	handed  = "_gotail_handed"
 	plain   = "_gotail_plain"
+	onOff   = "_gotail_switch"
 	literal = "_gotail_literal"
 )
 
@@ -80,7 +82,7 @@ func (e empties) funcs() template.FuncMap {
 	for name, fn := range e.project {
 		all[name] = careful(fn)
 	}
-	all[shown], all[asked], all[called], all[handed], all[plain] = orNothing, e.asked, e.called, orInvalid, plainOf
+	all[shown], all[asked], all[called], all[handed], all[plain], all[onOff] = orNothing, e.asked, e.called, orInvalid, plainOf, switchOf
 	all[literal] = func(s string) literalText { return literalText(s) }
 	return all
 }
@@ -96,6 +98,7 @@ func (e empties) change(node parse.Node) {
 		}
 	case *parse.IfNode:
 		branch(&n.BranchNode)
+		n.Pipe.Cmds = append(n.Pipe.Cmds, e.call(n.Pos, onOff))
 	case *parse.RangeNode:
 		branch(&n.BranchNode)
 	case *parse.WithNode:
@@ -145,6 +148,13 @@ func (e empties) changePipe(pipe *parse.PipeNode) {
 		name, change := function(cmd), e.changeArg
 		if _, isOwn := e.project[name]; isOwn {
 			change = e.given
+		} else if name == "and" || name == "or" || name == "not" {
+			change = func(arg parse.Node) parse.Node {
+				if arg = e.changeArg(arg); arg == cmd.Args[0] || !mayBeEmpty(arg) {
+					return arg
+				}
+				return e.pipeOf(e.call(arg.Position(), onOff, arg))
+			}
 		} else if name == "eq" || name == "ne" {
 			change = func(arg parse.Node) parse.Node {
 				if arg = e.changeArg(arg); arg == cmd.Args[0] || !mayBeEmpty(arg) {
@@ -281,6 +291,18 @@ func plainOf(v reflect.Value) reflect.Value {
 	}
 	if v.IsValid() && v.Type() == reflect.TypeFor[nothing]() {
 		return reflect.Value{}
+	}
+	return v
+}
+
+// switchOf is what an optional switch says. Go would take any that somebody has saved for on.
+func switchOf(v reflect.Value) reflect.Value {
+	at := v
+	if at.Kind() == reflect.Interface {
+		at = at.Elem()
+	}
+	if at.Kind() == reflect.Pointer && at.Type().Elem().Kind() == reflect.Bool && !at.IsNil() {
+		return at.Elem()
 	}
 	return v
 }
