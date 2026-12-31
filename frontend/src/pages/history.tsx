@@ -8,7 +8,7 @@ import { formatDateTime } from "../format";
 import { useDocumentTitle, useIsOpen } from "../hooks";
 import { HistoryIcon } from "../icons";
 import { ListPager, ListTable, useSearchList } from "../list";
-import { fetchApiQuery, invalidateApi } from "../query";
+import { fetchApiQuery, forgetApi, invalidateApi } from "../query";
 import { ReviewStory } from "../review";
 import { sayDone } from "../schedule";
 import { toast } from "../toast";
@@ -57,6 +57,7 @@ function HistoryPage({ record, noun, list: stale }: { record: string; noun: "pag
     try {
       const { unscheduled, kept_slug: slug } = await api.post<{ unscheduled?: string; kept_slug?: string }>(`${record}/revisions/${id}/restore`);
       await invalidateApi(stale);
+      forgetApi(record); // or its form would begin with what was there before
       // The one that was restored, also when somebody else has edited the page before the button is pressed.
       const version = unscheduled ? fetchApiQuery<{ version: string }>(record).then((page) => page.version) : undefined;
       if (noun === "entry") toast("ok", "Version restored");

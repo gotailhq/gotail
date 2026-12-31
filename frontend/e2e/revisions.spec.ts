@@ -1,4 +1,4 @@
-import { expect, saveDraft, test } from "./site";
+import { expect, holdAnswers, saveDraft, test } from "./site";
 
 test("an older version can be compared and brought back", async ({ page, cms }) => {
   const path = await cms.page();
@@ -39,4 +39,21 @@ test("an older version can be compared and brought back", async ({ page, cms }) 
   await expect(page).toHaveURL(new RegExp(`${path}$`));
   await expect(headline).toHaveValue("The first ferry");
   expect(await cms.field(path, "headline")).toBe("The first ferry");
+});
+
+test("the form of a restored version never shows what was there before, also on a slow line", async ({ page, cms }) => {
+  const path = await cms.page({ headline: "The first ferry" });
+  await page.goto(`.${path}`);
+  const headline = page.getByRole("textbox", { name: "Headline" });
+  await headline.fill("The last ferry");
+  await saveDraft(page);
+  await page.getByRole("link", { name: "History" }).click();
+  await page.getByRole("button", { name: /^Restore/ }).first().click();
+  const arrive = await holdAnswers(page, new RegExp(`api${path}$`));
+  await page.getByRole("dialog").getByRole("button", { name: "Restore this version" }).click();
+  await expect(page).toHaveURL(new RegExp(`${path}$`));
+  await page.waitForTimeout(500);
+  await expect(headline).toHaveCount(0);
+  arrive();
+  await expect(headline).toHaveValue("The first ferry");
 });
