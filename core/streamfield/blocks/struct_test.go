@@ -252,7 +252,7 @@ func TestWhatIsWrongInAStruct(t *testing.T) {
 		`{"aside":{"items":[{"type":"url","value":"news"}]}}`: "Aside: block 1 (Web address): “news” is not a URL such as https://example.com or a path such as /news",
 		// These cannot be finished later.
 		`{"count":"three"}`:    `Count: "three" is not a whole number!`,
-		`{"title":5}`:          "Title: the value is of the wrong kind!",
+		`{"title":[5]}`:        "Title: the value is of the wrong kind!",
 		`{"side":{}}`:          "Side: the value is of the wrong kind!",
 		`{"day":"unfinished"}`: "Day: the date is not complete!",
 		`{"extra":"x"}`:        "Extra: the value is of the wrong kind!",
@@ -355,6 +355,45 @@ func TestAStructReadsWhatWasThereBefore(t *testing.T) {
 	b, err := streamfield.Decode(renamed{}, json.RawMessage(`{"title":"One"}`))
 	if err != nil || b.(*renamed).Headline != "One" {
 		t.Errorf("it is read as %+v, %v", b, err)
+	}
+}
+
+// There was one author before, the price was a decimal, and the day had a time.
+func TestAFieldOfAStructGetsAnotherType(t *testing.T) {
+	setup(t)
+	type now struct {
+		boxed
+		Crew   []snippet.Ref[writer] `gotail:"was=by"`
+		Lead   *snippet.Ref[writer]
+		Album  []media.ImageRef
+		Topics []side
+		Levels []level
+		Level  *level
+		Price  *float64
+		Year   *string
+		Day    *time.Time `gotail:"date"`
+		Ends   *time.Time
+	}
+	for stored, want := range map[string]string{
+		`{"by":{"snippet_type":"writers","snippet_id":7},"album":5,"topics":"left","levels":2}`: `{"album":[5],"crew":[7],"levels":[2],"topics":["left"]}`,
+		`{"by":{"snippet_type":"writers","snippet_id":0},"album":0}`:                            `{"album":[],"crew":[]}`,
+		`{"by":null,"album":[5,6],"topics":{"values":["left"]},"levels":["2"],"level":""}`:      `{"album":[5,6],"crew":null,"level":"","levels":[2],"topics":["left"]}`,
+		`{"lead":7,"price":"4.50","year":2026,"level":"3"}`:                                     `{"lead":{"snippet_id":7,"snippet_type":"writers"},"level":3,"price":4.50,"year":"2026"}`,
+		`{"day":"2026-10-30T19:30:00","ends":"2026-10-30"}`:                                     `{"day":"2026-10-30","ends":"2026-10-30T00:00:00"}`,
+	} {
+		got := streamfield.FlatPayload(now{}, json.RawMessage(stored))
+		if err := streamfield.ValidatePayload(now{}, got); string(got) != want || err != nil {
+			t.Errorf("%s becomes\n%s, %v, want\n%s", stored, got, err, want)
+		}
+	}
+	b, err := streamfield.Decode(now{}, json.RawMessage(`{"by":{"snippet_type":"writers","snippet_id":7},"topics":"left","price":"4.50"}`))
+	if want := (now{Crew: []snippet.Ref[writer]{7}, Topics: []side{"left"}, Price: new(4.5)}); err != nil || !reflect.DeepEqual(*b.(*now), want) {
+		t.Errorf("it is read as %+v, %v", b, err)
+	}
+	for _, wrong := range []string{`{"crew":{"name":"Ada"}}`, `{"price":"cheap"}`, `{"price":"1,5"}`, `{"levels":["high"]}`, `{"ends":"soon"}`} {
+		if _, err := streamfield.Decode(now{}, json.RawMessage(wrong)); err == nil {
+			t.Errorf("%s is no error", wrong)
+		}
 	}
 }
 

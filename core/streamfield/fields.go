@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -116,8 +117,8 @@ func (f *field) in(b Block) Block {
 
 func (f *field) isOptional() bool { return f.Type.Kind() == reflect.Pointer }
 
-// split takes stored JSON apart, and gives every value the name that its field has now.
-func (o *form) split(payload json.RawMessage) (values map[string]json.RawMessage, renamed bool, err error) {
+// split takes stored JSON apart, and gives every value the name and the form that its field has now.
+func (o *form) split(payload json.RawMessage) (values map[string]json.RawMessage, isChanged bool, err error) {
 	if isNothing(payload) {
 		return map[string]json.RawMessage{}, false, nil
 	}
@@ -130,10 +131,76 @@ func (o *form) split(payload json.RawMessage) (values map[string]json.RawMessage
 				values[f.name] = value
 			}
 			delete(values, f.was)
-			renamed = true
+			isChanged = true
+		}
+		if value, isThere := values[f.name]; isThere {
+			if now := f.fit(value); !bytes.Equal(now, value) {
+				values[f.name], isChanged = now, true
+			}
 		}
 	}
-	return values, renamed, nil
+	return values, isChanged, nil
+}
+
+// fit gives a value the form that its field has now. The field may have had another type before: one author is a list with this author then, and
+// "4.50" the number 4.50. The admin also sends texts for a menu of numbers.
+func (f *field) fit(value json.RawMessage) json.RawMessage {
+	if f.look == nil || isNothing(value) {
+		return value
+	}
+	one, isList := formfield.One(f.Type), formfield.IsList(f.Type)
+	_, isSnippet := reflect.Zero(one).Interface().(interface{ SnippetTable() string })
+	switch {
+	case isList && value[0] == '[':
+		var all []json.RawMessage
+		if json.Unmarshal(value, &all) == nil {
+			for i := range all {
+				all[i] = f.fitOne(one, idIn(all[i]))
+			}
+			value, _ = json.Marshal(all)
+		}
+	case isList && (isSnippet || value[0] != '{'): // {"values":["left"]} is from before several choices were stored bare
+		if value = f.fitOne(one, idIn(value)); f.refers != "" && string(value) == "0" {
+			return json.RawMessage("[]") // nobody has chosen one
+		}
+		return slices.Concat(json.RawMessage("["), value, json.RawMessage("]"))
+	case isSnippet && value[0] != '{':
+		value, _ = json.Marshal(map[string]any{"snippet_type": f.refers, "snippet_id": value})
+	case !isList:
+		return f.fitOne(one, value)
+	}
+	return value
+}
+
+// idIn is 7 for {"snippet_type":"authors","snippet_id":7}, which is how one snippet is stored. A list has only the numbers.
+func idIn(value json.RawMessage) json.RawMessage {
+	var ref struct {
+		ID json.RawMessage `json:"snippet_id"`
+	}
+	if len(value) > 0 && value[0] == '{' && json.Unmarshal(value, &ref) == nil && ref.ID != nil {
+		return ref.ID
+	}
+	return value
+}
+
+func (f *field) fitOne(t reflect.Type, value json.RawMessage) json.RawMessage {
+	if isNothing(value) {
+		return value
+	}
+	kind, text := t.Kind(), bytes.Trim(value, `"`)
+	switch isText := len(text) < len(value); {
+	case kind >= reflect.Int && kind <= reflect.Float64 && isText && strings.ContainsRune("-0123456789", rune(text[0])) && json.Valid(text):
+		return text
+
+	case kind == reflect.String && !isText && value[0] != '{' && value[0] != '[':
+		return slices.Concat(json.RawMessage(`"`), value, json.RawMessage(`"`))
+	case t == reflect.TypeFor[time.Time]() && isText:
+		mode := formfield.DateMode(f.Tag)
+		if at, err := formfield.ParseTime(mode, string(text)); err == nil && mode != "time" && len(text) != len(formfield.TimeLayouts[mode][0]) {
+			value, _ = f.write(reflect.ValueOf(at)) // a day has got a time, or the other way round
+		}
+	}
+	return value
 }
 
 // isNothing is true for what the admin sends for an empty text, number or date.
@@ -200,7 +267,7 @@ func (f *field) readValue(to reflect.Value, value json.RawMessage) error {
 		t, err := formfield.ParseTime(formfield.DateMode(f.Tag), text)
 		to.Set(reflect.ValueOf(t))
 		return err
-	case f.refers != "" && value[0] == '{': // a snippet
+	case f.refers != "" && to.Kind() != reflect.Slice && value[0] == '{': // a snippet
 		var ref struct {
 			ID uint `json:"snippet_id"`
 		}
@@ -208,19 +275,7 @@ func (f *field) readValue(to reflect.Value, value json.RawMessage) error {
 		to.SetUint(uint64(ref.ID))
 		return err
 	}
-	return json.Unmarshal(f.plain(value), to.Addr().Interface())
-}
-
-// plain makes numbers of what the admin has chosen from a menu: "3".
-func (f *field) plain(value json.RawMessage) json.RawMessage {
-	t := formfield.Base(f.Type)
-	if t.Kind() == reflect.Slice {
-		t = t.Elem()
-	}
-	if k := t.Kind(); f.look == nil || k == reflect.String || len(formfield.ChoicesOf(t)) == 0 || !bytes.ContainsRune(value, '"') {
-		return value
-	}
-	return bytes.ReplaceAll(value, []byte(`"`), nil)
+	return json.Unmarshal(value, to.Addr().Interface())
 }
 
 // write is the JSON of b.
@@ -288,7 +343,7 @@ func Inside(b Block, payload json.RawMessage, change CanonicaliseFunc) (changed 
 }
 
 func (o *form) change(b Block, payload json.RawMessage, change CanonicaliseFunc) json.RawMessage {
-	values, changed, err := o.split(payload)
+	values, isChanged, err := o.split(payload)
 	if err != nil {
 		return payload
 	}
@@ -299,11 +354,11 @@ func (o *form) change(b Block, payload json.RawMessage, change CanonicaliseFunc)
 		if !isThere || inner == nil {
 			continue
 		}
-		if next := f.plain(change(inner, value)); !bytes.Equal(next, value) {
-			values[f.name], changed = next, true
+		if next := f.fit(change(inner, value)); !bytes.Equal(next, value) {
+			values[f.name], isChanged = next, true
 		}
 	}
-	if !changed {
+	if !isChanged {
 		return payload
 	}
 	out, err := json.Marshal(values)
