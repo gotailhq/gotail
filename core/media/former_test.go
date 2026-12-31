@@ -759,6 +759,35 @@ func TestACrashLosesNoFile(t *testing.T) {
 }
 
 // Code can delete a row with SQL of its own, and a table of the project may have columns with the names that former files have.
+// The program has ended while it stored the thumbnail of a file that somebody else was replacing again.
+func TestTheDailyJobTakesTheCopiesOfAFormerFileOffline(t *testing.T) {
+	store, db, _ := newTrashStore(t, nil)
+	ctx := t.Context()
+	img := media.Image{Title: "Quay", Upload: bytes.NewReader(makeJPEG(t, 80, 40))}
+	if err := db.Create(&img).Error; err != nil {
+		t.Fatal(err)
+	}
+	var thumb media.StoredRendition
+	if err := db.Where("source = ?", img.File).Take(&thumb).Error; err != nil {
+		t.Fatal(err)
+	}
+	img.Upload = bytes.NewReader(rampPNG(t, 60, 20))
+	err := errors.Join(db.Save(&img).Error, store.Storage().Save(ctx, thumb.File, strings.NewReader("the old picture")), db.Model(&thumb).Update("is_empty", false).Error)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishDeleting(ctx); err != nil {
+		t.Fatal(err)
+	}
+	today, err := store.Thumbnail(ctx, img.ID)
+	if err != nil || today.Source != img.File || today.IsEmpty {
+		t.Fatal(today, err)
+	}
+	if got := now(t, store, thumb.File); got != readStored(t, store.Storage(), today.File) {
+		t.Errorf("%s leads to %q", thumb.File, got)
+	}
+}
+
 func TestTheDailyJobForgetsWhatIsGone(t *testing.T) {
 	media.RegisterImageModel(&photoWithKind{})
 	defer media.RegisterImageModel(nil)

@@ -408,11 +408,13 @@ func (s *Store) isLost(ctx context.Context, rd *StoredRendition) bool {
 }
 
 // deleteCopies deletes the copies of these images, or of all, if they are not in the library any more. The files go first: after a crash
-// only the rows tell where they are. The rows stay as long as the image is in the trash bin, because it may come back: see emptyCopies.
+// only the rows tell where they are. The rows stay as long as the image is in the trash bin, because it may come back: see emptyCopies. So do
+// those of a former file, whose copies are gone unless the program has ended while it made one.
 func (s *Store) deleteCopies(ctx context.Context, images ...uint) error {
 	db := s.db.WithContext(ctx)
-	inLibrary := db.Model(NewImage()).Select("1").Where("id = gotail_renditions.image_id").Session(&gorm.Session{})
-	isGone := db.Where("NOT EXISTS (?)", inLibrary.Unscoped()).Session(&gorm.Session{})
+	image := db.Model(NewImage()).Select("1").Where("id = gotail_renditions.image_id").Session(&gorm.Session{})
+	inLibrary := image.Where("file = gotail_renditions.source OR gotail_renditions.is_empty").Session(&gorm.Session{})
+	isGone := db.Where("NOT EXISTS (?)", image.Unscoped()).Session(&gorm.Session{})
 	which := db.Where("NOT EXISTS (?)", inLibrary)
 	if len(images) > 0 {
 		which = which.Where("image_id IN ?", images)
