@@ -353,8 +353,8 @@ func Required(f reflect.StructField, empty bool) bool {
 
 // Missing reports whether v, the value of the required field f, is none.
 func Missing(f reflect.StructField, v reflect.Value) bool {
-	if choices := Choices(f); len(choices) > 0 && v.IsZero() {
-		return !slices.ContainsFunc(choices, func(c Choice) bool { return c.Value == ChoiceValue(v) })
+	if one := reflect.Indirect(v); len(Choices(f)) > 0 { // "" and 0 stand for none, unless they are a choice
+		return !one.IsValid() || one.IsZero() && CheckChosen(one) != nil
 	}
 	if IsList(f.Type) {
 		return v.Len() == 0

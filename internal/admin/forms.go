@@ -234,7 +234,7 @@ func kindOfRef(t reflect.Type) string {
 
 // valueText is a field's value the way its control sends it back.
 func valueText(f reflect.StructField, v reflect.Value) string {
-	if controlOf(f) == kindNumber && formfield.Missing(f, v) {
+	if kind := controlOf(f); (kind == kindNumber || kind == kindSelect) && formfield.Missing(f, v) {
 		return ""
 	}
 	if v.Kind() == reflect.Pointer {

@@ -2,6 +2,7 @@ package tests
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -189,6 +190,64 @@ func TestChoicesAndLinksToPages(t *testing.T) {
 	must(db.First(&again, c.ID))
 	if again.Column != "Crime" || again.Title != "Newer" {
 		t.Errorf("it is %+v", again)
+	}
+}
+
+// grade has no 0, which is what a new page has in its column.
+type grade int
+
+func (grade) Choices() []grade { return []grade{1, 2, 3} }
+
+type graded struct {
+	page.BasePage
+	Grade grade   `json:"grade"`
+	Must  *grade  `json:"must" gorm:"not null"`
+	Mood  *column `json:"mood" gorm:"not null"`
+	Seats int     `json:"seats" gotail:"min=1"`
+	Price *int    `json:"price"`
+}
+
+func (graded) ContentType() string  { return "tests.Graded" }
+func (graded) TemplatePath() string { return "templates/ticked.html" }
+
+func TestAMenuInWhichNothingIsChosenYet(t *testing.T) {
+	p := newTicked(t, &graded{})
+	defer hooks.Reset()
+	one := &graded{BasePage: page.BasePage{Title: "One"}, Price: new(0)}
+	if err := errors.Join(p.DB().Create(one).Error, p.DB().Scopes(page.Revision()).Save(one).Error); err != nil {
+		t.Fatal(err)
+	}
+	var form struct {
+		Fields []struct {
+			Name, Value string
+			Options     []struct {
+				Value    string
+				Selected bool
+			}
+		}
+	}
+	path := fmt.Sprint("pages/", one.ID)
+	p.reads(path, &form)
+	got := map[string]string{}
+	for _, f := range form.Fields {
+		got[f.Name] = fmt.Sprint(f.Value, f.Options)
+	}
+	const numbers, words = "[{1 false} {2 false} {3 false}]", "[{News false} {Sport false} {Weather false}]"
+	if got["grade"] != numbers || got["must"] != numbers || got["mood"] != words {
+		t.Errorf("the menus have %s, %s and %s", got["grade"], got["must"], got["mood"])
+	}
+	if got["seats"] != "[]" || got["price"] != "0[]" {
+		t.Errorf("the numbers are %s and %s", got["seats"], got["price"])
+	}
+	if w := p.ask("GET", "/admin/api/"+path+"/revisions/diff?from=1&to=current", nil); !strings.Contains(w.Body.String(), `"changes":[]`) {
+		t.Errorf("since code has saved it, this has changed: %s", w.Body)
+	}
+	if w := p.ask("POST", "/admin/api/"+path+"/publish", nil); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "Grade, Must, Mood and Seats are required.") {
+		t.Errorf("publishing it answers %d %s", w.Code, w.Body)
+	}
+	p.saves(one.ID, map[string]string{"grade": "3", "must": "1", "mood": "News", "seats": "4"})
+	if w := p.ask("POST", "/admin/api/"+path+"/publish", nil); w.Code != http.StatusOK {
+		t.Errorf("publishing it answers %d %s", w.Code, w.Body)
 	}
 }
 

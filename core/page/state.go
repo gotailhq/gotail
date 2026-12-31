@@ -297,6 +297,9 @@ func toRevision(db *gorm.DB, p PageInterface) (data map[string]any, columns map[
 
 // toForm is the opposite of setFromForm.
 func toForm(f reflect.StructField, v reflect.Value) any {
+	if t := formfield.Base(f.Type); t.Kind() >= reflect.Int && t.Kind() <= reflect.Float64 && !formfield.IsRef(t) && formfield.Missing(f, v) {
+		return "" // and not 0, which nobody has typed or chosen
+	}
 	isStream := reflect.PointerTo(formfield.Base(f.Type)).Implements(reflect.TypeFor[json.Unmarshaler]()) && formfield.Base(f.Type).Kind() == reflect.Struct && formfield.Base(f.Type) != reflect.TypeFor[time.Time]()
 	if v.Kind() == reflect.Pointer {
 		if v.IsNil() && !isStream {
