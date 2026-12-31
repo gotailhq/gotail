@@ -193,7 +193,7 @@ export function PageEditPage() {
       if (unscheduled) say("Draft saved", unscheduled);
       throw err;
     } finally {
-      await invalidateApi("/pages", "/reviews"); // also after a refusal: the draft may be saved
+      await invalidateApi(...PAGE_LISTS); // also after a refusal: the draft may be saved
       setBusy(false);
     }
   }

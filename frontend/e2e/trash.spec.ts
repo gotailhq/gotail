@@ -94,6 +94,30 @@ test("the dashboard and the redirects know at once that a page is in the trash b
   await expect(waiting).toBeVisible();
 });
 
+test("the redirects know at once that a page has gone offline, or online with another title", async ({ page, cms }) => {
+  const path = await cms.page({ title: "Harbour", slug: "harbour" }, "2");
+  await cms.send("POST", `${path}/publish`);
+  await cms.send("POST", "/redirects", { site: "1", old_path: "/port", page: String(idOf(path)) });
+  const redirect = page.getByRole("row").filter({ hasText: "/port" });
+  await page.goto("./settings/redirects");
+  await expect(redirect).toContainText("Harbour");
+  const press = async (action: RegExp, title: string) => {
+    await page.getByTitle("Dashboard").click();
+    await page.getByRole("link", { name: "Harbour", exact: true }).click();
+    await page.getByRole("textbox", { name: /^Title/ }).fill(title);
+    await page.getByRole("button", { name: "Publishing actions" }).click();
+    await page.getByRole("menuitem", { name: action }).click();
+    await expect(page.getByText(/^Page (un)?published$/).first()).toBeVisible();
+    await page.getByRole("navigation", { name: "Admin sections" }).getByRole("link", { name: "Settings" }).click();
+    await page.getByRole("link", { name: /^Redirects/ }).click();
+  };
+  await press(/^Unpublish/, "Harbour");
+  await expect(redirect).toContainText("This page is not published");
+  await press(/^Publish(?! later)/, "Quay");
+  await expect(redirect).toContainText("Quay");
+  await expect(redirect).not.toContainText("This page is not published");
+});
+
 test("a redirect goes with its page when that is deleted for good", async ({ page, cms }) => {
   const path = await cms.page({ title: "Harbour", slug: "harbour" }, "2");
   await cms.send("POST", `${path}/publish`);
