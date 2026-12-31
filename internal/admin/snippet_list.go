@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -188,8 +189,9 @@ func (s *Server) searchIn(reg *snippet.Registration, names []string, text string
 		case kind != kindCheckbox:
 			found = found.Or(lookup.Contains(text, col.DBName))
 			for _, c := range formfield.ChoicesOf(formfield.One(f.Type)) { // the list shows their labels
-				if c.Label != c.Value && strings.Contains(strings.ToLower(c.Label), strings.ToLower(text)) {
-					found = found.Or(listed+" LIKE ?", clause.Column{Name: col.DBName}, "%,"+c.Value+",%")
+				if strings.Contains(strings.ToLower(c.Label), strings.ToLower(text)) {
+					inJSON, _ := json.Marshal(c.Value) // "Sea \u0026 sun"
+					found = found.Or(listed+" LIKE ?", clause.Column{Name: col.DBName}, "%,"+c.Value+",%").Or(lookup.Contains(string(inJSON), col.DBName))
 				}
 			}
 		}
