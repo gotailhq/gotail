@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"iter"
 	"reflect"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -157,9 +158,10 @@ func IsNothing(v any) bool {
 }
 
 // RowsOf are the structs that a statement has: that of Create(&photo), or each one of a list.
-func RowsOf(stmt *gorm.Statement) iter.Seq[reflect.Value] {
+func RowsOf(stmt *gorm.Statement) iter.Seq[reflect.Value] { return rowsIn(stmt.ReflectValue) }
+
+func rowsIn(rows reflect.Value) iter.Seq[reflect.Value] {
 	return func(yield func(reflect.Value) bool) {
-		rows := stmt.ReflectValue
 		if k := rows.Kind(); k != reflect.Slice && k != reflect.Array {
 			yield(rows)
 			return
@@ -176,15 +178,13 @@ func RowsOf(stmt *gorm.Statement) iter.Seq[reflect.Value] {
 // refuses a statement without either, as GORM does.
 func About(stmt *gorm.Statement) (rows func(db *gorm.DB) *gorm.DB, err error) {
 	where, hasWhere := stmt.Clauses["WHERE"]
-	var own []uint
-	if k := stmt.ReflectValue.Kind(); k == reflect.Struct || k == reflect.Slice {
-		for row := range RowsOf(stmt) {
-			if id, isZero := stmt.Schema.PrioritizedPrimaryField.ValueOf(stmt.Context, row); !isZero {
-				own = append(own, id.(uint))
-			}
+	own, model := idsIn(stmt, stmt.ReflectValue), []uint(nil)
+	if stmt.ReflectValue.CanAddr() && stmt.Dest != stmt.Model { // db.Model(&photo).Delete(&media.Image{}) is about photo
+		if model = idsIn(stmt, reflect.Indirect(reflect.ValueOf(stmt.Model))); slices.Equal(own, model) { // as in an Update
+			model = nil
 		}
 	}
-	if !hasWhere && len(own) == 0 && !stmt.DB.AllowGlobalUpdate {
+	if !hasWhere && len(own)+len(model) == 0 && !stmt.DB.AllowGlobalUpdate {
 		return nil, gorm.ErrMissingWhereClause
 	}
 	if !hasWhere { // GORM only looks whether there is one
@@ -200,9 +200,23 @@ func About(stmt *gorm.Statement) (rows func(db *gorm.DB) *gorm.DB, err error) {
 				q.Statement.Clauses[name] = c
 			}
 		}
-		if len(own) > 0 {
-			q = q.Where("id IN ?", own)
+		for _, ids := range [][]uint{own, model} {
+			if len(ids) > 0 {
+				q = q.Where("id IN ?", ids)
+			}
 		}
 		return q
 	}, nil
+}
+
+func idsIn(stmt *gorm.Statement, v reflect.Value) (ids []uint) {
+	if k := v.Kind(); k != reflect.Struct && k != reflect.Slice && k != reflect.Array {
+		return nil
+	}
+	for row := range rowsIn(v) {
+		if id, isZero := stmt.Schema.PrioritizedPrimaryField.ValueOf(stmt.Context, row); !isZero {
+			ids = append(ids, id.(uint))
+		}
+	}
+	return ids
 }

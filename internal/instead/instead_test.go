@@ -158,6 +158,28 @@ func TestGORMThinksThatItHasDoneIt(t *testing.T) {
 	}
 }
 
+// db.Model(&anna) says which boat it is, also when the condition is true for others, and when Delete has another one.
+func TestADeleteIsAboutItsModel(t *testing.T) {
+	db, names := harbour(t)
+	boats := []*boat{{Name: "Anna"}, {Name: "Berta"}, {Name: "Carla"}, {Name: "Dora"}, {Name: "Emma"}}
+	db.Create(&boats)
+	for _, c := range []struct {
+		do   func() *gorm.DB
+		rows int64
+		left string
+	}{
+		{func() *gorm.DB { return db.Model(boats[0]).Where("name LIKE ?", "%A").Delete(&boat{}) }, 1, "BERTA CARLA DORA EMMA"},
+		{func() *gorm.DB { return db.Model(&boats).Where("name LIKE ?", "C%").Delete(&boat{}) }, 1, "BERTA DORA EMMA"},
+		{func() *gorm.DB { return db.Model(boats[1]).Delete(boats[3]) }, 0, "BERTA DORA EMMA"},
+		{func() *gorm.DB { return db.Model(boats[1]).Delete(&boat{}) }, 1, "DORA EMMA"},
+		{func() *gorm.DB { return db.Delete(&[1]*boat{boats[3]}) }, 1, "EMMA"},
+	} {
+		if done := c.do(); done.Error != nil || done.RowsAffected != c.rows || names() != c.left {
+			t.Errorf("%d rows, %v, and there are %s, want %s", done.RowsAffected, done.Error, names(), c.left)
+		}
+	}
+}
+
 func TestTheEndIsAfterTheCommit(t *testing.T) {
 	db, names := harbour(t)
 	if err := db.Create(&boat{Name: "Anna", Refuse: true}).Error; err == nil || names() != "" {
