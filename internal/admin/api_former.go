@@ -72,14 +72,15 @@ func (s *Server) storing(r *http.Request) *gorm.DB {
 	return s.DB.Session(&gorm.Session{Context: r.Context(), SkipDefaultTransaction: true})
 }
 
-// replaceFile gives a record of the library the file of a multipart upload. change is the statement for it.
-func (s *Server) replaceFile(w http.ResponseWriter, r *http.Request, change func(db *gorm.DB, file io.Reader) *gorm.DB) bool {
+// replaceFile gives a record of the library the file of a multipart upload. row has its ID, and with has the file. Both are of GoTail's own
+// types, so that the methods of a model of the project, such as BeforeSave, get the record with the new file, and only once.
+func (s *Server) replaceFile(w http.ResponseWriter, r *http.Request, row any, with func(file io.Reader) any) bool {
 	file, _, name, ok := s.uploadedFile(w, r)
 	if !ok {
 		return false
 	}
 	defer file.Close()
-	changed := change(s.storing(r), named{file, name})
+	changed := s.storing(r).Model(row).Updates(with(named{file, name}))
 	if changed.Error == nil && changed.RowsAffected == 0 {
 		changed.Error = gorm.ErrRecordNotFound
 	}
@@ -91,14 +92,14 @@ func (s *Server) replaceFile(w http.ResponseWriter, r *http.Request, change func
 
 func (s *Server) apiMediaReplace(w http.ResponseWriter, r *http.Request) {
 	m, ok := s.loadImage(w, r)
-	if ok && s.replaceFile(w, r, func(db *gorm.DB, file io.Reader) *gorm.DB { return db.Model(m).Updates(media.Image{Upload: file}) }) {
+	if ok && s.replaceFile(w, r, &media.Image{ID: m.Base().ID}, func(file io.Reader) any { return media.Image{Upload: file} }) {
 		s.apiMediaGet(w, r)
 	}
 }
 
 func (s *Server) apiDocumentReplace(w http.ResponseWriter, r *http.Request) {
 	m, ok := s.loadDocument(w, r)
-	if ok && s.replaceFile(w, r, func(db *gorm.DB, file io.Reader) *gorm.DB { return db.Model(m).Updates(media.Document{Upload: file}) }) {
+	if ok && s.replaceFile(w, r, &media.Document{ID: m.Base().ID}, func(file io.Reader) any { return media.Document{Upload: file} }) {
 		s.apiDocumentGet(w, r)
 	}
 }

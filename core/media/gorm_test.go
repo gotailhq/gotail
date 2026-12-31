@@ -779,3 +779,35 @@ func TestAFolderOfTheProjectHasPhotos(t *testing.T) {
 		t.Errorf("another file for one that is there: %v", err)
 	}
 }
+
+type countedImage struct{ media.Image }
+
+var saves int
+
+func (*countedImage) AfterSave(*gorm.DB) error { saves++; return nil }
+
+// Whether a statement is about the model of the project or about a media.Image.
+func TestTheMethodsOfAModelAreCalledOnce(t *testing.T) {
+	media.RegisterImageModel(&countedImage{})
+	defer media.RegisterImageModel(nil)
+	db := testutil.NewTestDB(t, &countedImage{}, &media.StoredRendition{}, &media.FormerFile{})
+	media.NewStore(db, media.NewLocalBackend(t.TempDir()))
+	photo := func() media.Image { return media.Image{Upload: bytes.NewReader(rampPNG(t, 20, 10))} }
+	own, plain := countedImage{photo()}, photo()
+	for _, change := range []struct {
+		name string
+		do   func() error
+	}{
+		{"Create", func() error { return db.Create(&own).Error }},
+		{"Create with a media.Image", func() error { return db.Create(&plain).Error }},
+		{"Save", func() error { own.Upload = photo().Upload; return db.Save(&own).Error }},
+		{"Save with a media.Image", func() error { plain.Upload = photo().Upload; return db.Save(&plain).Error }},
+		{"Updates", func() error { return db.Model(&own).Updates(countedImage{photo()}).Error }},
+		{"Updates with a media.Image", func() error { return db.Model(&own).Updates(photo()).Error }},
+		{"Updates of a media.Image", func() error { return db.Model(&plain).Updates(photo()).Error }},
+	} {
+		if saves = 0; change.do() != nil || saves != 1 {
+			t.Errorf("%s: AfterSave is called %d times", change.name, saves)
+		}
+	}
+}

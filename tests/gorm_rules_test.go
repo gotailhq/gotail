@@ -4,11 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"gorm.io/gorm"
 
 	"gotail.org"
+	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/snippet"
 	"gotail.org/internal/testutil"
@@ -59,6 +61,45 @@ func TestAnEditorReadsWhyAMethodOfTheModelHasRefused(t *testing.T) {
 	// The project's own code gets the error as it is.
 	if err := project.DB().Create(&ticket{Places: 20}).Error; err == nil || fmt.Sprintf("%T", err) != "*errors.errorString" {
 		t.Errorf("Create gives a %T: %v", err, err)
+	}
+}
+
+// loan is a picture that the project may not change.
+type loan struct {
+	media.Image
+	From string `json:"from"`
+}
+
+var loansSaved []int // how wide they are
+
+func (l *loan) BeforeSave(*gorm.DB) error {
+	if l.From == "The museum" {
+		return errors.New("The pictures of the museum stay as they are.")
+	}
+	return nil
+}
+
+func (l *loan) AfterSave(*gorm.DB) error {
+	loansSaved = append(loansSaved, l.Width)
+	return nil
+}
+
+func TestTheMethodsOfAModelHearOfAnotherFileOnce(t *testing.T) {
+	project, env := trashEnv(t, gotail.Config{MediaDir: t.TempDir(), ImageModel: &loan{}}, &section{})
+	drawing := func(width int) string {
+		return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="10"/>`, width)
+	}
+	if w := sendFile(t, env, "media/upload", "quay.svg", drawing(10)); w.Code != http.StatusCreated {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w := sendFile(t, env, "media/1/file", "pier.svg", drawing(20)); w.Code != http.StatusOK || fmt.Sprint(loansSaved) != "[10 20]" {
+		t.Errorf("%d, and AfterSave has heard of %v", w.Code, loansSaved)
+	}
+	if err := project.DB().Model(&loan{}).Where("1 = 1").UpdateColumn("from", "The museum").Error; err != nil {
+		t.Fatal(err)
+	}
+	if w := sendFile(t, env, "media/1/file", "boat.svg", drawing(30)); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "The pictures of the museum stay as they are.") {
+		t.Errorf("an editor does not read why it is refused: %d %s", w.Code, w.Body)
 	}
 }
 

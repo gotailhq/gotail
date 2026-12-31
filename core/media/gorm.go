@@ -268,7 +268,8 @@ func newFile(stmt *gorm.Statement) ([]filed, error) {
 
 // change is what a statement does to one row.
 type change struct {
-	row    filed // as the project has it
+	row    filed        // as the project has it
+	model  reflect.Type // of the statement: GORM calls its methods, such as BeforeSave
 	was    func()
 	file   io.Reader // what was in Upload
 	in     *incoming // the same on its way, or nil
@@ -279,12 +280,12 @@ type change struct {
 	hadOne bool // another file, which is a former one now
 }
 
-func begin(row filed) *change {
+func begin(stmt *gorm.Statement, row filed) *change {
 	v := reflect.ValueOf(row).Elem()
 	was := reflect.New(v.Type()).Elem()
 	was.Set(v)
 	upload := row.parts().upload
-	c := &change{row: row, was: func() { v.Set(was) }, file: *upload}
+	c := &change{row: row, model: stmt.Schema.ModelType, was: func() { v.Set(was) }, file: *upload}
 	*upload = nil
 	return c
 }
@@ -332,7 +333,7 @@ func reading(stmt *gorm.Statement, library *Store) *gorm.DB {
 func (s *Store) create(stmt *gorm.Statement, rows []filed, library *Store, end *instead.End) (n int64, err error) {
 	ctx, all := stmt.Context, make([]*change, len(rows))
 	for i, row := range rows {
-		all[i] = begin(row)
+		all[i] = begin(stmt, row)
 	}
 	conflict, _ := stmt.Clauses["ON CONFLICT"].Expression.(clause.OnConflict)
 	// GORM names the ID when it saves what belongs to a row of the project, and nothing in a Save with a list. What is new has no ID.
@@ -447,7 +448,7 @@ func (s *Store) insert(stmt *gorm.Statement, c *change, conflict clause.OnConfli
 // update is for Save, Update and Updates, which have one new file.
 func (s *Store) update(stmt *gorm.Statement, rows []filed, library *Store, end *instead.End) (int64, error) {
 	ctx, row := stmt.Context, rows[0]
-	sh, c, db := row.shelf(), begin(row), reading(stmt, library)
+	sh, c, db := row.shelf(), begin(stmt, row), reading(stmt, library)
 	set := callbacks.ConvertToAssignments(stmt) // what the statement changes besides. It also tells the model.
 	which, err := instead.About(stmt)
 	var found []filed
@@ -620,8 +621,7 @@ func (s *Store) exchange(ctx context.Context, c *change, used *FormerFile) (form
 			former = f.ID
 		}
 		*p.updated = tx.NowFunc()
-		// GORM has called the methods of the project's model already, such as BeforeSave, if the statement was about that model.
-		isAsked := c.row != nil && isPlain(c.row) == isPlain(c.record)
+		isAsked := c.model == reflect.TypeOf(c.record).Elem()
 		saved := tx.Session(&gorm.Session{SkipHooks: isAsked}).Model(c.record).Select("*").Omit(clause.Associations).Updates(c.record)
 		if saved.Error != nil {
 			return fmt.Errorf("media: saving %s: %w", sh.kind, cleancommit.ErrorOf(saved))
