@@ -2,6 +2,7 @@ package site
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"html/template"
@@ -265,11 +266,19 @@ func (nothing) String() string               { return "" }
 func (nothing) Format(fmt.State, rune)       {}
 func (nothing) MarshalJSON() ([]byte, error) { return []byte("null"), nil }
 
-// orNothing is what is printed of v. printf would print the address of an optional number.
+// orNothing is what is printed of v. printf would print the address of an optional number. A block in a field is what {{.}} is in a template
+// of its own, or HTML would be printed as a text.
 func orNothing(v any) any {
 	p := reflect.ValueOf(v)
 	if v == nil || p.Kind() == reflect.Pointer && p.IsNil() {
 		return nothing{}
+	}
+	if block, ok := v.(interface {
+		TemplateData(ctx context.Context) (any, error)
+	}); ok {
+		if data, err := block.TemplateData(context.Background()); err == nil {
+			return data
+		}
 	}
 	if p.Kind() == reflect.Pointer && isPlain(p.Type().Elem()) {
 		one := p.Elem().Interface()

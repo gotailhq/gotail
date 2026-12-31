@@ -536,6 +536,7 @@ type card struct {
 	More  *page.Ref[page.Any]
 	Video *blocks.EmbedBlock
 	Shop  *blocks.URLBlock
+	Table *blocks.RawHTMLBlock
 }
 
 func (card) Type() string         { return "struct.card" }
@@ -554,7 +555,7 @@ func TestBlocksWithTemplates(t *testing.T) {
 	project := newProject(t, gotail.Config{TemplateFuncs: template.FuncMap{"shout": strings.ToUpper}}, map[string]string{
 		"longread.html":             `{{.Body.HTML}}`,
 		"blocks/block_quote.html":   `<q>{{shout .Content}}</q>`,
-		"blocks/struct.card.html":   `<i{{if .IsBig}} big{{end}}>{{.Text}} {{if gt .Stars 3}}{{.Stars}} {{end}}{{.Day.Format "2 January"}} {{.By.Get.Name}} {{with .More.Get}}{{.URL}}{{end}}{{.Photo.HTML "width-10"}}{{with .Video}} {{.Player}}{{end}}{{with .Shop}} <a href="{{.}}">{{.}}</a>{{end}}</i>`,
+		"blocks/struct.card.html":   `<i{{if .IsBig}} big{{end}}>{{.Text}} {{if gt .Stars 3}}{{.Stars}} {{end}}{{.Day.Format "2 January"}} {{.By.Get.Name}} {{with .More.Get}}{{.URL}}{{end}}{{.Photo.HTML "width-10"}}{{with .Video}} {{.Player}}{{end}}{{with .Shop}} <a href="{{.}}">{{.}}</a>{{end}}{{.Table}}</i>`,
 		"blocks/date.html":          `[{{with .}}{{.}} {{.Format "2 January"}} {{.Time.Year}}{{end}}{{.Format "2006"}}]`,
 		"snippets/authors.html":     `<b>{{.Name}}</b>`,
 		"blocks/image_chooser.html": `<figure>{{.HTML}}</figure>`,
@@ -570,14 +571,14 @@ func TestBlocksWithTemplates(t *testing.T) {
 		{"type":"image_chooser","value":0},
 		{"type":"byline","value":{"snippet_type":"authors","snippet_id":%d}},
 		{"type":"struct.card","value":{"text":"<Hi>","big":true,"stars":4,"day":"2026-10-30","by":{"snippet_type":"authors","snippet_id":%d},"more":%d}},
-		{"type":"struct.card","value":{"text":"Ho","day":"2026-10-31","video":"https://vimeo.com/1","shop":"/shop?a=1&b=2"}},
+		{"type":"struct.card","value":{"text":"Ho","day":"2026-10-31","video":"https://vimeo.com/1","shop":"/shop?a=1&b=2","table":"<table><tr><td onclick=\"x()\">1</td></tr></table>"}},
 		{"type":"date","value":"2026-10-30"},
 		{"type":"date","value":""}
 	]}`, ada.ID, ada.ID, project.home.ID), &story.Body); err != nil {
 		t.Fatal(err)
 	}
 	project.publish(project.home, "long", story)
-	want := `<q>AHOY</q>` + `a &amp; b` + `<b>Ada</b>` + `<i big>&lt;Hi&gt; 4 30 October Ada /</i>` + `<i>Ho 31 October   https://player.vimeo.com/video/1 <a href="/shop?a=1&amp;b=2">/shop?a=1&amp;b=2</a></i>` +
+	want := `<q>AHOY</q>` + `a &amp; b` + `<b>Ada</b>` + `<i big>&lt;Hi&gt; 4 30 October Ada /</i>` + `<i>Ho 31 October   https://player.vimeo.com/video/1 <a href="/shop?a=1&amp;b=2">/shop?a=1&amp;b=2</a><table><tr><td>1</td></tr></table></i>` +
 		`[2026-10-30 30 October 20262026][]`
 	if code, body := project.visit("/long"); code != 200 || body != want {
 		t.Errorf("a visitor gets %d\n%s, want\n%s", code, body, want)
