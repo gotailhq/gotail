@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"math/rand/v2"
@@ -119,7 +120,22 @@ func (s *site) steps() []step {
 				remove(i)
 			}
 		}, restore, limit{9000, 2000, 2800}},
+		{"emptying a trash bin of 1,000 pages and 200 images", 2, func(int) { s.throwAway(1000, 200) }, func(int) {
+			s.ask("POST", "/admin/api/trash/empty", map[string]int{"newest": 1 << 30})
+		}, limit{2000, 850, 22}},
 	}
+}
+
+// throwAway puts new pages and images into the trash bin.
+func (s *site) throwAway(pages, images int) {
+	db, stories, pictures := s.app.DB(), make([]Story, pages), make([]media.Image, images)
+	for i := range stories {
+		stories[i].Title, stories[i].ParentID = fmt.Sprint("Old ", i), news+1
+	}
+	for i := range pictures {
+		pictures[i].Title, pictures[i].Upload = fmt.Sprint("Old ", i), bytes.NewReader(photo(uint64(i), 60, 40))
+	}
+	must(errors.Join(db.Create(&stories).Error, db.Create(&pictures).Error, db.Delete(&stories).Error, db.Delete(&pictures).Error))
 }
 
 // crowd is many people at the same time.
