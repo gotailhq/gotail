@@ -140,7 +140,7 @@ func (s *Server) apiSiteUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.searchPages(r.Context())
-	writeJSON(w, http.StatusOK, H{"message": "Site saved"})
+	s.apiSiteGet(w, r)
 }
 
 func (s *Server) apiSiteDelete(w http.ResponseWriter, r *http.Request) {

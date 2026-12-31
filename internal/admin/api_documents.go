@@ -127,7 +127,7 @@ func (s *Server) apiDocumentUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	hooks.Fire(r.Context(), hooks.HookAfterSave, m)
 	s.searchDocument(r.Context(), m.Base().ID)
-	writeJSON(w, http.StatusOK, H{"document": documentRowFrom(m.Base())})
+	s.apiDocumentGet(w, r)
 }
 
 func (s *Server) apiDocumentDelete(w http.ResponseWriter, r *http.Request) {

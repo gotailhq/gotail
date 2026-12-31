@@ -237,8 +237,7 @@ func (s *Server) apiMediaUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	hooks.Fire(r.Context(), hooks.HookAfterSave, m)
 	s.searchImage(r.Context(), img.ID)
-	row := s.mediaRowFrom(r.Context(), img)
-	writeJSON(w, http.StatusOK, H{"image": row})
+	s.apiMediaGet(w, r)
 }
 
 func (s *Server) apiMediaDelete(w http.ResponseWriter, r *http.Request) {

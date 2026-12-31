@@ -53,14 +53,19 @@ export function fetchApiQuery<T>(path: string): Promise<T> {
 
 // invalidateApi marks every cached path with one of these prefixes as stale, and reloads
 // the ones on screen. invalidateApi("/pages") covers the tree, every page and the search.
-export function invalidateApi(...prefixes: string[]): Promise<void> {
+export const invalidateApi = (...prefixes: string[]) => outdate(prefixes);
+
+// afterSave is invalidateApi for a save of the record at path. The answer has brought that, so it is not asked for once more, and neither is
+// what the screen shows below it, such as where the record is used.
+export const afterSave = (path: string, ...prefixes: string[]) => outdate(prefixes, path);
+
+function outdate(prefixes: string[], saved?: string): Promise<void> {
   // Any change may put something on another page. A screen would show the old list first.
   queryClient.removeQueries({ type: "inactive", predicate: (q) => String(q.queryKey[1]).includes("/uses") });
-  return Promise.all(
-    [...prefixes, "/search"].map((prefix) =>
-      queryClient.invalidateQueries({
-        predicate: (q) => typeof q.queryKey[1] === "string" && (q.queryKey[1] as string).startsWith(prefix),
-      })
-    )
-  ).then(() => undefined);
+  const isSaved = (path: string) => !!saved && (path === saved || path.startsWith(`${saved}/`));
+  const those = (match: (path: string) => boolean) => ({ predicate: (q: { queryKey: QueryKey }) => typeof q.queryKey[1] === "string" && match(q.queryKey[1]) });
+  return Promise.all([
+    ...[...prefixes, "/search"].map((prefix) => queryClient.invalidateQueries(those((path) => path.startsWith(prefix) && !isSaved(path)))),
+    queryClient.invalidateQueries({ ...those(isSaved), refetchType: "none" }),
+  ]).then(() => undefined);
 }

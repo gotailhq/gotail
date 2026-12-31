@@ -250,7 +250,7 @@ func (s *Server) apiUserUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.saveAccount(w, r, u, in) {
-		writeJSON(w, http.StatusOK, H{"user": userRowOf(u.Base(), s.roleLabels())})
+		s.apiUserGet(w, r)
 	}
 }
 

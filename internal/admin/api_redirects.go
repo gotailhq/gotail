@@ -235,7 +235,7 @@ func (s *Server) apiRedirectUpdate(w http.ResponseWriter, r *http.Request) {
 		s.saveError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, H{"message": "Redirect saved"})
+	s.apiRedirectEditForm(w, r)
 }
 
 func (s *Server) apiRedirectDelete(w http.ResponseWriter, r *http.Request) {

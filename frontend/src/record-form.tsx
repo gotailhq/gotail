@@ -11,7 +11,7 @@ import { backTo, withWayBack } from "./list-address";
 import { useDocumentTitle, useFailure, useIsOpen } from "./hooks";
 import { useSaveShortcut, useStillMay, useUnsavedChanges } from "./unsaved";
 import { OthersNotice, useShared } from "./parallel";
-import { forgetApi, invalidateApi } from "./query";
+import { afterSave, forgetApi, invalidateApi } from "./query";
 import { toast } from "./toast";
 import { questionOf, toastDeleted, type Trashed } from "./trash";
 import type { Crumb, FieldView } from "./types";
@@ -92,7 +92,7 @@ export function useRecordForm<D extends { fields: FieldView[] }, A = unknown>({
         return id ? api.put<A>(path + version, sent) : api.post<A>(base, sent);
       });
       toast("ok", saved(answer, typed));
-      await invalidateApi(...invalidates);
+      await afterSave(path, ...invalidates);
       const to = next?.(answer);
       if (to && to !== loc.pathname && isOpen.current) {
         guard.allow();

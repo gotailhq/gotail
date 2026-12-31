@@ -135,5 +135,5 @@ func (s *Server) apiSettingSave(w http.ResponseWriter, r *http.Request) {
 	}
 	s.searchSetting(ctx, reg.Proto.TableName())
 	hooks.Fire(ctx, hooks.HookAfterSave, inst)
-	writeJSON(w, http.StatusOK, H{"message": "Settings saved"})
+	s.apiSettingGet(w, r)
 }

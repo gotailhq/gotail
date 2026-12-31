@@ -5,7 +5,7 @@ import { api, ApiError } from "../api";
 import { PERM, useCan } from "../auth";
 import { ChangesDialog } from "../changes";
 import { Asked, OthersNotice, useShared } from "../parallel";
-import { forgetApi, invalidateApi } from "../query";
+import { afterSave, forgetApi, invalidateApi } from "../query";
 import { EditedPage } from "../blocks/page-chooser";
 import { Field, fieldSections } from "../fields";
 import { slugify } from "../format";
@@ -145,12 +145,13 @@ export function PageEditPage() {
   const link = data?.page.link;
   const isLive = !!data?.page.live;
 
-  // saveDraft answers when the page was going to go live before this edit, whoever has set that.
+  // saveDraft answers when the page was going to go live before this edit, whoever has set that. The answer of the server is the page itself.
   async function saveDraft(): Promise<string | undefined> {
     let sent = {};
     const saved = await submit((body, version) => api.put<{ version?: string; unscheduled?: string }>(`/pages/${id}${version}`, (sent = body)));
     mine.current = saved.version;
     publishEvent("save", { id, type: data!.page.type, data: { ...sent } });
+    await afterSave(`/pages/${id}`, "/pages");
     return saved.unscheduled;
   }
 
@@ -168,7 +169,6 @@ export function PageEditPage() {
     failure.clear();
     try {
       say("Draft saved", await saveDraft());
-      await invalidateApi("/pages");
     } catch (err) {
       refused("Failed to save the draft")(err);
     } finally {
