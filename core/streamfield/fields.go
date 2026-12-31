@@ -398,13 +398,21 @@ func (o *form) change(b Block, payload json.RawMessage, change CanonicaliseFunc)
 	return out
 }
 
-// isBlank reports whether nobody has filled in a field that is a block itself.
+// isBlank reports whether nobody has filled in a field that is a block itself. With several fields, it can also be as a new one starts: a button
+// with the text "Read more" and no page is none.
 func isBlank(declared Block, value json.RawMessage) bool {
-	if isNothing(value) || string(value) == "0" {
+	if isNothing(value) {
 		return true
 	}
 	b, err := Decode(declared, value)
-	return err == nil && reflect.DeepEqual(b, cloneBlock(declared))
+	if err != nil {
+		return false
+	}
+	_, isOne := scalarKey(declared)
+	is, _ := Encode(b)
+	empty, _ := Encode(reflect.New(reflect.TypeOf(b).Elem()).Interface().(Block))
+	start, _ := Encode(declared)
+	return bytes.Equal(is, empty) || !isOne && bytes.Equal(is, start)
 }
 
 // isMissing reports whether a page with this value cannot go online yet. The rule is that of the fields of a page.

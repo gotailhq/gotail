@@ -1,6 +1,7 @@
 package blocks_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -311,6 +312,54 @@ func TestHowManyChoicesInAStruct(t *testing.T) {
 	} {
 		if err := streamfield.ValidatePayload(some{}, json.RawMessage(payload)); want == "" && err != nil || want != "" && (err == nil || err.Error() != want || streamfield.Unusable(err)) {
 			t.Errorf("%s: %v, want %s", payload, err, want)
+		}
+	}
+}
+
+// card is for the inside of other blocks.
+type card struct {
+	Head   string
+	Topics []side
+	Aside  streamfield.Schema[asides]
+}
+
+func (card) Type() string { return "card" }
+
+// What has to be filled in in an optional card is asked for only when there is one.
+func TestAnOptionalBlockInAStruct(t *testing.T) {
+	setup(t)
+	type fixture struct {
+		boxed
+		Link  blocks.URLBlock
+		Card  *card
+		Video *blocks.EmbedBlock
+		Seats *blocks.IntegerBlock
+	}
+	start := fixture{Link: blocks.URLBlock{Value: "/contact"}, Card: &card{Head: "Read more"}, Video: &blocks.EmbedBlock{URL: "https://vimeo.com/1"}}
+	for payload, want := range map[string]string{
+		`{"link":"/contact","card":{"head":"","topics":[],"aside":{"items":[]}}}`:          "<nil>, no card, no video, no seats",
+		`{"link":"/contact","card":{"head":"Read more","topics":[],"aside":{"items":[]}}}`: "<nil>, no card, no video, no seats", // as it starts
+		`{"link":"/contact","card":{"head":"Read this","topics":[]}}`:                      "<nil>, Read this, no video, no seats",
+		`{"link":"/contact","card":{"head":"","topics":["left"]}}`:                         "Card: Head: it is required, a card without a head, no video, no seats",
+		`{"link":"/contact","video":"https://vimeo.com/1","seats":0}`:                      "<nil>, no card, https://vimeo.com/1, 0",
+		`{"link":"","video":"","seats":null}`:                                              "Link: it is required, no card, no video, no seats",
+	} {
+		b, err := streamfield.Decode(start, json.RawMessage(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		read, has := b.(*fixture), []string{"no card", "no video", "no seats"}
+		if read.Card != nil {
+			has[0] = cmp.Or(read.Card.Head, "a card without a head")
+		}
+		if read.Video != nil {
+			has[1] = read.Video.URL
+		}
+		if read.Seats != nil {
+			has[2] = fmt.Sprint(*read.Seats.Value)
+		}
+		if got := fmt.Sprint(streamfield.ValidatePayload(start, json.RawMessage(payload)), ", ", strings.Join(has, ", ")); got != want {
+			t.Errorf("%s: %s, want %s", payload, got, want)
 		}
 	}
 }
