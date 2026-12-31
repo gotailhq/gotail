@@ -41,7 +41,11 @@ func deletedRows(db *gorm.DB, reg *snippet.Registration, field *schema.Field) *g
 func (s *Server) deleteSnippet(ctx context.Context, reg *snippet.Registration, inst any) error {
 	kind, id, field := snippetContentType(reg.Proto.TableName()), reg.ID(inst), s.deletedAtOf(reg)
 	return rowlock.ByID(s.DB.WithContext(ctx), inst, id, func(tx *gorm.DB) error {
-		deleted := tx.Delete(inst)
+		from := tx
+		if !s.hasTrash { // or a row with a DeletedAt would stay for ever, and nobody could have its name
+			from = tx.Unscoped()
+		}
+		deleted := from.Delete(inst)
 		if err := cleancommit.ErrorOf(deleted); err != nil {
 			return err
 		}

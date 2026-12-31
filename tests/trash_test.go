@@ -22,6 +22,7 @@ import (
 	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/search"
+	"gotail.org/core/snippet"
 	"gotail.org/internal/logs"
 	"gotail.org/internal/testutil"
 	"gotail.org/internal/trash"
@@ -279,6 +280,8 @@ func TestTheTrashIsEmptiedWhenTheTimeIsOver(t *testing.T) {
 func TestWithoutATrashThingsAreGoneRightAway(t *testing.T) {
 	page.ResetPageTypes()
 	page.RegisterPageType(&e2ePage{})
+	snippet.RegisterSnippet(&author{})
+	defer snippet.ResetSnippets()
 	dir := t.TempDir()
 	app, err := gotail.New(gotail.Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey, MediaDir: dir, DisableTrash: true})
 	if err != nil {
@@ -292,14 +295,16 @@ func TestWithoutATrashThingsAreGoneRightAway(t *testing.T) {
 	env := &testEnv{app: app, cookie: signIn(t, app, "admin@test.dev", "pw-admin")}
 	about := env.must(t, "POST", "pages", `{"parent":"2","content_type":"e2e.E2EPage","title":"About","slug":"about"}`)["id"]
 	doc := testutil.Stored(t, app.DB(), media.Document{Title: "Menu", Upload: strings.NewReader("Fish")})
-	for _, path := range []string{"pages/" + fmt.Sprint(about), "documents/" + fmt.Sprint(doc.ID)} {
+	ada := testutil.Stored(t, app.DB(), author{Name: "Ada"}) // who has a DeletedAt
+	for _, path := range []string{"pages/" + fmt.Sprint(about), "documents/" + fmt.Sprint(doc.ID), "snippets/authors/" + fmt.Sprint(ada.ID)} {
 		if w, _ := env.do(t, "DELETE", "/admin/api/"+path, ""); w.Code != http.StatusNoContent {
 			t.Errorf("DELETE %s: %d %s", path, w.Code, w.Body)
 		}
 	}
-	var trashed, revisions int64
-	if err := errors.Join(app.DB().Table("gotail_trash").Count(&trashed).Error, app.DB().Table("gotail_revisions").Where("object_id = ?", about).Count(&revisions).Error); err != nil || trashed+revisions != 0 {
-		t.Errorf("%d things in the trash and %d revisions, %v", trashed, revisions, err)
+	var trashed, revisions, authors int64
+	if err := errors.Join(app.DB().Table("gotail_trash").Count(&trashed).Error, app.DB().Unscoped().Model(&author{}).Count(&authors).Error,
+		app.DB().Table("gotail_revisions").Where("object_id = ?", about).Count(&revisions).Error); err != nil || trashed+revisions+authors != 0 {
+		t.Errorf("%d things in the trash, %d revisions and %d authors, %v", trashed, revisions, authors, err)
 	}
 	if there, _ := app.Media().Storage().Exists(t.Context(), doc.File); there {
 		t.Error("the file is still there")
