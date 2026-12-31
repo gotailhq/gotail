@@ -236,7 +236,7 @@ test("of many only the list scrolls, also in a low window, and pictures keep the
   for (const [what, height] of [["snippet", 38], ["image", 150]] as const) {
     await page.getByRole("button", { name: `Choose ${what}` }).first().click();
     await expect(dialog.getByRole("option")).toHaveCount(20);
-    await expect.poll(async () => (await dialog.getByRole("option").first().boundingBox())!.height, what).toBeGreaterThan(height); // the dialog grows while it opens
+    expect(await dialog.getByRole("option").first().evaluate((el) => (el as HTMLElement).offsetHeight), what).toBeGreaterThanOrEqual(height); // without the scale that the dialog has while it opens
     const scrolling = await dialog.evaluate((d) =>
       [...d.querySelectorAll("*")].filter((el) => /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight).map((el) => el.getAttribute("role")),
     );
