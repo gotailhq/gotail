@@ -63,6 +63,9 @@ it("a folded block says its first words, whatever holds them", () => {
   const options = [{ value: "l", label: "Left" }, { value: "r", label: "Right" }];
   expect(words("choice", "r", { options })).toBe("Right");
   expect(words("multi_choice", ["r", "l"], { options })).toBe("Left, Right");
+  const stars = [{ value: "1", label: "One star" }, { value: "2", label: "Two stars" }];
+  expect(words("choice", 2, { options: stars })).toBe("Two stars");
+  expect(words("multi_choice", [2, 1], { options: stars })).toBe("One star, Two stars");
   for (const [kind, value] of [["checkbox", true], ["image_chooser", 7], ["snippet_chooser", { snippet_type: "authors", snippet_id: 1 }], ["raw_json", { a: "b" }], ["choice", "gone"]] as const) expect(words(kind, value)).toBe("");
 });
 

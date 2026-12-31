@@ -34,10 +34,10 @@ export function wordsOf(view: BlockView, value: any): string {
     case "rich_text":
     case "raw_html":
       return new DOMParser().parseFromString(String(value ?? "").replaceAll("<", " <"), "text/html").body.textContent!.replace(/\s+/g, " ").trim();
-    case "choice":
-      return view.options?.find((o) => o.value === value)?.label ?? "";
+    case "choice": // a number is stored as one, and offered as a text
+      return view.options?.find((o) => o.value === String(value))?.label ?? "";
     case "multi_choice":
-      return (view.options ?? []).filter((o) => Array.isArray(value) && value.includes(o.value)).map((o) => o.label).join(", ");
+      return (view.options ?? []).filter((o) => Array.isArray(value) && value.map(String).includes(o.value)).map((o) => o.label).join(", ");
     case "number":
       return String(value ?? "");
     default:
