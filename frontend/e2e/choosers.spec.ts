@@ -6,7 +6,7 @@ const count = async (cms: CMS, table: string, q: string) => (await cms.send("GET
 test("a snippet made two choosers deep is the one that is saved", async ({ page, cms }) => {
   await page.goto(`.${await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "movies", snippet_id: 0 } }) })}`);
   const dialog = page.getByRole("dialog").last();
-  const add = dialog.getByRole("button", { name: "Add snippet" });
+  const add = dialog.getByRole("button", { name: "New entry" });
   await page.getByRole("button", { name: "Choose snippet" }).click();
   await add.click();
   await dialog.getByLabel("Name").fill("Outer movie");
@@ -14,7 +14,7 @@ test("a snippet made two choosers deep is the one that is saved", async ({ page,
   await expect(page.getByRole("dialog")).toHaveCount(2);
   await add.click();
   await dialog.getByLabel("Name").fill("Inner author");
-  await add.click();
+  await dialog.getByRole("button", { name: "Save and select" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(1);
   await expect(dialog.getByText("Inner author", { exact: true })).toBeVisible();
   expect([await count(cms, "authors", "Inner"), await count(cms, "movies", "Outer")]).toEqual([1, 0]);
@@ -26,21 +26,27 @@ test("a snippet made in a chooser is chosen, and does not send the form behind i
   const dialog = page.getByRole("dialog");
   await page.getByLabel("Name").fill("Half done");
   await page.getByRole("button", { name: "Choose snippet" }).click();
-  await dialog.getByRole("button", { name: "Add snippet" }).click();
-  await dialog.getByLabel("Name").fill("Ann");
-  await dialog.getByRole("button", { name: "Add snippet" }).click();
+  await expect(page.getByRole("dialog", { name: "Choose from authors" })).toBeVisible();
+  await dialog.getByRole("searchbox", { name: "Search authors" }).fill("Ann");
+  await expect(dialog.getByText("No authors match “Ann”.")).toBeVisible();
+  await dialog.getByRole("button", { name: "New entry" }).click();
+  await expect(page.getByRole("dialog", { name: "New entry in Authors" })).toBeVisible();
+  await expect(dialog.getByLabel("Name")).toHaveValue("Ann"); // as it was typed into the search
+  await page.keyboard.type("a");
+  await dialog.getByRole("button", { name: "Save and select" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText("Ann", { exact: true })).toBeVisible();
+  await expect(page.getByText("Anna", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Name")).toHaveValue("Half done");
   expect(await count(cms, "movies", "Half")).toBe(0);
 });
 
 test("a click beside a chooser leaves what was typed in it, and Escape asks first", async ({ page, cms }) => {
   await page.goto(`.${await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "authors", snippet_id: 0 } }) })}`);
-  const [dialog, question] = [page.getByRole("dialog", { name: "Choose snippet" }), page.getByRole("alertdialog", { name: "Discard what you have typed?" })];
+  const [dialog, question] = [page.getByRole("dialog"), page.getByRole("alertdialog", { name: "Discard what you have typed?" })];
   const beside = () => page.mouse.click(5, 5);
   await page.getByRole("button", { name: "Choose snippet" }).click();
-  await dialog.getByRole("button", { name: "Add snippet" }).click();
+  const [add, back] = [dialog.getByRole("button", { name: "New entry" }), dialog.getByRole("button", { name: "Back" })];
+  await add.click();
   const name = dialog.getByLabel("Name");
   await name.pressSequentially("Ines Mor");
   await beside();
@@ -50,13 +56,21 @@ test("a click beside a chooser leaves what was typed in it, and Escape asks firs
   await question.getByRole("button", { name: "Cancel" }).click();
   await expect(question).toHaveCount(0);
   await expect(name).toHaveValue("Ines Mor");
+  await back.click();
+  await question.getByRole("button", { name: "Discard" }).click();
+  await expect(add).toBeFocused();
+  await add.click();
+  await expect(name).toHaveValue("");
+  await back.click(); // with nothing to ask about
+  await add.click();
+  await name.fill("Ines");
   await name.press("Escape");
   await question.getByRole("button", { name: "Discard" }).click();
   await expect(dialog).toHaveCount(0);
 
   // With nothing typed there both close it at once.
   await page.getByRole("button", { name: "Choose snippet" }).click();
-  await dialog.getByRole("button", { name: "Add snippet" }).click();
+  await add.click();
   await expect(name).toHaveValue("");
   await beside();
   await expect(dialog).toHaveCount(0);
@@ -106,6 +120,45 @@ test("cancelling a chooser keeps the choice", async ({ page, cms }) => {
   await expect(dialog).toBeHidden();
   await expect(page.getByText("Kept", { exact: true })).toBeVisible();
   await expect(page.getByText("Unsaved edits", { exact: true })).toBeHidden();
+});
+
+for (const width of [1280, 320])
+  test(`a dialog to choose from only scrolls when it has to, and its buttons are in one line, ${width} pixels wide`, async ({ page, cms }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await cms.snippet("authors", { Name: "Ada" });
+    await cms.image("quay.png", WIDE);
+    await page.goto(`.${await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "authors", snippet_id: 0 } }) })}`);
+    const dialog = page.getByRole("dialog");
+    for (const [what, row] of [["snippet", "option"], ["image", "option"], ["page", "row"]] as const) {
+      await page.getByRole("button", { name: `Choose ${what}` }).first().click();
+      await expect(dialog.getByRole(row).first()).toBeVisible();
+      const tooLarge = await dialog.evaluate((d) =>
+        [...d.querySelectorAll("*")].filter((el) => /auto|scroll/.test(getComputedStyle(el).overflow) && (el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight)).map((el) => el.className),
+      );
+      expect(tooLarge, what).toEqual([]);
+      const tops = await dialog.locator(".modal__footer").getByRole("button").evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().top + b.clientHeight / 2)));
+      expect(new Set(tops).size, what).toBe(1);
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(dialog).toHaveCount(0);
+    }
+  });
+
+test("of many only the list scrolls, also in a low window, and pictures keep their size", async ({ page, cms }) => {
+  await page.setViewportSize({ width: 1000, height: 560 });
+  for (let i = 0; i < 21; i++) await Promise.all([cms.snippet("authors", { Name: `Author ${i}` }), cms.image(`quay-${i}.png`, WIDE)]);
+  await page.goto(`.${await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "authors", snippet_id: 0 } }) })}`);
+  const dialog = page.getByRole("dialog");
+  for (const [what, height] of [["snippet", 38], ["image", 150]] as const) {
+    await page.getByRole("button", { name: `Choose ${what}` }).first().click();
+    await expect(dialog.getByRole("option")).toHaveCount(20);
+    expect((await dialog.getByRole("option").first().boundingBox())!.height).toBeGreaterThan(height);
+    const scrolling = await dialog.evaluate((d) =>
+      [...d.querySelectorAll("*")].filter((el) => /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight).map((el) => el.getAttribute("role")),
+    );
+    expect(scrolling, what).toEqual(["listbox"]);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+  }
 });
 
 test("on a phone a long name stays on one line, and what is chosen can be opened", async ({ page, cms }) => {

@@ -200,9 +200,9 @@ test("an image that somebody takes out of the text again is not waited for", asy
 test("the dialog for a new snippet says that it waits for an image", async ({ page }) => {
   await page.goto("./snippets/movies/new");
   await page.getByRole("button", { name: "Choose snippet" }).click();
-  const dialog = page.getByRole("dialog", { name: "Choose snippet" });
-  const add = dialog.getByRole("button", { name: "Add snippet" });
-  await add.click();
+  const dialog = page.getByRole("dialog");
+  const add = dialog.getByRole("button", { name: "Save and select" });
+  await dialog.getByRole("button", { name: "New entry" }).click();
   await dialog.getByRole("textbox", { name: "Name" }).fill("Ada");
   const bio = dialog.getByRole("textbox", { name: "Bio" });
   await bio.fill("She paints");

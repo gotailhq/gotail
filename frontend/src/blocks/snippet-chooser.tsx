@@ -1,7 +1,7 @@
 // Choosing a snippet, or making one.
 
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ScrollShadow, Select } from "@heroui/react";
+import { Select } from "@heroui/react";
 import { api } from "../api";
 import { PERM, useCan } from "../auth";
 import { type Choices, ChooserCard, useSelected } from "./chooser-card";
@@ -61,6 +61,7 @@ export function SnippetChooser({
         open={open}
         onOpenChange={setOpen}
         {...useSnippetsToChoose(type)}
+        heading={only ? undefined : "Choose snippet"}
         initialId={type === value.type ? value.id : 0}
         toolbar={
           only ? undefined : (
@@ -77,8 +78,11 @@ export function SnippetChooser({
 
 export function useSnippetsToChoose(type: string): Choices {
   const canAdd = useCan()(PERM.snippetCreate);
+  const name = useSnippetTypes().find((t) => t.table === type)?.display_name ?? "Snippets";
   return {
-    noun: "snippet",
+    noun: "entry",
+    nouns: "entries",
+    of: inSentence(name),
     list: {
       path: (q, page) => (type ? snippetRowsPath(type, q, page) : ""),
       items: (d: any) => snippetChoices(d),
@@ -86,23 +90,30 @@ export function useSnippetsToChoose(type: string): Choices {
     create:
       type && canAdd
         ? {
-            label: "Add snippet",
-            render: (formId, onCreated, onBusy) => <SnippetCreatePanel formId={formId} table={type} onCreated={onCreated} onBusy={onBusy} />,
+            heading: `New entry in ${name}`,
+            render: (formId, onCreated, onBusy, searched) => <SnippetCreatePanel formId={formId} table={type} searched={searched} onCreated={onCreated} onBusy={onBusy} />,
           }
         : undefined,
-    emptyHint: <span className="mt-1 block">{type ? "No snippets of this type yet." : "Pick a snippet type above."}</span>,
+    emptyHint: type ? undefined : "Pick a snippet type above.",
   };
 }
 
-// start has values that are known already, by the names of the fields.
-export function SnippetCreatePanel({ formId, table, start, onCreated, onBusy }: { formId: string; table: string; start?: Record<string, string>; onCreated: (id: number) => void; onBusy: (isBusy: boolean) => void }) {
+// inSentence writes "Authors" as "authors", and "FAQs" as it is.
+export const inSentence = (name: string) => (/^\p{Lu}\P{Lu}/u.test(name) ? name[0].toLowerCase() + name.slice(1) : name);
+
+// start has values that are known already, by the names of the fields. searched is for the first one that takes a text.
+export function SnippetCreatePanel({ formId, table, start, searched, onCreated, onBusy }: { formId: string; table: string; start?: Record<string, string>; searched?: string; onCreated: (id: number) => void; onBusy: (isBusy: boolean) => void }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => onBusy(busy), [busy]);
   const { data, error } = useApiQuery<{ type_name: string; fields: FieldView[] }>(
     `/snippets/${table}/new`,
     { staleTime: 5 * 60_000 }
   );
-  const fields = useMemo(() => data?.fields.map((f) => (start?.[f.name] === undefined ? f : { ...f, value: start[f.name] })), [data]);
+  const fields = useMemo(() => {
+    const first = searched && data?.fields.find((f) => f.kind === "text")?.name;
+    const known = first ? { [first]: searched } : start;
+    return data?.fields.map((f) => (known?.[f.name] === undefined ? f : { ...f, value: known[f.name] }));
+  }, [data]);
   const form = useFormState(fields ?? []);
   const failure = useFailure(error, "Failed to load the form");
   const waiting = useWaiting(form);
@@ -138,25 +149,23 @@ export function SnippetCreatePanel({ formId, table, start, onCreated, onBusy }: 
         e.stopPropagation(); // or React also submits the form the chooser is in
         void save();
       }}
-      className="space-y-3"
+      className="space-y-4"
     >
       {failure.message && <DialogError className="text-xs">{failure.message}</DialogError>}
       <p role="status" className={waiting ? "text-sm text-muted" : "sr-only"}>
         {waiting}
       </p>
-      <ScrollShadow.Root className="max-h-90 low:max-h-none space-y-3 pr-1">
-        {data ? (
-          <FormScopeContext.Provider value={scope}>
-            <EditedPage.Provider value={aside}>
-              {data.fields.map((f) => (
-                <Field key={f.name} field={f} form={form} refusal={failure.of(f.name)} />
-              ))}
-            </EditedPage.Provider>
-          </FormScopeContext.Provider>
-        ) : (
-          <MutedText>Loading the form…</MutedText>
-        )}
-      </ScrollShadow.Root>
+      {data ? (
+        <FormScopeContext.Provider value={scope}>
+          <EditedPage.Provider value={aside}>
+            {data.fields.map((f) => (
+              <Field key={f.name} field={f} form={form} refusal={failure.of(f.name)} />
+            ))}
+          </EditedPage.Provider>
+        </FormScopeContext.Provider>
+      ) : (
+        <MutedText>Loading the form…</MutedText>
+      )}
     </form>
   );
 }

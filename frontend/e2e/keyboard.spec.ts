@@ -377,7 +377,7 @@ test("a new entry in a chooser begins in its first field", async ({ page, cms })
   await page.goto("./snippets/movies/new");
   await page.getByRole("button", { name: "Choose snippet" }).press("Enter");
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "Add snippet" }).press("Enter");
+  await dialog.getByRole("button", { name: "New entry" }).press("Enter");
   await expect(dialog.getByRole("textbox", { name: /^Name/ })).toBeFocused();
 });
 

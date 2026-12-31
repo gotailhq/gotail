@@ -93,14 +93,14 @@ test("authors and pages are rows, and what is gone says so", async ({ page, cms 
   const [authors, see, dialog] = [group(page, "Authors"), group(page, "See also"), page.getByRole("dialog")];
   await authors.getByRole("button", { name: "Add authors" }).click();
   await dialog.getByRole("option", { name: "Tomas" }).click();
-  await dialog.getByRole("button", { name: "Add 1 snippet" }).click();
+  await dialog.getByRole("button", { name: "Add 1 entry" }).click();
   await expect(titles(authors)).toHaveText(["Ada", "Tomas"]);
   await drag(page, authors.getByRole("button", { name: "Move Tomas" }), authors.getByRole("button", { name: "Move Ada" }));
   await expect(titles(authors)).toHaveText(["Tomas", "Ada"]);
   await authors.getByRole("button", { name: "Add authors" }).click();
-  await dialog.getByRole("button", { name: "New snippet" }).click();
+  await dialog.getByRole("button", { name: "New entry" }).click();
   await dialog.getByLabel("Name").fill("Ines");
-  await dialog.getByRole("button", { name: "Add snippet" }).click();
+  await dialog.getByRole("button", { name: "Save and add" }).click();
   await expect(titles(authors)).toHaveText(["Tomas", "Ada", "Ines"]);
 
   await see.getByRole("button", { name: "Add pages" }).click();

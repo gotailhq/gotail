@@ -41,6 +41,11 @@ type Chosen = { ids: number[]; inList?: number[]; isFull?: boolean; toggle: (id:
 
 const canChoose = (item: ChooserItem, { ids, inList, isFull }: Chosen) => item.selectable !== false && !inList?.includes(item.id) && (!isFull || ids.includes(item.id));
 
+// IN_BODY lets a list that scrolls end where the search box does. The ring around a row has the room at the edge of the dialog's body, as
+// wide as that is there: with more, the body would scroll as well. It would also do so if the list did not give way in a low window, so
+// all around the list is a flex box.
+const IN_BODY = "-m-[3px] w-auto overflow-y-auto p-[3px]";
+
 // ChooserRows is one stop for the Tab key. The arrow keys go from row to row, or from picture to picture. The Enter key takes what it is
 // on, and so does a double click, unless one can choose several.
 export function ChooserRows({ noun, items, chosen, onTake }: { noun: string; items: ChooserItem[]; chosen: Chosen; onTake: (id: number) => void }) {
@@ -49,6 +54,7 @@ export function ChooserRows({ noun, items, chosen, onTake }: { noun: string; ite
   const hasPictures = items.some((item) => item.thumbnail);
   return (
     <div
+      className="flex min-h-0 flex-col"
       onKeyDownCapture={(e) => {
         const at = (e.target as HTMLElement).closest("[role=option]")?.getAttribute("data-key");
         if (e.key !== "Enter" || !at) return;
@@ -65,8 +71,8 @@ export function ChooserRows({ noun, items, chosen, onTake }: { noun: string; ite
         disallowEmptySelection={!inList}
         selectedKeys={ticked}
         disabledKeys={items.filter((item) => !canChoose(item, chosen)).map((item) => item.id)}
-        onSelectionChange={(keys) => items.filter(({ id }) => (keys as Set<number>).has(id) !== ticked.includes(id) && (inList || !ids.includes(id))).forEach(({ id }) => toggle(id))}
-        className={`low:max-h-none overflow-y-auto pr-1 ${hasPictures ? "grid max-h-[460px] grid-cols-2 gap-3 p-0.5 *:mt-0! sm:grid-cols-4" : "max-h-[420px] space-y-1.5 p-0"}`}
+        onSelectionChange={(keys) => items.filter(({ id }) => (keys === "all" || keys.has(id)) !== ticked.includes(id) && (inList || !ids.includes(id))).forEach(({ id }) => toggle(id))}
+        className={`low:max-h-none ${IN_BODY} ${hasPictures ? "grid max-h-[460px] auto-rows-max grid-cols-2 gap-3 *:mt-0! sm:grid-cols-4" : "max-h-[420px] space-y-1.5"}`}
       >
         {(item) => (
           <ListBox.Item
@@ -221,6 +227,8 @@ export function ChooseModal<T>({
   open,
   onOpenChange,
   noun,
+  nouns = `${noun}s`,
+  of = nouns,
   list,
   initialId = 0,
   start = TOP,
@@ -239,8 +247,10 @@ export function ChooseModal<T>({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  // Singular, for the heading and the search placeholder ("page", "image", …).
+  // One of them, and several: "page", "image", or "entry" of a snippet.
   noun: string;
+  nouns?: string;
+  of?: string; // what all of them are, where that says more: "authors"
   list: ChooserList<T>;
   initialId?: number;
   start?: Place[]; // the level of the tree that it opens at, with those above it
@@ -248,9 +258,9 @@ export function ChooseModal<T>({
   toolbar?: ReactNode;
   // A form in place of the list, which the footer submits like that of create.
   form?: { label: string; render: (formId: string) => ReactNode };
-  // A button that replaces the list with a form for a new record, which is then the choice. The footer
-  // submits that form by formId, so the panel must not have a submit button of its own.
-  create?: { label: string; render: (formId: string, onCreated: (id: number) => void, onBusy: (isBusy: boolean) => void) => ReactNode };
+  // A button in the footer that replaces the list with a form for a new record, which is then the choice. The form begins with what
+  // somebody has searched for. The footer submits it by formId, so it must not have a submit button of its own.
+  create?: { heading: string; render: (formId: string, onCreated: (id: number) => void, onBusy: (isBusy: boolean) => void, searched: string) => ReactNode };
   // A creation area that is always visible above the search box, such as the upload panel. It tells whether there are words in it.
   inlineCreate?: { render: (onCreated: (id: number) => void, onTyped: (hasWords: boolean) => void) => ReactNode };
   emptyHint?: ReactNode;
@@ -271,11 +281,14 @@ export function ChooseModal<T>({
   const [creating, setCreating] = useState(false);
   const [isAdding, setAdding] = useState(false);
   const [uploaded, setUploaded] = useState(0); // the last one from here
-  // What somebody has typed into a form in here is nowhere else. A click beside the dialog does nothing then, and Escape asks.
+  // What somebody has typed into a form in here is nowhere else. A click beside the dialog does nothing then, and whatever leaves the form
+  // asks first.
   const [isTyped, setTyped] = useState(false);
-  const [isAsking, setAsking] = useState(false);
+  const [asked, setAsked] = useState<{ leave: () => void }>();
+  const leaveBy = (leave: () => void) => (isTyped ? setAsked({ leave }) : leave());
   const typed = { onInput: (e: FormEvent) => e.currentTarget.contains(e.target as Node) && setTyped(true) }; // and not in a dialog above this one
   const selectButton = useRef<HTMLButtonElement>(null);
+  const newButton = useRef<HTMLButtonElement>(null);
   const [searchBox, choices] = [useRef<HTMLDivElement>(null), useRef<HTMLDivElement>(null)];
   // One can type at once. A phone would cover the half of the dialog with its keys. A frame later, because the dialog comes first.
   useEffect(() => {
@@ -327,10 +340,11 @@ export function ChooseModal<T>({
   const loaded: FetchResult =
     browsing && browse && level ? browse.items(level) : !browsing && data ? list.items(data) : { items: [], total: 0 };
   const { items } = loaded;
-  const failure = useFailure(browsing ? levelError : listError, `The ${noun}s could not be loaded.`);
+  const failure = useFailure(browsing ? levelError : listError, `The ${nouns} could not be loaded.`);
   const total = Number.isFinite(loaded.total) ? loaded.total : items.length;
   const loading = open && (browsing ? levelPending : path !== "" && isPending);
   const room = several?.room ?? 1;
+  const isFirst = !several?.inList.length && ids.length === 0;
   const select = (id: number) => setIds((all) => (!several || room === 1 ? [id] : all.includes(id) ? all.filter((other) => other !== id) : all.length < room ? [...all, id] : all));
   const chosen: Chosen = { ids, inList: several?.inList, isFull: room > 1 && ids.length >= room, toggle: select };
   const greyed = items.filter((i) => i.selectable === false);
@@ -373,7 +387,13 @@ export function ChooseModal<T>({
   const totalPages = Math.max(1, Math.ceil(total / CHOOSER_PER_PAGE));
   const isEmpty = !loading && !failure.message && items.length === 0 && !topLevelShown;
   const place = browsing && trail.length > 0 ? `${trail[trail.length - 1].title}: ` : "";
-  const found = uploaded && !q ? "Uploaded and selected" : `${place}${count(total, noun)}${totalPages > 1 ? `, page ${page} of ${totalPages}` : ""}`;
+  const found = uploaded && !q ? "Uploaded and selected" : `${place}${count(total, noun, nouns)}${totalPages > 1 ? `, page ${page} of ${totalPages}` : ""}`;
+  const isNew = creating && create;
+  const goBack = () => {
+    setCreating(false);
+    setTyped(false);
+    requestAnimationFrame(() => newButton.current?.focus()); // and not the search, or a phone would show its keys
+  };
 
   function drill(item: ChooserItem) {
     setTrail((t) => [...t, item]);
@@ -381,32 +401,22 @@ export function ChooseModal<T>({
   }
 
   return (
-    <Modal isOpen={open} onOpenChange={(open) => (isTyped && !open ? setAsking(true) : onOpenChange(open))}>
+    <Modal isOpen={open} onOpenChange={(open) => (open ? onOpenChange(open) : leaveBy(() => onOpenChange(false)))}>
       <Modal.Backdrop isDismissable={!isTyped}>
         <Modal.Container placement="center" size="lg">
           {/* A table and a grid of pictures do not fit the dialog's lg width. */}
           <Modal.Dialog className={browse || noun === "image" ? "max-w-3xl" : undefined}>
             <Modal.Header>
-              <Modal.Heading>{heading ?? `Choose ${noun}${several ? "s" : ""}`}</Modal.Heading>
+              <Modal.Heading>{isNew ? create.heading : (heading ?? `Choose ${several ? of : of === nouns ? noun : `from ${of}`}`)}</Modal.Heading>
             </Modal.Header>
 
-            <Modal.Body className="flex flex-col gap-3 p-4">
-              {toolbar}
+            <Modal.Body className="mt-4 flex flex-col gap-3 overflow-x-hidden">
+              {isNew ? null : toolbar}
               {form && <div {...typed}>{form.render(formId)}</div>}
-              {create && !creating && (
-                <div>
-                  <Button size="sm" variant="secondary" onPress={() => setCreating(true)}>
-                    <PlusIcon className="size-4" />
-                    {several ? `New ${noun}` : create.label}
-                  </Button>
-                </div>
-              )}
               {inlineCreate && <div>{inlineCreate.render(handleCreated, setTyped)}</div>}
 
-              {creating && create ? (
-                <div {...typed} className="rounded-lg border border-border bg-surface-secondary p-3">
-                  {create.render(formId, handleNew, setAdding)}
-                </div>
+              {isNew ? (
+                <div {...typed}>{create.render(formId, handleNew, setAdding, query.trim())}</div>
               ) : form ? null : (
                 <>
                 <div
@@ -418,7 +428,7 @@ export function ChooseModal<T>({
                     first.focus();
                   }}
                 >
-                  <SearchInput value={query} onChange={setQuery} placeholder={`Search ${noun}s`} />
+                  <SearchInput value={query} onChange={setQuery} placeholder={`Search ${of}`} />
                 </div>
 
                 {browsing && (
@@ -440,13 +450,7 @@ export function ChooseModal<T>({
                     </>
                   ) : isEmpty ? (
                     <>
-                      {browsing
-                        ? trail.length === 0
-                          ? `No ${noun}s yet.`
-                          : "Nothing below this page."
-                        : q
-                          ? `No ${noun}s match “${q}”.`
-                          : `No ${noun}s yet.`}
+                      {browsing && trail.length > 0 ? "Nothing below this page." : q ? `No ${of} match “${q}”.` : path || browsing ? `No ${of} yet.` : ""}
                       {!q && emptyHint}
                       {takes && <span className="mt-1 block">Only {takes} can be chosen here.</span>}
                     </>
@@ -458,7 +462,7 @@ export function ChooseModal<T>({
                 {loading || isEmpty ? null : failure.message ? (
                   <FailureBanner failure={failure} retry={browsing ? loadLevel : loadList} />
                 ) : browse ? (
-                  <div ref={choices} className="max-h-[420px] low:max-h-none overflow-y-auto pr-1">
+                  <div ref={choices} className={`low:max-h-none max-h-[420px] ${IN_BODY}`}>
                     <ChooserTable
                       noun={noun}
                       items={items}
@@ -468,40 +472,41 @@ export function ChooseModal<T>({
                     />
                   </div>
                 ) : (
-                  <div ref={choices}>
+                  <div ref={choices} className="flex min-h-0 flex-col">
                     <ChooserRows noun={noun} items={items} chosen={chosen} onTake={(id) => (ids.length > 0 && several ? void pick(...ids) : chosen.inList?.includes(id) || void pick(id))} />
                   </div>
                 )}
 
-                {greyed.length > 0 && (
-                  <MutedText className="text-xs">
-                    Greyed {noun}s cannot be chosen here{browsing && greyed.some((i) => i.subpages) && ", but you can open them"}.
-                  </MutedText>
-                )}
-
-                {several && Number.isFinite(room) && (
-                  <p role="status" className="text-xs text-muted">
-                    {ids.length >= room ? "There is no room for more." : `There is room for ${count(room - ids.length, several.inList.length + ids.length > 0 ? `more ${noun}` : noun)}.`}
-                  </p>
-                )}
+                <p className="text-xs text-muted empty:hidden">
+                  {greyed.length > 0 && `Greyed ${nouns} cannot be chosen here${browsing && greyed.some((i) => i.subpages) ? ", but you can open them" : ""}. `}
+                  {several && Number.isFinite(room) && (
+                    <span role="status">{ids.length >= room ? "There is no room for more." : `There is room for ${count(room - ids.length, `${isFirst ? "" : "more "}${noun}`, `${isFirst ? "" : "more "}${nouns}`)}.`}</span>
+                  )}
+                </p>
 
                 {!loading && <Pager page={page} totalPages={totalPages} onPage={setPage} />}
                 </>
               )}
             </Modal.Body>
 
-            <Modal.Footer className="flex items-center justify-end gap-2 p-4">
-              {creating && create ? (
+            <Modal.Footer>
+              {isNew ? (
                 <>
-                  <Button variant="ghost" onPress={() => (setCreating(false), setTyped(false))}>
-                    Cancel
+                  <Button variant="ghost" onPress={() => leaveBy(goBack)}>
+                    Back
                   </Button>
                   <Button type="submit" form={formId} variant="primary" isPending={isAdding}>
-                    {create.label}
+                    Save and {several ? "add" : "select"}
                   </Button>
                 </>
               ) : (
                 <>
+                  {create && (
+                    <Button ref={newButton} variant="secondary" aria-label={`New ${noun}`} className="mr-auto max-sm:w-10 max-sm:min-w-10 max-sm:px-0" onPress={() => setCreating(true)}>
+                      <PlusIcon className="size-4" />
+                      <span className="max-sm:hidden">New {noun}</span>
+                    </Button>
+                  )}
                   <Button variant="ghost" onPress={() => onOpenChange(false)}>
                     Cancel
                   </Button>
@@ -517,7 +522,12 @@ export function ChooseModal<T>({
                       isDisabled={ids.length === 0}
                       onPress={() => pick(...ids)}
                     >
-                      {actionLabel ?? (several ? `Add ${ids.length > 0 ? count(ids.length, noun) : `${noun}s`}` : `Select ${noun}`)}
+                      {actionLabel ?? (
+                        <span>
+                          {/* A phone has no room for all three buttons with all of their words. */}
+                          {!several ? "Select" : ids.length > 0 ? `Add ${ids.length}` : "Add"} <span className={create && "max-sm:sr-only"}>{!several || ids.length === 1 ? noun : ids.length > 0 ? nouns : of}</span>
+                        </span>
+                      )}
                     </Button>
                   )}
                 </>
@@ -529,9 +539,9 @@ export function ChooseModal<T>({
               title="Discard what you have typed?"
               body="It has not been saved yet."
               confirmLabel="Discard"
-              isOpen={isAsking}
-              onOpenChange={setAsking}
-              action={() => onOpenChange(false)}
+              isOpen={!!asked}
+              onOpenChange={() => setAsked(undefined)}
+              action={() => asked?.leave()}
             />
           </Modal.Dialog>
         </Modal.Container>

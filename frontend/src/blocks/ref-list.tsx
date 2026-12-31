@@ -6,7 +6,7 @@ import { PERM, useCan } from "../auth";
 import { IconAction, NEW_TAB } from "../buttons";
 import type { Choices } from "./chooser-card";
 import { ChooseModal } from "./chooser-modal";
-import { type ChooserItem, itemsPath, useSnippetTypes } from "./chooserdata";
+import { type ChooserItem, itemsPath } from "./chooserdata";
 import { useMediaToChoose } from "./media-chooser";
 import { EditedPage, pagesToChoose } from "./page-chooser";
 import { ReadOnly } from "./richtext";
@@ -68,8 +68,8 @@ function PageList({ types, ...props }: RefListProps) {
 }
 
 function SnippetList({ table = "", ...props }: RefListProps) {
-  const name = useSnippetTypes().find((t) => t.table === table)?.display_name ?? "";
-  return <Sorted {...props} table={table} nouns={/^\p{Lu}\P{Lu}/u.test(name) ? name[0].toLowerCase() + name.slice(1) : name || "snippets"} choices={useSnippetsToChoose(table)} />;
+  const choices = useSnippetsToChoose(table);
+  return <Sorted {...props} table={table} nouns={choices.of!} choices={choices} />;
 }
 
 const HANDLE = "grid shrink-0 cursor-grab touch-none place-items-center rounded-full text-muted select-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus active:cursor-grabbing";

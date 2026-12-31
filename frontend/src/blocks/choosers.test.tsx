@@ -103,7 +103,7 @@ it("a search that finds nothing does not say that there is nothing at all", asyn
   await userEvent.click(await screen.findByRole("button", { name: "Change snippet" }));
   await userEvent.type(await screen.findByRole("searchbox", { name: "Search snippets" }), "x");
   expect(await screen.findByText("No snippets match “x”.")).toBeInTheDocument();
-  expect(screen.queryByText("No snippets of this type yet.")).not.toBeInTheDocument();
+  expect(screen.queryByText("No snippets yet.")).not.toBeInTheDocument();
 });
 
 it("the same file can be chosen again after an upload, and after a refusal", async () => {
@@ -208,7 +208,7 @@ it("a snippet that is made for a page can point at it", async () => {
   const { asked, admin } = openNews({ name: "author", label: "Author", kind: "snippet", snippet_table: "authors" });
   const user = await admin;
   await user.click(await screen.findByRole("button", { name: "Choose snippet" }));
-  await user.click(await screen.findByRole("button", { name: "Add snippet" }));
+  await user.click(await screen.findByRole("button", { name: "New entry" }));
   await user.click(await screen.findByRole("button", { name: "Choose page" }));
   expect(await screen.findByRole("button", { name: "News" })).not.toHaveAttribute("aria-disabled");
   expect(screen.getByRole("button", { name: "Plans" })).toHaveAttribute("aria-disabled");
