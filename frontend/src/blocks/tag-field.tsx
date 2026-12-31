@@ -103,9 +103,10 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
     clear();
     setComing((all) => [...all, title]);
     queue.current = queue.current.then(async () => void (await get())).catch((err) => {
-      setText((now) => now || title);
       const why = reasonOf(err, "It could not be added.");
-      setRefused(why === SIGNED_OUT ? "" : why); // SignInAgain says that, and it would still be here after it
+      const isTyping = !!input.current?.value; // the next one, so there is no room for this one
+      if (!isTyping) setText(title);
+      setRefused(why === SIGNED_OUT ? "" : isTyping ? `“${title}” was not added. ${why}` : why); // SignInAgain says that, and it would still be here after it
     });
     page?.expect(queue.current.then(() => true), () => true, "tag"); // or a save right after it would be without it
     void queue.current.then(() => setComing((all) => all.filter((other) => other !== title)));

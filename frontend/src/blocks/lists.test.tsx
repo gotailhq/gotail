@@ -60,6 +60,19 @@ it("a tag that is refused says why, and the words stay", async () => {
   expect(screen.queryByText("Title must be at most 5 characters.")).not.toBeInTheDocument();
 });
 
+it("a tag that is refused while the next one is typed says which one it was", async () => {
+  tags("harbour");
+  let refuse = () => {};
+  const sent = answer("post", "/snippets/tags", () => new Promise<Response>((done) => (refuse = () => done(Response.json({ error: "Title must be at most 5 characters.", fields: ["title"] }, { status: 400 })))));
+  const user = await openPage(TAGS);
+  const box = await screen.findByRole("combobox", { name: "Tags" });
+  await user.type(box, "night ferry{Enter}f");
+  await waitFor(() => expect(sent).toHaveLength(1));
+  refuse();
+  expect(await screen.findByText("“night ferry” was not added. Title must be at most 5 characters.")).toBeInTheDocument();
+  expect(box).toHaveValue("f");
+});
+
 it("whoever types quickly gets each of the words, in their order", async () => {
   const known = ["harbour"];
   answer("get", "/snippets/tags", async ({ query }) => {
