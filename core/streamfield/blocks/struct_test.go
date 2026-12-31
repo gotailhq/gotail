@@ -587,6 +587,13 @@ type wrongMeta struct{ boxed }
 
 func (wrongMeta) Meta() string { return "Nice" }
 
+type longQuote struct {
+	blocks.BlockQuoteBlock
+	Colour side
+}
+
+func (longQuote) Type() string { return "long_quote" }
+
 func TestAStructThatCannotWork(t *testing.T) {
 	type twice struct {
 		boxed
@@ -624,6 +631,7 @@ func TestAStructThatCannotWork(t *testing.T) {
 		`mirror can be put inside of itself`:                                         {mirror{}},
 		`have both the Type() "countdown"`:                                           {countdown{}, namesake{}},
 		`the method Meta has to be func() streamfield.BlockMeta`:                     {wrongMeta{}},
+		`the form of blocks_test.longQuote is that of "block_quote", which is an`:    {longQuote{}},
 		`has nil in it`: {nil},
 	} {
 		t.Run(want, func(t *testing.T) {

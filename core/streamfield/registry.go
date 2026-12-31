@@ -86,12 +86,15 @@ func checkInside(b Block, above []reflect.Type) {
 	if holder, ok := b.(interface{ AllowedBlocks() []Block }); ok {
 		registerAll(holder.AllowedBlocks(), above)
 	}
+	v := reflect.Indirect(reflect.ValueOf(b))
+	t := v.Type()
+	if _, ok := b.(Describer); ok && t.PkgPath() != ours && DescribeBlock(b).Type != b.Type() {
+		panic(fmt.Sprintf("gotail: the form of %s is that of %q, which is another block: if the struct embeds that one, give it a name there, such as Quote blocks.BlockQuoteBlock", t, DescribeBlock(b).Type))
+	}
 	own := formOf(b)
 	if own == nil {
 		return
 	}
-	v := reflect.Indirect(reflect.ValueOf(b))
-	t := v.Type()
 	if slices.Contains(above, t) {
 		panic(fmt.Sprintf("gotail: %s can be put inside of itself, and that has no end: give the inner list other blocks", t))
 	}
