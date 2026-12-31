@@ -8,6 +8,8 @@ New in the admin:
 
 - When you choose a page, the list starts in the section of the page you are editing.
 - The block "Link to a page" offers only published pages. A draft that you have already chosen stays.
+- "Replace file" gives an image or a document another file. Everything that shows it gets the new one at once, and old links lead to it.
+- "History" beside it shows the earlier files of an image or a document, and brings one back. They stay for 30 days.
 
 New for developers:
 

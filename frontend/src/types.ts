@@ -128,14 +128,29 @@ export type MediaDocument = {
   file_url: string;
 };
 
+// FormerFile is one that an image or a document had before.
+export type FormerFile = {
+  id: number;
+  url: string; // of the thumbnail of a picture, or of the document
+  name: string;
+  width: number;
+  height: number;
+  size: number; // in bytes
+  mime: string;
+  by: string; // who has replaced it
+  until: string;
+};
+
 export type DocumentDetailData = {
   document: MediaDocument;
   fields: FieldView[];
+  former?: FormerFile[];
 };
 
 export type MediaDetailData = {
   image: MediaImage;
   fields: FieldView[];
+  former?: FormerFile[];
 };
 
 export type UserRow = {

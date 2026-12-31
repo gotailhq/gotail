@@ -43,7 +43,7 @@ const canChoose = (item: ChooserItem, { ids, inList, isFull }: Chosen) => item.s
 
 // ChooserRows is one stop for the Tab key. The arrow keys go from row to row, or from picture to picture. The Enter key takes what it is
 // on, and so does a double click, unless one can choose several.
-function ChooserRows({ noun, items, chosen, onTake }: { noun: string; items: ChooserItem[]; chosen: Chosen; onTake: (id: number) => void }) {
+export function ChooserRows({ noun, items, chosen, onTake }: { noun: string; items: ChooserItem[]; chosen: Chosen; onTake: (id: number) => void }) {
   const { ids, inList, toggle } = chosen;
   const ticked = [...(inList ?? []), ...ids];
   const hasPictures = items.some((item) => item.thumbnail);

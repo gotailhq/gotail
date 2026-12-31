@@ -1,5 +1,6 @@
 import { useParams } from "react-router-dom";
 import { PERM, useCan } from "../auth";
+import { FileButtons } from "../files";
 import { fileSize } from "../format";
 import { ExternalLinkIcon, FileIcon } from "../icons";
 import { RecordScreen, useRecordForm } from "../record-form";
@@ -36,15 +37,26 @@ export function DocumentDetailPage() {
       heading="Details"
       intro={
         doc && (
-          <div className="mb-6 flex max-w-3xl items-center gap-3 rounded-xl border border-border bg-surface px-4 py-3">
-            <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-surface-secondary text-muted">
-              <FileIcon className="size-4" />
-            </span>
-            <div className="min-w-0 flex-1" title={doc.file_url}>
-              <p className="text-sm font-medium">Stored file</p>
-              <MutedText className="wrap-anywhere">{doc.file_url}</MutedText>
+          <div className="mb-6 max-w-3xl space-y-3 rounded-xl border border-border bg-surface px-4 py-3">
+            <div className="flex items-center gap-3">
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-surface-secondary text-muted">
+                <FileIcon className="size-4" />
+              </span>
+              <div className="min-w-0 flex-1" title={doc.file_url}>
+                <p className="text-sm font-medium">Stored file</p>
+                <MutedText className="wrap-anywhere">{doc.file_url}</MutedText>
+              </div>
+              <ExternalIcon label="Download the original in a new tab" icon={<ExternalLinkIcon className="size-4" />} href={doc.file_url} />
             </div>
-            <ExternalIcon label="Download the original in a new tab" icon={<ExternalLinkIcon className="size-4" />} href={doc.file_url} />
+            <FileButtons
+              kind="document"
+              path={`/documents/${id}`}
+              title={doc.title}
+              now={{ name: record.form.saved["download_filename"] || doc.title, url: doc.file_url, size: doc.size, mime: doc.mime }}
+              former={record.data?.former}
+              uses={uses}
+              form={record.form}
+            />
           </div>
         )
       }

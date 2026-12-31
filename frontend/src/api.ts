@@ -1,7 +1,7 @@
 // Thin fetch wrapper for the GoTail admin JSON API (/admin/api/*).
 
 import { fileSize } from "./format";
-import type { MediaDocument, MediaImage } from "./types";
+import type { FormerFile, MediaDocument, MediaImage } from "./types";
 
 const BASE = "/admin/api";
 
@@ -92,9 +92,12 @@ export const setMaxUpload = (bytes: number) => void (maxUpload = bytes);
 let uploads = 0; // on their way
 window.addEventListener("beforeunload", (e) => uploads > 0 && e.preventDefault()); // a reload would stop them
 
+// tooLarge is what the server would say about a file that is, or "".
+export const tooLarge = (file: File) => (maxUpload > 0 && file.size > maxUpload ? `File is too large. The limit is ${fileSize(maxUpload)}.` : "");
+
 async function upload<T>(path: string, file: File, texts: Record<string, string>): Promise<T> {
   // The server would stop reading it, and the browser would not get to see why.
-  if (maxUpload > 0 && file.size > maxUpload) throw new ApiError(413, `File is too large. The limit is ${fileSize(maxUpload)}.`);
+  if (tooLarge(file)) throw new ApiError(413, tooLarge(file));
   const body = new FormData();
   body.append("file", file);
   for (const [name, text] of Object.entries(texts)) if (text) body.append(name, text);
@@ -110,6 +113,9 @@ export const uploadMedia = (file: File, title: string, altText = "") =>
   upload<{ image: MediaImage }>("/media/upload", file, { title, alt_text: altText });
 
 export const uploadDocument = (file: File, title: string) => upload<{ document: MediaDocument }>("/documents/upload", file, { title });
+
+// replaceFile gives the image or the document at path another file. The answer is that of a GET.
+export const replaceFile = (path: string, file: File) => upload<{ former: FormerFile[] }>(`${path}/file`, file, {});
 
 // download saves a file from the API. It uses fetch and not a plain link, so that a
 // refusal becomes a readable error.

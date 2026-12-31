@@ -1,4 +1,4 @@
-import { zone } from "./zone";
+import { wallTime, zone } from "./zone";
 
 // monthsBetween counts whole months as the calendar does, because they are not of one length.
 function monthsBetween(from: Date, to: Date): number {
@@ -29,11 +29,14 @@ export function relativeTime(iso: string, isPlanned = false): string {
 }
 
 // daysLeft is how long something in the future is away. Only in its first hour it says the full
-// day, so that what was just deleted has the 30 days that the question promised.
+// day, so that what was just deleted has all of its days.
 export function daysLeft(iso: string): string {
   const days = (new Date(iso).getTime() - Date.now()) / 86_400_000;
   return days < 1 ? "less than a day" : count(Math.floor(days + 1 / 24), "day");
 }
+
+// quoted is a name in a question. A long one is cut off.
+export const quoted = (name: string) => `“${name.length > 60 ? `${name.slice(0, 57).trimEnd()}…` : name}”`;
 
 // andList joins words: "a, b, and 3 more". max is how many are written out.
 export function andList(words: string[], max = words.length): string {
@@ -65,6 +68,14 @@ export const formatTime = (d: Date, timeZone: string | undefined) => d.toLocaleT
 
 // "2026-03-14T07:00:00Z" -> "Saturday, 14 March 2026 at 09:00".
 export const formatMoment = (iso: string) => new Date(iso).toLocaleString(english, { dateStyle: "full", timeStyle: "short", hourCycle, timeZone: zone() });
+
+// "today", "12 Dec", or "12 Dec 2025" of another year.
+export function shortDay(iso: string): string {
+  const [d, now] = [new Date(iso), new Date()];
+  if (wallTime(d).slice(0, 10) === wallTime(now).slice(0, 10)) return "today";
+  const year = wallTime(d).slice(0, 4) === wallTime(now).slice(0, 4) ? undefined : "numeric";
+  return d.toLocaleDateString(english, { day: "numeric", month: "short", year, timeZone: zone() });
+}
 
 // "Sunday 27 December", or "Sunday, December 27".
 export const formatDay = (d: Date) => d.toLocaleDateString(english, { weekday: "long", day: "numeric", month: "long", timeZone: zone() });

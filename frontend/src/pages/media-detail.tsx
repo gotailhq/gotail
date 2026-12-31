@@ -1,6 +1,8 @@
+import type { ReactNode } from "react";
 import { useParams } from "react-router-dom";
 import { Card } from "@heroui/react";
 import { PERM, useCan } from "../auth";
+import { FileButtons } from "../files";
 import { FocalPointPicker } from "../focal-point";
 import { fileSize } from "../format";
 import type { FormState } from "../formstate";
@@ -37,7 +39,21 @@ export function MediaDetailPage() {
       target={{ resource: "media", label: () => record.form.values["title"] || "Image", type: image?.mime }}
       back="/media"
       heading="Details"
-      aside={image && <Preview image={image} form={record.form} />}
+      aside={
+        image && (
+          <Preview image={image} form={record.form}>
+            <FileButtons
+              kind="image"
+              path={`/media/${id}`}
+              title={image.title}
+              now={{ name: image.title, url: image.file_url, size: image.size, mime: image.mime, width: image.width, height: image.height, thumbnail: image }}
+              former={record.data?.former}
+              uses={uses}
+              form={record.form}
+            />
+          </Preview>
+        )
+      }
       deletionWarning={can(PERM.mediaDelete) && deletionOf("image", title, `/media/${id}`)}
     >
       <UsedOn kind="image" uses={uses} />
@@ -45,7 +61,7 @@ export function MediaDetailPage() {
   );
 }
 
-function Preview({ image, form }: { image: MediaImage; form: FormState }) {
+function Preview({ image, form, children }: { image: MediaImage; form: FormState; children: ReactNode }) {
   return (
     <Card>
       <Card.Header>
@@ -60,6 +76,7 @@ function Preview({ image, form }: { image: MediaImage; form: FormState }) {
           </div>
           <ExternalIcon label="Open the original in a new tab" icon={<ExternalLinkIcon className="size-4" />} href={image.file_url} />
         </div>
+        {children}
       </Card.Content>
     </Card>
   );

@@ -49,6 +49,8 @@ An SVG with a script inside is refused when you upload it.
 
 The ring is the focal point. The samples below the picture show at once what a crop makes of it. Press **Save**, and your site has new copies.
 
+When there is a better picture one day, press **Replace file** on this screen. Every page shows the new one at once, and nobody has to choose it again.
+
 A browser crops, too. On a phone the cover of a story is higher than it is wide, so both of its sides are cut off. The style sheet from the first chapter has `object-position: var(--focal-point)` for that, and `.HTML` writes this value into every picture that has a focal point.
 
 ## Find the newest stories
