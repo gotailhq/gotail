@@ -115,6 +115,18 @@ func TestSomebodyReplacesADocument(t *testing.T) {
 	}
 }
 
+func TestAChosenFileNameStays(t *testing.T) {
+	env := newEnv(t)
+	upload(t, env, "/admin/api/documents/upload", "menu.pdf", []byte("%PDF"))
+	ask(t, env, "PUT", "/admin/api/documents/1", map[string]string{"download_filename": "Our menu.pdf"})
+	for _, file := range []string{"spring.pdf", "summer.pdf", "autumn.pdf"} {
+		_, out := give(t, env, env.admin, "documents/1", file, []byte("%PDF"))
+		if name, at := formValues(out)["download_filename"], out["document"].(map[string]any)["file_url"]; name != "Our menu.pdf" || at != "/media/documents/"+file {
+			t.Errorf("with %s the document is called %s, at %s", file, name, at)
+		}
+	}
+}
+
 // Without a file name a document is called as its title, and a download has the extension of its file in any case.
 func TestAnEarlierDocumentHasAName(t *testing.T) {
 	env := newEnv(t)

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"path"
 	"reflect"
 	"slices"
 	"strings"
@@ -381,7 +382,7 @@ func (s *Store) prepareNew(ctx context.Context, db *gorm.DB, c *change) (err err
 		return err
 	}
 	*c.in.name, *c.in.x, *c.in.y = cmp.Or(*p.name, *c.in.name), *p.x, *p.y
-	if err := s.place(ctx, db, sh, c.in, *p.title); err != nil {
+	if err := s.place(ctx, db, sh, c.in, *c.in.name, *p.title); err != nil {
 		return err
 	}
 	p.take(c.in.parts)
@@ -526,15 +527,23 @@ func (s *Store) prepare(ctx context.Context, db *gorm.DB, c *change, seen filed,
 	if err := sh.refuses(old, c.in); err != nil {
 		return err
 	}
-	if hasName {
+	called := *c.in.name // in its address, and not a name that somebody has chosen: see isNamedByFile
+	switch {
+	case hasName:
 		*c.in.name = nameOnly(*p.name)
-	} else if sh == documents && (*c.in.name == "" || !isNamedByFile(old)) {
+		called = *c.in.name
+	case sh == documents && !isNamedByFile(old):
 		*c.in.name = *old.name
+		if called == "" {
+			called, _, _ = strings.Cut(path.Base(*old.file), "_") // without a random suffix
+		}
+	case sh == documents && called == "":
+		*c.in.name, called = *old.name, *old.name
 	}
 	if hasPoint {
 		*c.in.x, *c.in.y = *p.x, *p.y
 	}
-	if err := s.place(ctx, db, sh, c.in, *p.title); err != nil {
+	if err := s.place(ctx, db, sh, c.in, called, *p.title); err != nil {
 		return err
 	}
 	p.take(c.in.parts)

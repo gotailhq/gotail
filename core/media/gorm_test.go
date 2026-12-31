@@ -231,10 +231,12 @@ func TestADocumentIsReplaced(t *testing.T) {
 	if err := db.Save(&doc).Error; err != nil || doc.DownloadFilename != "Our menu.txt" || readStored(t, store.Storage(), doc.File) != "Stew" {
 		t.Errorf("the document is %+v, %v", doc, err)
 	}
-	// Without a name it is what it was.
-	doc.Upload = strings.NewReader("Stew again")
-	if err := db.Save(&doc).Error; err != nil || filepath.Ext(doc.File) != ".txt" || doc.MimeType != "text/plain" || doc.DownloadFilename != "Our menu.txt" {
-		t.Errorf("the document is %+v, %v", doc, err)
+	// Without a name it is what it was. However many files come after that, the chosen name stays.
+	for _, file := range []io.Reader{strings.NewReader("Stew again"), fileOf("menu spring.txt", []byte("Fish")), strings.NewReader("Fish"), fileOf("menu summer.txt", []byte("Salad"))} {
+		doc.Upload = file
+		if err := db.Save(&doc).Error; err != nil || filepath.Ext(doc.File) != ".txt" || doc.MimeType != "text/plain" || doc.DownloadFilename != "Our menu.txt" || strings.Contains(doc.File, "our-menu") {
+			t.Errorf("the document is %+v, %v", doc, err)
+		}
 	}
 	for _, f := range []string{"menu.pdf", "menu"} {
 		doc.Upload = fileOf(f, []byte("Stew"))

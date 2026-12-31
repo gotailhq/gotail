@@ -228,9 +228,10 @@ func (in *incoming) readDocument() error {
 	return nil
 }
 
-// place stores the file under a free name. That is in its address, so it says what a picture shows, and which document it is.
-func (s *Store) place(ctx context.Context, db *gorm.DB, sh *shelf, in *incoming, title string) error {
-	filename := withoutExt(*in.name)
+// place stores the file under a free name. That is in its address, so it says what a picture shows, and which document it is. called is the
+// name of the file.
+func (s *Store) place(ctx context.Context, db *gorm.DB, sh *shelf, in *incoming, called, title string) error {
+	filename := withoutExt(called)
 	if imageExts[strings.ToLower(filepath.Ext(title))] {
 		title = withoutExt(title)
 	}
