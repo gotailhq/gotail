@@ -51,6 +51,13 @@ func TestTheTrashBinHasWhatCodeHasDeleted(t *testing.T) {
 	if wants(""); len(there()) != 4 {
 		t.Errorf("%q are there", there())
 	}
+	for range 2 { // and code brings it back, while nobody looks at the trash bin
+		throwAway(t, env, env.admin, fmt.Sprint("snippets/test_books/", books[0].ID))
+		if n := int64(0); env.db.Model(&trash.Entry{}).Count(&n).Error != nil || n != 1 {
+			t.Errorf("one deleted book is %d times in the trash bin", n)
+		}
+		must(env.db.Unscoped().Model(books[0]).Update("deleted_at", nil).Error)
+	}
 
 	must(env.db.Delete(books[1]).Error, env.db.Delete(books[2]).Error)
 	wants("Books 3 (<nil>), Books 2 (<nil>)")

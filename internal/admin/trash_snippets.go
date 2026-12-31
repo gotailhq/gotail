@@ -55,6 +55,10 @@ func (s *Server) deleteSnippet(ctx context.Context, reg *snippet.Registration, i
 		if field == nil {
 			return versioning.NewStore(tx).Forget(ctx, kind, id)
 		}
+		// Code may have brought it back since it was deleted the last time, and nobody has looked at the trash bin.
+		if err := tx.Where("kind = ? AND object_id = ?", kind, id).Delete(&trash.Entry{}).Error; err != nil {
+			return err
+		}
 		return trash.Put(ctx, tx, &trash.Entry{Kind: kind, ObjectID: id, Title: snippetTitle(reg, inst), DeletedAt: timeIn(ctx, field, inst).UTC()})
 	})
 }
