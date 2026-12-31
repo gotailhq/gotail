@@ -481,6 +481,29 @@ func TestAListOfSmallNumbersInAStruct(t *testing.T) {
 	}
 }
 
+type deck uint8
+
+func (deck) Choices() []deck { return []deck{0, 1, 2} }
+
+// Code may add a block without choosing anything. In the admin nothing is chosen then, and not 0, unless that is one of the choices.
+func TestAMenuOfNumbersInWhichNothingIsChosen(t *testing.T) {
+	setup(t)
+	type cabin struct {
+		boxed
+		Mark  mark
+		Level *level
+		Side  side
+		Deck  deck
+	}
+	stored, err := streamfield.Encode(cabin{})
+	if want := `{"deck":0,"mark":"","side":""}`; err != nil || string(stored) != want {
+		t.Errorf("it is stored as %s, %v, want %s", stored, err, want)
+	}
+	if b, err := streamfield.Decode(cabin{}, stored); err != nil || *b.(*cabin) != (cabin{}) {
+		t.Errorf("it is read as %+v, %v", b, err)
+	}
+}
+
 // grade has a text of its own in JSON, as the generators of such types write it.
 type grade int
 

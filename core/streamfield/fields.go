@@ -405,6 +405,9 @@ func (f *field) write(v reflect.Value) (json.RawMessage, error) {
 		return json.Marshal(all)
 	}
 	if f.isMenu {
+		if formfield.Missing(f.StructField, v) { // or the admin would show a 0 that nobody can choose
+			return json.RawMessage(`""`), nil
+		}
 		return json.Marshal(formfield.InJSON(v))
 	}
 	return json.Marshal(v.Interface())
