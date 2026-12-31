@@ -245,10 +245,12 @@ func (s *Store) keepFormer(ctx context.Context, db *gorm.DB, f *FormerFile) erro
 	if err != nil || len(thumbnail) == 0 {
 		return err
 	}
-	if isThere, err := s.storage.Exists(ctx, thumbnail[0]); err != nil || !isThere {
-		return err
+	if err = s.copyFile(ctx, thumbnail[0], f.thumbnail()); err != nil {
+		if isThere, failed := s.storage.Exists(ctx, thumbnail[0]); failed == nil && !isThere {
+			return nil // whoever has just replaced the file deletes it as well, and OpenFormer does without
+		}
 	}
-	return s.copyFile(ctx, thumbnail[0], f.thumbnail())
+	return err
 }
 
 func (s *Store) deleteKept(ctx context.Context, f *FormerFile) error {

@@ -437,6 +437,33 @@ func TestAFileFollowsWhenTheStorageTakesItAgain(t *testing.T) {
 	}
 }
 
+// fleetingStorage has just lost the copy of a picture that somebody wants to read.
+type fleetingStorage struct{ media.StorageBackend }
+
+func (s fleetingStorage) Get(ctx context.Context, path string) (io.ReadCloser, error) {
+	if strings.HasPrefix(path, "images/renditions/") {
+		if err := s.Delete(ctx, path); err != nil {
+			return nil, err
+		}
+	}
+	return s.StorageBackend.Get(ctx, path)
+}
+
+// Whoever replaces a file at the same moment deletes the thumbnail, and that keeps no image online.
+func TestAnImageGoesOfflineWithoutItsThumbnail(t *testing.T) {
+	store, db, dir := newTrashStore(t, func(b media.StorageBackend) media.StorageBackend { return fleetingStorage{b} })
+	img := media.Image{Title: "Quay", Upload: bytes.NewReader(makeJPEG(t, 80, 40))}
+	if err := db.Create(&img).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Delete(t.Context(), img.ID); err != nil {
+		t.Fatal(err)
+	}
+	if files := filesIn(t, dir); !slices.Equal(files, []string{"trash/*"}) {
+		t.Errorf("the files are %q", files)
+	}
+}
+
 // A table of the project may refer to a file, and not let it go.
 func TestTheProjectKeepsItsRowsWhileAFileIsInTheTrash(t *testing.T) {
 	for _, onDelete := range []string{"SET NULL", "RESTRICT"} {
