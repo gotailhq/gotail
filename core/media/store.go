@@ -370,12 +370,5 @@ func (f LibraryFilter) find(q *gorm.DB, out any, searched ...string) (int, error
 		}
 		q = q.Where(clause.And(clause.Or(ends...)))
 	}
-	var total int64
-	if err := q.Count(&total).Error; err != nil {
-		return 0, err
-	}
-	if f.Limit > 0 {
-		q = q.Limit(f.Limit).Offset(f.Offset)
-	}
-	return int(total), q.Order("id DESC").Find(out).Error
+	return lookup.Page(q.Order("id DESC"), f.Limit, f.Offset, out)
 }

@@ -272,19 +272,10 @@ func (s *Store) PageList(ctx context.Context, q PageQuery) ([]BasePage, int, err
 		tx = tx.Where("id NOT IN ?", q.NotIn)
 	}
 
-	var total int64
-	if err := tx.Count(&total).Error; err != nil {
-		return nil, 0, err
-	}
-	if q.Limit > 0 {
-		tx = tx.Limit(q.Limit).Offset(q.Offset)
-	}
 	var out []BasePage
-	if err := tx.Order(order).Find(&out).Error; err != nil {
-		return nil, 0, err
-	}
+	total, err := lookup.Page(tx.Order(order), q.Limit, q.Offset, &out)
 	s.stampURLs(ctx, out)
-	return out, int(total), nil
+	return out, total, err
 }
 
 // HasLivePages reports whether the page or one below it is online.

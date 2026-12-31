@@ -65,17 +65,9 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	case p.Query != "":
 		query = query.Where(s.searchIn(reg, searched, p.Query))
 	}
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
-		s.fail(w, r, "listing snippets", err)
-		return
-	}
 	slicePtr := reflect.New(reflect.SliceOf(t)) // *[]T
-	page := query.Clauses(order)
-	if p.PerPage > 0 {
-		page = page.Limit(p.PerPage).Offset((p.Page - 1) * p.PerPage)
-	}
-	if err := page.Find(slicePtr.Interface()).Error; err != nil {
+	total, err := lookup.Page(query.Clauses(order), p.PerPage, (p.Page-1)*p.PerPage, slicePtr.Interface())
+	if err != nil {
 		s.fail(w, r, "listing snippets", err)
 		return
 	}

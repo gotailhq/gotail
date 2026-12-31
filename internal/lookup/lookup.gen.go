@@ -24,6 +24,19 @@ func First(q *gorm.DB, dest any, conds ...any) error {
 	return found.Error
 }
 
+// Page fills out with one screen of q, and says how many rows there are in all. A limit of 0 means every row, and nobody has to count then.
+func Page(q *gorm.DB, limit, offset int, out any) (total int, err error) {
+	if limit == 0 {
+		found := q.Find(out)
+		return int(found.RowsAffected), found.Error
+	}
+	var all int64
+	if err := q.Session(&gorm.Session{}).Count(&all).Error; err != nil {
+		return 0, err
+	}
+	return int(all), q.Limit(limit).Offset(offset).Find(out).Error
+}
+
 // Save is GORM's Save, except that it does not insert a row again that somebody has deleted.
 func Save(db *gorm.DB, item any) error {
 	saved := db.Select("*").Save(item) // without Select it does

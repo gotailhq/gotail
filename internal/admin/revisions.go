@@ -317,9 +317,12 @@ func (s *Server) accountNames(ctx context.Context, ids []uint) (map[uint]string,
 }
 
 func (s *Server) accountsOf(ctx context.Context, ids []uint) (map[uint]auth.User, error) {
+	ids, accounts := slices.Compact(slices.Sorted(slices.Values(ids))), map[uint]auth.User{}
+	if ids = slices.DeleteFunc(ids, func(id uint) bool { return id == 0 }); len(ids) == 0 {
+		return accounts, nil
+	}
 	var found []auth.User
 	err := s.DB.WithContext(ctx).Model(auth.NewUser()).Where("id IN ?", ids).Find(&found).Error
-	accounts := map[uint]auth.User{}
 	for _, account := range found {
 		accounts[account.ID] = account
 	}

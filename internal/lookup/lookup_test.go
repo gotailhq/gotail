@@ -42,3 +42,30 @@ func TestFirst(t *testing.T) {
 		t.Errorf("the log does not name the caller: %s", &printed)
 	}
 }
+
+func TestPage(t *testing.T) {
+	db := testutil.NewTestDB(t, &thing{})
+	db.Create(&[]thing{{Name: "c"}, {Name: "a"}, {Name: "b"}})
+	queries := 0
+	if err := db.Callback().Query().After("*").Register("test:count", func(*gorm.DB) { queries++ }); err != nil {
+		t.Fatal(err)
+	}
+	for _, screen := range []struct {
+		limit, offset, queries int
+		want                   string
+	}{{0, 0, 1, "a b c"}, {2, 0, 2, "a b"}, {2, 2, 2, "c"}, {2, 4, 2, ""}} {
+		var found []thing
+		queries = 0
+		total, err := lookup.Page(db.Model(&thing{}).Order("name"), screen.limit, screen.offset, &found)
+		names := make([]string, len(found))
+		for i, one := range found {
+			names[i] = one.Name
+		}
+		if got := strings.Join(names, " "); err != nil || got != screen.want || total != 3 || queries != screen.queries {
+			t.Errorf("%d rows after %d are %q, %d in all, with %d queries: %v", screen.limit, screen.offset, got, total, queries, err)
+		}
+	}
+	if _, err := lookup.Page(db.Model(&thing{}).Where("nonsense = 1"), 2, 0, &[]thing{}); err == nil {
+		t.Error("a broken query gives no error")
+	}
+}
