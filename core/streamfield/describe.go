@@ -21,6 +21,8 @@ type BlockField struct {
 	Help  string    `json:"help,omitempty"`
 	// Required puts a star at the field. The block checks the value itself.
 	Required bool `json:"required,omitempty"`
+	// Optional is for a block that may be missing, and is as long as nobody has changed what it starts with.
+	Optional bool `json:"optional,omitempty"`
 	// Default pre-fills this field when a new block is added.
 	Default any `json:"default,omitempty"`
 }

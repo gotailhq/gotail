@@ -11,6 +11,7 @@ export type BlockField = {
   block?: BlockView;
   help?: string;
   required?: boolean;
+  optional?: boolean; // a block that may be missing, and is as long as it is what it starts with
   default?: any; // what a new block starts with
 };
 

@@ -436,7 +436,11 @@ func (o *form) change(b Block, payload json.RawMessage, change CanonicaliseFunc)
 		if !isThere || inner == nil {
 			continue
 		}
-		if next := f.fit(change(inner, value)); !bytes.Equal(next, value) {
+		next := f.fit(change(inner, value))
+		if f.isIn && f.isOptional() && isBlank(inner, next) { // it stays missing when the code lets a new one start with something else
+			next = json.RawMessage("null")
+		}
+		if !bytes.Equal(next, value) {
 			values[f.name], isChanged = next, true
 		}
 	}
@@ -593,7 +597,7 @@ func (o *form) describe(b Block) BlockView {
 			continue
 		}
 		in := BlockField{Name: f.name, Label: formfield.Label(f.StructField), Help: f.Tag.Get("help"), Block: DescribeBlock(inner)}
-		in.Required = f.isMissing(inner, nil)
+		in.Required, in.Optional = f.isMissing(inner, nil), f.isIn && f.isOptional()
 		if start := reflect.Indirect(at.FieldByIndex(f.Index)); start.IsValid() && !start.IsZero() {
 			in.Default, _ = f.write(start)
 		} else if start.IsValid() && in.Block.Kind == "number" && !f.isIn && !formfield.Missing(f.StructField, start) {

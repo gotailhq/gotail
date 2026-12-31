@@ -106,3 +106,23 @@ it("a field of a block has a star, a help line and a menu, as a field of a page 
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(JSON.parse(sent[0].body.body).items[0].value).toEqual({ title: "The Marie", side: "right", level: "1", days: ["6", "7"] }); // in the order in which they are offered
 });
+
+it("a button that nobody has filled in offers the words that it starts with, and any other part that is missing is empty", async () => {
+  const block = { type: "button", label: "Button", kind: "struct", fields: [{ name: "words", label: "Words", block: text("words", "Words") }, { name: "to", label: "To", block: text("to", "To") }] };
+  const [button, title] = [{ words: "Read more", to: "" }, { words: "Fog", to: "" }];
+  const teaser = {
+    type: "teaser",
+    label: "Teaser",
+    kind: "struct",
+    fields: [{ name: "button", label: "Button", optional: true, default: button, block }, { name: "title", label: "Title", default: title, block }],
+  };
+  const sent = answer("put", "/pages/5", { version: "v2" });
+  await openStory([teaser], [{ type: "teaser", value: { button: null } }]);
+  const words = await screen.findAllByRole("textbox", { name: "Words" });
+  expect(words.map((box) => (box as HTMLInputElement).value)).toEqual(["Read more", ""]);
+  const user = userEvent.setup();
+  await user.type(screen.getAllByRole("textbox", { name: "To" })[0], "/quay");
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(JSON.parse(sent[0].body.body).items[0].value).toEqual({ button: { words: "Read more", to: "/quay" } });
+});

@@ -136,8 +136,8 @@ function KindEditor({ view, value, onChange, field }: Props) {
               <BlockEditor
                 field={f}
                 view={{ ...(f.block ?? { type: "", kind: f.kind ?? "" }), label: f.label }}
-                // Not the declared default: it is for new blocks, and is not what the site shows.
-                value={v[f.name] ?? (f.block ? defaultBlockValue(f.block.kind) : undefined)}
+                // Not the declared default: it is for new blocks, and is not what the site shows. Of a block that may be missing it shows neither.
+                value={v[f.name] ?? (f.optional ? f.default : undefined) ?? (f.block ? defaultBlockValue(f.block.kind) : undefined)}
                 onChange={(nv) => setPart({ [f.name]: nv })}
               />
             </RefusedPart>

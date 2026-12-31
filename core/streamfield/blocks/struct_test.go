@@ -390,6 +390,19 @@ func TestAnOptionalBlockInAStruct(t *testing.T) {
 		if got := fmt.Sprint(streamfield.ValidatePayload(start, json.RawMessage(payload)), ", ", strings.Join(has, ", ")); got != want {
 			t.Errorf("%s: %s, want %s", payload, got, want)
 		}
+
+		// The admin stores it, and one day a new block starts with another card.
+		stored, _ := streamfield.Inside(start, json.RawMessage(payload), streamfield.FlatPayload)
+		later := start
+		later.Card = &card{Head: "Learn more"}
+		if b, err = streamfield.Decode(later, stored); err != nil || (b.(*fixture).Card != nil) != (read.Card != nil) {
+			t.Errorf("%s is stored as %s, which is %+v with another start, %v", payload, stored, b.(*fixture).Card, err)
+		}
+	}
+	for _, f := range streamfield.DescribeBlock(start).Fields {
+		if want := f.Name == "card" || f.Name == "video"; f.Optional != want {
+			t.Errorf("%s may be missing: %v", f.Name, f.Optional)
+		}
 	}
 }
 
