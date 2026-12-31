@@ -8,7 +8,7 @@ This version lets editors duplicate pages and replace files, makes blocks as eas
 
 New in the admin:
 
-- You can duplicate a page, in the menu beside "Save draft" or in the list of pages, there also several at once. The copy is a draft with the same content. Its SEO and social texts start empty, because they describe the original.
+- You can duplicate a page, in the menu beside "Save draft" or in the list of pages, there also several at once. The copy is a draft with the same content, including the SEO and social texts.
 - The address of a new page follows its title until you publish the page for the first time or add another one below it, unless you have typed an address yourself.
 - When you choose a page, the list starts in the section of the page you are editing.
 - When you choose a snippet and it isn't there yet, "New entry" opens a form that begins with what you searched for.

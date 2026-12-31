@@ -82,8 +82,8 @@ func TestDuplicatingAPage(t *testing.T) {
 	}
 	opened := ask(t, env, "GET", copied, nil)
 	got, want := formValues(opened), map[string]string{
-		"title": "Harbour guide (copy)", "slug": "harbour-guide-copy", "meta_title": "", "meta_description": "", "og_title": "", "og_description": "",
-		"og_image_id": "", "canonical_url": "", "no_index": "1",
+		"title": "Harbour guide (copy)", "slug": "harbour-guide-copy", "meta_title": "Harbour", "meta_description": "All of it", "og_title": "Come", "og_description": "And see",
+		"og_image_id": "4", "canonical_url": "", "no_index": "1",
 		"code": "", "season": "", "issue": "", "lead": "Draft", "is_free": "", "copies": "0", "place": "", "pictures": `["5","2"]`, "makers": `["1"]`, "score": "7", "printer": "Ines",
 		"body": before["body"],
 	}

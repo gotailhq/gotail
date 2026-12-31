@@ -47,7 +47,7 @@ func (s *Server) duplicate(ctx context.Context, p page.PageInterface) (made *pag
 }
 
 // copyOf makes a draft right behind the page p, as if somebody had created a page of this type and had typed in again what the form of
-// p shows. SEO and social texts stay empty: they are about p, and on the other tab nobody would notice them.
+// p shows. Only the canonical address stays empty: with that of p, search engines would never show the copy.
 func (s *Server) copyOf(ctx context.Context, p page.PageInterface) (*page.BasePage, error) {
 	was := p.GetBasePage()
 	made, err := page.NewPageInstance(was.ContentType)
@@ -55,7 +55,8 @@ func (s *Server) copyOf(ctx context.Context, p page.PageInterface) (*page.BasePa
 		return nil, err
 	}
 	base := made.GetBasePage()
-	base.NoIndex = was.NoIndex
+	base.SEOFields = was.SEOFields
+	base.CanonicalURL = ""
 	if base.Title, base.Slug, err = s.nameOfCopy(ctx, was); err != nil {
 		return nil, err
 	}

@@ -38,7 +38,7 @@ test("a copy opens with its title marked, and gets an address of its own", async
   const { page: row, fields } = await cms.send("GET", copied);
   const has = (name: string) => fields.find((f: { name: string }) => f.name === name);
   expect(row).toMatchObject({ title: "The night ferry", live: false, url: "/the-night-ferry" });
-  expect([has("gallery").value, has("meta_title").value ?? "", has("no_index").checked]).toEqual([JSON.stringify([picture]), "", true]);
+  expect([has("gallery").value, has("meta_title").value ?? "", has("no_index").checked]).toEqual([JSON.stringify([picture]), "Ferries", true]);
   expect(await cms.field(path, "headline")).toBe("Every half hour"); // as a draft of the original
 
   await page.getByRole("link", { name: "History" }).click();
