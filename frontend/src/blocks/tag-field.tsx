@@ -3,6 +3,7 @@
 import { type KeyboardEvent, useContext, useEffect, useId, useRef, useState } from "react";
 import { Button, Modal } from "@heroui/react";
 import { Link } from "react-router-dom";
+import { FormScopeContext } from "../actions";
 import { api, ApiError, SIGNED_OUT } from "../api";
 import { PERM, useCan } from "../auth";
 import { NEW_TAB } from "../buttons";
@@ -97,6 +98,7 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
   }
   // bring clears the field, so that one can type on, and gives the words back when they are refused. One after the other, or they would
   // change places.
+  const { form: page } = useContext(FormScopeContext); // or another form that the field is in
   const queue = useRef(Promise.resolve());
   const bring = (title: string, get: () => Promise<void>) => {
     clear();
@@ -106,6 +108,7 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
       const why = reasonOf(err, "It could not be added.");
       setRefused(why === SIGNED_OUT ? "" : why); // SignInAgain says that, and it would still be here after it
     });
+    page?.expect(queue.current.then(() => true), () => true, "tag"); // or a save right after it would be without it
     void queue.current.then(() => setComing((all) => all.filter((other) => other !== title)));
   };
   const choose = (tag: Tag) => {

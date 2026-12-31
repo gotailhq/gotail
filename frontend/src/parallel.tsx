@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { Button } from "@heroui/react";
 import { ApiError } from "./api";
 import { ChangesDialog } from "./changes";
-import { andList, count, relativeTime } from "./format";
+import { andList, relativeTime } from "./format";
 import { useFormState, type FormState } from "./formstate";
 import { Stopped, usePoll } from "./hooks";
 import { answerApi, stopApi, useApiQuery } from "./query";
@@ -130,7 +130,7 @@ export function useShared<D extends Shared>(path: string, noun: string, options:
 export function OthersNotice({ others }: { others: Others }) {
   const { path, noun, form, newer, also, gone, isAsking, ask, answer } = others;
   useSyncExternalStore(form.observe, () => newer && form.values);
-  const arriving = useSyncExternalStore(form.observe, () => (newer ? form.arriving : 0));
+  const arriving = useSyncExternalStore(form.observe, () => (newer ? form.arriving : ""));
   if (!newer && !gone) return null;
   const both = newer ? form.clashes(newer.fields).map((f) => f.label) : [];
   return (
@@ -161,8 +161,8 @@ export function OthersNotice({ others }: { others: Others }) {
           since={form.saved}
           title={news(newer, noun)}
           note={
-            arriving > 0
-              ? `Waiting for ${count(arriving, "image")} to arrive…`
+            arriving
+              ? `Waiting for ${arriving} to arrive…`
               : !form.dirty
               ? "You see the page as it was before. Look at what is new before you decide."
               : both.length > 0
@@ -178,7 +178,7 @@ export function OthersNotice({ others }: { others: Others }) {
                   Discard my edits
                 </Button>
                 <Button
-                  isDisabled={arriving > 0} // it would not be among the edits
+                  isDisabled={!!arriving} // it would not be among the edits
                   onPress={() => {
                     answer(true);
                     toast("ok", "Your edits are kept, and not saved yet");

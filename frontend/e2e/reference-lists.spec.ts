@@ -1,4 +1,4 @@
-import { expect, parts, saveDraft, test, WIDE, type CMS } from "./site";
+import { expect, holdAnswers, parts, saveDraft, saveKey, test, WIDE, type CMS } from "./site";
 import type { Locator, Page } from "@playwright/test";
 
 const idOf = (path: string) => path.split("/").pop()!;
@@ -206,6 +206,33 @@ test("of a list that is longer than there is room for, the rest makes no entries
   await expect(titles(tags)).toHaveText(["sea", "ice", "fog"]);
   await expect(tags.getByText("There is no room for “sun”.")).toBeVisible();
   expect((await cms.send("GET", "/snippets/tags")).total).toBe(3);
+});
+
+test("a save waits for a tag that is on its way, and nobody leaves without a question", async ({ page, cms }) => {
+  const path = await cms.page();
+  await page.goto(`.${path}`);
+  const [tags, unsaved] = [group(page, "Tags"), page.getByText("Unsaved edits", { exact: true })];
+  const type = async (words: string) => {
+    await tags.getByRole("combobox").pressSequentially(words);
+    await tags.getByRole("combobox").press("Enter");
+  };
+  const arrive = await holdAnswers(page, "**/admin/api/snippets/tags*");
+  await type("fog");
+  await expect(unsaved).toBeVisible();
+  await saveKey(page);
+  await expect(page.getByText("Waiting for 1 tag to arrive…")).toBeVisible();
+  arrive();
+  await expect(page.getByText("Draft saved")).toBeVisible();
+  await expect(unsaved).toBeHidden();
+  const [{ id }] = (await cms.send("GET", "/snippets/tags")).rows;
+  expect(await cms.field(path, "tags")).toBe(texts([String(id)]));
+
+  const arriveToo = await holdAnswers(page, "**/admin/api/snippets/tags*");
+  await type("sea");
+  await page.getByRole("link", { name: "Images", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "Unsaved changes" }).getByRole("button", { name: "Keep editing" }).click();
+  arriveToo();
+  await expect(titles(tags)).toHaveText(["fog", "sea"]);
 });
 
 test("Backspace takes the last tag away, but does not go on with the tags when it is held down for a word", async ({ page, cms }) => {

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExte
 import { flushSync } from "react-dom";
 import { ApiError } from "./api";
 import { parseStreamValue, serializeStreamItems } from "./blocks/streamfield";
+import { count } from "./format";
 import { afterPaint, Stopped } from "./hooks";
 import type { FieldView } from "./types";
 import { mergeBlocks } from "./mergeblocks";
@@ -53,7 +54,7 @@ type Listener = () => void;
 // and the rest of the screen when the change is on it: a key must not wait for that.
 class Store {
   state: State = { fields: [], values: {}, saved: {} };
-  readonly arriving = new Map<Promise<unknown>, () => boolean>(); // images on their way, and whether each is still in its text
+  readonly arriving = new Map<Promise<unknown>, { noun: string; isIn: () => boolean }>(); // on their way: images and whether each is still in its text, and tags
   stop?: () => void; // ends the wait of a save for them
   isRefused = false; // one of them, since the save has begun to wait
   isLeft = false; // nothing is sent any more
@@ -62,8 +63,12 @@ class Store {
   private others = new Set<Listener>();
   private isWaiting = false;
 
-  get wanted() { return [...this.arriving.values()].filter((isIn) => isIn()).length; }
-  get isDirty() { return this.wanted > 0 || isEdited(this.state); }
+  // wanted is what has to arrive, such as "2 images", or nothing.
+  get wanted() {
+    const nouns = [...this.arriving.values()].filter(({ isIn }) => isIn()).map(({ noun }) => noun);
+    return [...new Set(nouns)].map((noun) => count(nouns.filter((other) => other === noun).length, noun)).join(" and ");
+  }
+  get isDirty() { return !!this.wanted || isEdited(this.state); }
 
   watch(name: string, listener: Listener) {
     const all = this.fields.get(name) ?? new Set();
@@ -101,8 +106,8 @@ export class FormState {
   get values() { return this.store.state.values; } // another object after every change
   get saved() { return this.store.state.saved; }
   get dirty() { return this.store.isDirty; }
-  get waitsFor() { return this.store.stop ? this.store.wanted : 0; }
-  get arriving() { return this.store.wanted; } // images on their way into a text
+  get waitsFor() { return this.store.stop ? this.store.wanted : ""; }
+  get arriving() { return this.store.wanted; }
 
   watch = (name: string, listener: Listener) => this.store.watch(name, listener);
   observe = (listener: Listener) => this.store.observe(listener);
@@ -136,14 +141,15 @@ export class FormState {
   }
   get discards() { return this.store.discards; } // for what is not in the values yet: an image on its way
 
-  // expect lets a save wait for an image that is on its way into a text, as long as it is in there. A refused one comes as null.
-  expect(image: Promise<unknown>, isIn: () => boolean) {
+  // expect lets a save wait for an image that is on its way into a text, as long as it is in there. A refused one comes as null. A tag is
+  // also on its way, and is refused in its field.
+  expect(image: Promise<unknown>, isIn: () => boolean, noun = "image") {
     const { store } = this;
     const inText = image.then((found) => {
       if (!found && isIn()) store.isRefused = true;
       return new Promise((done) => setTimeout(done)); // its editor puts it there first, or takes it out
     });
-    store.arriving.set(inText, isIn);
+    store.arriving.set(inText, { noun, isIn });
     setTimeout(() => store.tell()); // it is about to get there
     void inText.then(() => {
       store.arriving.delete(inText);
@@ -164,7 +170,7 @@ export class FormState {
     const stopped = new Promise<never>((_, refuse) => (store.stop = () => refuse(new Stopped())));
     store.isRefused = false;
     try {
-      while (store.wanted > 0) {
+      while (store.wanted) {
         store.tell();
         await Promise.race([stopped, ...store.arriving.keys(), new Promise((done) => setTimeout(done, 200))]); // or somebody takes it out
       }
@@ -177,7 +183,7 @@ export class FormState {
 
   // Edits made while send is running stay unsaved edits.
   async submit<T>(send: (body: Values) => Promise<T>): Promise<T> {
-    if (this.store.wanted > 0) await this.arrived();
+    if (this.store.wanted) await this.arrived();
     const { fields, values } = this.store.state;
     const answer = await send(values);
     // A password is not shown again, unless a new one was typed meanwhile.

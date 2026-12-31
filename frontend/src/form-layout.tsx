@@ -208,10 +208,10 @@ export function BarNotice({ isError = false, children, action }: { isError?: boo
   );
 }
 
-// useWaiting says that a save waits for images that are still on their way into a text, or nothing.
+// useWaiting says that a save waits for what is still on its way, such as images into a text, or nothing.
 export function useWaiting(form: FormState): string {
-  const n = useSyncExternalStore(form.observe, () => form.waitsFor);
-  return n > 0 ? `Waiting for ${count(n, "image")} to arrive…` : "";
+  const what = useSyncExternalStore(form.observe, () => form.waitsFor);
+  return what && `Waiting for ${what} to arrive…`;
 }
 
 export function ImagesNotice({ form }: { form: FormState }) {
