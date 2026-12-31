@@ -240,7 +240,7 @@ ferry.Upload = newFile
 err := app.DB().Save(&ferry).Error
 ```
 
-A document is a `media.Document`, and works just like that. For what visitors send with a form, there is [a function in the guide about forms](forms.md#take-a-picture).
+A document is a `media.Document`, and works just like that. A download has no name, so say what the document is called, or nobody can open it: `DownloadFilename: "menu.pdf"`. For what visitors send with a form, there is [a function in the guide about forms](forms.md#take-a-picture).
 
 ## Get something back
 

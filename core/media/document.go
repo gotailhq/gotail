@@ -11,7 +11,8 @@ import (
 )
 
 // Document is a non-image file in the media library (PDF, DOCX, XLSX, ...).
-// DownloadFilename is what a download is saved as; the stored file keeps its own name.
+// DownloadFilename is what a download is saved as; the stored file keeps its own name. It also
+// says what kind of document an Upload without a name is, such as the body of an http.Response.
 type Document struct {
 	ID               uint      `gorm:"primarykey" json:"id"`
 	Title            string    `gorm:"not null" json:"title"`
