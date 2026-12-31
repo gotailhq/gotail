@@ -328,13 +328,17 @@ func (s *Store) restore(stmt *gorm.Statement, sh *shelf, library *Store, end *in
 
 // hasKept refuses to bring something back whose file is gone. ids selects those that are in the trash bin.
 func (s *Store) hasKept(ctx context.Context, ids *gorm.DB, sh *shelf) error {
-	var kept []string
+	var kept []FormerFile
 	files := ids.Session(&gorm.Session{NewDB: true}).Model(&FormerFile{}).Where("kind = ? AND is_deleted AND is_kept AND NOT is_online AND object_id IN (?)", sh.kind, ids)
-	if err := files.Pluck("kept", &kept).Error; err != nil {
+	if err := files.Select("file", "kept").Find(&kept).Error; err != nil {
 		return err
 	}
-	for _, file := range kept {
-		if isThere, err := s.storage.Exists(ctx, file); err != nil {
+	for _, f := range kept {
+		isThere, err := s.storage.Exists(ctx, f.Kept)
+		if err == nil && !isThere {
+			isThere, err = s.isWhereItWas(ctx, &f)
+		}
+		if err != nil {
 			return err
 		} else if !isThere {
 			return refusal.New("This cannot be restored: its file is gone.")

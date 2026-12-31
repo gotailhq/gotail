@@ -191,6 +191,8 @@ func (s *Store) bringHome(ctx context.Context, db *gorm.DB, f *FormerFile) (isDo
 	}
 	if isKept, err := s.storage.Exists(ctx, f.Kept); err != nil {
 		return true, err
+	} else if !isKept && isThere { // see isWhereItWas
+		return true, s.endFormer(ctx, db, f)
 	} else if !isKept {
 		s.logf("%s %d has come back from the trash bin without its file: %s is gone", f.Kind, f.ObjectID, f.Kept)
 		return true, db.Model(f).UpdateColumns(map[string]any{"is_back": false, "is_kept": false}).Error
@@ -210,6 +212,12 @@ func (s *Store) bringHome(ctx context.Context, db *gorm.DB, f *FormerFile) (isDo
 	}
 	f.IsOnline = true
 	return false, f.store(db)
+}
+
+// isWhereItWas is for a file that should be kept and is not. Somebody may have put a folder from a backup in place of the one of today, and
+// nobody had deleted or replaced it there. GoTail gives its address to no other file.
+func (s *Store) isWhereItWas(ctx context.Context, f *FormerFile) (bool, error) {
+	return s.storage.Exists(ctx, f.File)
 }
 
 // findPlace gives a file that comes back another address, before it is there.
@@ -423,14 +431,17 @@ func (s *Store) swap(ctx context.Context, f *FormerFile, c *change) error {
 
 // bringBack puts a second copy of a former file where it was.
 func (s *Store) bringBack(ctx context.Context, db *gorm.DB, f *FormerFile) error {
-	isThere, err := f.IsKept, error(nil)
-	if isThere {
-		isThere, err = s.storage.Exists(ctx, f.Kept)
+	gone := refusal.New("This file is not kept any more.")
+	if !f.IsKept {
+		return gone
 	}
-	if err != nil {
+	if isKept, err := s.storage.Exists(ctx, f.Kept); err != nil {
 		return err
-	} else if !isThere {
-		return refusal.New("This file is not kept any more.")
+	} else if !isKept {
+		if isThere, err := s.isWhereItWas(ctx, f); err != nil || isThere {
+			return err
+		}
+		return gone
 	}
 	isShared, err := isNamed(db, shelfOf(f.Kind).dir, f.File)
 	if err == nil && isShared { // then it is still there, unless code has stored the address alone

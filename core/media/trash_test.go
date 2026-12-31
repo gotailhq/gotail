@@ -254,6 +254,37 @@ func TestAnEntryWhoseFileIsGoneSaysSo(t *testing.T) {
 	}
 }
 
+// The disk has broken, and somebody puts the folder of yesterday in place. The database is that of today.
+func TestAFolderFromABackup(t *testing.T) {
+	store, db, dir := newTrashStore(t, nil)
+	a, b := string(makeJPEG(t, 80, 40)), string(rampPNG(t, 20, 10))
+	deleted, replaced := media.Image{Title: "Quay", Upload: strings.NewReader(a)}, media.Image{Title: "Mole", Upload: strings.NewReader(b)}
+	if err := errors.Join(db.Create(&deleted).Error, db.Create(&replaced).Error); err != nil {
+		t.Fatal(err)
+	}
+	yesterday, was := filepath.Join(t.TempDir(), "backup"), replaced.File
+	if err := os.CopyFS(yesterday, os.DirFS(dir)); err != nil {
+		t.Fatal(err)
+	}
+	replaced.Upload = strings.NewReader(a)
+	if err := errors.Join(db.Delete(&deleted).Error, db.Save(&replaced).Error, os.RemoveAll(dir), os.CopyFS(dir, os.DirFS(yesterday)), store.FinishDeleting(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Unscoped().Model(&deleted).Update("deleted_at", nil).Error; err != nil || readStored(t, store.Storage(), deleted.File) != a {
+		t.Errorf("the deleted image does not come back: %v", err)
+	}
+	former, err := store.FormerFiles(t.Context(), "image", replaced.ID)
+	if err != nil || len(former) != 1 {
+		t.Fatal(former, err)
+	}
+	if err := store.UseAgain(t.Context(), former[0].ID); err != nil || storedImage(t, db, replaced.ID).File != was || readStored(t, store.Storage(), was) != b {
+		t.Errorf("the replaced one has not its old file: %+v, %v", storedImage(t, db, replaced.ID), err)
+	}
+	if rows := formerRows(t, db); len(rows) != 1 || rows[0].IsKept || rows[0].IsOnline {
+		t.Errorf("there are %+v", rows)
+	}
+}
+
 func TestSeveralPeopleAtTheSameImage(t *testing.T) {
 	store, db, _ := newTrashStore(t, nil)
 	ctx := context.Background()
