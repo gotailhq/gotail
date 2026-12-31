@@ -89,10 +89,13 @@ func crashes(t *testing.T, prepare func(store *media.Store) (id uint), do func(s
 	cleancommit.Use(db) // as in gotail.New: the end of a program is a panic for it, and the transaction ends
 	for moment, isOver := 1, false; !isOver; moment++ {
 		for _, isLate := range []bool{false, true} {
-			for _, rows := range []any{&media.Image{}, &media.StoredRendition{}, &media.FormerFile{}, &trash.Entry{}} {
-				if err := errors.Join(db.Where("1 = 1").Delete(rows).Error, os.RemoveAll(filepath.Join(dir, "images")), os.RemoveAll(filepath.Join(dir, "trash"))); err != nil {
+			for _, table := range []string{"gotail_images", "gotail_renditions", "gotail_former_files", "gotail_trash"} {
+				if err := db.Exec("DELETE FROM " + table).Error; err != nil {
 					t.Fatal(err)
 				}
+			}
+			if err := errors.Join(os.RemoveAll(filepath.Join(dir, "images")), os.RemoveAll(filepath.Join(dir, "trash"))); err != nil {
+				t.Fatal(err)
 			}
 			storage := &mortal{StorageBackend: media.NewLocalBackend(dir)}
 			store := media.NewStore(db, storage)
@@ -109,7 +112,7 @@ func crashes(t *testing.T, prepare func(store *media.Store) (id uint), do func(s
 			<-ended
 			s := scene{t, fmt.Sprintf("after a crash at moment %d, late: %v,", moment, isLate), isLate, media.NewStore(db, media.NewLocalBackend(dir)), db, dir, id}
 			if !isLate {
-				if _, err := s.store.FinishDeleting(t.Context()); err != nil {
+				if err := s.store.FinishDeleting(t.Context()); err != nil {
 					t.Fatal(err)
 				}
 				s.isNotOnline()
@@ -134,12 +137,12 @@ func (s scene) trashed() (e trash.Entry) {
 // isNotOnline fails when the image is in the trash bin and visitors get its file, or a part of it.
 func (s scene) isNotOnline() {
 	s.Helper()
-	e := s.trashed()
-	if e.ID == 0 {
+	if s.trashed().ID == 0 {
 		return
 	}
+	picture := readStored(s.T, s.store.Storage(), keptFile(s.T, s.db, trash.Image, s.id))
 	for _, file := range filesIn(s.T, s.dir) {
-		if !strings.HasPrefix(file, "trash/") && strings.HasPrefix(readStored(s.T, s.store.Storage(), e.File), readStored(s.T, s.store.Storage(), file)) {
+		if !strings.HasPrefix(file, "trash/") && strings.HasPrefix(picture, readStored(s.T, s.store.Storage(), file)) {
 			s.Errorf("%s %s is still online", s.moment, file)
 		}
 	}
@@ -159,19 +162,27 @@ func (s scene) isWhole(picture string, theirs ...string) string {
 		}
 	}
 	img, err := s.store.GetImage(ctx, s.id)
-	if err != nil || readStored(s.T, s.store.Storage(), img.File) != picture {
+	if err != nil || now(s.T, s.store, img.File) != picture {
 		s.Fatalf("%s the image is %+v, %v", s.moment, img, err)
 	}
 	var copies []string
 	var left int64
 	err = errors.Join(s.db.Model(&trash.Entry{}).Where("1 = 1").Update("deleted_at", time.Now().UTC().AddDate(0, 0, -1)).Error,
 		s.db.Model(&media.StoredRendition{}).Pluck("file", &copies).Error)
-	if _, finished := s.store.FinishDeleting(ctx); errors.Join(err, finished, s.db.Model(&trash.Entry{}).Count(&left).Error) != nil {
-		s.Fatal(err, finished)
+	if err := errors.Join(err, s.store.FinishDeleting(ctx), s.db.Model(&trash.Entry{}).Count(&left).Error); err != nil {
+		s.Fatal(err)
 	}
-	files, want := filesIn(s.T, s.dir), slices.Concat(theirs, []string{img.File}, copies)
+	files, want := filesIn(s.T, s.dir), slices.Concat(theirs, []string{img.File})
+	for _, file := range files { // the copies are made again when somebody wants them
+		if !slices.Contains(want, file) && slices.Contains(copies, file) {
+			want = append(want, file)
+		}
+	}
 	if slices.Sort(want); !slices.Equal(files, want) || left > 0 {
 		s.Errorf("%s there are %q, want %q, and %d entries in the trash", s.moment, files, want, left)
+	}
+	if rd, err := s.store.MakeRendition(ctx, s.id, "width-20"); err != nil || len(readStored(s.T, s.store.Storage(), rd.File)) == 0 {
+		s.Errorf("%s there is no copy: %+v, %v", s.moment, rd, err)
 	}
 	return img.File
 }
@@ -198,25 +209,22 @@ func TestFinishDeletingLeavesTheFilesOfOthersAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := errors.Join(store.DeleteDocument(ctx, lost.ID), os.Remove(filepath.Join(dir, lastTrashed(t, db).File))); err != nil {
+	if err := errors.Join(store.DeleteDocument(ctx, lost.ID), os.Remove(filepath.Join(dir, keptFile(t, db, trash.Document, lost.ID)))); err != nil {
 		t.Fatal(err)
 	}
 	// The project has put these there itself: files, and rows of a picture that has never been in the library. Lost may be back, if
-	// this is an old copy of the database that somebody looks at beside the site. And the last copy is just being made.
-	for _, path := range []string{doc.File, lost.File, "documents/own.pdf", "images/original/own.jpg", "images/renditions/own.jpg", "trash/own.jpg", "trash/new.jpg"} {
+	// this is an old copy of the database that somebody looks at beside the site.
+	for _, path := range []string{doc.File, lost.File, "documents/own.pdf", "images/original/own.jpg", "images/renditions/own.jpg", "trash/own.jpg"} {
 		if err := store.Storage().Save(ctx, path, strings.NewReader("own")); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := db.Create(&trash.Entry{Kind: trash.File, File: "trash/new.jpg", DeletedAt: time.Now().UTC()}).Error; err != nil {
-		t.Fatal(err)
 	}
 	gone := []media.StoredRendition{{ImageID: 99, FilterSpec: "a", File: img.File}, {ImageID: 99, FilterSpec: "b", File: thumb.File}}
 	if err := db.Create(&gone).Error; err != nil {
 		t.Fatal(err)
 	}
 	before := filesIn(t, dir)
-	if _, err := store.FinishDeleting(ctx); err != nil {
+	if err := store.FinishDeleting(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if after := filesIn(t, dir); !slices.Equal(after, before) {
@@ -268,6 +276,9 @@ func TestACrashLeavesNothingOnlineThatIsInTheTrash(t *testing.T) {
 	})
 	t.Run("while it is restored", func(t *testing.T) {
 		crashes(t, trashed(""), restore, func(s scene) {
+			if err := s.store.Settle(ctx); err != nil {
+				t.Fatal(err)
+			}
 			if at := s.isWhole(picture); at != address {
 				s.Errorf("%s the image is at %s", s.moment, at)
 			}
@@ -275,6 +286,9 @@ func TestACrashLeavesNothingOnlineThatIsInTheTrash(t *testing.T) {
 	})
 	t.Run("while it is restored and the project has its address", func(t *testing.T) {
 		crashes(t, trashed(theirs), restore, func(s scene) {
+			if err := s.store.Settle(ctx); err != nil {
+				t.Fatal(err)
+			}
 			s.isWhole(picture, address)
 			if got := readStored(t, s.store.Storage(), address); got != theirs {
 				s.Errorf("%s the file of the project has %q", s.moment, got)
@@ -283,11 +297,11 @@ func TestACrashLeavesNothingOnlineThatIsInTheTrash(t *testing.T) {
 	})
 	t.Run("while it is deleted for good", func(t *testing.T) {
 		empty := func(store *media.Store, db *gorm.DB, _ uint) error {
-			_, err := trash.Empty(ctx, db, store.DeleteTrashed, func(q *gorm.DB) *gorm.DB { return q.Where("1 = 1") })
+			_, err := emptyTrash(ctx, store, db)
 			return err
 		}
 		crashes(t, trashed(picture), empty, func(s scene) {
-			if err := empty(s.store, s.db, 0); err != nil || len(filesIn(t, s.dir)) > 0 || s.trashed().ID != 0 {
+			if err := errors.Join(empty(s.store, s.db, 0), s.store.FinishDeleting(ctx)); err != nil || len(filesIn(t, s.dir)) > 0 || s.trashed().ID != 0 {
 				s.Errorf("%s it cannot be deleted: %v, there are %q", s.moment, err, filesIn(t, s.dir))
 			}
 		})

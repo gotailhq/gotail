@@ -20,6 +20,7 @@ import (
 	"gotail.org/internal/migrate"
 	"gotail.org/internal/slugs"
 	"gotail.org/internal/together"
+	"gotail.org/internal/trash"
 )
 
 // Rendition is an image as a page shows it, in its original size or as a copy.
@@ -155,6 +156,9 @@ func (s *Store) makeRenditions(ctx context.Context, imageID uint, specs []string
 		return nil, err
 	}
 	defer release()
+	if err := s.comeHome(ctx, trash.Image, imageID); err != nil {
+		return nil, err
+	}
 	for { // until nobody has replaced the file meanwhile
 		img, err := s.GetImage(ctx, imageID)
 		if err != nil {
@@ -167,10 +171,10 @@ func (s *Store) makeRenditions(ctx context.Context, imageID uint, specs []string
 	}
 }
 
-// removeOld deletes the copies that were just made of img, if it has another file by now. It reports whether that is so.
+// removeOld deletes the copies that were just made of img, if it has another file by now, or is in the trash bin. It reports whether that is so.
 func (s *Store) removeOld(ctx context.Context, img *Image) (isOld bool, err error) {
 	db, n := s.db.WithContext(ctx), int64(0)
-	if err := db.Table(ImageTable()).Where("id = ? AND file = ?", img.ID, img.File).Count(&n).Error; err != nil || n > 0 {
+	if err := db.Model(NewImage()).Where("id = ? AND file = ?", img.ID, img.File).Count(&n).Error; err != nil || n > 0 {
 		return false, err
 	}
 	return true, s.emptyCopies(ctx, db, img.ID, img.File)
@@ -376,7 +380,7 @@ func (s *Store) planned(ctx context.Context, img *Image, spec string) (*StoredRe
 		}
 	}
 	kept := img.copyFor(spec)
-	path, release, err := s.freeName(ctx, s.db.WithContext(ctx), renditionsDir, renditionFilename(img, kept, format), 0)
+	path, release, err := s.freeName(ctx, s.db.WithContext(ctx), renditionsDir, renditionFilename(img, kept, format))
 	if err != nil {
 		return nil, err
 	}

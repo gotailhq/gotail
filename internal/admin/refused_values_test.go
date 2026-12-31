@@ -210,10 +210,16 @@ func TestDeletingWhatIsStillInUse(t *testing.T) {
 	if err := env.db.Omit(clause.Associations).Create(&order{CustomerID: editor, PhotoID: photo.ID, AuthorID: ada.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{fmt.Sprintf("users/%d", editor), fmt.Sprintf("media/%d", photo.ID), fmt.Sprintf("snippets/test_authors/%d", ada.ID)} {
-		w, out := doJSON(t, env, "DELETE", "/admin/api/"+path, env.admin, nil)
-		if w.Code != http.StatusConflict || !strings.Contains(fmt.Sprint(out["error"]), "still uses this") {
-			t.Errorf("DELETE %s: %d %v", path, w.Code, out["error"])
+	w, out := doJSON(t, env, "DELETE", fmt.Sprintf("/admin/api/users/%d", editor), env.admin, nil)
+	if w.Code != http.StatusConflict || !strings.Contains(fmt.Sprint(out["error"]), "still uses this") {
+		t.Errorf("deleting the account: %d %v", w.Code, out["error"])
+	}
+	// An image stays in its table until it is gone for good, and so does an entry with a DeletedAt.
+	for path, title := range map[string]string{fmt.Sprintf("media/%d", photo.ID): "Photo", fmt.Sprintf("snippets/test_authors/%d", ada.ID): "Ada"} {
+		entry := throwAway(t, env, env.admin, path)
+		w, out := doJSON(t, env, "DELETE", entry, env.admin, nil)
+		if w.Code != http.StatusConflict || out["error"] != "“"+title+"” stays in the trash bin, because something else still uses it." {
+			t.Errorf("%s: %d %v", title, w.Code, out)
 		}
 	}
 }

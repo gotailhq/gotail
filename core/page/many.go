@@ -372,9 +372,9 @@ func (s *Store) tell(ctx context.Context, pages []PageInterface, online hooks.Ho
 	}
 }
 
-// deleteMany puts pages into the trash bin that have none below them. It has done nothing yet when it is not done.
+// deleteMany deletes pages that have none below them. It has done nothing yet when it is not done.
 func (s *Store) deleteMany(ctx context.Context, pages []PageInterface) (isDone bool, err error) {
-	if len(pages) < 2 || !s.hasTrash {
+	if len(pages) < 2 {
 		return false, nil
 	}
 	ids := make([]uint, len(pages))
@@ -397,57 +397,13 @@ func (s *Store) deleteMany(ctx context.Context, pages []PageInterface) (isDone b
 	if sites > 0 {
 		return false, nil // DeletePage says which one
 	}
-	parents := map[Path]uint{}
-	for path := range above {
-		parent, err := s.GetPageByPath(ctx, path)
-		if err != nil {
-			return false, err
-		}
-		parents[path] = parent.ID
+	if s.hasTrash {
+		err = s.putAside(ctx, pages, ids)
+	} else {
+		err = deleteForGood(ctx, s.db, copiesOf(pages))
 	}
-
-	entries := make(map[uint]*trash.Entry, len(pages))
-	list := make([]*trash.Entry, len(pages))
-	for i, base := range basesOf(pages) {
-		list[i] = &trash.Entry{Kind: trash.Page, ObjectID: base.ID, Title: base.Title, Type: base.ContentType, ParentID: parents[parentPathOf(base.Path)], Live: base.Live}
-		entries[base.ID] = list[i]
-	}
-	type source struct {
-		table, column string
-		isKept        bool
-	}
-	sources := []source{{BasePage{}.TableName(), "id", true}}
-	if table := ExtrasTableName(pages[0].ContentType()); table != "" {
-		sources = append(sources, source{table, "base_id", true})
-	}
-	for _, t := range pageTables {
-		sources = append(sources, source{t.table, t.page, t.isKept})
-	}
-	for some := range slices.Chunk(ids, rowsAtOnce) {
-		for _, from := range sources {
-			if !from.isKept {
-				continue
-			}
-			rows, err := trash.Read(s.db.Table(from.table).Where(from.column+" IN ?", some).Order(from.column))
-			if err != nil {
-				return false, err
-			}
-			if isAlone, err := trash.IsAlone(s.db, rows); err != nil || !isAlone {
-				return false, err // DeletePage takes along what the project has about each page
-			}
-			rows.Split(from.column, func(id uint, own trash.Table) { entries[id].Data = append(entries[id].Data, own) })
-		}
-	}
-	if err := trash.PutAll(ctx, s.db, list); err != nil {
+	if err != nil {
 		return false, err
-	}
-	slices.Reverse(sources) // the pages last
-	for some := range slices.Chunk(ids, 1000) {
-		for _, from := range sources {
-			if err := s.db.Table(from.table).Where(from.column+" IN ?", some).Delete(nil).Error; err != nil {
-				return false, err
-			}
-		}
 	}
 	for path, n := range above {
 		if err := countChild(s.db, path, -n); err != nil {
@@ -459,4 +415,34 @@ func (s *Store) deleteMany(ctx context.Context, pages []PageInterface) (isDone b
 	}
 	s.tell(ctx, pages, hooks.HookAfterDelete)
 	return true, nil
+}
+
+func (s *Store) putAside(ctx context.Context, pages []PageInterface, ids []uint) error {
+	now := time.Now()
+	entries := make([]*trash.Entry, len(pages))
+	for i, base := range basesOf(pages) {
+		base.DeletedAt = gorm.DeletedAt{Time: now, Valid: true}
+		entries[i] = &trash.Entry{Kind: trash.Page, ObjectID: base.ID, Title: base.Title, Type: base.ContentType, ParentID: base.ParentID, Live: base.Live, DeletedAt: now.UTC()}
+	}
+	if err := trash.Put(ctx, s.db, entries...); err != nil {
+		return err
+	}
+	for some := range slices.Chunk(ids, 1000) {
+		if err := deletePreviews(s.db, some); err != nil {
+			return err
+		}
+		aside := map[string]any{"path": gorm.Expr("'~' || id"), "depth": 0, "deleted_at": now}
+		if err := s.db.Model(&BasePage{}).Where("id IN ?", some).UpdateColumns(aside).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func copiesOf(pages []PageInterface) []BasePage {
+	copies := make([]BasePage, len(pages))
+	for i, p := range pages {
+		copies[i] = *p.GetBasePage()
+	}
+	return copies
 }

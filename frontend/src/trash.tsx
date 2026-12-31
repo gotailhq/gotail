@@ -17,18 +17,20 @@ export type Trashed = { trashed: number } | undefined;
 
 export const questionOf = (name: string, more = "") => `Delete ${quoted(name)}${more}?`;
 
-// AfterDeletion is what one reads below that. children says what else changes.
-export function AfterDeletion({ it = "it", children }: { it?: string; children?: ReactNode }) {
+// AfterDeletion is what one reads below that. children says what else changes. isForGood is for what never goes to the trash bin.
+export function AfterDeletion({ it = "it", isForGood, children }: { it?: string; isForGood?: boolean; children?: ReactNode }) {
   const { trashDays } = useAuth();
   return (
     <>
-      {children} {trashDays ? `You can restore ${it} from the trash bin.` : "You can't undo this."}
+      {children} {trashDays && !isForGood ? `You can restore ${it} from the trash bin.` : "You can't undo this."}
     </>
   );
 }
 
 // deletionOf is that text for one record, whose path in the API it takes.
-export const deletionOf = (kind: Parameters<typeof lossOf>[0], path: string) => async () => <AfterDeletion>{await lossOf(kind, `${path}/uses`)}</AfterDeletion>;
+export const deletionOf = (kind: Parameters<typeof lossOf>[0], path: string, isForGood = false) => async () => (
+  <AfterDeletion isForGood={isForGood}>{await lossOf(kind, `${path}/uses`)}</AfterDeletion>
+);
 
 // toastDeleted offers to undo a deletion, if its things are in the trash. shows are the lists that they are in.
 export function toastDeleted(text: string, things: ({ trashed?: number; title?: string } | undefined)[], ...shows: string[]) {

@@ -17,6 +17,81 @@ import (
 	"gotail.org/internal/testutil"
 )
 
+// Several people delete pictures and bring them back at the same moment, while others save something else and visitors look at them.
+func TestFilesGoAndComeBackWhileOthersAreWriting(t *testing.T) {
+	p := newProject(t, gotail.Config{}, map[string]string{"section.html": `{{.Title}}`}, &section{})
+	if err := p.DB().AutoMigrate(&diary{}); err != nil {
+		t.Fatal(err)
+	}
+	const people, rounds = 4, 5
+	var pictures []*media.Image
+	for i := range people {
+		pictures = append(pictures, testutil.Stored(t, p.DB(), media.Image{Title: fmt.Sprint("Boat ", i), Upload: bytes.NewReader(jpegOf(t, 40+i, 20))}))
+	}
+	var all, others sync.WaitGroup
+	over := make(chan struct{})
+	for i, img := range pictures {
+		remove := func(db *gorm.DB) error { return db.Delete(img).Error }
+		restore := func(db *gorm.DB) error { return db.Unscoped().Model(img).Update("deleted_at", nil).Error }
+		all.Go(func() {
+			for round := range rounds {
+				for _, do := range []func(*gorm.DB) error{remove, restore} {
+					var err error
+					if i%2 == 0 {
+						err = do(p.DB())
+					} else {
+						err = p.DB().Transaction(do)
+					}
+					if err != nil {
+						t.Errorf("%s, round %d: %v", img.Title, round, err)
+					}
+				}
+			}
+		})
+	}
+	meanwhile := func(do func(n int) error) {
+		others.Go(func() {
+			for n := 0; ; n++ {
+				select {
+				case <-over:
+					return
+				default:
+					if err := do(n); err != nil {
+						t.Error("somebody else: ", err)
+					}
+				}
+			}
+		})
+	}
+	meanwhile(func(n int) error {
+		return errors.Join(p.DB().Create(&diary{Text: fmt.Sprint(n)}).Error, p.DB().Create(&section{BasePage: page.BasePage{Title: fmt.Sprint("News ", n)}}).Error)
+	})
+	meanwhile(func(int) error {
+		_ = p.Media().Settle(t.Context()) // Windows deletes no file that a visitor has open, and the next one does it
+		return nil
+	})
+	meanwhile(func(n int) error {
+		code, _ := p.visit(pictures[n%people].URL())
+		if code != http.StatusOK && code != http.StatusNotFound && code != http.StatusServiceUnavailable { // it moves all the time
+			return fmt.Errorf("the picture answers %d", code)
+		}
+		return nil
+	})
+	all.Wait()
+	close(over)
+	others.Wait()
+	for i, img := range pictures {
+		code, picture := p.visit(img.URL())
+		if code != http.StatusOK || picture != string(jpegOf(t, 40+i, 20)) {
+			t.Errorf("%s answers %d", img.Title, code)
+		}
+	}
+	var former, entries int64
+	if err := errors.Join(p.Media().Settle(t.Context()), p.DB().Model(&media.FormerFile{}).Count(&former).Error, p.DB().Table("gotail_trash").Count(&entries).Error); err != nil || former+entries != 0 {
+		t.Errorf("%d former files and %d entries of the trash bin are left, %v", former, entries, err)
+	}
+}
+
 // Several people replace files at the same moment, while others save something else and visitors look at the old addresses.
 func TestFilesAreReplacedWhileOthersAreWriting(t *testing.T) {
 	p := newProject(t, gotail.Config{}, map[string]string{"section.html": `{{.Title}}`}, &section{})
@@ -80,7 +155,7 @@ func TestFilesAreReplacedWhileOthersAreWriting(t *testing.T) {
 	all.Wait()
 	close(over)
 	others.Wait()
-	if err := p.Media().FinishReplacing(t.Context()); err != nil {
+	if err := p.Media().Settle(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	for i, img := range pictures {

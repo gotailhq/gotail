@@ -100,9 +100,7 @@ func (r typeReader) Initialize(db *gorm.DB) error {
 				_ = db.AddError(errNoPageType) // rows are read without bind
 			}
 		}),
-		db.Callback().Create().Before("*").Register(r.Name(), r.refuse),
-		db.Callback().Update().Before("*").Register(r.Name(), r.refuse),
-		db.Callback().Delete().Before("*").Register(r.Name(), r.refuse),
+		db.Callback().Create().Before("gorm:create").Register(r.Name(), r.create),
 		db.Callback().Create().After("*").Register(r.Name()+":changed", r.changed),
 		db.Callback().Update().After("*").Register(r.Name()+":changed", r.changed),
 		db.Callback().Delete().After("*").Register(r.Name()+":changed", r.changed),
@@ -149,10 +147,9 @@ func (typeReader) read(db *gorm.DB) {
 	if !ok || stmt.TableExpr != nil || stmt.Table != stmt.Schema.Table {
 		return
 	}
-	if view := ViewName(contentType); view != "" {
-		stmt.TableExpr = &clause.Expr{SQL: stmt.Quote(view) + " AS " + stmt.Table}
-	} else if _, ok := LookupPageType(contentType); ok {
-		stmt.TableExpr = &clause.Expr{SQL: "(SELECT * FROM " + stmt.Table + " WHERE content_type = ?) AS " + stmt.Table, Vars: []any{contentType}}
+	if from := source(db, contentType); from != "" {
+		stmt.TableExpr = &clause.Expr{SQL: from + " AS " + stmt.Table}
+		stmt.Clauses["soft_delete_enabled"] = clause.Clause{} // or GORM looks for the same once more, and around sortIDsFirst
 	}
 	named := *db.Config
 	named.QueryFields = true // PostgreSQL refuses a prepared SELECT * once a newer server has added a column
@@ -162,6 +159,28 @@ func (typeReader) read(db *gorm.DB) {
 	}
 }
 
+// source is where a query finds the pages of a type, or "" for a type that is not registered. Those in the trash bin are only there for
+// Unscoped.
+func source(db *gorm.DB, contentType string) string {
+	own, hasOwn := lookupExtras(contentType)
+	_, ok := LookupPageType(contentType)
+	switch {
+	case !ok:
+		return ""
+	case hasOwn && !db.Statement.Unscoped:
+		return db.Statement.Quote(viewPrefix + own.table)
+	case hasOwn:
+		all, err := join(db, contentType, own.columns(db), false)
+		_ = db.AddError(err)
+		return "(" + all + ")"
+	}
+	all := "SELECT * FROM gotail_pages WHERE content_type = " + literal(contentType)
+	if !db.Statement.Unscoped {
+		all += " AND deleted_at IS NULL"
+	}
+	return "(" + all + ")"
+}
+
 // isList reports whether a query reads some of many pages, in an order.
 func isList(stmt *gorm.Statement) bool {
 	has := func(name string) bool { return stmt.Clauses[name].Expression != nil }
@@ -169,11 +188,12 @@ func isList(stmt *gorm.Statement) bool {
 		len(stmt.Joins)+len(stmt.Selects) == 0 && !slices.ContainsFunc(stmt.Schema.QueryClauses, isForeign) && !stmt.Distinct
 }
 
-// isForeign reports whether a clause belongs to a field of the project, such as a gorm.DeletedAt.
+// isForeign reports whether a clause belongs to a field of the project.
 func isForeign(c clause.Interface) bool {
 	_, isPart := c.(part)
 	_, isNote := c.(plain.Note)
-	return !isPart && !isNote
+	_, isDeletedAt := c.(gorm.SoftDeleteQueryClause)
+	return !isPart && !isNote && !isDeletedAt
 }
 
 // sortIDsFirst lets a query find the ids of its pages, and only then read these. SQLite sorts whole rows with all their texts
@@ -255,10 +275,10 @@ func (typeReader) bind(db *gorm.DB) {
 	together.Note(db, stmt.Schema.Table, paths)
 }
 
-// refuse stands in for the clauses of Path, which GORM leaves out when a query is Unscoped.
-func (typeReader) refuse(db *gorm.DB) {
-	if _, ok := pageTypeOf(db.Statement.Schema); ok && db.Statement.Unscoped && db.Statement.Table == db.Statement.Schema.Table {
-		_ = db.AddError(errUnscoped)
+// create stands in for the clause of Path that GORM leaves out for Create when a statement is Unscoped.
+func (typeReader) create(db *gorm.DB) {
+	if _, ok := pageTypeOf(db.Statement.Schema); ok && db.Statement.Unscoped {
+		db.Statement.AddClause(creates)
 	}
 }
 
@@ -358,11 +378,17 @@ func viewQuery(db *gorm.DB, contentType string, isComplete bool) (string, error)
 	if !ok {
 		return "", fmt.Errorf("page: %s has no extras table", contentType)
 	}
-	shared, err := columnsOf(db, &BasePage{})
+	stored, err := storedColumns(db, own.table)
 	if err != nil {
 		return "", err
 	}
-	stored, err := storedColumns(db, own.table)
+	all, err := join(db, contentType, stored, isComplete)
+	return all + " AND p.deleted_at IS NULL", err
+}
+
+// join is a query for all pages of a type, with these columns of its own table.
+func join(db *gorm.DB, contentType string, own []string, isComplete bool) (string, error) {
+	shared, err := columnsOf(db, &BasePage{})
 	if err != nil {
 		return "", err
 	}
@@ -376,13 +402,13 @@ func viewQuery(db *gorm.DB, contentType string, isComplete bool) (string, error)
 			columns = append(columns, "p."+db.Statement.Quote(c))
 		}
 	}
-	for _, c := range stored {
+	for _, c := range own {
 		isC := func(other string) bool { return strings.EqualFold(c, other) }
 		if c != "base_id" && !slices.ContainsFunc(shared, isC) { // the view has it as id
 			columns = append(columns, "x."+db.Statement.Quote(c))
 		}
 	}
-	return "SELECT " + strings.Join(columns, ", ") + " FROM " + (BasePage{}).TableName() + " p " + join + " " + db.Statement.Quote(own.table) + " x ON " + viewJoin +
+	return "SELECT " + strings.Join(columns, ", ") + " FROM " + (BasePage{}).TableName() + " p " + join + " " + db.Statement.Quote(ExtrasTableName(contentType)) + " x ON " + viewJoin +
 		" WHERE p.content_type = " + literal(contentType), nil
 }
 

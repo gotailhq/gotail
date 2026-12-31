@@ -10,7 +10,6 @@ import (
 
 	"gorm.io/gorm"
 
-	"gotail.org/core/hooks"
 	"gotail.org/core/page"
 	"gotail.org/core/rbac"
 	"gotail.org/core/snippet"
@@ -28,20 +27,22 @@ type trashKind struct {
 	perm  rbac.Perm
 }
 
-func allTrashKinds() (kinds []trashKind) {
+func (s *Server) allTrashKinds() (kinds []trashKind) {
 	if page.AnyPageType() {
 		kinds = append(kinds, trashKind{trash.Page, "Pages", "Page", rbac.PermPageDelete})
 	}
 	kinds = append(kinds, trashKind{trash.Image, "Images", "Image", rbac.PermMediaDelete}, trashKind{trash.Document, "Documents", "Document", rbac.PermMediaDelete})
 	for _, reg := range snippet.AllSnippets() {
-		kinds = append(kinds, trashKind{snippetContentType(reg.Proto.TableName()), reg.DisplayName, reg.DisplayName, rbac.PermSnippetDelete})
+		if s.deletedAtOf(reg) != nil {
+			kinds = append(kinds, trashKind{snippetContentType(reg.Proto.TableName()), reg.DisplayName, reg.DisplayName, rbac.PermSnippetDelete})
+		}
 	}
 	return kinds
 }
 
 // trashKinds returns the kinds that the account may delete.
 func (s *Server) trashKinds(r *http.Request) []trashKind {
-	return slices.DeleteFunc(allTrashKinds(), func(k trashKind) bool { return !s.can(r, k.perm) })
+	return slices.DeleteFunc(s.allTrashKinds(), func(k trashKind) bool { return !s.can(r, k.perm) })
 }
 
 // trashDays is how long something can be restored: 0 when there is no trash, and -1 for no limit.
@@ -125,6 +126,10 @@ func (s *Server) apiTrashList(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if err := s.noteDeleted(r.Context()); err != nil {
+		s.fail(w, r, "listing the trash", err)
+		return
+	}
 	db, p := s.DB.WithContext(r.Context()), parseListPaging(r)
 	var all int64
 	var empty struct {
@@ -151,7 +156,7 @@ func (s *Server) apiTrashList(w http.ResponseWriter, r *http.Request) {
 		q = q.Limit(p.PerPage).Offset((p.Page - 1) * p.PerPage)
 	}
 	if err == nil {
-		err = q.Omit("data", "belongings", "referrers").Order("deleted_at DESC, id DESC").Find(&entries).Error
+		err = q.Order("deleted_at DESC, id DESC").Find(&entries).Error
 	}
 	accounts := make([]uint, len(entries))
 	for i, e := range entries {
@@ -178,7 +183,7 @@ func (s *Server) apiTrashList(w http.ResponseWriter, r *http.Request) {
 		"kinds": kinds, "all": all, "may_delete": empty.Total, "newest": empty.Newest})
 }
 
-// loadTrashed loads the entry in the route without its rows, or answers with an error.
+// loadTrashed loads the entry in the route, or answers with an error.
 func (s *Server) loadTrashed(w http.ResponseWriter, r *http.Request) (*trash.Entry, bool) {
 	if _, ok := s.myTrash(w, r); !ok {
 		return nil, false
@@ -188,8 +193,8 @@ func (s *Server) loadTrashed(w http.ResponseWriter, r *http.Request) (*trash.Ent
 		return nil, false
 	}
 	var e trash.Entry
-	err := lookup.First(s.DB.WithContext(r.Context()).Omit("data", "belongings", "referrers"), &e, id)
-	kinds := allTrashKinds()
+	err := lookup.First(s.DB.WithContext(r.Context()), &e, id)
+	kinds := s.allTrashKinds()
 	i := slices.IndexFunc(kinds, func(k trashKind) bool { return k.Value == e.Kind })
 	if notFound(err) || err == nil && i < 0 {
 		apiError(w, http.StatusNotFound, "This is not in the trash bin any more.")
@@ -306,32 +311,6 @@ func (s *Server) restoreTrashedPage(r *http.Request, e *trash.Entry, parent *uin
 	return out, nil
 }
 
-func (s *Server) restoreTrashedSnippet(ctx context.Context, reg *snippet.Registration, e *trash.Entry) error {
-	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		taken, err := trash.Take(tx, e.ID)
-		if err != nil {
-			return err
-		}
-		return taken.PutBack(tx, "entry", trash.Own{Table: taken.Data[0], Model: reg.New()})
-	})
-	if err != nil {
-		return err
-	}
-	inst, err := s.snippetInstance(ctx, reg, e.ObjectID)
-	if err != nil {
-		return err
-	}
-	s.searchSnippet(ctx, reg.Proto.TableName(), e.ObjectID)
-	hooks.Fire(ctx, hooks.HookAfterSave, inst)
-	return nil
-}
-
-// deleteSnippet puts the snippet into the trash. Of two deletions at once the second finds nothing.
-func (s *Server) deleteSnippet(ctx context.Context, reg *snippet.Registration, inst any) error {
-	e := trash.Entry{Kind: snippetContentType(reg.Proto.TableName()), ObjectID: reg.ID(inst), Title: snippetTitle(reg, inst)}
-	return trash.Discard(ctx, s.DB, inst, &e, s.hasTrash)
-}
-
 func (s *Server) apiTrashDelete(w http.ResponseWriter, r *http.Request) {
 	e, ok := s.loadTrashed(w, r)
 	if !ok {
@@ -341,11 +320,24 @@ func (s *Server) apiTrashDelete(w http.ResponseWriter, r *http.Request) {
 		s.saveError(w, r, refusal.New("“%s” or a page below it was published, and your group may not take it offline.", e.Title))
 		return
 	}
-	if _, err := s.emptyTrash(r.Context(), func(q *gorm.DB) *gorm.DB { return q.Where("id = ?", e.ID) }); err != nil {
-		s.fail(w, r, "deleting for good", err)
+	if _, err := s.EmptyTrash(r.Context(), func(q *gorm.DB) *gorm.DB { return q.Where("id = ?", e.ID) }); err != nil {
+		s.keptError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// keptError says what is still in the trash bin, and why. The table of a project may refer to a page and not let it go.
+func (s *Server) keptError(w http.ResponseWriter, r *http.Request, err error) {
+	var kept *trash.Kept
+	if errors.As(err, &kept) {
+		if status, _ := s.refusedByDatabase(http.MethodDelete, kept.Err); status == http.StatusConflict {
+			s.logFailure(r, "deleting for good", err)
+			apiError(w, status, "“"+kept.Title+"” stays in the trash bin, because something else still uses it.")
+			return
+		}
+	}
+	s.fail(w, r, "deleting for good", err)
 }
 
 // apiTrashEmpty deletes everything that the account may delete, up to the newest entry that it has
@@ -361,17 +353,13 @@ func (s *Server) apiTrashEmpty(w http.ResponseWriter, r *http.Request) {
 	if !s.readJSON(w, r, &in) {
 		return
 	}
-	n, err := s.emptyTrash(r.Context(), func(q *gorm.DB) *gorm.DB {
+	n, err := s.EmptyTrash(r.Context(), func(q *gorm.DB) *gorm.DB {
 		return s.mayDeleteForGood(r, q).Where("kind IN ? AND id <= ?", valuesOf(kinds), in.Newest)
 	})
 	Audit(r, "Emptied the trash bin", "deleted", n)
 	if err != nil {
-		s.fail(w, r, "emptying the trash", err)
+		s.keptError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, H{"deleted": n})
-}
-
-func (s *Server) emptyTrash(ctx context.Context, which func(q *gorm.DB) *gorm.DB) (int64, error) {
-	return trash.Empty(ctx, s.DB, s.Media.DeleteTrashed, which)
 }

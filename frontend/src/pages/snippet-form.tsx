@@ -49,7 +49,7 @@ export function SnippetFormPage() {
           </ButtonLink>
         )
       }
-      deletionWarning={can(PERM.snippetDelete) && deletionOf(kindOfEntry(type), `${list}/${id}`)}
+      deletionWarning={can(PERM.snippetDelete) && deletionOf(kindOfEntry(type), `${list}/${id}`, !type?.has_trash)}
     >
       {id && <UsedOn kind={kindOfEntry(type)} uses={uses} />}
     </RecordScreen>

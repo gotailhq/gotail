@@ -2,7 +2,6 @@ package media
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -11,16 +10,25 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"reflect"
+	"slices"
 	"strings"
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/callbacks"
+	"gorm.io/gorm/clause"
+	"gorm.io/gorm/schema"
 
 	"gotail.org/core/hooks"
+	"gotail.org/internal/cleancommit"
+	"gotail.org/internal/instead"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/refusal"
 	"gotail.org/internal/rowlock"
 	"gotail.org/internal/trash"
+	"gotail.org/internal/txctx"
+	"gotail.org/internal/unique"
 )
 
 // InTrash reports whether the file at a storage path is in the trash, so that nobody may see it.
@@ -32,90 +40,444 @@ func InTrash(file string) bool {
 	return isBelow && strings.EqualFold(strings.TrimRight(dir, ". ")+"/", trash.Dir)
 }
 
-// The program can end at any moment, so a file moves in three steps: it gets a second copy, then the database says which of the two is
-// right, and then settle deletes the other one. Whatever goes wrong, the next FinishDeleting finds both. An entry knows where they
-// are: File is the copy in the trash, and the path in its row is where visitors find the file. While nothing is deleted yet, and after
-// something was restored, the copy in the trash has an entry of the kind trash.File.
+// An image or a document stays in its table while it is in the trash bin. Its file is a former one as long, see former.go: the statement
+// that deletes the row or brings it back says so in the database, and then the file follows.
 
-// discard deletes the row of model and its file, which the trash keeps if there is one.
-func (s *Store) discard(ctx context.Context, model any, e trash.Entry) error {
-	release, err := s.turn(ctx, &e)
-	if err != nil {
-		return err
-	}
-	defer release()
-	for err = errReplaced; errors.Is(err, errReplaced); {
-		err = s.discardNow(ctx, model, e)
-	}
-	return err
+// deleting is for Delete, which GORM would do for the row alone.
+type deleting struct{ instead.Clause }
+
+func (fileHook) DeleteClauses(*schema.Field) []clause.Interface {
+	return []clause.Interface{deleting{}}
 }
 
-var errReplaced = errors.New("somebody has replaced the file meanwhile")
-
-func (s *Store) discardNow(ctx context.Context, model any, e trash.Entry) error {
-	db := s.db.WithContext(ctx)
-	var file string
-	if err := db.Model(model).Select("file").Where("id = ?", e.ObjectID).Scan(&file).Error; err != nil {
-		return err
+func (deleting) ModifyStatement(stmt *gorm.Statement) {
+	if !takesPart(stmt) {
+		return
 	}
-	var err error
-	if s.hasTrash && file != "" { // or there is no such row any more
-		if err = s.copyToTrash(ctx, file, &e); err != nil {
-			err = cmp.Or(lookup.First(db, model, e.ObjectID), err) // another server may have been faster
-		}
-	}
-	if err == nil {
-		err = rowlock.ByID(db, model, e.ObjectID, func(tx *gorm.DB) error {
-			var n int64
-			if err := tx.Model(model).Where("id = ? AND file <> ?", e.ObjectID, file).Count(&n).Error; err != nil || n > 0 {
-				return cmp.Or(err, errReplaced)
-			}
-			return trash.Discard(ctx, tx, model, &e, s.hasTrash)
+	if library, sh, isOurs := shelfFor(stmt); isOurs {
+		instead.Do(stmt, func(db *gorm.DB, end *instead.End) (int64, error) {
+			return library.or(db).remove(stmt, sh, library, end)
 		})
 	}
-	if e.File != "" {
-		if _, err := s.settle(context.WithoutCancel(ctx), e.ID, true); err != nil { // also when the request is over
-			s.logf("deleting %s %d: %v", e.Kind, e.ObjectID, err)
+}
+
+// or is the library with another handle, also in a program without one: the files follow in the program that has them.
+func (s *Store) or(db *gorm.DB) *Store {
+	if s == nil {
+		return &Store{db, &shared{}}
+	}
+	return s.on(db)
+}
+
+// rowsFor finds the rows that a statement is about.
+func rowsFor(stmt *gorm.Statement, sh *shelf) (which func(db *gorm.DB) *gorm.DB, err error) {
+	about, err := instead.About(stmt)
+	return func(db *gorm.DB) *gorm.DB {
+		if stmt.Unscoped {
+			db = db.Unscoped()
 		}
-	} else if err == nil && !s.hasTrash {
-		s.deleteFile(ctx, dirOf(e.Kind), file)
-		if err := s.forgetAll(context.WithoutCancel(ctx), &e); err != nil {
-			s.logf("deleting the former files of %s %d: %v", e.Kind, e.ObjectID, err)
+		return about(db).Model(sh.blank())
+	}, err
+}
+
+// locking runs fn with some rows, which nobody else changes meanwhile.
+func (s *Store) locking(stmt *gorm.Statement, sh *shelf, which func(db *gorm.DB) *gorm.DB, fn func(tx *gorm.DB, rows []filed) error) error {
+	return rowlock.Transaction(s.db.WithContext(stmt.Context), which, "title", func(tx *gorm.DB) error {
+		rows, err := sh.find(which(tx))
+		if err != nil || len(rows) == 0 {
+			return err
+		}
+		return fn(tx, rows)
+	})
+}
+
+func (sh *shelf) find(which *gorm.DB) ([]filed, error) {
+	found := reflect.New(reflect.SliceOf(reflect.TypeOf(sh.blank())))
+	err := which.Find(found.Interface()).Error
+	rows := make([]filed, found.Elem().Len())
+	for i := range rows {
+		rows[i] = found.Elem().Index(i).Interface().(filed)
+	}
+	return rows, err
+}
+
+func idsOf(rows []filed) []uint {
+	ids := make([]uint, len(rows))
+	for i, row := range rows {
+		ids[i] = *row.parts().id
+	}
+	return ids
+}
+
+const atOnce = 1000 // a statement holds a limited number of values
+
+// remove puts rows into the trash bin, or deletes them for good when the statement is Unscoped or there is no trash bin.
+func (s *Store) remove(stmt *gorm.Statement, sh *shelf, library *Store, end *instead.End) (int64, error) {
+	ctx, isForGood := stmt.Context, stmt.Unscoped || !s.hasTrash()
+	at := gorm.DeletedAt{Time: time.Now(), Valid: true}
+	which, err := rowsFor(stmt, sh)
+	if err != nil {
+		return 0, err
+	}
+	var ids []uint
+	var gone []filed // those that were not in the trash bin already
+	err = s.locking(stmt, sh, which, func(tx *gorm.DB, rows []filed) error {
+		ids = idsOf(rows)
+		gone = slices.DeleteFunc(rows, func(row filed) bool { return row.parts().deleted.Valid })
+		if err := noteGone(ctx, tx, sh, gone, at, isForGood); err != nil {
+			return err
+		}
+		for some := range slices.Chunk(ids, atOnce) {
+			var err error
+			if !isForGood {
+				err = tx.Exec("UPDATE ? SET deleted_at = ? WHERE id IN ?", sh.table(), at, some).Error
+			} else if err = tx.Exec("DELETE FROM ? WHERE id IN ?", sh.table(), some).Error; err == nil && len(gone) < len(ids) {
+				err = about(tx, sh, some).Delete(&trash.Entry{}).Error
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("media: deleting: %w", err)
+	}
+	if !isForGood {
+		for _, row := range gone {
+			*row.parts().deleted = at
+		}
+		for v := range instead.RowsOf(stmt) { // db.Delete(&photo) fills it in with GORM alone, too
+			if row := rowIn(v); row != nil && slices.Contains(ids, *row.parts().id) {
+				*row.parts().deleted = at
+			}
 		}
 	}
+	end.Stored(func() {
+		if end.In != nil {
+			ctx = txctx.With(ctx, end.In)
+		} else if library != nil {
+			library.follow(context.WithoutCancel(ctx), sh, ids, isForGood)
+		}
+		for _, row := range gone {
+			hooks.Fire(ctx, hooks.HookAfterDelete, row)
+		}
+	})
+	return int64(len(ids)), nil
+}
+
+// about is for the entries of the trash bin and the former files.
+func about(db *gorm.DB, sh *shelf, ids []uint) *gorm.DB {
+	return db.Where("kind = ? AND object_id IN ?", sh.kind, ids)
+}
+
+// noteGone lists what is deleted now in the trash bin, and lets its files go there, or away.
+func noteGone(ctx context.Context, tx *gorm.DB, sh *shelf, gone []filed, at gorm.DeletedAt, isForGood bool) error {
+	isKnown := map[uint]bool{}
+	for some := range slices.Chunk(idsOf(gone), atOnce) {
+		turned, err := turnAround(tx, sh, some, map[string]any{"is_deleted": !isForGood})
+		if err != nil {
+			return err
+		}
+		for _, f := range turned {
+			isKnown[f.ObjectID] = true
+		}
+	}
+	var entries []*trash.Entry
+	var files []FormerFile
+	for _, row := range gone {
+		p := row.parts()
+		f := FormerFile{Kind: sh.kind, ObjectID: *p.id, IsOnline: true, IsDeleted: !isForGood, ReplacedAt: at.Time.UTC()}
+		if f.parts().take(p); !isForGood {
+			f.Kept = newPlace()
+			entries = append(entries, &trash.Entry{Kind: sh.kind, ObjectID: *p.id, Title: *p.title, DeletedAt: at.Time.UTC()})
+		}
+		if f.File != "" && !isKnown[f.ObjectID] {
+			files = append(files, f)
+		}
+	}
+	if len(files) > 0 {
+		if err := tx.CreateInBatches(files, 100).Error; err != nil {
+			return err
+		}
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	return trash.Put(ctx, tx, entries...)
+}
+
+// turnAround is for files that were in the trash bin a moment ago and are still on their way back. They stay former ones, with some values
+// that are new. It returns them.
+func turnAround(tx *gorm.DB, sh *shelf, ids []uint, values map[string]any) (turned []FormerFile, err error) {
+	values["is_back"] = false
+	err = about(tx, sh, ids).Model(&turned).Clauses(clause.Returning{}).Where("is_back").UpdateColumns(values).Error
+	return turned, err
+}
+
+func newPlace() string { return trash.Dir + strings.ToLower(rand.Text()) }
+
+// follow lets the files go where the database says after a statement. What fails is tried again later, see Settle.
+func (s *Store) follow(ctx context.Context, sh *shelf, ids []uint, isForGood bool) {
+	for some := range slices.Chunk(ids, atOnce) {
+		var err error
+		if isForGood {
+			err = s.eachFormer(ctx, about(s.db, sh, some), s.forgetFormer)
+			if sh == images {
+				_, failed := s.deleteCopies(ctx, some...)
+				err = errors.Join(err, failed)
+			}
+		} else {
+			err = s.settle(ctx, sh.kind, some...)
+		}
+		if err != nil {
+			s.logf("a file does not follow yet: %v", err)
+		}
+	}
+}
+
+// restores reports whether an Update, or a Save, empties deleted_at with Unscoped.
+func restores(stmt *gorm.Statement) bool {
+	if !stmt.Unscoped {
+		return false
+	}
+	if at, isSet := deletedAtIn(stmt); isSet {
+		return instead.IsNothing(at)
+	}
+	row := rowIn(reflect.ValueOf(stmt.Dest))
+	return row != nil && !row.parts().deleted.Valid && len(stmt.Selects) > 0 && takes(stmt, "DeletedAt", "deleted_at")
+}
+
+// deletedAtIn is what an Update with a map has for deleted_at.
+func deletedAtIn(stmt *gorm.Statement) (at any, isSet bool) {
+	values, _ := stmt.Dest.(map[string]any)
+	if to, ok := stmt.Dest.(*map[string]any); ok && to != nil {
+		values = *to
+	}
+	for name, v := range values {
+		if (strings.EqualFold(name, "deleted_at") || name == "DeletedAt") && takes(stmt, "DeletedAt", "deleted_at") {
+			return v, true
+		}
+	}
+	return nil, false
+}
+
+// restore is for a statement that empties deleted_at, and maybe changes more than that.
+func (s *Store) restore(stmt *gorm.Statement, sh *shelf, library *Store, end *instead.End) (n int64, err error) {
+	set := callbacks.ConvertToAssignments(stmt) // It also tells the model, and says in the conditions which row a Save is about.
+	if row := rowIn(reflect.ValueOf(stmt.Dest)); row != nil {
+		set = sh.guarded(set, *row.parts().file)
+	}
+	ctx := stmt.Context
+	which, err := rowsFor(stmt, sh)
+	if err == nil && library != nil {
+		err = library.hasKept(ctx, which(reading(stmt, library)).Where("deleted_at IS NOT NULL").Select("id"), sh)
+	}
 	if err != nil {
-		return fmt.Errorf("media: deleting %s %d: %w", e.Kind, e.ObjectID, err)
+		return 0, err
+	}
+	var ids []uint
+	var back []filed
+	err = s.locking(stmt, sh, which, func(tx *gorm.DB, rows []filed) error {
+		n = int64(len(rows))
+		for _, row := range rows {
+			if p := row.parts(); p.deleted.Valid {
+				if err := checkUnique(tx, row); err != nil { // somebody else may have a value by now
+					return err
+				}
+				ids = append(ids, *p.id)
+			}
+		}
+		for some := range slices.Chunk(ids, atOnce) {
+			onTheWay := map[string]any{"is_deleted": false, "is_back": true}
+			if err := errors.Join(about(tx, sh, some).Model(&FormerFile{}).Where("is_deleted").UpdateColumns(onTheWay).Error,
+				about(tx, sh, some).Delete(&trash.Entry{}).Error); err != nil {
+				return err
+			}
+		}
+		for some := range slices.Chunk(idsOf(rows), atOnce) {
+			own := tx.Session(&gorm.Session{SkipHooks: true}).Unscoped().Model(sh.blank()).Where("id IN ?", some)
+			if err := own.Clauses(set).Updates(map[string]any{}).Error; err != nil {
+				return err
+			}
+		}
+		for some := range slices.Chunk(ids, atOnce) {
+			found, err := sh.find(tx.Where("id IN ?", some).Order("id"))
+			if err != nil {
+				return err
+			}
+			back = append(back, found...)
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	end.Stored(func() {
+		if end.In != nil {
+			ctx = txctx.With(ctx, end.In)
+		} else if library != nil {
+			library.follow(context.WithoutCancel(ctx), sh, ids, false)
+		}
+		for _, row := range back {
+			hooks.Fire(ctx, hooks.HookAfterSave, row)
+		}
+	})
+	return n, nil
+}
+
+// hasKept refuses to bring something back whose file is gone. ids selects those that are in the trash bin.
+func (s *Store) hasKept(ctx context.Context, ids *gorm.DB, sh *shelf) error {
+	var kept []string
+	files := ids.Session(&gorm.Session{NewDB: true}).Model(&FormerFile{}).Where("kind = ? AND is_deleted AND is_kept AND NOT is_online AND object_id IN (?)", sh.kind, ids)
+	if err := files.Pluck("kept", &kept).Error; err != nil {
+		return err
+	}
+	for _, file := range kept {
+		if isThere, err := s.storage.Exists(ctx, file); err != nil {
+			return err
+		} else if !isThere {
+			return refusal.New("This cannot be restored: its file is gone.")
+		}
 	}
 	return nil
 }
 
-// copyToTrash gives e the ID and the file of a new copy, unless there is no such file any more.
-func (s *Store) copyToTrash(ctx context.Context, file string, e *trash.Entry) error {
-	if there, err := s.storage.Exists(ctx, file); err != nil || !there {
-		return err
+// refusesByHand is about statements that set deleted_at, or save something that is in the trash bin: its file would not follow.
+func refusesByHand(stmt *gorm.Statement, sh *shelf, library *Store, isNew bool) error {
+	const byHand = "media: GoTail sets deleted_at itself: call Delete, or Unscoped with nil to bring something back"
+	if at, isSet := deletedAtIn(stmt); isSet && !instead.IsNothing(at) {
+		return errors.New(byHand)
 	}
-	to := trash.Dir + strings.ToLower(rand.Text()) + path.Ext(file)
-	copied := trash.Entry{Kind: trash.File, ObjectID: e.ObjectID, File: to, DeletedAt: time.Now().UTC()}
-	if err := s.db.WithContext(ctx).Create(&copied).Error; err != nil {
-		return err
+	if !isNew {
+		return nil
 	}
-	e.ID, e.File = copied.ID, to
-	return s.copyFile(ctx, file, to)
+	var ids []uint
+	for v := range instead.RowsOf(stmt) {
+		row := rowIn(v)
+		if row == nil {
+			continue
+		}
+		if row.parts().deleted.Valid {
+			return errors.New(byHand)
+		}
+		if id := *row.parts().id; id != 0 {
+			ids = append(ids, id)
+		}
+	}
+	if conflict, _ := stmt.Clauses["ON CONFLICT"].Expression.(clause.OnConflict); len(ids) == 0 || !conflict.UpdateAll && len(conflict.DoUpdates) == 0 {
+		return nil
+	}
+	db := reading(stmt, library).Unscoped().Session(&gorm.Session{})
+	for some := range slices.Chunk(ids, atOnce) {
+		var titles []string
+		if err := db.Model(sh.blank()).Where("id IN ? AND deleted_at IS NOT NULL", some).Limit(1).Pluck("title", &titles).Error; err != nil {
+			return err
+		}
+		for _, title := range titles {
+			return errInTrash(title)
+		}
+	}
+	return nil
 }
 
-func dirOf(kind string) string { return shelfOf(kind).dir }
+func errInTrash(title string) error {
+	return fmt.Errorf("media: “%s” is in the trash bin: set deleted_at to nil to bring it back", title)
+}
 
-// forgetAll deletes the former files of what e has deleted for good. Whoever calls it has the turn of e.
-func (s *Store) forgetAll(ctx context.Context, e *trash.Entry) error {
-	var former []uint
-	if err := s.db.WithContext(ctx).Model(&FormerFile{}).Where("kind = ? AND object_id = ?", e.Kind, e.ObjectID).Pluck("id", &former).Error; err != nil {
+// checkUnique refuses a value that another image or document has, and says so when that is in the trash bin.
+func checkUnique(db *gorm.DB, record filed) error {
+	return unique.Check(db, record, record.shelf().kind, func(id uint) (title string) {
+		_ = db.Session(&gorm.Session{}).Unscoped().Model(record.shelf().blank()).Select("title").Where("id = ? AND deleted_at IS NOT NULL", id).Scan(&title)
+		return title
+	})
+}
+
+// Delete puts an image into the trash bin, or deletes it right away when Config.DisableTrash is set. db.Delete(&photo) does the same.
+func (s *Store) Delete(ctx context.Context, id uint) error { return s.delete(ctx, images, id) }
+
+// DeleteDocument is Delete for a document.
+func (s *Store) DeleteDocument(ctx context.Context, id uint) error {
+	return s.delete(ctx, documents, id)
+}
+
+func (s *Store) delete(ctx context.Context, sh *shelf, id uint) error {
+	db, record := s.db.WithContext(ctx), sh.blank()
+	if err := lookup.First(db, record, id); err != nil {
 		return err
 	}
-	var failed []error
-	for _, id := range former {
-		failed = append(failed, s.forgetFormer(ctx, id))
+	return oneRow(db.Delete(record))
+}
+
+// oneRow says of a statement that is over whether it has found its row. Somebody else may have been faster.
+func oneRow(done *gorm.DB) error {
+	if done.Error == nil && done.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
 	}
-	return errors.Join(failed...)
+	return cleancommit.ErrorOf(done)
+}
+
+// Restore brings an image or a document back from the trash bin, under its old ID. trashed is the ID
+// of the entry there. The file gets another name if a new one has the old name.
+func (s *Store) Restore(ctx context.Context, trashed uint) error {
+	e, err := s.entry(ctx, trashed)
+	if err != nil {
+		return err
+	}
+	return oneRow(s.trashed(ctx, e).Model(shelfOf(e.Kind).blank()).UpdateColumn("deleted_at", nil))
+}
+
+// DeleteTrashed deletes what an entry of the trash bin is about for good. GoTail calls it, applications never do.
+func (s *Store) DeleteTrashed(ctx context.Context, trashed uint) error {
+	e, err := s.entry(ctx, trashed)
+	if err != nil {
+		return err
+	}
+	if done := s.trashed(ctx, e).Delete(shelfOf(e.Kind).blank()); done.Error != nil || done.RowsAffected > 0 {
+		return cleancommit.ErrorOf(done)
+	}
+	return oneRow(s.db.WithContext(ctx).Delete(e)) // the project has a model with another table now
+}
+
+func (s *Store) entry(ctx context.Context, trashed uint) (*trash.Entry, error) {
+	e, err := trash.Find(s.db.WithContext(ctx), trashed)
+	if err == nil && e.Kind != trash.Image && e.Kind != trash.Document {
+		err = gorm.ErrRecordNotFound
+	}
+	return e, err
+}
+
+// trashed does without the methods of the project's model, such as BeforeDelete: GORM has called them when it was deleted.
+func (s *Store) trashed(ctx context.Context, e *trash.Entry) *gorm.DB {
+	return s.db.Session(&gorm.Session{Context: ctx, SkipHooks: true}).Unscoped().Where("id = ? AND deleted_at IS NOT NULL", e.ObjectID)
+}
+
+// FinishDeleting looks once a day for what is left to do after the program has ended in the middle of something. GoTail calls it,
+// applications never do.
+func (s *Store) FinishDeleting(ctx context.Context) error {
+	_, err := s.deleteCopies(ctx)
+	return errors.Join(err, s.finishFormer(ctx))
+}
+
+// turn waits until nobody else in this program moves the file of the same image or document.
+func (s *Store) turn(ctx context.Context, kind string, id uint) (release func(), err error) {
+	return s.busy.wait(ctx, fmt.Sprintf("the file of %s %d", kind, id))
+}
+
+// lockedRow runs fn with a row as it is now, and no other server changes it meanwhile. With SQLite there is only one, and a
+// transaction would keep everybody from saving anything while a storage copies the file.
+func lockedRow[T any](db *gorm.DB, id uint, fn func(db *gorm.DB, row *T) error) error {
+	do := func(db *gorm.DB) error {
+		row := new(T)
+		if err := lookup.First(db, row, id); err != nil {
+			return err
+		}
+		return fn(db, row)
+	}
+	if db.Dialector.Name() == "postgres" {
+		return rowlock.ByID(db, new(T), id, do)
+	}
+	return do(db)
 }
 
 // copyFile needs no room on the disk: people delete pictures because it is full.
@@ -134,72 +496,6 @@ func (s *Store) copyFile(ctx context.Context, from, to string) error {
 		return fmt.Errorf("media: copying %s to %s: %w", from, to, err)
 	}
 	return nil
-}
-
-// turn waits until nobody else in this program moves the file of the same image or document.
-func (s *Store) turn(ctx context.Context, e *trash.Entry) (release func(), err error) {
-	return s.busy.wait(ctx, fmt.Sprintf("the file of %s %d", e.Kind, e.ObjectID))
-}
-
-// locked runs fn with an entry as it is now, and no other server changes it meanwhile. With SQLite there is only one, and a
-// transaction would keep everybody from saving anything while a storage copies the file.
-func (s *Store) locked(ctx context.Context, trashed uint, fn func(db *gorm.DB, e *trash.Entry) error) error {
-	return lockedRow(s.db.WithContext(ctx), trashed, fn)
-}
-
-func lockedRow[T any](db *gorm.DB, id uint, fn func(db *gorm.DB, row *T) error) error {
-	do := func(db *gorm.DB) error {
-		row := new(T)
-		if err := lookup.First(db, row, id); err != nil {
-			return err
-		}
-		return fn(db, row)
-	}
-	if db.Dialector.Name() == "postgres" {
-		return rowlock.ByID(db, new(T), id, do)
-	}
-	return do(db)
-}
-
-// settle deletes the one of the two copies that is not right, as the database has it now. It reports whether visitors found that one.
-func (s *Store) settle(ctx context.Context, trashed uint, isSame bool) (wasOnline bool, err error) {
-	err = s.locked(ctx, trashed, func(db *gorm.DB, e *trash.Entry) error {
-		if e.Kind != trash.File {
-			wasOnline, err = s.hide(ctx, db, e, isSame)
-			return err
-		}
-		if err := s.storage.Delete(ctx, e.File); err != nil {
-			return err
-		}
-		return db.Delete(e).Error
-	})
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		err = nil // another server was faster
-	}
-	return wasOnline, err
-}
-
-// hide deletes the file where visitors find it, if the trash has the same one. It reports whether it was there. isSame says that the
-// two need not be compared, which may take long.
-func (s *Store) hide(ctx context.Context, db *gorm.DB, e *trash.Entry, isSame bool) (wasOnline bool, err error) {
-	if e.File == "" { // it was lost already when the rest was deleted
-		return false, nil
-	}
-	file := e.Data[0].Text(0, "file")
-	for _, path := range []string{file, e.File} {
-		if there, err := s.storage.Exists(ctx, path); err != nil || !there {
-			return false, err
-		}
-	}
-	if isShared, err := isNamed(db, dirOf(e.Kind), file); err != nil || isShared {
-		return false, err // code of the project has made two rows for it
-	}
-	if !isSame {
-		if isSame, err = s.isStartOf(ctx, file, e.File); err != nil || !isSame {
-			return false, err // code of the project has put another file there
-		}
-	}
-	return true, s.storage.Delete(ctx, file)
 }
 
 // isStartOf reports whether a file has the beginning of another one, or all of it. It is not whole when the program has ended while
@@ -222,168 +518,6 @@ func (s *Store) isStartOf(ctx context.Context, file, other string) (bool, error)
 		return false, errOne
 	}
 	return bytes.Equal(a.Sum(nil), b.Sum(nil)), errors.Join(errOne, errTwo)
-}
-
-// FinishDeleting does what is left to do after the program has ended while something was deleted or restored, or after a storage has
-// failed: what is in the trash bin goes offline, and the copies of a picture that is gone are deleted. It returns how many files were
-// still online. GoTail calls it, applications never do.
-func (s *Store) FinishDeleting(ctx context.Context) (n int64, err error) {
-	var entries []trash.Entry
-	// A copy that is less than an hour old may be one that somebody is making.
-	unsettled := s.db.WithContext(ctx).Where("kind = ? AND deleted_at < ?", trash.File, time.Now().UTC().Add(-time.Hour)).
-		Or("kind IN ? AND file <> ''", []string{trash.Image, trash.Document})
-	if err := unsettled.Omit("belongings", "referrers").Order("id DESC").Find(&entries).Error; err != nil {
-		return 0, err
-	}
-	var failed []error
-	for _, e := range entries {
-		if e.Kind != trash.File {
-			if there, err := s.storage.Exists(ctx, e.Data[0].Text(0, "file")); err == nil && !there {
-				continue // as it should be
-			}
-		}
-		release, err := s.turn(ctx, &e)
-		if err != nil {
-			return n, err
-		}
-		wasOnline, err := s.settle(ctx, e.ID, false)
-		if release(); wasOnline {
-			n++
-		}
-		if err != nil {
-			failed = append(failed, err)
-		}
-		if len(failed) == 10 { // the storage does not answer
-			break
-		}
-	}
-	copies, err := s.deleteCopies(ctx)
-	return n + copies, errors.Join(append(failed, err, s.finishFormer(ctx))...)
-}
-
-// DeleteTrashed deletes the file of an entry of the trash bin for good. GoTail calls it, applications never do.
-func (s *Store) DeleteTrashed(ctx context.Context, trashed uint) error {
-	e, err := trash.Find(s.db.WithContext(ctx), trashed)
-	if err != nil {
-		return err
-	}
-	release, err := s.turn(ctx, e)
-	if err != nil {
-		return err
-	}
-	defer release()
-	if err := s.locked(ctx, trashed, func(db *gorm.DB, e *trash.Entry) error {
-		if _, err := s.hide(ctx, db, e, false); err != nil {
-			return err
-		}
-		return s.storage.Delete(ctx, e.File)
-	}); err != nil {
-		return err
-	}
-	return s.forgetAll(ctx, e)
-}
-
-// Restore brings an image or a document back from the trash bin, under its old ID. trashed is the ID
-// of the entry there. The file gets another name if a new one has the old name.
-func (s *Store) Restore(ctx context.Context, trashed uint) error {
-	db := s.db.WithContext(ctx)
-	e, err := trash.Find(db, trashed)
-	if err != nil {
-		return err
-	}
-	var model interface{ TableName() string } // the project may have another one by now
-	switch e.Kind {
-	case trash.Image:
-		model = NewImage()
-	case trash.Document:
-		model = NewDocument()
-	default:
-		return gorm.ErrRecordNotFound
-	}
-	if err := s.putBack(ctx, e, model); err != nil {
-		return err
-	}
-	if err := db.Where("id = ?", e.ObjectID).Take(model).Error; err != nil {
-		return err
-	}
-	hooks.Fire(ctx, hooks.HookAfterSave, model)
-	return nil
-}
-
-func (s *Store) putBack(ctx context.Context, e *trash.Entry, model interface{ TableName() string }) error {
-	release, err := s.turn(ctx, e)
-	if err != nil {
-		return err
-	}
-	defer release()
-	if e.Kind == trash.Image {
-		if _, err := s.deleteCopies(ctx, e.ObjectID); err != nil { // their files may be gone, see Delete
-			return err
-		}
-	}
-	if e.File != "" {
-		leave, err := s.findPlace(ctx, e.ID)
-		if err != nil {
-			return err
-		}
-		defer leave()
-	}
-	left := trash.Entry{Kind: trash.File, ObjectID: e.ObjectID, File: e.File, DeletedAt: time.Now().UTC()} // the copy in the trash
-	err = s.locked(ctx, e.ID, func(db *gorm.DB, e *trash.Entry) error {
-		if e.File != "" {
-			if there, err := s.storage.Exists(ctx, e.File); err != nil {
-				return err
-			} else if !there {
-				return refusal.New("This cannot be restored: its file is gone.")
-			}
-			if err := s.copyFile(ctx, e.File, e.Data[0].Text(0, "file")); err != nil {
-				return err
-			}
-		}
-		return db.Transaction(func(tx *gorm.DB) error {
-			e, err := trash.Take(tx, e.ID)
-			if err != nil {
-				return err
-			}
-			row := e.Data[0]
-			row.Name = model.TableName()
-			if err := e.PutBack(tx, e.Kind, trash.Own{Table: row, Model: model}); err != nil || e.File == "" {
-				return err
-			}
-			return tx.Create(&left).Error
-		})
-	})
-	unsettled := left.ID
-	if err != nil {
-		unsettled = e.ID
-	}
-	if _, err := s.settle(context.WithoutCancel(ctx), unsettled, false); err != nil {
-		s.logf("restoring %s %d: %v", e.Kind, e.ObjectID, err)
-	}
-	return err
-}
-
-// findPlace lets an entry know where its file will be, before the file is there. That is a new place if something else is at the old
-// one by now. It stays free until leave.
-func (s *Store) findPlace(ctx context.Context, trashed uint) (leave func(), err error) {
-	err = s.locked(ctx, trashed, func(db *gorm.DB, e *trash.Entry) error {
-		if _, err := s.hide(ctx, db, e, false); err != nil {
-			return err
-		}
-		file := e.Data[0].Text(0, "file")
-		free, release, err := s.freeName(ctx, db, path.Dir(file), path.Base(file), trashed)
-		if err != nil {
-			return err
-		}
-		if leave = release; free == file {
-			return nil
-		}
-		return errors.Join(e.Data[0].Set(0, "file", free), db.Model(e).Select("Data").Updates(e).Error)
-	})
-	if err != nil && leave != nil {
-		leave()
-	}
-	return leave, err
 }
 
 // readFile gives up when ctx is done. A disk in the network does not look at ctx, and may come back in an hour.

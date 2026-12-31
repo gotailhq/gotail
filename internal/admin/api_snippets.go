@@ -39,6 +39,7 @@ func (s *Server) apiSnippetTypes(w http.ResponseWriter, r *http.Request) {
 			Icon:        iconOf(reg.Meta.Icon, reg.Meta.DisableIcon),
 			Direct:      reg.Meta.Direct,
 			Pickable:    usage.HasPlaceFor(reg.Proto.TableName()),
+			HasTrash:    s.deletedAtOf(reg) != nil,
 		})
 		counted[reg.Proto.TableName()] = s.DB.Model(reg.Proto)
 	}
@@ -196,8 +197,8 @@ func (s *Server) saveSnippet(r *http.Request, reg *snippet.Registration, inst an
 	return nil
 }
 
-// leaveNumbers gives a new entry another number than SQLite would, when that one belongs to an entry in the trash bin. It happens in a
-// table without AUTOINCREMENT, such as one from before GoTail: whatever refers to the deleted entry would show the new one.
+// leaveNumbers gives a new entry another number than SQLite would, when code has deleted the last one: its history is still there. It happens
+// in a table without AUTOINCREMENT, such as one from before GoTail.
 func leaveNumbers(tx *gorm.DB, reg *snippet.Registration, inst any) error {
 	if tx.Dialector.Name() != "sqlite" {
 		return nil
@@ -217,7 +218,7 @@ func leaveNumbers(tx *gorm.DB, reg *snippet.Registration, inst any) error {
 	var used, there uint
 	kind := snippetContentType(reg.Proto.TableName())
 	if err := errors.Join(
-		tx.Raw("SELECT max(coalesce((SELECT max(object_id) FROM gotail_trash WHERE kind = ?), 0), coalesce((SELECT max(object_id) FROM gotail_revisions WHERE content_type = ?), 0))", kind, kind).Scan(&used).Error,
+		tx.Raw("SELECT coalesce(max(object_id), 0) FROM gotail_revisions WHERE content_type = ?", kind).Scan(&used).Error,
 		tx.Raw("SELECT coalesce(max("+tx.Statement.Quote(stmt.Schema.PrioritizedPrimaryField.DBName)+"), 0) FROM "+tx.Statement.Quote(stmt.Schema.Table)).Scan(&there).Error,
 	); err != nil {
 		return err

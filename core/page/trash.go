@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,66 +14,108 @@ import (
 	"gorm.io/gorm/clause"
 
 	"gotail.org/core/hooks"
+	"gotail.org/core/versioning"
 	"gotail.org/internal/refusal"
 	"gotail.org/internal/sectionctx"
-	"gotail.org/internal/stored"
 	"gotail.org/internal/trash"
 )
 
+// A page in the trash bin stays in its tables, with everything about it and with the pages that went with it. All of them have a
+// DeletedAt, so GORM leaves them out, and a path that no address leads to: ~12, and ~12.prices below that. ParentID says where the page
+// was. The entry in gotail_trash is what the admin lists.
+
+func asidePath(id uint) Path { return Path(fmt.Sprint("~", id)) }
+
 // pageTables are the tables with something about a page, besides the own fields of the types.
-var pageTables = []struct {
-	table, page string // page is the column with the ID of the page
-	isKept      bool   // in the trash, or else it is gone with the page
-}{
-	{"gotail_page_drafts", "page_id", true},
-	{"gotail_page_reviews", "page_id", true},
-	{"gotail_page_schedules", "page_id", true},
-	{"gotail_page_previews", "page_id", false},
-	{"gotail_redirects", "page_id", true}, // those that lead there
+var pageTables = []string{"gotail_page_drafts", "gotail_page_reviews", "gotail_page_schedules", "gotail_page_previews", "gotail_redirects"}
+
+// notDeleted leaves out what is about pages in the trash bin.
+func notDeleted(q *gorm.DB) *gorm.DB {
+	trashed := q.Session(&gorm.Session{NewDB: true}).Unscoped().Model(&BasePage{}).Select("id").Where("deleted_at IS NOT NULL")
+	return q.Where("page_id NOT IN (?)", trashed)
 }
 
-// takeSection takes the rows of the page at path, and of everything below it, into e, and deletes all but the pages themselves.
-// Those come first, and among them the one at path.
-func takeSection(ctx context.Context, tx *gorm.DB, path Path, e *trash.Entry, hasTrash bool) error {
-	pages, err := trash.Read(subtreeWhere(tx.Table(BasePage{}.TableName()), path, true).Order("path"))
-	if err != nil {
-		return err
-	}
-	e.Data = []trash.Table{pages}
-	section := subtreeWhere(tx.Model(&BasePage{}).Select("id"), path, true)
-	take := func(table, column string, isKept bool) error {
-		about := tx.Table(table).Where(column+" IN (?)", section).Session(&gorm.Session{})
-		var ids []uint
-		if isKept && hasTrash {
-			if err := about.Distinct(column).Order(column).Pluck(column, &ids).Error; err != nil {
-				return err
-			}
-		}
-		for some := range slices.Chunk(ids, trash.Portion) {
-			rows, err := trash.Read(tx.Table(table).Where(column+" IN ?", some))
-			if err == nil {
-				err = e.Add(ctx, tx, rows)
-			}
-			if err != nil {
-				return err
-			}
-		}
-		if err := about.Delete(nil).Error; err != nil {
+// relocate moves a page and everything below it into the trash bin or back. deletedAt is nil for pages that are not there any more.
+func relocate(tx *gorm.DB, from, to Path, deletedAt any) error {
+	return subtreeWhere(tx.Unscoped().Model(&BasePage{}), from, true).UpdateColumns(map[string]any{
+		"path":       gorm.Expr("? || substr(path, ?)", to, len(from)+1),
+		"depth":      gorm.Expr("depth + ?", to.Depth()-from.Depth()),
+		"deleted_at": deletedAt,
+	}).Error
+}
+
+// deleteForGood deletes pages with everything about them. The pages below them have to be among them.
+func deleteForGood(ctx context.Context, tx *gorm.DB, pages []BasePage) error {
+	remove := func(table, column string, ids []uint) error {
+		if err := tx.Table(table).Where(column+" IN ?", ids).Delete(nil).Error; err != nil {
 			return fmt.Errorf("page: deleting from %s: %w", table, err)
 		}
 		return nil
 	}
-	for contentType := range AllExtrasModels() {
-		if err := take(ExtrasTableName(contentType), "base_id", true); err != nil {
-			return err
+	for some := range slices.Chunk(pages, 1000) { // a statement holds a limited number of values
+		var ids []uint
+		ofType := map[string][]uint{}
+		for _, p := range some {
+			ids, ofType[p.ContentType] = append(ids, p.ID), append(ofType[p.ContentType], p.ID)
 		}
-	}
-	for _, t := range pageTables {
-		if err := take(t.table, t.page, t.isKept); err != nil {
+		for contentType, ids := range ofType {
+			if err := versioning.NewStore(tx).Forget(ctx, contentType, ids...); err != nil {
+				return err
+			}
+			if own := ExtrasTableName(contentType); own != "" {
+				if err := remove(own, "base_id", ids); err != nil {
+					return err
+				}
+			}
+		}
+		for _, table := range pageTables {
+			if err := remove(table, "page_id", ids); err != nil {
+				return err
+			}
+		}
+		if err := tx.Unscoped().Where("id IN ?", ids).Delete(&BasePage{}).Error; err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// sectionOf returns the IDs and the types of the page at path and of everything below it, the page first.
+func sectionOf(tx *gorm.DB, path Path) (pages []BasePage, err error) {
+	return pages, subtreeWhere(tx.Unscoped().Select("id", "content_type"), path, true).Order("path").Find(&pages).Error
+}
+
+// DeleteTrashed deletes the page of an entry of the trash bin for good, with everything that went with it.
+func (s *Store) DeleteTrashed(ctx context.Context, trashed uint) error {
+	return s.change(ctx, func(tx *gorm.DB) error {
+		e, err := trash.Take(tx, trashed)
+		if err != nil {
+			return err
+		}
+		pages, err := sectionOf(tx, asidePath(e.ObjectID))
+		if err != nil {
+			return err
+		}
+		return deleteForGood(ctx, tx, pages)
+	})
+}
+
+// leaveTrash takes a page off the list of the trash bin. One that went there with its section leaves that.
+func leaveTrash(tx *gorm.DB, p *BasePage) error {
+	top, _, isBelow := strings.Cut(string(p.Path), ".")
+	id, err := strconv.ParseUint(strings.TrimPrefix(top, "~"), 10, 64)
+	if err != nil {
+		return fmt.Errorf("page: the page %d is in the trash bin at %s: %w", p.ID, p.Path, err)
+	}
+	entries := tx.Model(&trash.Entry{}).Where("kind = ? AND object_id = ?", trash.Page, id)
+	if !isBelow {
+		return entries.Delete(&trash.Entry{}).Error
+	}
+	section, err := sectionOf(tx, p.Path)
+	if err != nil {
+		return err
+	}
+	return errors.Join(entries.UpdateColumn("below", gorm.Expr("below - ?", len(section))).Error, countChild(tx.Unscoped(), parentPathOf(p.Path), -1))
 }
 
 // Restored is what has become of a page that came back from the trash bin.
@@ -90,148 +133,145 @@ type Restored struct {
 
 var errPlaceGone = refusal.On("parent", "The page above it was deleted as well. Restore its section first if that is still in the trash bin, or choose a new place.")
 
-// RestorePage brings a page and everything below it back from the trash bin, under the old IDs.
+// RestorePage brings a page and everything that went with it back from the trash bin.
 // trashed is the ID of the entry there. The page goes to where it was, or below another page
 // when under is not nil. What was online is online again, or a draft if goesLive is false.
-func (s *Store) RestorePage(ctx context.Context, trashed uint, under *BasePage, goesLive bool) (*Restored, error) {
+func (s *Store) RestorePage(ctx context.Context, trashed uint, under *BasePage, goesLive bool) (back *Restored, err error) {
 	var ids []uint
-	back := &Restored{}
-	err := s.change(ctx, func(tx *gorm.DB) error {
-		e, err := trash.Take(tx, trashed)
+	err = s.change(ctx, func(tx *gorm.DB) error {
+		e, err := trash.Find(tx, trashed)
 		if err != nil {
 			return err
 		}
 		if e.Kind != trash.Page {
 			return gorm.ErrRecordNotFound
 		}
-		above, err := restoreBelow(tx, e, under)
-		if err != nil {
-			return err
-		}
-		if goesLive {
-			// A page that goes online for the first time has the same date twice, which tells a signal so. The last one is what visitors
-			// may see, so it stays as it is but for the smallest step that a database knows.
-			e.Data[0].Change(func(row map[string]stored.Value) {
-				if last := row["last_published_at"]; last.Equal(row["first_published_at"]) {
-					row["last_published_at"] = last.WithTime(func(t time.Time) time.Time { return t.Add(time.Microsecond) })
-				}
-			})
-		}
-		pages := e.Data[0]
-		was := pages.Text(0, "path")
-		path, err := freePath(tx, above.Path, Path(was).Slug(), e.ObjectID)
-		if err != nil {
-			return err
-		}
-		for i := range pages.Rows {
-			ids = append(ids, pages.ID(i, "id"))
-			at := path + Path(strings.TrimPrefix(pages.Text(i, "path"), was))
-			if err := errors.Join(pages.Set(i, "path", string(at)), pages.Set(i, "depth", at.Depth())); err != nil {
-				return err
-			}
-		}
-		if above.ID != e.ParentID {
-			last, err := nextSortOrder(tx, above.Path)
-			if err := errors.Join(err, pages.Set(0, "sort_order", last)); err != nil {
-				return err
-			}
-		}
-		if err := writeSection(tx, e); err != nil {
-			return err
-		}
-		// What was planned for a time that is over would go online at once.
-		section := subtreeWhere(tx.Model(&BasePage{}).Select("id"), path, true)
-		if err := tx.Clauses(clause.Returning{}).Where("page_id IN (?) AND at <= ?", section, time.Now().UTC()).Delete(&back.Missed).Error; err != nil {
-			return err
-		}
-		back.Missed = slices.DeleteFunc(back.Missed, func(missed Schedule) bool { return missed.Failure != "" })
-		if back.IsRenamed = path.Slug() != Path(was).Slug(); back.IsRenamed {
-			if err := tx.Model(&BasePage{}).Where("id = ?", e.ObjectID).UpdateColumn("slug", path.Slug()).Error; err != nil {
-				return err
-			}
-		}
-		if back.DraftSlug, err = freeDraftSlug(tx, e.ObjectID, above.Path, Path(was).Slug(), path.Slug()); err != nil {
-			return err
-		}
-		restored := func() *gorm.DB { return subtreeWhere(tx.Model(&BasePage{}), path, true) }
-		if !goesLive {
-			if err := restored().Where("live = ?", true).Pluck("id", &back.Drafts).Error; err != nil {
-				return err
-			}
-			var changed []BasePage
-			if err := restored().Where("live = ? AND has_unpublished_changes = ?", true, true).Find(&changed).Error; err != nil {
-				return err
-			}
-			for i := range changed {
-				if err := s.takeOffline(ctx, tx, &changed[i]); err != nil {
-					return err
-				}
-			}
-			if err := restored().UpdateColumns(map[string]any{"live": false, "has_unpublished_changes": false}).Error; err != nil {
-				return err
-			}
-		}
-		if err := countChild(tx, above.Path, 1); err != nil {
-			return err
-		}
-		if err := fillColumns(tx, func(q *gorm.DB) *gorm.DB { return subtreeWhere(q, path, true) }); err != nil {
-			return err
-		}
-		return visitorsSee(tx, s.callAlso(ctx, tx, back.Drafts...))
+		back, ids, err = s.restore(ctx, tx, e.ObjectID, under, goesLive)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-
 	s.siteChanged(ctx)
 	if back.Page, err = s.GetPage(ctx, ids[0]); err != nil {
 		return nil, err
 	}
-	for some := range slices.Chunk(ids, trash.Portion) {
-		if err := s.reportRestored(ctx, some); err != nil {
-			return nil, err
-		}
-	}
-	return back, nil
+	return back, s.reportRestored(ctx, ids)
 }
 
-// reportRestored lets the signals know of some pages that came back.
-func (s *Store) reportRestored(ctx context.Context, ids []uint) error {
-	bases, err := s.GetPages(ctx, ids)
-	if err != nil {
-		return err
+// restore is RestorePage inside the transaction, for the page id. ids are all that came back, the page itself first.
+func (s *Store) restore(ctx context.Context, tx *gorm.DB, id uint, under *BasePage, goesLive bool) (back *Restored, ids []uint, err error) {
+	back = &Restored{}
+	var top BasePage
+	if err := tx.Unscoped().Where("id = ? AND deleted_at IS NOT NULL", id).Take(&top).Error; err != nil {
+		return nil, nil, err
 	}
-	ordered := make([]BasePage, 0, len(ids))
-	for _, id := range ids {
-		if p, ok := bases[id]; ok {
-			ordered = append(ordered, p)
+	above, err := restoreBelow(tx, &top, under)
+	if err != nil {
+		return nil, nil, err
+	}
+	path, err := freePath(tx, above.Path, top.Slug, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := errors.Join(leaveTrash(tx, &top), relocate(tx, top.Path, path, nil), countChild(tx, above.Path, 1)); err != nil {
+		return nil, nil, err
+	}
+	changes := map[string]any{}
+	if above.ID != top.ParentID {
+		if changes["sort_order"], err = nextSortOrder(tx, above.Path); err != nil {
+			return nil, nil, err
+		}
+		changes["parent_id"] = above.ID
+	}
+	if back.IsRenamed = path.Slug() != top.Slug; back.IsRenamed {
+		changes["slug"] = path.Slug()
+	}
+	if len(changes) > 0 {
+		if err := tx.Model(&BasePage{}).Where("id = ?", id).UpdateColumns(changes).Error; err != nil {
+			return nil, nil, err
 		}
 	}
-	full, err := MaterializePages(ctx, s.db.WithContext(ctx), ordered)
-	if err != nil {
-		return err
+	restored := func() *gorm.DB { return subtreeWhere(tx.Model(&BasePage{}), path, true) }
+	if err := restored().Order("path").Pluck("id", &ids).Error; err != nil {
+		return nil, nil, err
 	}
-	ctx = sectionctx.Back(sectionctx.With(s.hookContext(ctx), basesOf(full)))
-	for _, p := range full {
-		event := hooks.HookAfterSave
-		if p.GetBasePage().Live {
-			event = hooks.HookAfterPublish
+	// What was planned for a time that is over would go online at once.
+	over := tx.Clauses(clause.Returning{}).Where("page_id IN (?) AND at <= ?", restored().Select("id"), time.Now().UTC())
+	if err := over.Delete(&back.Missed).Error; err != nil {
+		return nil, nil, err
+	}
+	back.Missed = slices.DeleteFunc(back.Missed, func(missed Schedule) bool { return missed.Failure != "" })
+	if back.DraftSlug, err = freeDraftSlug(tx, id, above.Path, top.Slug, path.Slug()); err != nil {
+		return nil, nil, err
+	}
+	if !goesLive {
+		if err := restored().Where("live = ?", true).Pluck("id", &back.Drafts).Error; err != nil {
+			return nil, nil, err
 		}
-		hooks.Fire(ctx, event, p)
+		var changed []BasePage
+		if err := restored().Where("live = ? AND has_unpublished_changes = ?", true, true).Find(&changed).Error; err != nil {
+			return nil, nil, err
+		}
+		for i := range changed {
+			if err := s.takeOffline(ctx, tx, &changed[i]); err != nil {
+				return nil, nil, err
+			}
+		}
+		if err := restored().UpdateColumns(map[string]any{"live": false, "has_unpublished_changes": false}).Error; err != nil {
+			return nil, nil, err
+		}
+	}
+	if err := fillDates(tx, restored); err != nil {
+		return nil, nil, err
+	}
+	return back, ids, visitorsSee(tx, s.callAlso(ctx, tx, back.Drafts...))
+}
+
+// reportRestored lets the signals know of the pages that came back. A section may have thousands, and never are all of them in memory
+// with everything that they have.
+func (s *Store) reportRestored(ctx context.Context, all []uint) error {
+	for ids := range slices.Chunk(all, 200) {
+		bases, err := s.GetPages(ctx, ids)
+		if err != nil {
+			return err
+		}
+		ordered := make([]BasePage, 0, len(ids))
+		for _, id := range ids {
+			if p, ok := bases[id]; ok {
+				ordered = append(ordered, p)
+			}
+		}
+		full, err := MaterializePages(ctx, s.db.WithContext(ctx), ordered)
+		if err != nil {
+			return err
+		}
+		heard := sectionctx.Back(sectionctx.With(s.hookContext(ctx), basesOf(full)))
+		for _, p := range full {
+			base, event := p.GetBasePage(), hooks.HookAfterSave
+			if base.Live {
+				event = hooks.HookAfterPublish
+				// A page that goes online for the first time has the same date twice, which tells a signal so. This one has been there before.
+				if last := base.LastPublishedAt; last != nil && base.FirstPublishedAt != nil && last.Equal(*base.FirstPublishedAt) {
+					base.LastPublishedAt = new(last.Add(time.Microsecond))
+				}
+			}
+			s.fire(heard, event, p)
+		}
 	}
 	return nil
 }
 
-// restoreBelow returns the page that e goes below: the one from before, or under.
-func restoreBelow(tx *gorm.DB, e *trash.Entry, under *BasePage) (*BasePage, error) {
-	parent := e.ParentID
+// restoreBelow returns the page that p goes below: the one from before, or under.
+func restoreBelow(tx *gorm.DB, p, under *BasePage) (*BasePage, error) {
+	parent := p.ParentID
 	if under != nil {
 		parent = under.ID
 	}
 	above, err := readPage(tx, parent)
 	if errors.Is(err, ErrNotFound) {
 		var trashed []string
-		if err := tx.Model(&trash.Entry{}).Where("kind = ? AND object_id = ?", trash.Page, parent).Limit(1).Pluck("title", &trashed).Error; err != nil {
+		if err := tx.Unscoped().Model(&BasePage{}).Where("id = ?", parent).Pluck("title", &trashed).Error; err != nil {
 			return nil, err
 		}
 		if len(trashed) > 0 {
@@ -242,12 +282,12 @@ func restoreBelow(tx *gorm.DB, e *trash.Entry, under *BasePage) (*BasePage, erro
 	if err != nil || under == nil {
 		return above, err
 	}
-	child, err := NewPageInstance(e.Type)
+	child, err := NewPageInstance(p.ContentType)
 	if err != nil {
-		child = &OrphanPage{BasePage{ContentType: e.Type}}
+		child = &OrphanPage{BasePage{ContentType: p.ContentType}}
 	}
 	if !fits(child, above.ContentType) {
-		return nil, refusePlace(e.Type, above)
+		return nil, refusePlace(p.ContentType, above)
 	}
 	return above, nil
 }
@@ -264,56 +304,6 @@ func freePath(tx *gorm.DB, parent Path, slug string, id uint) (Path, error) {
 		end := fmt.Sprint("-", n)
 		path = parent.ChildPath(slug[:min(len(slug), maxSlugLength-len(end))] + end)
 	}
-}
-
-func writeSection(tx *gorm.DB, e *trash.Entry) error {
-	own := map[string]any{} // the models of the types, by table
-	for contentType, model := range AllExtrasModels() {
-		own[ExtrasTableName(contentType)] = model
-	}
-	var left []trash.Own // rows of the types, which the project may let refer to each other, and to its other tables
-	write := func(rows []trash.Table) error {
-		for _, t := range rows {
-			var err error
-			if model := own[t.Name]; model != nil {
-				if t.Try(tx, model) != nil {
-					left = append(left, trash.Own{Table: t, Model: model})
-				}
-			} else if t.Name == "gotail_redirects" { // another one may have the address by now
-				err = t.WriteFree(tx)
-			} else {
-				err = t.Try(tx, nil)
-			}
-			if err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	if err := write(e.Data); err != nil {
-		return err
-	}
-	if err := e.TakeRest(tx, write); err != nil {
-		return err
-	}
-	err := e.PutBack(tx, "page", left...)
-	var refused *trash.Refused
-	if errors.As(err, &refused) {
-		if id := refused.ID(refused.Row, "base_id"); id != e.ObjectID {
-			return belowRefused(e.Data[0], id, refused)
-		}
-	}
-	return err
-}
-
-// belowRefused names the page below the restored one that cannot come back, or an editor would have to try them all.
-func belowRefused(pages trash.Table, id uint, refused *trash.Refused) error {
-	for i := range pages.Rows {
-		if pages.ID(i, "id") == id {
-			return refusal.Taken("", "“%s” is in this section and cannot come back: %s", pages.Text(i, "title"), refused.Err)
-		}
-	}
-	return refused
 }
 
 // freeDraftSlug lets the draft of a restored page follow it from one slug to another. A draft

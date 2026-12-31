@@ -1,4 +1,4 @@
-// Package rename changes fields where their content is kept besides their table: in drafts, in old versions and in the trash bin.
+// Package rename changes fields where their content is kept besides their table: in drafts and in old versions.
 package rename
 
 import (
@@ -13,7 +13,6 @@ import (
 	"gotail.org/core/versioning"
 	"gotail.org/internal/migrate"
 	"gotail.org/internal/stored"
-	"gotail.org/internal/trash"
 )
 
 // Columns gives the values of a row, or of a draft, the new names of their columns, and those that became a day what they are now.
@@ -61,16 +60,13 @@ func MayHave(db *gorm.DB, column string, c migrate.Changes) *gorm.DB {
 	return either
 }
 
-// Stored changes the fields in the old versions of a type, and in the rows of its table that are in the trash bin. inside does
-// so in what else is in an entry of the trash, and may be nil.
-func Stored(db *gorm.DB, contentType string, c migrate.Changes, inside func(e *trash.Entry) error) error {
-	if len(c.Fields) > 0 { // a version has a day as somebody typed it
-		if err := inVersions(db, contentType, c.Fields); err != nil {
-			return fmt.Errorf("renaming fields in the versions of %s: %w", contentType, err)
-		}
+// InVersions changes the fields in the old versions of a type.
+func InVersions(db *gorm.DB, contentType string, c migrate.Changes) error {
+	if len(c.Fields) == 0 { // a version has a day as somebody typed it
+		return nil
 	}
-	if err := inTrash(db, c, inside); err != nil {
-		return fmt.Errorf("changing fields in the trash: %w", err)
+	if err := inVersions(db, contentType, c.Fields); err != nil {
+		return fmt.Errorf("renaming fields in the versions of %s: %w", contentType, err)
 	}
 	return nil
 }
@@ -137,44 +133,6 @@ func inVersions(db *gorm.DB, contentType string, fields []migrate.Rename) error 
 	return nil
 }
 
-func inTrash(db *gorm.DB, c migrate.Changes, inside func(e *trash.Entry) error) error {
-	var ids []uint
-	old := db.Model(&trash.Entry{}).Where(MayHave(db, "data", c)).Or(MayHave(db, "belongings", c)).Or(MayHave(db, "referrers", c)).
-		Or("kind = ?", trash.Rest) // which may have nothing but drafts, and those have the names in a text inside the JSON
-	if err := old.Order("id").Pluck("id", &ids).Error; err != nil {
-		return err
-	}
-	for _, id := range ids {
-		e, err := trash.Find(db, id)
-		if err != nil {
-			return err
-		}
-		change := func(t *trash.Table) {
-			if t.Name == c.Table {
-				t.Change(func(row map[string]stored.Value) { Columns(row, c) })
-			}
-		}
-		for i := range e.Data {
-			change(&e.Data[i])
-		}
-		for i := range e.Belongings {
-			change(&e.Belongings[i])
-		}
-		for i := range e.Referrers {
-			change(&e.Referrers[i].Table)
-		}
-		if inside != nil {
-			if err := inside(e); err != nil {
-				return err
-			}
-		}
-		if err := db.Model(e).Select("Data", "Belongings", "Referrers").Updates(e).Error; err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func isNoJSON(v json.RawMessage) bool {
 	return slices.Contains([]string{"", "null", `""`, "0", `"0"`, "false", "[]", "{}", `{"items":[]}`, `{"items": []}`}, string(v))
 }
@@ -185,7 +143,7 @@ func isNothing(v stored.Value) bool {
 	case time.Time:
 		return x.Year() <= 1
 	case string:
-		return isNoJSON(json.RawMessage(strings.Trim(x, "0."))) || strings.HasPrefix(x, "0001-01-01") || strings.HasSuffix(x, " BC")
+		return isNoJSON(json.RawMessage(strings.Trim(x, "0.")))
 	case []byte:
 		return isNoJSON(x)
 	default:

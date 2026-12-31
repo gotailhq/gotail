@@ -10,7 +10,6 @@ import (
 	"io"
 	"log/slog"
 	"maps"
-	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -18,16 +17,12 @@ import (
 	"testing"
 	"time"
 
-	"gorm.io/gorm"
-
 	"gotail.org"
 	"gotail.org/core/hooks"
 	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/search"
-	"gotail.org/core/snippet"
 	"gotail.org/internal/logs"
-	"gotail.org/internal/stored"
 	"gotail.org/internal/testutil"
 	"gotail.org/internal/trash"
 )
@@ -74,14 +69,14 @@ func TestNobodySeesAFileInTheTrash(t *testing.T) {
 	if err := project.Media().DeleteDocument(t.Context(), doc.ID); err != nil {
 		t.Fatal(err)
 	}
-	var e trash.Entry
-	if err := project.DB().Take(&e).Error; err != nil {
+	var f media.FormerFile
+	if err := project.DB().Take(&f).Error; err != nil {
 		t.Fatal(err)
 	}
-	if there, err := project.Media().Storage().Exists(t.Context(), e.File); !there || err != nil {
-		t.Fatalf("the trash has no file %q, %v", e.File, err)
+	if there, err := project.Media().Storage().Exists(t.Context(), f.Kept); !there || err != nil {
+		t.Fatalf("the trash has no file %q, %v", f.Kept, err)
 	}
-	for _, path := range []string{doc.URL(), "/media/" + e.File, "/media/" + strings.ToUpper(e.File), "/media/" + strings.Replace(e.File, "/", "%5C", 1)} {
+	for _, path := range []string{doc.URL(), "/media/" + f.Kept, "/media/" + strings.ToUpper(f.Kept), "/media/" + strings.Replace(f.Kept, "/", "%5C", 1)} {
 		if code, _ := project.visit(path); code != http.StatusNotFound {
 			t.Errorf("%s answers %d", path, code)
 		}
@@ -119,7 +114,7 @@ func TestNobodySeesWhatACrashHasLeftOfTheThingsInTheTrash(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = errors.Join(library.Storage().Save(ctx, doc.File, strings.NewReader("Fish")),
-		library.Storage().Save(ctx, small.File, strings.NewReader("a picture")), project.DB().Create(small).Error)
+		library.Storage().Save(ctx, small.File, strings.NewReader("a picture")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,12 +155,7 @@ func (e errorsOnly) Handle(_ context.Context, r slog.Record) error {
 // brokenStorage is one of a project, with a mistake in it.
 type brokenStorage struct{ media.StorageBackend }
 
-func (s brokenStorage) Delete(ctx context.Context, path string) error {
-	if strings.Contains(path, "fine") {
-		return s.StorageBackend.Delete(ctx, path)
-	}
-	panic("no bucket")
-}
+func (brokenStorage) Delete(context.Context, string) error { panic("no bucket") }
 
 func TestAStorageThatPanicsDoesNotEndTheProgram(t *testing.T) {
 	log := make(errorsOnly, 100)
@@ -176,17 +166,13 @@ func TestAStorageThatPanicsDoesNotEndTheProgram(t *testing.T) {
 	if err := project.Media().DeleteDocument(ctx, doc.ID); err != nil {
 		t.Errorf("the document is not in the trash bin because its file is still there: %v", err)
 	}
-	var old []trash.Entry
-	for _, name := range []string{"old", "fine"} {
-		old = append(old, trash.Entry{Kind: trash.Document, Title: name, File: "trash/" + name, DeletedAt: time.Now().UTC().AddDate(0, 0, -40),
-			Data: []trash.Table{{Columns: []string{"file"}, Rows: [][]stored.Value{{{Text: new("documents/" + name)}}}}}})
-	}
 	ended := map[string]any{"token_hash": "ended", "user_id": 1, "expires_at": time.Now().UTC().Add(-time.Hour)}
-	if err := errors.Join(project.DB().Create(&old).Error, project.DB().Table("gotail_sessions").Create(ended).Error); err != nil {
+	if err := errors.Join(project.DB().Model(&trash.Entry{}).Where("title = 'Menu'").Update("deleted_at", time.Now().UTC().AddDate(0, 0, -40)).Error,
+		project.DB().Table("gotail_sessions").Create(ended).Error); err != nil {
 		t.Fatal(err)
 	}
 	project.StartJobs()
-	missing := map[string]bool{"removing what was in the trash bin for too long: media: the storage has panicked: no bucket": true, "taking the files of deleted pictures and documents offline: media: the storage has panicked: no bucket": true}
+	missing := map[string]bool{"tidying up the files of pictures and documents: document 1: media: the storage has panicked: no bucket": true}
 	for end := time.After(10 * time.Second); len(missing) > 0; {
 		select {
 		case got := <-log: // what other tests have left running is in there, too
@@ -198,10 +184,6 @@ func TestAStorageThatPanicsDoesNotEndTheProgram(t *testing.T) {
 	var left int64
 	if err := project.DB().Table("gotail_sessions").Count(&left).Error; err != nil || left != 0 {
 		t.Errorf("the rest of the work is not done: %d sessions are left, %v", left, err)
-	}
-	var stay []string
-	if err := project.DB().Model(&trash.Entry{}).Order("title").Pluck("title", &stay).Error; err != nil || !slices.Equal(stay, []string{"Menu", "old"}) {
-		t.Errorf("in the trash bin are still %q, %v", stay, err)
 	}
 }
 
@@ -225,9 +207,8 @@ func TestTheSiteDoesNotWaitForAStorageWhenItStarts(t *testing.T) {
 	}
 	defer app.Close()
 	defer close(back)
-	row := trash.Table{Columns: []string{"file"}, Rows: [][]stored.Value{{{Text: new("documents/old")}}}}
-	e := trash.Entry{Kind: trash.Document, Title: "old", File: "trash/old", Data: []trash.Table{row}, DeletedAt: time.Now().UTC().AddDate(0, 0, -31)}
-	if err := app.DB().Create(&e).Error; err != nil {
+	was := media.FormerFile{File: "documents/old", Kind: trash.Document, ObjectID: 1, IsOnline: true, ReplacedAt: time.Now().UTC()}
+	if err := app.DB().Create(&was).Error; err != nil {
 		t.Fatal(err)
 	}
 	started := make(chan struct{})
@@ -259,14 +240,17 @@ func TestTheTrashIsEmptiedWhenTheTimeIsOver(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer app.Close()
+			app.Setup()
 			storage := app.Media().Storage()
+			trash.UseDefault(true) // somebody has just switched it off
 			for title, days := range map[string]int{"a day": 1, "29 days": 29, "31 days": 31} {
-				row := trash.Table{Columns: []string{"file"}, Rows: [][]stored.Value{{{Text: new("documents/" + title)}}}}
-				e := trash.Entry{Kind: trash.Document, Title: title, File: "trash/" + title, Data: []trash.Table{row}, DeletedAt: time.Now().UTC().AddDate(0, 0, -days)}
-				if err := errors.Join(app.DB().Create(&e).Error, storage.Save(t.Context(), e.File, strings.NewReader("x"))); err != nil {
+				doc := testutil.Stored(t, app.DB(), media.Document{Title: title, Upload: strings.NewReader(title)})
+				err := errors.Join(app.DB().Delete(doc).Error, app.DB().Model(&trash.Entry{}).Where("title = ?", title).Update("deleted_at", time.Now().UTC().AddDate(0, 0, -days)).Error)
+				if err != nil {
 					t.Fatal(err)
 				}
 			}
+			trash.UseDefault(!c.cfg.DisableTrash)
 			app.StartJobs()
 			slices.Sort(c.left)
 			var left []string
@@ -279,8 +263,14 @@ func TestTheTrashIsEmptiedWhenTheTimeIsOver(t *testing.T) {
 			if !slices.Equal(left, c.left) {
 				t.Errorf("left are %q, want %q", left, c.left)
 			}
-			if there, _ := storage.Exists(t.Context(), "trash/31 days"); there != slices.Contains(c.left, "31 days") {
-				t.Errorf("the file of 31 days ago is there: %v", there)
+			var kept []string
+			if err := app.DB().Model(&media.FormerFile{}).Order("kept").Pluck("kept", &kept).Error; err != nil || len(kept) != len(c.left) {
+				t.Errorf("%d files are remembered, %v", len(kept), err)
+			}
+			for _, file := range kept {
+				if there, err := storage.Exists(t.Context(), file); !there || err != nil {
+					t.Errorf("a file in the trash bin is gone, %v", err)
+				}
 			}
 		})
 	}
@@ -334,149 +324,6 @@ func trashEnv(t *testing.T, cfg gotail.Config, types ...page.PageInterface) (*pr
 	return p, &testEnv{app: p.App, cookie: signIn(t, p.App, "admin@test.dev", "pw-admin")}
 }
 
-type book struct {
-	ID       uint
-	Title    string
-	WriterID uint
-	Reviews  []bookReview `gorm:"constraint:OnDelete:CASCADE"`
-}
-
-type bookReview struct {
-	ID       uint
-	BookID   uint
-	WriterID uint
-	Writer   *writer `gorm:"constraint:OnDelete:CASCADE"`
-}
-
-type award struct {
-	ID   uint
-	Name string
-}
-
-type writer struct {
-	ID     uint
-	Name   string  `json:"name"`
-	Books  []book  `gorm:"constraint:OnDelete:CASCADE" json:"-"`
-	Awards []award `gorm:"many2many:writer_awards;constraint:OnDelete:CASCADE" json:"-"`
-}
-
-func (writer) TableName() string   { return "writers" }
-func (writer) DisplayName() string { return "Writers" }
-
-type comment struct {
-	ID     uint
-	PageID uint
-	Page   *page.BasePage `gorm:"constraint:OnDelete:CASCADE"`
-}
-
-func TestRowsThatGoWithAThingComeBackWithIt(t *testing.T) {
-	defer snippet.ResetSnippets()
-	snippet.RegisterSnippet(&writer{})
-	p, env := trashEnv(t, gotail.Config{}, &section{})
-	db := p.DB()
-	testutil.KeepForeignKeys(t, db)
-	if err := db.AutoMigrate(&award{}, &writer{}, &book{}, &bookReview{}, &comment{}); err != nil {
-		t.Fatal(err)
-	}
-	ada := writer{Name: "Ada", Books: []book{{Title: "One"}, {Title: "Two"}}, Awards: []award{{Name: "Best"}, {Name: "Second"}}}
-	if err := db.Create(&ada).Error; err != nil {
-		t.Fatal(err)
-	}
-	news := p.publish(p.home, "news", &section{})
-	if err := errors.Join(db.Create(&bookReview{BookID: ada.Books[0].ID, WriterID: ada.ID}).Error, db.Create(&comment{PageID: news.ID}).Error); err != nil {
-		t.Fatal(err)
-	}
-	counted := func() string {
-		t.Helper()
-		var n [4]int64
-		for i, table := range []string{"books", "book_reviews", "writer_awards", "comments"} {
-			if err := db.Table(table).Count(&n[i]).Error; err != nil {
-				t.Fatal(err)
-			}
-		}
-		return fmt.Sprintf("%d books, %d reviews, %d awards, %d comments", n[0], n[1], n[2], n[3])
-	}
-	var entries []any
-	for _, path := range []string{fmt.Sprintf("snippets/writers/%d", ada.ID), fmt.Sprintf("pages/%d", news.ID)} {
-		entries = append(entries, env.must(t, "DELETE", path, "")["trashed"])
-	}
-	if got := counted(); got != "0 books, 0 reviews, 0 awards, 0 comments" {
-		t.Fatalf("after the deletion there are %s", got)
-	}
-	if err := db.Delete(&award{}, ada.Awards[0].ID).Error; err != nil { // so its row has nothing to refer to
-		t.Fatal(err)
-	}
-	var log strings.Builder
-	logs.UseDefault(slog.New(slog.NewTextHandler(&log, nil)))
-	defer logs.UseDefault(nil)
-	for _, e := range entries {
-		env.must(t, "POST", fmt.Sprintf("trash/%v/restore", e), "{}")
-	}
-	if got := counted(); got != "2 books, 1 reviews, 1 awards, 1 comments" {
-		t.Errorf("back are %s", got)
-	}
-	if got := log.String(); strings.Count(got, "could not come back") != 1 || !strings.Contains(got, "of=Ada table=writer_awards rows=1 error=") {
-		t.Errorf("the log says\n%s\nwant which rows did not come back", got)
-	}
-}
-
-type maker struct {
-	ID   uint
-	Name string `json:"name"`
-}
-
-func (maker) TableName() string   { return "makers" }
-func (maker) DisplayName() string { return "Makers" }
-
-// The tables are those of a program that had them before it had GoTail.
-func TestWhatHasReferredToADeletedThingRefersToItAgain(t *testing.T) {
-	defer snippet.ResetSnippets()
-	snippet.RegisterSnippet(&maker{})
-	p, env := trashEnv(t, gotail.Config{}, &section{})
-	db := p.DB()
-	testutil.KeepForeignKeys(t, db)
-	news := p.publish(p.home, "news", &section{})
-	below := p.publish(news.GetBasePage(), "below", &section{})
-	run := func(queries ...string) {
-		t.Helper()
-		for _, sql := range queries {
-			if err := db.Exec(sql).Error; err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	run("CREATE TABLE goods (id integer PRIMARY KEY, name text NOT NULL, maker_id integer REFERENCES makers (id) ON DELETE SET NULL, seller_id integer DEFAULT 2 REFERENCES makers (id) ON DELETE SET DEFAULT)",
-		"CREATE TABLE stands (street text, number integer, page_id bigint REFERENCES gotail_pages (id) ON DELETE SET NULL, PRIMARY KEY (street, number))",
-		"INSERT INTO makers (id, name) VALUES (1, 'Ada'), (2, 'Nobody'), (3, 'Yann')",
-		"INSERT INTO goods VALUES (1, 'Rope', 1, 1), (2, 'Hook', 1, 1), (3, 'Sail', 3, 3), (4, 'Oar', 1, 1), (5, 'Net', 1, 1)",
-		fmt.Sprintf("INSERT INTO stands VALUES ('Quay', 1, %d), ('Quay', 2, %d), ('Pier', 1, %d)", news.ID, below.ID, below.ID))
-	stored := func() string {
-		t.Helper()
-		var goods, stands []string
-		if err := errors.Join(
-			db.Raw("SELECT name || ' ' || coalesce(maker_id, 0) || ' ' || coalesce(seller_id, 0) FROM goods ORDER BY id").Scan(&goods).Error,
-			db.Raw("SELECT street || ' ' || number || ' ' || coalesce(page_id, 0) FROM stands ORDER BY street, number").Scan(&stands).Error,
-		); err != nil {
-			t.Fatal(err)
-		}
-		return strings.Join(append(goods, stands...), ", ")
-	}
-	var entries []any
-	for _, path := range []string{"snippets/makers/1", fmt.Sprintf("pages/%d?cascade=true", news.ID)} {
-		entries = append(entries, env.must(t, "DELETE", path, "")["trashed"])
-	}
-	if got := stored(); got != "Rope 0 2, Hook 0 2, Sail 3 3, Oar 0 2, Net 0 2, Pier 1 0, Quay 1 0, Quay 2 0" {
-		t.Fatalf("after the deletion there are %s", got)
-	}
-	run("UPDATE goods SET maker_id = 3, seller_id = 3 WHERE id = 2", "DELETE FROM goods WHERE id = 4") // by somebody else, meanwhile
-	for _, e := range entries {
-		env.must(t, "POST", fmt.Sprintf("trash/%v/restore", e), "{}")
-	}
-	if got, want := stored(), fmt.Sprintf("Rope 1 1, Hook 3 3, Sail 3 3, Net 1 1, Pier 1 %d, Quay 1 %d, Quay 2 %d", below.ID, news.ID, below.ID); got != want {
-		t.Errorf("after the restore there are %s, want %s", got, want)
-	}
-}
-
 func TestAPageThatAnotherTableNeedsStays(t *testing.T) {
 	p, env := trashEnv(t, gotail.Config{}, &section{})
 	testutil.KeepForeignKeys(t, p.DB())
@@ -486,87 +333,19 @@ func TestAPageThatAnotherTableNeedsStays(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	w, out := env.do(t, "DELETE", fmt.Sprintf("/admin/api/pages/%d", news.ID), "")
-	if w.Code != http.StatusConflict || out["error"] != "Something else still uses this, so it cannot be deleted." {
-		t.Errorf("deleting answers %d %v", w.Code, out)
+	entry := env.must(t, "DELETE", fmt.Sprintf("pages/%d", news.ID), "")["trashed"] // the row stays, and so the booking still refers to it
+	if code, _ := p.visit("/news"); code != http.StatusNotFound {
+		t.Errorf("the deleted page answers %d", code)
 	}
-	if code, _ := p.visit("/news"); code != http.StatusOK {
-		t.Errorf("the page answers %d", code)
-	}
-}
-
-type ropeInMetres struct {
-	ID   uint
-	Name string `json:"name"`
-	Size int    `json:"size"`
-}
-
-func (ropeInMetres) TableName() string   { return "ropes" }
-func (ropeInMetres) DisplayName() string { return "Ropes" }
-
-type ropeInWords struct {
-	ID   uint
-	Name string `json:"name"`
-	Size string `json:"size"`
-}
-
-func (ropeInWords) TableName() string   { return "ropes" }
-func (ropeInWords) DisplayName() string { return "Ropes" }
-
-type creditedPhoto struct {
-	media.Image `gorm:"embedded"`
-	Credit      string `json:"credit"`
-}
-
-func (creditedPhoto) TableName() string { return "photos" }
-
-func TestAThingComesBackIntoATableThatHasChanged(t *testing.T) {
-	defer snippet.ResetSnippets()
-	db := testutil.NewTestDB(t)
-	t.Chdir(t.TempDir())
-	start := func(images media.ImageModel, rope snippet.SnippetInterface) (*project, *testEnv) {
-		fresh, err := gorm.Open(db.Dialector, &gorm.Config{Logger: db.Logger}) // a connection remembers the types of the columns
-		if err != nil {
-			t.Fatal(err)
-		}
-		if pool, err := fresh.DB(); err == nil {
-			t.Cleanup(func() { _ = pool.Close() })
-		}
-		snippet.ResetSnippets()
-		snippet.RegisterSnippet(rope)
-		p := startProject(t, gotail.Config{DB: fresh, SecretKey: testutil.SecretKey, ImageModel: images}, map[string]string{"section.html": ``}, &section{})
-		return p, &testEnv{app: p.App}
-	}
-	p, env := start(nil, &ropeInMetres{})
-	if _, err := p.CreateSuperuser("admin@test.dev", "pw-admin", "Admin", "User"); err != nil {
-		t.Fatal(err)
-	}
-	env.cookie = signIn(t, p.App, "admin@test.dev", "pw-admin")
-	if err := db.Create(&ropeInMetres{Name: "Hawser", Size: 8}).Error; err != nil {
-		t.Fatal(err)
-	}
-	img := testutil.Stored(t, p.DB(), media.Image{Title: "Crane", Upload: onePixel(t)})
-	photo := env.must(t, "DELETE", fmt.Sprintf("media/%d", img.ID), "")["trashed"]
-	rope := env.must(t, "DELETE", "snippets/ropes/1", "")["trashed"]
-	_ = p.Close()
-
-	if db.Dialector.Name() == "postgres" {
-		if err := db.Exec("ALTER TABLE ropes ALTER COLUMN size TYPE text").Error; err != nil {
-			t.Fatal(err)
+	for _, how := range []struct{ method, path, body string }{{"DELETE", fmt.Sprintf("trash/%v", entry), ""}, {"POST", "trash/empty", `{"newest":1000}`}} {
+		w, out := env.do(t, how.method, "/admin/api/"+how.path, how.body)
+		if w.Code != http.StatusConflict || out["error"] != "“NEWS” stays in the trash bin, because something else still uses it." {
+			t.Errorf("%s %s answers %d %v", how.method, how.path, w.Code, out)
 		}
 	}
-	cookie := env.cookie
-	p, env = start(&creditedPhoto{}, &ropeInWords{})
-	env.cookie = cookie
-	for _, e := range []any{photo, rope} {
-		env.must(t, "POST", fmt.Sprintf("trash/%v/restore", e), "{}")
-	}
-	if _, err := p.Media().GetImage(t.Context(), img.ID); err != nil {
-		t.Errorf("the image: %v", err)
-	}
-	var back ropeInWords
-	if err := p.DB().Take(&back, 1).Error; err != nil || back.Size != "8" {
-		t.Errorf("the rope is %+v, %v", back, err)
+	env.must(t, "POST", fmt.Sprintf("trash/%v/restore", entry), "{}")
+	if code, body := p.visit("/news"); code != http.StatusOK {
+		t.Errorf("the page answers %d %s", code, body)
 	}
 }
 
@@ -577,28 +356,4 @@ func onePixel(t *testing.T) io.Reader {
 		t.Fatal(err)
 	}
 	return &b
-}
-
-type gauge struct {
-	ID    uint
-	Name  string  `json:"name"`
-	Level float64 `json:"level"`
-}
-
-func (gauge) TableName() string   { return "gauges" }
-func (gauge) DisplayName() string { return "Gauges" }
-
-func TestANumberThatIsNoneCanBeDeleted(t *testing.T) {
-	defer snippet.ResetSnippets()
-	snippet.RegisterSnippet(&gauge{})
-	p, env := trashEnv(t, gotail.Config{}, &section{})
-	if err := p.DB().Create(&gauge{Name: "Tide", Level: math.Inf(1)}).Error; err != nil {
-		t.Fatal(err)
-	}
-	out := env.must(t, "DELETE", "snippets/gauges/1", "")
-	env.must(t, "POST", fmt.Sprintf("trash/%v/restore", out["trashed"]), "{}")
-	var back gauge
-	if err := p.DB().Take(&back, 1).Error; err != nil || !math.IsInf(back.Level, 1) {
-		t.Errorf("back is %+v, %v", back, err)
-	}
 }

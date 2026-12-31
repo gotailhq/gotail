@@ -144,8 +144,8 @@ describe("the question before a deletion", () => {
 });
 
 describe("an entry", () => {
-  const open = async (pickable: boolean, found: object) => {
-    answer("get", "/snippet-types", { types: [{ table: "authors", display_name: "Authors", icon: null, direct: false, pickable }] });
+  const open = async (pickable: boolean, found: object, has_trash?: boolean) => {
+    answer("get", "/snippet-types", { types: [{ table: "authors", display_name: "Authors", icon: null, direct: false, pickable, has_trash }] });
     answer("get", "/snippets/authors/4", { title: "Ada", type_name: "Authors", fields: [] });
     answer("get", "/snippets/authors/4/uses", found);
     const user = await openAdmin("/snippets/authors/4", superuser, withTrash);
@@ -154,17 +154,21 @@ describe("an entry", () => {
   };
 
   it("says when nothing has picked it", async () => {
-    expect(await open(true, uses())).toHaveAccessibleDescription("You can restore it from the trash bin.");
+    expect(await open(true, uses(), true)).toHaveAccessibleDescription("You can restore it from the trash bin.");
     expect(screen.getByRole("heading", { name: "Used on", hidden: true }).closest(".card")).toHaveTextContent("Not used anywhere yet.");
   });
 
   it("says nothing when only the code of the project shows it", async () => {
-    expect(await open(false, uses())).toHaveAccessibleDescription("You can restore it from the trash bin.");
+    expect(await open(false, uses(), true)).toHaveAccessibleDescription("You can restore it from the trash bin.");
     expect(screen.queryByRole("heading", { name: "Used on", hidden: true })).not.toBeInTheDocument();
   });
 
+  it("says that it is gone for good when its type has no trash bin", async () => {
+    expect(await open(true, uses())).toHaveAccessibleDescription("You can't undo this.");
+  });
+
   it("is used where a block of the project shows it", async () => {
-    expect(await open(false, uses([story(1)]))).toHaveAccessibleDescription("It will disappear from “Story 1”. You can restore it from the trash bin.");
+    expect(await open(false, uses([story(1)]))).toHaveAccessibleDescription("It will disappear from “Story 1”. You can't undo this.");
     expect(screen.getByRole("heading", { name: "Used on", hidden: true })).toBeInTheDocument();
   });
 });

@@ -143,9 +143,10 @@ func (options) Meta() setting.SettingMeta { return setting.SettingMeta{} }
 func (options) Defaults() map[string]any  { return map[string]any{"Motto": "First", "Notes": "Note"} }
 
 type author struct {
-	ID   uint `gorm:"primaryKey"`
-	Name string
-	Bio  *richtext.RichText
+	ID        uint `gorm:"primaryKey"`
+	Name      string
+	Bio       *richtext.RichText
+	DeletedAt gorm.DeletedAt
 }
 
 func (author) TableName() string                { return "authors" }
@@ -162,6 +163,8 @@ type movie struct {
 	Maker *snippet.Ref[author]
 	Price float64
 	Stars *int `gotail:"min=1,max=5"`
+
+	DeletedAt gorm.DeletedAt
 }
 
 func (movie) TableName() string                { return "movies" }

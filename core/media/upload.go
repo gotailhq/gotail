@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"gotail.org/internal/refusal"
 	"gotail.org/internal/trash"
@@ -37,10 +38,11 @@ type parts struct {
 	x, y        **int   // the focal point
 	updated     *time.Time
 	upload      *io.Reader
+	deleted     *gorm.DeletedAt
 }
 
 func nowhere() parts {
-	return parts{new(uint), new(string), new(string), new(int), new(int), new(int64), new(string), new(string), new(*int), new(*int), new(time.Time), new(io.Reader)}
+	return parts{new(uint), new(string), new(string), new(int), new(int), new(int64), new(string), new(string), new(*int), new(*int), new(time.Time), new(io.Reader), new(gorm.DeletedAt)}
 }
 
 // take gives p the file of another one, with all that belongs to it.
@@ -56,7 +58,7 @@ func (i *Image) clean() {
 }
 
 func (i *Image) parts() parts {
-	return parts{&i.ID, &i.Title, &i.File, &i.Width, &i.Height, &i.FileSize, &i.MimeType, &i.OriginalFilename, &i.FocalPointX, &i.FocalPointY, &i.UpdatedAt, &i.Upload}
+	return parts{&i.ID, &i.Title, &i.File, &i.Width, &i.Height, &i.FileSize, &i.MimeType, &i.OriginalFilename, &i.FocalPointX, &i.FocalPointY, &i.UpdatedAt, &i.Upload, &i.DeletedAt}
 }
 
 func (d *Document) shelf() *shelf      { return documents }
@@ -67,7 +69,8 @@ func (d *Document) clean() {
 
 func (d *Document) parts() parts {
 	p := nowhere()
-	p.id, p.title, p.file, p.size, p.mime, p.name, p.updated, p.upload = &d.ID, &d.Title, &d.File, &d.FileSize, &d.MimeType, &d.DownloadFilename, &d.UpdatedAt, &d.Upload
+	p.id, p.title, p.file, p.size, p.mime, p.name = &d.ID, &d.Title, &d.File, &d.FileSize, &d.MimeType, &d.DownloadFilename
+	p.updated, p.upload, p.deleted = &d.UpdatedAt, &d.Upload, &d.DeletedAt
 	return p
 }
 
@@ -92,6 +95,11 @@ type shelf struct {
 	columns []string // about the file
 	name    string   // the column with its name
 	blank   func() filed
+}
+
+// table is that of the library, which the project may have changed.
+func (sh *shelf) table() clause.Table {
+	return clause.Table{Name: sh.blank().(interface{ TableName() string }).TableName()}
 }
 
 var (

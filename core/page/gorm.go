@@ -171,7 +171,14 @@ func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
 			stmt.AddClause(clause.Where{Exprs: []clause.Expression{clause.Eq{Column: "id", Value: p.GetBasePage().ID}}})
 		}
 		before := *p.GetBasePage()
-		err := s.inOne(stmt.Context, func(s *Store) error { return s.save(stmt.Context, p) })
+		err := s.inOne(stmt.Context, func(s *Store) error {
+			if stmt.Unscoped {
+				if err := s.bringBack(stmt.Context, p); err != nil {
+					return err
+				}
+			}
+			return s.save(stmt.Context, p)
+		})
 		if err != nil {
 			*p.GetBasePage() = before // with what code wants, for the next try
 		}
@@ -185,7 +192,15 @@ func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
 		return 0, err
 	}
 	var last PageInterface
-	n, err := s.each(stmt, "id", func(s *Store, pages []PageInterface) error {
+	n, err := s.each(stmt, "id", values, func(s *Store, pages []PageInterface) error {
+		if last = pages[len(pages)-1]; len(values) == 0 {
+			return nil
+		}
+		for _, base := range basesOf(pages) {
+			if base.DeletedAt.Valid {
+				return errInTrash(base)
+			}
+		}
 		if err := s.saveMany(stmt.Context, pages, func(p PageInterface) error {
 			for f, v := range values {
 				if err := f.Set(stmt.Context, reflect.ValueOf(p).Elem(), v); err != nil {
@@ -212,7 +227,6 @@ func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
 					return err
 				}
 			}
-			last = p
 		}
 		return nil
 	})
@@ -220,39 +234,73 @@ func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
 		for f, v := range values { // db.Model(&story).Update
 			_ = f.Set(stmt.Context, reflect.ValueOf(model).Elem(), v)
 		}
-		model.GetBasePage().takePlace(last.GetBasePage())
+		base, stored := model.GetBasePage(), last.GetBasePage()
+		base.takePlace(stored)
+		if base.DeletedAt.Valid && !stored.DeletedAt.Valid {
+			base.DeletedAt, base.Slug = stored.DeletedAt, stored.Slug
+			s.stampURL(stmt.Context, base)
+		}
 	}
 	return n, err
 }
 
 func (s *Store) deleteRows(stmt *gorm.Statement) (int64, error) {
-	return s.each(stmt, "depth DESC, id", func(s *Store, pages []PageInterface) error {
-		if isDone, err := s.deleteMany(stmt.Context, pages); isDone || err != nil {
+	s.hasTrash = s.hasTrash && !stmt.Unscoped
+	at := map[uint]gorm.DeletedAt{}
+	n, err := s.each(stmt, "depth DESC, id", nil, func(s *Store, pages []PageInterface) error {
+		pages, err := s.deleteTrashed(stmt.Context, pages)
+		if err != nil {
 			return err
 		}
-		for _, p := range pages {
-			if err := s.DeletePage(stmt.Context, p.GetBasePage(), false); err != nil {
-				return err
+		isDone, err := s.deleteMany(stmt.Context, pages)
+		if err != nil {
+			return err
+		}
+		for _, base := range basesOf(pages) {
+			if !isDone {
+				if err := s.DeletePage(stmt.Context, base, false); err != nil {
+					return err
+				}
 			}
+			at[base.ID] = base.DeletedAt
 		}
 		return nil
 	})
+	if err != nil {
+		return 0, err
+	}
+	for row := range instead.RowsOf(stmt) { // db.Delete(&story), and then GORM fills it in as well
+		if row.Kind() == reflect.Struct && row.CanAddr() {
+			if base := row.Addr().Interface().(PageInterface).GetBasePage(); at[base.ID].Valid {
+				base.DeletedAt = at[base.ID]
+			}
+		}
+	}
+	return n, nil
 }
 
-// each reads the pages that a statement is about, a thousand at a time, and gives them to fn.
-func (s *Store) each(stmt *gorm.Statement, order string, fn func(s *Store, pages []PageInterface) error) (n int64, err error) {
+// each reads the pages that a statement is about, a thousand at a time, and gives them to fn. When values, which an Update has for them,
+// empty deleted_at, they come back from the trash bin first.
+func (s *Store) each(stmt *gorm.Statement, order string, values map[*schema.Field]any, fn func(s *Store, pages []PageInterface) error) (n int64, err error) {
 	about, err := instead.About(stmt)
 	if err != nil {
 		return 0, err
 	}
 	err = s.inOne(stmt.Context, func(s *Store) error {
+		db := s.db
+		if stmt.Unscoped {
+			db = db.Unscoped().Session(&gorm.Session{})
+		}
 		var ids []uint
-		if err := about(s.db).Order(order).Pluck("id", &ids).Error; err != nil {
+		if err := about(db).Order(order).Pluck("id", &ids).Error; err != nil {
+			return err
+		}
+		if err := s.restoreRows(stmt, ids, values); err != nil {
 			return err
 		}
 		for some := range slices.Chunk(ids, 1000) { // a statement holds a limited number of values
 			list := reflect.New(reflect.SliceOf(reflect.PointerTo(stmt.Schema.ModelType)))
-			if err := s.db.Where("id IN ?", some).Order(order).Find(list.Interface()).Error; err != nil {
+			if err := db.Where("id IN ?", some).Order(order).Find(list.Interface()).Error; err != nil {
 				return err
 			}
 			pages := make([]PageInterface, list.Elem().Len())
@@ -273,6 +321,7 @@ func (s *Store) each(stmt *gorm.Statement, order string, fn func(s *Store, pages
 var notByHand = map[string]string{
 	"id": "", "path": ": change parent_id or slug", "depth": ": change parent_id", "numchild": "", "content_type": "", "created_at": "", "updated_at": "",
 	"live": ": change published_at", "has_unpublished_changes": "", "first_published_at": ": change published_at", "last_published_at": "", "latest_revision_id": "",
+	deletedAt: ": call Delete, or Unscoped with nil to bring a page back",
 }
 
 // assignments are the values of Update and Updates by their fields. read is the page that they come from, if they come from one.
@@ -296,7 +345,7 @@ func assignments(stmt *gorm.Statement) (values map[*schema.Field]any, read *Base
 		if on, isNamed := selected[f.DBName]; isNamed && !on || !isNamed && isRestricted {
 			continue
 		}
-		if instead, isOurs := notByHand[f.DBName]; isOurs {
+		if instead, isOurs := notByHand[f.DBName]; isOurs && !bringsBack(stmt, f, v) {
 			return nil, nil, fmt.Errorf("page: GoTail sets %q itself%s", f.DBName, instead)
 		}
 		switch v.(type) {
@@ -322,10 +371,10 @@ func fieldsOf(stmt *gorm.Statement) (values map[*schema.Field]any, read *BasePag
 	values, read = map[*schema.Field]any{}, from.Addr().Interface().(PageInterface).GetBasePage()
 	selected, isRestricted := stmt.SelectAndOmitColumns(false, true)
 	for _, f := range stmt.Schema.Fields {
-		if _, isOurs := notByHand[f.DBName]; isOurs || f.DBName == "" || f.Name == "SortOrder" {
+		v, isZero := f.ValueOf(stmt.Context, from)
+		if _, isOurs := notByHand[f.DBName]; isOurs && !bringsBack(stmt, f, v) || f.DBName == "" || f.Name == "SortOrder" {
 			continue
 		}
-		v, isZero := f.ValueOf(stmt.Context, from)
 		if on, isNamed := selected[f.DBName]; isNamed && !on || !isNamed && (isRestricted || isZero) {
 			continue
 		}

@@ -180,7 +180,7 @@ func (s *Server) lookUp(ctx context.Context, rows []searchResult) ([]searchResul
 	}
 	var stored []media.Image
 	if err == nil && len(imageIDs) > 0 {
-		err = s.DB.WithContext(ctx).Table(media.ImageTable()).Where("id IN ?", imageIDs).Find(&stored).Error
+		err = s.DB.WithContext(ctx).Model(media.NewImage()).Where("id IN ?", imageIDs).Find(&stored).Error
 	}
 	if err != nil {
 		return nil, err

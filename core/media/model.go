@@ -1,6 +1,7 @@
 package media
 
 import (
+	"fmt"
 	"reflect"
 	"sync/atomic"
 )
@@ -42,6 +43,7 @@ func RegisterImageModel(m ImageModel) {
 	if m.Base() == nil {
 		panic("media: an image model must embed media.Image")
 	}
+	refuseDeletedAt(m)
 	imageModel.Store(&m)
 }
 
@@ -57,7 +59,17 @@ func RegisterDocumentModel(m DocumentModel) {
 	if m.Base() == nil {
 		panic("media: a document model must embed media.Document")
 	}
+	refuseDeletedAt(m)
 	documentModel.Store(&m)
+}
+
+// refuseDeletedAt is for models from before v0.1.4 with a DeletedAt of their own, which GORM would take for that of the trash bin.
+func refuseDeletedAt(model any) {
+	row := reflect.New(reflect.TypeOf(model).Elem())
+	own, ours := row.Elem().FieldByName("DeletedAt"), row.Interface().(filed).parts().deleted
+	if !own.IsValid() || own.Addr().Interface() != any(ours) {
+		panic(fmt.Sprintf("media: %T cannot have a DeletedAt of its own, because GoTail has one for the trash bin", model))
+	}
 }
 
 // ImagePrototype is the registered image model.

@@ -70,15 +70,17 @@ type shared struct {
 	hung          atomic.Pointer[time.Time] // when it has not answered the last time
 	ahead         sync.WaitGroup            // of makeNext
 	begun         claims                    // by makeNext, not long ago
-	hasTrash      bool
 }
+
+// hasTrash is also true for a program that has the database alone. It does not know what the one with the files has in its Config.
+func (s *Store) hasTrash() bool { return s.storage == nil || trash.On() }
 
 func NewStore(db *gorm.DB, storage StorageBackend) *Store {
 	if _, isLocal := storage.(*LocalBackend); !isLocal && storage != nil {
 		storage = careful{storage}
 	}
 	s := &Store{db, &shared{
-		storage: storage, maxUploadSize: DefaultMaxUploadSize, hasTrash: trash.On(),
+		storage: storage, maxUploadSize: DefaultMaxUploadSize,
 		atWork: make(chan struct{}, megapixelsAtWork), entering: make(chan struct{}, 1), originals: make(chan struct{}, 2),
 	}}
 	s.know()
@@ -222,9 +224,8 @@ func storable(s string) string {
 const maxStoredName = 255
 
 // freeName returns dir/name, or that with a random suffix when the name is taken. It stays taken
-// until release, which the caller calls once a row names the file. trashed is the entry of the
-// trash bin that the file comes from, or 0.
-func (s *Store) freeName(ctx context.Context, db *gorm.DB, dir, name string, trashed uint) (path string, release func(), err error) {
+// until release, which the caller calls once a row names the file.
+func (s *Store) freeName(ctx context.Context, db *gorm.DB, dir, name string) (path string, release func(), err error) {
 	candidate := name
 	for range 100 { // the second one is free, unless the storage says so of every name
 		if len(candidate) > maxStoredName {
@@ -237,11 +238,8 @@ func (s *Store) freeName(ctx context.Context, db *gorm.DB, dir, name string, tra
 			continue
 		}
 		taken, err := isNamed(db, dir, path)
-		if err == nil && !taken {
+		if err == nil && !taken && dir != renditionsDir { // where no former file has its address
 			taken, err = isFormer(db, path)
-		}
-		if err == nil && !taken {
-			taken, err = s.isNamedInTrash(db, path, trashed)
 		}
 		if err == nil && !taken && s.storage != nil {
 			taken, err = s.storage.Exists(ctx, path)
@@ -271,7 +269,7 @@ func (s *Store) saveNew(ctx context.Context, db *gorm.DB, dir, name string, file
 		}
 	}
 	for range 10 {
-		path, release, err = s.freeName(ctx, db, dir, name, 0)
+		path, release, err = s.freeName(ctx, db, dir, name)
 		if err != nil {
 			return "", nil, err
 		}
@@ -311,30 +309,17 @@ func inMemory(file io.ReadSeeker) (io.ReadSeeker, error) {
 	return bytes.NewReader(data), err
 }
 
-// isNamed reports whether a row names the file at path, which lies in dir.
+// isNamed reports whether a row names the file at path, which lies in dir. What is in the trash bin does not count: its file is a former one.
 func isNamed(db *gorm.DB, dir, path string) (bool, error) {
-	table := NewImage().TableName()
+	var model any = NewImage()
 	switch dir {
 	case documentsDir:
-		table = NewDocument().TableName()
+		model = NewDocument()
 	case renditionsDir:
-		table = StoredRendition{}.TableName()
+		model = &StoredRendition{}
 	}
 	var n int64
-	err := db.Table(table).Where("file = ?", path).Count(&n).Error
-	return n > 0, err
-}
-
-// isNamedInTrash reports whether the file at path is in the trash bin, in another entry than except.
-// It keeps its name there: browsers would show it at the address of a new one for a while.
-func (s *Store) isNamedInTrash(db *gorm.DB, path string, except uint) (bool, error) {
-	if !s.hasTrash {
-		return false, nil
-	}
-	var n int64
-	err := db.Model(&trash.Entry{}).
-		Where("kind IN ? AND id <> ? AND data LIKE ?", []string{trash.Image, trash.Document}, except, `%"`+path+`"%`).
-		Count(&n).Error
+	err := db.Model(model).Where("file = ?", path).Count(&n).Error
 	return n > 0, err
 }
 

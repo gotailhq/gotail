@@ -691,7 +691,7 @@ func TestExtrasRoundTrip(t *testing.T) {
 		t.Error("expected HasUnpublishedChanges after extra-field edit")
 	}
 
-	if err := s.DeletePage(ctx, p.GetBasePage(), false); err != nil {
+	if err := s.DB().Unscoped().Delete(bp).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DB().Table(table).Where("base_id = ?", p.GetBasePage().ID).Count(&count).Error; err != nil {

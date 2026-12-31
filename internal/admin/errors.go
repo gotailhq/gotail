@@ -13,6 +13,7 @@ import (
 	"gotail.org/core/hooks"
 	"gotail.org/core/page"
 	"gotail.org/internal/refusal"
+	"gotail.org/internal/trash"
 )
 
 // apiError writes a JSON error response: {"error": "..."}.
@@ -28,7 +29,7 @@ func apiFieldError(w http.ResponseWriter, status int, message string, fields ...
 const (
 	serverFailure = "Something went wrong on the server. Its log has the details."
 	noDatabase    = "The database does not answer. Try again in a moment."
-	diskFull      = "The server is out of disk space. Free some up, for example by emptying the trash bin."
+	diskFull      = "The server is out of disk space. Free some up"
 )
 
 // failure is what to say about err when nobody here is to blame: there is no room on the disk of the database or of the pictures,
@@ -45,7 +46,10 @@ func failure(r *http.Request, err error) (status int, text string) {
 	}
 	switch {
 	case errors.Is(err, full), state == "53100", strings.Contains(err.Error(), "database or disk is full"):
-		return http.StatusInternalServerError, diskFull
+		if trash.On() {
+			return http.StatusInternalServerError, diskFull + ", for example by emptying the trash bin."
+		}
+		return http.StatusInternalServerError, diskFull + ", and try again."
 	case strings.HasPrefix(state, "57P"), strings.Contains(err.Error(), "SQLITE_BUSY"): // PostgreSQL is shut down, or SQLite is locked
 		if st := auditStateOf(r); st != nil {
 			st.recorded = true // the entry would have to wait as well

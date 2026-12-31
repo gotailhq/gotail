@@ -379,7 +379,6 @@ func TestUpdateAndDeleteWithGORM(t *testing.T) {
 	e.refuses(e.db.Model(list[0]).Update("title", gorm.Expr("title || '!'")), "needs a value")
 	e.refuses(e.db.Model(&article{}).Update("title", "All"), "WHERE conditions required")
 	e.refuses(e.db.Delete(&article{}), "WHERE conditions required")
-	e.refuses(e.db.Unscoped().Delete(list[0]), "Unscoped does not work")
 
 	below := newArticle("Below", nil)
 	below.ParentID = list[2].ID
@@ -613,6 +612,32 @@ func TestManyPagesAreLikeOneAfterTheOther(t *testing.T) {
 		}
 		e.signals = nil
 		note("restored")
+
+		// Meanwhile somebody else gets two of the addresses, one of them with a draft. A plan waits for its time, and another one has missed it.
+		each(gone, func(all any) *gorm.DB { return e.db.Delete(all) })
+		e.must(e.db.Create(newArticle("Page 05", nil)))
+		if _, err := e.s.GetDraft(t.Context(), pages[7].ID); err != nil {
+			t.Fatal(err)
+		}
+		online := e.read(pages[7].ID)
+		online.PublishedAt = new(time.Now())
+		e.must(e.db.Save(online))
+		online.Slug = "page-13"
+		if err := e.s.SavePage(t.Context(), online); err != nil {
+			t.Fatal(err)
+		}
+		e.must(e.db.Model(&page.Schedule{}).Where("page_id = ?", pages[12].ID).Update("at", old.UTC()))
+		note("deleted again")
+		if way == 0 {
+			e.must(e.db.Unscoped().Model(&article{}).Where("deleted_at IS NOT NULL").Update("deleted_at", nil))
+		} else {
+			for _, p := range gone {
+				e.must(e.db.Unscoped().Model(&article{}).Where("id = ?", p.ID).Update("deleted_at", nil))
+			}
+		}
+		note("restored with GORM")
+		each(gone, func(all any) *gorm.DB { return e.db.Unscoped().Delete(all) })
+		note("deleted for good")
 	}
 	for i := range states[0] {
 		if states[0][i] != states[1][i] {

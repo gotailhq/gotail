@@ -108,18 +108,10 @@ func (v Value) Equal(o Value) bool {
 	return reflect.DeepEqual(v, o)
 }
 
-// WithTime returns v with another moment in it. The trash bin has the text that a database had for one.
+// WithTime returns v with another moment in it, if it has one.
 func (v Value) WithTime(change func(time.Time) time.Time) Value {
 	if v.Time != nil {
-		return Value{Time: new(change(*v.Time))}
-	}
-	for _, layout := range []string{"2006-01-02 15:04:05.999999999-07:00", "2006-01-02 15:04:05.999999999-07", "2006-01-02 15:04:05.999999999", time.DateOnly} {
-		if v.Text == nil {
-			break
-		}
-		if t, err := time.Parse(layout, *v.Text); err == nil {
-			return Value{Text: new(change(t).Format("2006-01-02 15:04:05.999999999-07:00"))}
-		}
+		v.Time = new(change(*v.Time))
 	}
 	return v
 }
@@ -133,16 +125,8 @@ func OfJSON(v any) (Value, error) {
 	return value, err
 }
 
-// For returns the value for a column of that type. A text that becomes JSON is one in quotes there, even if it looks like a
-// number, but blocks stay blocks.
-func (v Value) For(kind string) any {
-	kind = strings.ToLower(kind)
-	if strings.Contains(kind, "int") {
-		return converted(v.forJSON(false), reflect.Int64)
-	}
-	return v.forJSON(strings.Contains(kind, "json"))
-}
-
+// forJSON returns the value for a field with JSON, or for any other. A text that becomes JSON is one in quotes there, even if it looks like
+// a number, but blocks stay blocks.
 func (v Value) forJSON(isJSON bool) any {
 	switch {
 	case isJSON && v.Text != nil:

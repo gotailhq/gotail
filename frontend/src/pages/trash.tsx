@@ -91,9 +91,12 @@ function Trash({ trashDays }: { trashDays: number }) {
   }
 
   async function empty() {
-    const { deleted } = await api.post<{ deleted: number }>("/trash/empty", { newest: data?.newest });
-    toast("ok", `${count(deleted, "item")} deleted for good`);
-    await invalidateApi("/trash");
+    try {
+      const { deleted } = await api.post<{ deleted: number }>("/trash/empty", { newest: data?.newest });
+      toast("ok", `${count(deleted, "item")} deleted for good`);
+    } finally {
+      await invalidateApi("/trash"); // when one thing has to stay, the others are gone all the same
+    }
   }
 
   function showKind(next: string) {
@@ -125,6 +128,7 @@ function Trash({ trashDays }: { trashDays: number }) {
         <EmptyState
           icon={<TrashIcon className="size-5" />}
           title="The trash bin is empty"
+          // Not everything goes here: a snippet does when its type has a DeletedAt.
           description={`Deleted ${andList(data.kinds.map((k) => k.label.toLowerCase()), 5)} will show up here.`}
         />
       ) : (

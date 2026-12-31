@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"html/template"
@@ -47,6 +48,7 @@ import (
 	"gotail.org/core/streamfield"
 	"gotail.org/core/streamfield/blocks"
 	"gotail.org/internal/testutil"
+	"gotail.org/internal/trash"
 )
 
 var (
@@ -71,6 +73,7 @@ func TestAnUpdateKeepsEverything(t *testing.T) {
 		return
 	}
 	ours.signIn() // as they do below
+	ours.emptyTrash()
 	before := ours.everything()
 	ours.goOn()
 	after := ours.everything()
@@ -155,6 +158,8 @@ type author struct {
 	Bio      richtext.RichText `json:"bio"`
 	Portrait *media.ImageRef   `json:"portrait"`
 	Born     *time.Time        `json:"born" gotail:"date"`
+
+	DeletedAt gorm.DeletedAt `json:"-"` // new in v0.1.4
 }
 
 func (author) TableName() string   { return "authors" }
@@ -414,6 +419,16 @@ func (s *site) fill() {
 	s.do("POST", "/sites", values{"hostname": "second.example", "site_name": "Second", "root_page": strings.TrimPrefix(news, "/pages/")})
 	s.do("POST", "/redirects", values{"site": "1", "old_path": "/old", "url": "https://example.com/new", "temporary": "1"})
 	s.do("POST", "/redirects", values{"site": "1", "old_path": "/older", "page": strings.TrimPrefix(news, "/pages/")})
+}
+
+// emptyTrash does what happens in the kept sites: before v0.1.4 the trash bin had copies, and an update leaves them behind.
+func (s *site) emptyTrash() {
+	s.Helper()
+	deleted := s.app.DB().Unscoped().Where("deleted_at IS NOT NULL").Session(&gorm.Session{})
+	for _, all := range []any{&story{}, &media.Image{}, &media.Document{}, &author{}} {
+		s.must(deleted.Delete(all).Error)
+	}
+	s.must(errors.Join(s.app.DB().Migrator().DropTable(&trash.Entry{}), trash.Migrate(s.app.DB())))
 }
 
 func number(path string) (n int) {

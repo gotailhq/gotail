@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 
 	"gotail.org/core/page"
@@ -32,6 +33,8 @@ type redirectRow struct {
 	CreatedAt string `json:"created_at"`
 	// Broken marks a redirect to a page that is gone or unpublished: it serves nobody.
 	Broken bool `json:"broken,omitempty"`
+	// Trashed is set when that page is in the trash bin.
+	Trashed bool `json:"trashed,omitempty"`
 }
 
 func (s *Server) apiRedirectsList(w http.ResponseWriter, r *http.Request) {
@@ -69,6 +72,16 @@ func (s *Server) redirectRows(ctx context.Context, sites []page.Site, redirects 
 	if err != nil {
 		return nil, err
 	}
+	var trashed []page.BasePage
+	if slices.ContainsFunc(ids, func(id uint) bool { return pages[id].ID == 0 }) {
+		all := s.DB.Model(&redirect.Redirect{}).Select("page_id")
+		if err := s.DB.WithContext(ctx).Unscoped().Where("deleted_at IS NOT NULL AND id IN (?)", all).Find(&trashed).Error; err != nil {
+			return nil, err
+		}
+	}
+	for _, p := range trashed {
+		pages[p.ID] = p
+	}
 	rows := make([]redirectRow, len(redirects))
 	for i, rd := range redirects {
 		rows[i] = newRedirectRow(names[rd.SiteID], rd, pages)
@@ -95,8 +108,8 @@ func newRedirectRow(hostname string, rd redirect.Redirect, pages map[uint]page.B
 			row.To = "a page that no longer exists"
 			return row
 		}
-		row.To = p.Title
-		if !p.Live {
+		row.To, row.Trashed = p.Title, p.DeletedAt.Valid
+		if !p.Live || row.Trashed {
 			row.Broken = true
 			return row
 		}

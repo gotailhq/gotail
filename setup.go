@@ -30,6 +30,7 @@ import (
 	"gotail.org/internal/site"
 	"gotail.org/internal/spa"
 	"gotail.org/internal/tables"
+	"gotail.org/internal/trash"
 	"gotail.org/internal/update"
 )
 
@@ -106,6 +107,7 @@ func (a *App) setup() error {
 	if err := a.warnUnregistered(); err != nil {
 		return err
 	}
+	trash.UseDefault(!a.cfg.DisableTrash && a.hasTrash())
 
 	a.search.Watch(a.open)
 	a.fillSearch()
@@ -113,6 +115,11 @@ func (a *App) setup() error {
 	a.mountAdmin()
 	a.mountPublicSite()
 	return nil
+}
+
+// hasTrash reports whether the project has a use for the trash bin: pages, or snippets that stay in their table when they are deleted.
+func (a *App) hasTrash() bool {
+	return page.AnyPageType() || slices.ContainsFunc(snippet.AllSnippets(), func(reg *snippet.Registration) bool { return trash.FieldOf(a.db, reg.Proto) != nil })
 }
 
 // migrateRegistered brings the tables of the project's types up to date.

@@ -46,6 +46,18 @@ test("an image in the trash cannot be seen any more, and is at its address again
   await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue("quay.png");
 });
 
+test("a redirect to a deleted page stays in the list, and says why it leads nowhere", async ({ page, cms }) => {
+  const path = await cms.page({ title: "Harbour", slug: "harbour" }, "2");
+  await cms.send("POST", `${path}/publish`);
+  await cms.send("POST", "/redirects", { site: "1", old_path: "/port", page: String(idOf(path)) });
+  const { trashed: entry } = await cms.send("DELETE", path);
+  await page.goto("./settings/redirects");
+  await expect(page.getByRole("row").filter({ hasText: "/port" })).toContainText("HarbourThis page is in the trash bin, so the redirect leads nowhere.");
+  await cms.send("POST", `/trash/${entry}/restore`, {});
+  await page.reload();
+  await expect(page.getByRole("row").filter({ hasText: "/port" })).not.toContainText("leads nowhere");
+});
+
 test("a double click on Restore brings back one thing, and not the next one as well", async ({ page, cms }) => {
   for (const title of ["Harbour", "Lighthouse", "Ferry"]) await cms.send("DELETE", await cms.page({ title }, "2"));
   await page.goto("./trash");
@@ -177,6 +189,31 @@ test("an editor who may not open the settings gets to the trash from a list", as
   await expect(page.getByText("The trash bin is empty")).toBeVisible();
   await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0);
   await context.close();
+});
+
+test("an entry whose type has no trash bin is deleted right away, and nothing says otherwise", async ({ page, cms }) => {
+  for (const [Name, Town] of [["Quay", "Oban"], ["Mole", "Oban"]]) await cms.snippet("places", { Name, Town });
+  await page.goto("./snippets/places");
+  await expect(page.getByRole("link", { name: "Quay", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Trash bin" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Delete: Quay" }).click();
+  const question = (name: string) => page.getByRole("alertdialog", { name: `Delete “${name}”?` });
+  await expect(question("Quay")).toHaveAccessibleDescription("You can't undo this.");
+  await question("Quay").getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText("Entry deleted")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Quay", exact: true })).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Mole", exact: true }).click();
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(question("Mole")).toHaveAccessibleDescription("You can't undo this.");
+  await question("Mole").getByRole("button", { name: /^Delete/ }).click();
+  await expect(page.getByText("The entry was deleted")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+
+  await page.goto("./trash");
+  await expect(page.getByText("The trash bin is empty")).toBeVisible();
+  await expect(page.getByText("Deleted pages, images, documents, authors, and movies will show up here.")).toBeVisible();
 });
 
 test.describe("without a trash", () => {

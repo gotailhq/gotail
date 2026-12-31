@@ -7,8 +7,6 @@ import (
 	"reflect"
 	"time"
 
-	"gorm.io/gorm"
-
 	"gotail.org/core/hooks"
 	"gotail.org/internal/slugs"
 )
@@ -240,12 +238,20 @@ func (s *Store) saved(ctx context.Context, p PageInterface) error {
 		s.fire(s.hookContext(ctx), hooks.HookAfterSave, p)
 		return nil
 	}
-	return s.show(ctx, p, map[string]any{}, hooks.HookAfterUpdate)
+	return s.show(ctx, p, map[string]any{}, s.updated())
+}
+
+// updated is the signal for a page that visitors have seen already.
+func (s *Store) updated() hooks.HookType {
+	if s.isBack {
+		return hooks.HookAfterPublish
+	}
+	return hooks.HookAfterUpdate
 }
 
 // appear puts p online, at once or at a time that is still to come.
 func (s *Store) appear(ctx context.Context, p PageInterface, at *time.Time) error {
-	base, event := p.GetBasePage(), hooks.HookAfterUpdate
+	base, event := p.GetBasePage(), s.updated()
 	if isToCome(*at, time.Now()) {
 		if base.Live {
 			if err := s.vanish(ctx, p); err != nil {
@@ -295,14 +301,4 @@ func (s *Store) vanish(ctx context.Context, p PageInterface) error {
 		return err
 	}
 	return s.saved(ctx, p)
-}
-
-var errUnscoped = errors.New("page: Unscoped does not work for pages: Delete puts them into the trash bin")
-
-// BeforeDelete refuses what GORM would do to the row alone, also in a program that has no gotail.New, see typeReader.refuse.
-func (p *BasePage) BeforeDelete(tx *gorm.DB) error {
-	if tx.Statement.Unscoped {
-		return errUnscoped
-	}
-	return nil
 }

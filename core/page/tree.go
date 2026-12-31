@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -258,6 +259,7 @@ func (s *Store) ReorderPage(ctx context.Context, p *BasePage, newIndex int, behi
 // Config.DisableTrash is set. Without cascade it refuses a page that has children.
 func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error {
 	var deleted []PageInterface // for the after_delete hooks
+	var at gorm.DeletedAt
 	err := s.change(ctx, func(tx *gorm.DB) error {
 		stored, err := readPage(tx, p.ID)
 		if err != nil {
@@ -290,28 +292,32 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 		if err := lookup.First(tx.Where("path = ?", string(parentPathOf(stored.Path))), &above); err != nil {
 			return err
 		}
-		entry := &trash.Entry{
-			Kind: trash.Page, ObjectID: stored.ID, Title: stored.Title, Type: stored.ContentType, Below: len(pages) - 1, ParentID: above.ID,
-			Live: slices.ContainsFunc(pages, func(p BasePage) bool { return p.Live }),
-		}
-		if err := takeSection(ctx, tx, stored.Path, entry, s.hasTrash); err != nil {
-			return err
-		}
 		if err := countChild(tx, above.Path, -1); err != nil {
 			return err
 		}
-		if err := trash.Put(ctx, tx, entry, s.hasTrash); err != nil {
+		if !s.hasTrash {
+			return visitorsSee(tx, deleteForGood(ctx, tx, pages))
+		}
+		now := time.Now()
+		entry := &trash.Entry{
+			Kind: trash.Page, ObjectID: stored.ID, Title: stored.Title, Type: stored.ContentType, Below: len(pages) - 1, ParentID: above.ID,
+			Live: slices.ContainsFunc(pages, func(p BasePage) bool { return p.Live }), DeletedAt: now.UTC(),
+		}
+		if err := errors.Join(trash.Put(ctx, tx, entry), deletePreviews(tx, section)); err != nil {
 			return err
 		}
-		return visitorsSee(tx, subtreeWhere(tx, stored.Path, true).Delete(&BasePage{}).Error)
+		at = gorm.DeletedAt{Time: now, Valid: true}
+		return visitorsSee(tx, relocate(tx, stored.Path, asidePath(stored.ID), at))
 	})
 	if err != nil {
 		return err
 	}
 
+	p.DeletedAt = at
 	s.siteChanged(ctx)
 	ctx = sectionctx.With(s.hookContext(ctx), basesOf(deleted))
 	for _, full := range deleted {
+		full.GetBasePage().DeletedAt = at
 		s.stampURL(ctx, full.GetBasePage())
 		s.fire(ctx, hooks.HookAfterDelete, full)
 	}

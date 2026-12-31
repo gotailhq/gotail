@@ -117,9 +117,8 @@ func TestReviewOfAPage(t *testing.T) {
 
 	accepted(s.Submit(ctx, mustCreate(t, s, p.GetBasePage(), "child"), author, ""))
 	accepted(s.DeletePage(ctx, p.GetBasePage(), true))
-	var left int64
-	if err := s.DB().Model(&page.Review{}).Count(&left).Error; err != nil || left != 0 {
-		t.Errorf("%d reviews are left of deleted pages (error %v)", left, err)
+	if waiting, sentBack, err := s.ReviewsFor(ctx, 4); err != nil || len(waiting)+len(sentBack) != 0 {
+		t.Errorf("deleted pages still wait for a review: %v, %v, %v", waiting, sentBack, err)
 	}
 }
 

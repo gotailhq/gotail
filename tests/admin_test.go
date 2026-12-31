@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"gotail.org"
 	"gotail.org/core/auth"
 	"gotail.org/core/media"
@@ -672,8 +674,9 @@ func TestPublicFavicon(t *testing.T) {
 }
 
 type rope struct {
-	ID   uint
-	Name string `json:"name"`
+	ID        uint
+	Name      string `json:"name"`
+	DeletedAt gorm.DeletedAt
 }
 
 func (rope) TableName() string   { return "ropes" }
@@ -725,7 +728,7 @@ func TestAProjectWithoutPages(t *testing.T) {
 	var deleted []trash.Entry
 	for i := range uint(2_500) {
 		added = append(added, versioning.Revision{ContentType: "snippet:ropes", ObjectID: 1_000 + i, Data: versioning.Snapshot("{}"), CreatedBy: 1, CreatedAt: time.Now().Add(time.Second)})
-		deleted = append(deleted, trash.Entry{Kind: "snippet:ropes", ObjectID: 1_000 + i, Data: []trash.Table{}, DeletedAt: time.Now().UTC()})
+		deleted = append(deleted, trash.Entry{Kind: "snippet:ropes", ObjectID: 1_000 + i, DeletedAt: time.Now().UTC()})
 	}
 	if err := errors.Join(app.DB().CreateInBatches(added, 500).Error, app.DB().CreateInBatches(deleted, 500).Error); err != nil {
 		t.Fatal(err)
@@ -765,5 +768,65 @@ func TestAProjectWithoutPages(t *testing.T) {
 	}
 	if held := fmt.Sprint(form["selected"]); !strings.Contains(held, "page:edit") {
 		t.Errorf("the group lost what it may do with pages: %s", held)
+	}
+}
+
+// The trash bin is there when something can go there: pages, or a snippet that stays in its table when somebody deletes it.
+func TestAProjectHasATrashBinWhenItHasAUseForIt(t *testing.T) {
+	for name, c := range map[string]struct {
+		cfg   gotail.Config
+		types []any
+		days  float64
+	}{
+		"plain snippets":              {gotail.Config{}, []any{&tide{}}, 0},
+		"a snippet with a DeletedAt":  {gotail.Config{}, []any{&tide{}, &rope{}}, 30},
+		"the same, and switched off":  {gotail.Config{DisableTrash: true}, []any{&tide{}, &rope{}}, 0},
+		"pages":                       {gotail.Config{TrashRetentionDays: 7}, []any{&section{}, &tide{}}, 7},
+		"nothing but the two of them": {gotail.Config{}, nil, 0}, // images and documents
+	} {
+		t.Run(name, func(t *testing.T) {
+			page.ResetPageTypes()
+			snippet.ResetSnippets()
+			defer snippet.ResetSnippets()
+			for _, one := range c.types {
+				if s, ok := one.(snippet.SnippetInterface); ok {
+					snippet.RegisterSnippet(s)
+				} else {
+					page.RegisterPageType(one.(page.PageInterface))
+				}
+			}
+			app := adminApp(t, c.cfg)
+			if _, err := app.CreateSuperuser("ada@test.dev", "pw-ada-123", "Ada", "Marsh"); err != nil {
+				t.Fatal(err)
+			}
+			env := &testEnv{app: app, cookie: signIn(t, app, "ada@test.dev", "pw-ada-123")}
+			if me := env.must(t, "GET", "me", ""); me["trash_days"] != c.days {
+				t.Errorf("the admin hears of %v days, want %v", me["trash_days"], c.days)
+			}
+			if out := env.must(t, "GET", "settings", ""); out["trash"] != (c.days > 0) {
+				t.Errorf("the settings offer the trash bin: %v", out["trash"])
+			}
+			if w, _ := env.do(t, "GET", "/admin/api/trash", ""); (w.Code == http.StatusOK) != (c.days > 0) {
+				t.Errorf("the trash bin answers %d", w.Code)
+			}
+			one, two := testutil.Stored(t, app.DB(), media.Image{Title: "One", Upload: onePixel(t)}), testutil.Stored(t, app.DB(), media.Image{Title: "Two", Upload: onePixel(t)})
+			w, _ := env.do(t, "DELETE", fmt.Sprint("/admin/api/media/", one.ID), "")
+			if want := map[bool]int{true: http.StatusOK, false: http.StatusNoContent}[c.days > 0]; w.Code != want {
+				t.Errorf("deleting an image answers %d, want %d", w.Code, want)
+			}
+			var rows int64
+			if err := errors.Join(app.DB().Delete(two).Error, app.DB().Unscoped().Model(&media.Image{}).Count(&rows).Error); err != nil || (rows == 2) != (c.days > 0) {
+				t.Errorf("%d images are still in their table, %v", rows, err)
+			}
+			var kept int64
+			if err := app.DB().Model(&media.FormerFile{}).Where("is_kept").Count(&kept).Error; err != nil || (kept == 2) != (c.days > 0) {
+				t.Errorf("%d files are kept, %v", kept, err)
+			}
+			for _, img := range []*media.Image{one, two} {
+				if there, err := app.Media().Storage().Exists(t.Context(), img.File); there || err != nil {
+					t.Errorf("the file of %s is still online, %v", img.Title, err)
+				}
+			}
+		})
 	}
 }

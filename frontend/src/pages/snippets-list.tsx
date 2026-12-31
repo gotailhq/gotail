@@ -48,7 +48,7 @@ export function SnippetsListPage() {
         description={data?.description || (isOnPages ? "Used on any number of pages. A change shows on all of them." : undefined)}
         crumbs={type && !type.direct ? [{ label: "Snippets", url: "/snippets" }, { label: name }] : undefined}
       >
-        <TrashLink kind={`snippet:${table}`} perm={PERM.snippetDelete} />
+        {type?.has_trash && <TrashLink kind={`snippet:${table}`} perm={PERM.snippetDelete} />}
         {newEntry}
       </PageHeader>
       <FailureBanner failure={failure} retry={list.refetch} />
@@ -86,7 +86,7 @@ export function SnippetsListPage() {
                 <RowActions resource="snippets" target={{ id: r.id, label: nameOf(r), type: table }} />
                 <EditLink to={`${path}/${r.id}`} name={nameOf(r)} perm={PERM.snippetEdit} />
                 <Allowed perm={PERM.snippetDelete}>
-                  <DeleteAction of={nameOf(r)} title={questionOf(nameOf(r))} body={deletionOf(kindOfEntry(type), `${path}/${r.id}`)} action={() => remove(r)} />
+                  <DeleteAction of={nameOf(r)} title={questionOf(nameOf(r))} body={deletionOf(kindOfEntry(type), `${path}/${r.id}`, !type?.has_trash)} action={() => remove(r)} />
                 </Allowed>
               </>
             )}

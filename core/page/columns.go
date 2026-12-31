@@ -9,12 +9,17 @@ import (
 
 // fillColumns brings parent_id and published_at of some pages in line with the rest of what is stored about them: with their paths,
 // and with whether they are online or planned. An older version of GoTail does not know these columns, and may have been at work since
-// this one was here, or have put the pages into the trash bin.
+// this one was here.
 func fillColumns(tx *gorm.DB, which func(q *gorm.DB) *gorm.DB) error {
 	pages := func() *gorm.DB { return which(tx.Model(&BasePage{})).Where("path <> ?", RootPath) }
 	if err := fillParents(tx, pages); err != nil {
 		return err
 	}
+	return fillDates(tx, pages)
+}
+
+// fillDates is the part of fillColumns for published_at.
+func fillDates(tx *gorm.DB, pages func() *gorm.DB) error {
 	planned := tx.Model(&Schedule{}).Select("page_id").Where("failure = ''")
 	if err := pages().Where("live = ? AND published_at IS NOT NULL AND id NOT IN (?)", false, planned).UpdateColumn("published_at", nil).Error; err != nil {
 		return err

@@ -178,7 +178,7 @@ func TestATransactionOfTheProjectDecides(t *testing.T) {
 	if !errors.Is(err, thinksAgain) || storedImage(t, db, img.ID).File != old || readStored(t, store.Storage(), old) != a {
 		t.Errorf("the image is %+v, %v", storedImage(t, db, img.ID), err)
 	}
-	if _, err := store.FinishDeleting(ctx); err != nil {
+	if err := store.FinishDeleting(ctx); err != nil {
 		t.Fatal(err)
 	}
 	for _, file := range files {
@@ -193,7 +193,7 @@ func TestATransactionOfTheProjectDecides(t *testing.T) {
 	}); err != nil || readStored(t, store.Storage(), old) != a {
 		t.Errorf("the file is gone before anybody knows whether the transaction ends well: %v", err)
 	}
-	if err := store.FinishReplacing(ctx); err != nil {
+	if err := store.Settle(ctx); err != nil {
 		t.Fatal(err)
 	}
 	former, err := store.FormerFiles(ctx, "image", img.ID)
@@ -309,7 +309,7 @@ func TestFormerFilesGoAlongWithTheirImage(t *testing.T) {
 	if err := errors.Join(db.Save(&img).Error, db.Save(&doc).Error, store.Delete(ctx, img.ID), store.DeleteDocument(ctx, doc.ID)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.FinishDeleting(ctx); err != nil {
+	if err := store.FinishDeleting(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got := now(t, store, old); got != gorm.ErrRecordNotFound.Error() {
@@ -329,7 +329,7 @@ func TestFormerFilesGoAlongWithTheirImage(t *testing.T) {
 	if err := store.Delete(ctx, img.ID); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := trash.Empty(ctx, db, store.DeleteTrashed, func(q *gorm.DB) *gorm.DB { return q }); n != 2 || err != nil {
+	if n, err := emptyTrash(ctx, store, db); n != 2 || err != nil {
 		t.Fatal(n, err)
 	}
 	var rows int64
@@ -411,54 +411,47 @@ func TestACopyOfAFormerFileIsNotKept(t *testing.T) {
 
 // Somebody deletes an image while its file is being replaced.
 func TestAnImageIsDeletedWithTheFileThatItHas(t *testing.T) {
-	b := string(rampPNG(t, 20, 10))
+	a, b := string(makeJPEG(t, 80, 40)), string(rampPNG(t, 20, 10))
 	for _, hasTrash := range []bool{true, false} {
-		late := &replacedStorage{}
-		_, db, dir := newTrashStore(t, func(b media.StorageBackend) media.StorageBackend { return b })
+		_, db, dir := newTrashStore(t, nil)
 		trash.UseDefault(hasTrash)
-		late.StorageBackend = media.NewLocalBackend(dir)
-		store := media.NewStore(db, late)
-		img := media.Image{Title: "Quay", Upload: bytes.NewReader(makeJPEG(t, 80, 40))}
-		if err := db.Create(&img).Error; err != nil {
-			t.Fatal(err)
-		}
-		late.do = func() {
-			changed := img
-			changed.Upload = strings.NewReader(b)
-			if err := db.Transaction(func(tx *gorm.DB) error { return tx.Save(&changed).Error }); err != nil {
-				t.Error(err)
+		store := media.NewStore(db, media.NewLocalBackend(dir))
+		for range 20 {
+			img := media.Image{Title: "Quay", Upload: strings.NewReader(a)}
+			if err := db.Create(&img).Error; err != nil {
+				t.Fatal(err)
+			}
+			replaced := make(chan error)
+			go func() {
+				changed := img
+				changed.Upload = strings.NewReader(b)
+				replaced <- db.Model(&changed).Updates(changed).Error
+			}()
+			err := store.Delete(t.Context(), img.ID)
+			if late := <-replaced; err != nil || late != nil && !errors.Is(late, gorm.ErrRecordNotFound) {
+				t.Fatal(err, late)
+			}
+			if !hasTrash {
+				continue
+			}
+			if files := filesIn(t, filepath.Join(dir, "images", "original")); len(files) != 0 {
+				t.Errorf("%q are online", files)
+			}
+			if err := store.Restore(t.Context(), lastTrashed(t, db).ID); err != nil {
+				t.Fatal(err)
+			}
+			got := storedImage(t, db, img.ID)
+			if readStored(t, store.Storage(), got.File) != map[int]string{80: a, 20: b}[got.Width] {
+				t.Errorf("the image has come back as %+v", got)
+			}
+			if err := db.Unscoped().Delete(&got).Error; err != nil {
+				t.Fatal(err)
 			}
 		}
-		if err := store.Delete(t.Context(), img.ID); err != nil {
-			t.Fatal(err)
-		}
-		if !hasTrash {
-			if files := filesIn(t, dir); len(files) != 0 && late.do == nil {
-				t.Errorf("there are %q", files)
-			}
-			continue
-		}
-		if err := store.Restore(t.Context(), lastTrashed(t, db).ID); err != nil {
-			t.Fatal(err)
-		}
-		if got := storedImage(t, db, img.ID); got.Width != 20 || readStored(t, late, got.File) != b {
-			t.Errorf("the image has come back as %+v", got)
+		if files := filesIn(t, dir); len(files) != 0 {
+			t.Errorf("there are %q", files)
 		}
 	}
-}
-
-type replacedStorage struct {
-	media.StorageBackend
-	do func()
-}
-
-func (s *replacedStorage) Exists(ctx context.Context, path string) (bool, error) {
-	there, err := s.StorageBackend.Exists(ctx, path)
-	if do := s.do; do != nil && there {
-		s.do = nil
-		do()
-	}
-	return there, err
 }
 
 // The program can end at every moment of a replacement.
@@ -489,7 +482,7 @@ func TestACrashLosesNoFile(t *testing.T) {
 			if err := errors.Join(replace(s.db, s.id, a), replace(s.db, s.id, b)); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.store.FinishDeleting(ctx); err != nil {
+			if err := s.store.FinishDeleting(ctx); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -540,7 +533,7 @@ func TestACrashLosesNoFile(t *testing.T) {
 	})
 }
 
-// Code can delete a row with GORM itself, and a table of the project may have columns with the names that former files have.
+// Code can delete a row with SQL of its own, and a table of the project may have columns with the names that former files have.
 func TestTheDailyJobForgetsWhatIsGone(t *testing.T) {
 	media.RegisterImageModel(&photoWithKind{})
 	defer media.RegisterImageModel(nil)
@@ -563,19 +556,14 @@ func TestTheDailyJobForgetsWhatIsGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
-		gone              any
+		without           string
 		images, documents int64
-	}{{nil, 1, 1}, {&photoWithKind{Image: media.Image{ID: img.ID}}, 0, 1}, {&doc, 0, 0}} {
-		if c.gone != nil {
-			if err := db.Delete(c.gone).Error; err != nil {
-				t.Fatal(err)
-			}
-		}
-		if _, err := store.FinishDeleting(t.Context()); err != nil {
+	}{{"gotail_trash", 1, 1}, {"photos_with_kind", 0, 1}, {"gotail_documents", 0, 0}} {
+		if err := errors.Join(db.Exec("DELETE FROM "+c.without).Error, store.FinishDeleting(t.Context())); err != nil {
 			t.Fatal(err)
 		}
 		if images, documents := rows(); images != c.images || documents != c.documents {
-			t.Errorf("without %T there are the former files of %d images and %d documents, want %d and %d", c.gone, images, documents, c.images, c.documents)
+			t.Errorf("with nothing in %s there are the former files of %d images and %d documents, want %d and %d", c.without, images, documents, c.images, c.documents)
 		}
 	}
 	if files := filesIn(t, dir); slices.ContainsFunc(files, func(file string) bool { return strings.HasPrefix(file, "trash/") }) {

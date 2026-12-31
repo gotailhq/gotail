@@ -11,7 +11,6 @@ import (
 
 	"gotail.org/core/page"
 	"gotail.org/core/rbac"
-	"gotail.org/core/redirect"
 	"gotail.org/internal/trash"
 )
 
@@ -52,11 +51,12 @@ func restore(t *testing.T, env *testEnv, cookie, entry string, body any) map[str
 	return out
 }
 
-// A table from before GoTail has no AUTOINCREMENT, and SQLite gives the number of its last row away again.
+// A table from before GoTail has no AUTOINCREMENT, and SQLite gives the number of its last row away again. The history of a row that code has
+// deleted is still there.
 func TestANewEntryDoesNotGetTheNumberOfADeletedOne(t *testing.T) {
 	env := newEnv(t)
 	if env.db.Dialector.Name() == "sqlite" {
-		for _, sql := range []string{"DROP TABLE test_authors", "CREATE TABLE test_authors (id INTEGER PRIMARY KEY, name text, bio text, active numeric)"} {
+		for _, sql := range []string{"DROP TABLE test_authors", "CREATE TABLE test_authors (id INTEGER PRIMARY KEY, name text, bio text, active numeric, deleted_at datetime)"} {
 			if err := env.db.Exec(sql).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -79,6 +79,13 @@ func TestANewEntryDoesNotGetTheNumberOfADeletedOne(t *testing.T) {
 	restore(t, env, env.admin, entry, nil)
 	if _, out := doJSON(t, env, "GET", "/admin/api/snippets/test_authors/"+ben, env.admin, nil); out["title"] != "Ben" {
 		t.Errorf("%s is %v", ben, out["title"])
+	}
+	if err := env.db.Exec("DELETE FROM test_authors WHERE id = ?", carl).Error; err != nil {
+		t.Fatal(err)
+	}
+	dora := add("Dora")
+	if n := len(revisionsOf(t, env, "/admin/api/snippets/test_authors/"+dora)); dora == carl || n != 1 {
+		t.Errorf("Dora has the number %s with %d versions, and Carl, whom code has deleted, had %s", dora, n, carl)
 	}
 }
 
@@ -300,7 +307,8 @@ func TestRestoringIsNoWayToMoveAPage(t *testing.T) {
 	restore(t, env, env.editor, entry, elsewhere) // it has to go somewhere
 }
 
-func TestDeletingAPageTakesItsRedirectsAlong(t *testing.T) {
+// The list still has them, so that somebody can see which addresses lead nowhere now.
+func TestARedirectToAPageInTheTrashBin(t *testing.T) {
 	env := newEnv(t)
 	site, home := createTestSite(t, env)
 	about := createPage(t, env, mustID(t, home), "About", "about")
@@ -309,16 +317,30 @@ func TestDeletingAPageTakesItsRedirectsAlong(t *testing.T) {
 	if w.Code != http.StatusCreated {
 		t.Fatalf("a redirect: %d %v", w.Code, out)
 	}
-	leadsThere := func() (n int64) {
-		env.db.Model(&redirect.Redirect{}).Where("page_id = ?", about).Count(&n)
-		return n
+	list := func() (row map[string]any) {
+		t.Helper()
+		if _, out := doJSON(t, env, "GET", "/admin/api/redirects", env.admin, nil); len(redirectRows(t, out)) > 0 {
+			row = redirectRows(t, out)[0]
+		}
+		return row
+	}
+	if row := list(); row["to"] != "About" || row["to_url"] != "/about" || row["broken"] != nil {
+		t.Errorf("before that the list has %v", row)
 	}
 	entry := throwAway(t, env, env.admin, fmt.Sprintf("pages/%d", about))
-	if n := leadsThere(); n != 0 {
-		t.Errorf("%d redirects lead to a deleted page", n)
+	if row := list(); row["to"] != "About" || row["to_url"] != nil || row["broken"] != true || row["trashed"] != true {
+		t.Errorf("while the page is in the trash bin the list has %v", row)
 	}
-	if restore(t, env, env.admin, entry, nil); leadsThere() != 1 {
-		t.Error("the redirect did not come back")
+	restore(t, env, env.admin, entry, nil)
+	if row := list(); row["to_url"] != "/about" || row["broken"] != nil || row["trashed"] != nil {
+		t.Errorf("after that the list has %v", row)
+	}
+	entry = throwAway(t, env, env.admin, fmt.Sprintf("pages/%d", about))
+	if w, out := doJSON(t, env, "DELETE", entry, env.admin, nil); w.Code != http.StatusNoContent {
+		t.Fatal(w.Code, out)
+	}
+	if row := list(); row != nil {
+		t.Errorf("the page is gone for good, and the list has %v", row)
 	}
 }
 
@@ -352,31 +374,6 @@ func TestEmptyingLeavesWhatOneHasNotSeen(t *testing.T) {
 		t.Errorf("emptying: %d %v", w.Code, out)
 	}
 	if list, _ := trashList(t, env, env.admin, ""); list != "Page three (Admin User)" {
-		t.Errorf("then the trash has %s", list)
-	}
-}
-
-func TestARestoredSnippetWhoseValueIsTaken(t *testing.T) {
-	env := newEnv(t)
-	form := map[string]string{"isbn": "978", "shelf": "A", "place": "1", "price": "1", "weight": "1", "year": "1", "seats": "1", "sold": "1", "grade": "1"}
-	w, out := doJSON(t, env, "POST", "/admin/api/snippets/test_books", env.admin, form)
-	if w.Code != http.StatusCreated {
-		t.Fatalf("a book: %d %v", w.Code, out)
-	}
-	entry := throwAway(t, env, env.admin, fmt.Sprintf("snippets/test_books/%v", out["id"]))
-	var marked int64
-	if env.db.Unscoped().Model(&book{}).Count(&marked); marked != 0 {
-		t.Errorf("%d rows are left", marked)
-	}
-	form["place"] = "2"
-	if w, out := doJSON(t, env, "POST", "/admin/api/snippets/test_books", env.admin, form); w.Code != http.StatusCreated {
-		t.Fatalf("the ISBN is not free again: %d %v", w.Code, out)
-	}
-	w, out = doJSON(t, env, "POST", entry+"/restore", env.admin, map[string]any{})
-	if w.Code != http.StatusConflict || out["error"] != "ISBN “978” is already taken by another entry." {
-		t.Errorf("restoring it: %d %v", w.Code, out)
-	}
-	if list, _ := trashList(t, env, env.admin, ""); list != "Books 978 (Admin User)" {
 		t.Errorf("then the trash has %s", list)
 	}
 }

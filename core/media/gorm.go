@@ -3,7 +3,6 @@ package media
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"database/sql/driver"
 	"errors"
 	"fmt"
@@ -26,21 +25,19 @@ import (
 	"gotail.org/internal/instead"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/rowlock"
-	"gotail.org/internal/trash"
 	"gotail.org/internal/txctx"
-	"gotail.org/internal/unique"
 )
 
-// GORM asks the type of every field whether it takes part in a statement, see internal/instead. This one does it for Upload: a statement
-// with a new file is done here, and every other one is plain GORM.
-type uploadHook struct{}
+// GORM asks the type of every field whether it takes part in a statement, see internal/instead. This one does it for Upload and DeletedAt: a
+// statement with a new file, or that puts something into the trash bin or brings it back, is done here. Every other one is plain GORM.
+type fileHook struct{}
 
-func (uploadHook) CreateClauses(f *schema.Field) []clause.Interface {
+func (fileHook) CreateClauses(f *schema.Field) []clause.Interface {
 	refuseUnstored(f.Schema)
 	return []clause.Interface{storing{isNew: true}}
 }
 
-func (uploadHook) UpdateClauses(*schema.Field) []clause.Interface {
+func (fileHook) UpdateClauses(*schema.Field) []clause.Interface {
 	return []clause.Interface{storing{}}
 }
 
@@ -95,40 +92,62 @@ func libraryOf(db *gorm.DB) *Store {
 	return nil
 }
 
+// takesPart reports whether a statement is one that GORM would write for a model now.
+func takesPart(stmt *gorm.Statement) bool {
+	return stmt.DB.Error == nil && !stmt.DB.DryRun && stmt.SQL.Len() == 0 && stmt.Table == stmt.Schema.Table
+}
+
+// shelfFor finds the library, which is nil in a program without gotail.New, and the half of it that a statement is about. isOurs is false for
+// a model of the project that is not the one of the library.
+func shelfFor(stmt *gorm.Statement) (library *Store, sh *shelf, isOurs bool) {
+	model := reflect.New(stmt.Schema.ModelType).Interface().(filed)
+	if library = libraryOf(stmt.DB); library != nil {
+		return library, model.shelf(), isPlain(model) || reflect.TypeOf(model) == reflect.TypeOf(model.shelf().blank())
+	}
+	own := *model.shelf()
+	own.blank = func() filed { return reflect.New(stmt.Schema.ModelType).Interface().(filed) }
+	return nil, &own, true
+}
+
 type storing struct {
 	instead.Clause
 	isNew bool
 }
 
 func (of storing) ModifyStatement(stmt *gorm.Statement) {
-	db := stmt.DB
-	if db.Error != nil || db.DryRun || stmt.SQL.Len() > 0 || stmt.Table != stmt.Schema.Table {
+	if !takesPart(stmt) {
 		return
 	}
 	find, do := newFiles, (*Store).create
 	if !of.isNew {
 		find, do = newFile, (*Store).update
 	}
-	model := reflect.New(stmt.Schema.ModelType).Interface().(filed)
-	library, isOurs := libraryOf(db), isPlain(model) || reflect.TypeOf(model) == reflect.TypeOf(model.shelf().blank())
+	library, sh, isOurs := shelfFor(stmt)
 	rows, err := find(stmt)
+	if err == nil && isOurs {
+		err = refusesByHand(stmt, sh, library, of.isNew)
+	}
 	switch {
 	case err != nil:
+	case rows == nil && isOurs && !of.isNew && restores(stmt):
+		do = func(s *Store, stmt *gorm.Statement, _ []filed, library *Store, end *instead.End) (int64, error) {
+			return s.restore(stmt, sh, library, end)
+		}
 	case rows == nil:
 		if library != nil && isOurs {
-			keepFile(stmt, model.shelf(), of.isNew)
+			keepFile(stmt, sh, of.isNew)
 		}
 		return
 	case library == nil:
 		err = errors.New("media: only the program with gotail.New can store what is in Upload, because it knows where the files are")
 	case !isOurs:
-		err = fmt.Errorf("media: Upload is for the library, and %T is not its model: see ImageModel and DocumentModel in gotail.Config", model)
+		err = fmt.Errorf("media: Upload is for the library, and %s is not its model: see ImageModel and DocumentModel in gotail.Config", stmt.Schema.ModelType)
 	}
 	instead.Do(stmt, func(db *gorm.DB, end *instead.End) (int64, error) {
 		if err != nil {
 			return 0, err
 		}
-		return do(library.on(db), stmt, rows, library, end)
+		return do(library.or(db), stmt, rows, library, end)
 	})
 }
 
@@ -141,10 +160,12 @@ func isPlain(row filed) bool {
 	return false
 }
 
-// takes reports whether Select and Omit let a statement have a field. GORM itself never has one without a column.
-func takes(stmt *gorm.Statement, field string) bool {
+// takes reports whether Select and Omit let a statement have a field, which may have two names. GORM itself never has one without a column.
+func takes(stmt *gorm.Statement, field ...string) bool {
 	isIn := func(names []string) bool {
-		return slices.ContainsFunc(names, func(name string) bool { return name == "*" || strings.EqualFold(name, field) })
+		return slices.ContainsFunc(names, func(name string) bool {
+			return name == "*" || slices.ContainsFunc(field, func(f string) bool { return strings.EqualFold(name, f) })
+		})
 	}
 	return !isIn(stmt.Omits) && (len(stmt.Selects) == 0 || isIn(stmt.Selects))
 }
@@ -261,14 +282,13 @@ func (s *Store) undo(ctx context.Context, all ...*change) {
 
 // reading is a handle for what comes before that. SQLite refuses a transaction to write that has read before somebody else has saved, so
 // the one that GORM has begun for a statement reads nothing itself, unless there is no other connection.
-func (s *Store) reading(library *Store, end *instead.End) *gorm.DB {
-	db := s.db
-	if _, inTx := db.Statement.ConnPool.(gorm.TxCommitter); inTx && end.In == nil && db.Dialector.Name() == "sqlite" {
+func reading(stmt *gorm.Statement, library *Store) *gorm.DB {
+	if library != nil && instead.IsGORMs(stmt) && stmt.DB.Dialector.Name() == "sqlite" {
 		if pool, err := library.db.DB(); err == nil && pool.Stats().MaxOpenConnections != 1 {
-			db = library.db
+			return library.db.WithContext(stmt.Context)
 		}
 	}
-	return db.WithContext(s.db.Statement.Context)
+	return instead.Handle(stmt)
 }
 
 func (s *Store) create(stmt *gorm.Statement, rows []filed, library *Store, end *instead.End) (n int64, err error) {
@@ -280,7 +300,7 @@ func (s *Store) create(stmt *gorm.Statement, rows []filed, library *Store, end *
 	if len(conflict.DoUpdates) > 0 || conflict.UpdateAll && len(conflict.Columns) > 0 {
 		err = errors.New("media: a statement with a new file cannot change what it is in conflict with: read that, set its Upload and save it")
 	}
-	db := s.reading(library, end)
+	db := reading(stmt, library)
 	for _, c := range all {
 		if err != nil {
 			break
@@ -291,7 +311,10 @@ func (s *Store) create(stmt *gorm.Statement, rows []filed, library *Store, end *
 		}
 		err = gorm.ErrRecordNotFound
 		if id := *c.row.parts().id; id != 0 && conflict.UpdateAll { // Save with a list
-			err = s.prepareSave(ctx, db, id, c)
+			seen := c.row.shelf().blank()
+			if err = lookup.First(db, seen, id); err == nil {
+				err = s.prepareSave(ctx, db, seen, c)
+			}
 		}
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			err = s.prepareNew(ctx, db, c)
@@ -357,7 +380,7 @@ func (s *Store) ask(ctx context.Context, db *gorm.DB, record filed) error {
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, record); err != nil {
 		return err
 	}
-	return unique.Check(db, record, record.shelf().kind)
+	return checkUnique(db, record)
 }
 
 // insert stores a new row as the statement would.
@@ -383,24 +406,30 @@ func (s *Store) insert(stmt *gorm.Statement, c *change, conflict clause.OnConfli
 // update is for Save, Update and Updates, which have one new file.
 func (s *Store) update(stmt *gorm.Statement, rows []filed, library *Store, end *instead.End) (int64, error) {
 	ctx, row := stmt.Context, rows[0]
-	sh, c, db := row.shelf(), begin(row), s.reading(library, end)
+	sh, c, db := row.shelf(), begin(row), reading(stmt, library)
 	set := callbacks.ConvertToAssignments(stmt) // what the statement changes besides. It also tells the model.
-	about, err := instead.About(stmt)
-	var ids []uint
+	which, err := instead.About(stmt)
+	var found []filed
 	if err == nil {
-		err = about(db).Model(sh.blank()).Limit(2).Pluck("id", &ids).Error
+		q := db
+		if stmt.Unscoped {
+			q = q.Unscoped()
+		}
+		found, err = sh.find(which(q).Model(sh.blank()).Limit(2))
 	}
 	switch isSave := stmt.Dest == any(row) && slices.Equal(stmt.Selects, []string{"*"}) && len(stmt.Omits) == 0; {
 	case err != nil:
-	case len(ids) == 0: // Save goes on with a Create
+	case len(found) == 0: // Save goes on with a Create
 		s.undo(ctx, c)
 		return 0, nil
-	case len(ids) > 1:
+	case len(found) > 1:
 		err = errOneFile
+	case found[0].parts().deleted.Valid:
+		err = errInTrash(*found[0].parts().title)
 	case isSave:
-		err = s.prepareSave(ctx, db, ids[0], c)
+		err = s.prepareSave(ctx, db, found[0], c)
 	default:
-		err = s.prepareUpdate(stmt, db, ids[0], c, set)
+		err = s.prepareUpdate(stmt, db, found[0], c, set)
 	}
 	if err == nil {
 		_, err = s.exchange(ctx, c, nil)
@@ -410,7 +439,7 @@ func (s *Store) update(stmt *gorm.Statement, rows []filed, library *Store, end *
 		return 0, err
 	}
 	for v := range instead.RowsOf(stmt) { // db.Model(&photo).Updates
-		if model := rowIn(v); model != nil && model != row && *model.parts().id == ids[0] {
+		if model := rowIn(v); model != nil && model != row && *model.parts().id == *c.record.parts().id {
 			p, before, was := model.parts(), nowhere(), c.was
 			before.take(p)
 			c.was = func() { p.take(before); was() }
@@ -423,12 +452,8 @@ func (s *Store) update(stmt *gorm.Statement, rows []filed, library *Store, end *
 	return 1, nil
 }
 
-// prepareSave is for a statement that stores all that is in the row of c.
-func (s *Store) prepareSave(ctx context.Context, db *gorm.DB, id uint, c *change) error {
-	seen := c.row.shelf().blank()
-	if err := lookup.First(db, seen, id); err != nil {
-		return err
-	}
+// prepareSave is for a statement that stores all that is in the row of c. seen is the stored one.
+func (s *Store) prepareSave(ctx context.Context, db *gorm.DB, seen filed, c *change) error {
 	if c.record = c.row; isPlain(c.row) {
 		c.record = seen.shelf().blank()
 		reflect.ValueOf(c.record).Elem().Set(reflect.ValueOf(seen).Elem())
@@ -444,11 +469,9 @@ func (s *Store) prepareSave(ctx context.Context, db *gorm.DB, id uint, c *change
 func same(a, b *int) bool { return a == b || a != nil && b != nil && *a == *b }
 
 // prepareUpdate is for a statement that changes some columns.
-func (s *Store) prepareUpdate(stmt *gorm.Statement, db *gorm.DB, id uint, c *change, set clause.Set) error {
-	c.seen, c.record = c.row.shelf().blank(), c.row.shelf().blank()
-	if err := errors.Join(lookup.First(db, c.seen, id), lookup.First(db, c.record, id)); err != nil {
-		return err
-	}
+func (s *Store) prepareUpdate(stmt *gorm.Statement, db *gorm.DB, seen filed, c *change, set clause.Set) error {
+	c.seen, c.record = seen, c.row.shelf().blank()
+	reflect.ValueOf(c.record).Elem().Set(reflect.ValueOf(seen).Elem())
 	own := &gorm.Statement{DB: db}
 	if err := own.Parse(c.record); err != nil {
 		return err
@@ -518,22 +541,29 @@ func (s *Store) exchange(ctx context.Context, c *change, used *FormerFile) (form
 				return err
 			}
 		}
+		*p.deleted = *stored.parts().deleted
 		if c.hadOne = *stored.parts().file != ""; c.hadOne || used != nil {
 			f := FormerFile{Kind: sh.kind, ObjectID: *p.id, IsOnline: true, ReplacedAt: time.Now().UTC()}
 			f.parts().take(stored.parts())
 			if session := auth.SessionFrom(ctx); session != nil {
 				f.ReplacedBy = session.UserID
 			}
-			if s.hasTrash { // the database knows where the second copy is before there is one
-				f.Kept = trash.Dir + strings.ToLower(rand.Text())
+			if s.hasTrash() { // the database knows where the second copy is before there is one
+				f.Kept = newPlace()
 			}
+			var turned []FormerFile
 			if used != nil { // what is kept of that has to go
 				f.Kept = used.Kept
-				if err := tx.Delete(used).Error; err != nil {
-					return err
-				}
+				err = tx.Delete(used).Error
+			} else {
+				turned, err = turnAround(tx, sh, []uint{*p.id}, map[string]any{"replaced_by": f.ReplacedBy, "replaced_at": f.ReplacedAt})
 			}
-			if err := tx.Create(&f).Error; err != nil {
+			if err == nil && len(turned) == 0 {
+				err = tx.Create(&f).Error
+			} else if err == nil {
+				f = turned[0]
+			}
+			if err != nil {
 				return fmt.Errorf("media: remembering the file of %s %d: %w", sh.kind, *p.id, err)
 			}
 			former = f.ID
@@ -570,7 +600,7 @@ func keepOthers(db *gorm.DB, c *change, stored filed) error {
 }
 
 // finish does what comes when the change is stored. In a transaction of the project nobody knows when that is over, or whether it stays: the
-// old file is put away later then, see FinishReplacing.
+// old file is put away later then, see Settle.
 func (s *Store) finish(ctx context.Context, c *change, end *instead.End) {
 	if c.in == nil {
 		return
@@ -589,8 +619,8 @@ func (s *Store) finish(ctx context.Context, c *change, end *instead.End) {
 func (s *Store) tidy(ctx context.Context, c *change) {
 	kind, id := c.record.shelf().kind, *c.record.parts().id
 	if c.hadOne {
-		if err := s.putAway(ctx, kind, id); err != nil {
-			s.logf("putting away the former file of %s %d: %v", kind, id, err)
+		if err := s.settle(ctx, kind, id); err != nil {
+			s.logf("a former file is still online: %v", err)
 		}
 	}
 	if c.in.thumb != nil {
@@ -600,16 +630,33 @@ func (s *Store) tidy(ctx context.Context, c *change) {
 	}
 }
 
-// keepFile is for a plain Save. The project may have read what it stores before somebody has replaced the file, and no former file may come
-// back with it.
+// here is what a column has already.
+func here(column string) clause.Column {
+	return clause.Column{Table: clause.CurrentTable, Name: column}
+}
+
+// guarded are the values of a Save without those of a former file. The project may have read what it stores before somebody has replaced it.
+func (sh *shelf) guarded(set []clause.Assignment, file any) []clause.Assignment {
+	set = slices.Clone(set)
+	if file == "" || !slices.ContainsFunc(set, func(a clause.Assignment) bool { return a.Column.Name == "file" }) {
+		return set
+	}
+	for i, a := range set {
+		if slices.Contains(sh.columns, a.Column.Name) {
+			set[i].Value = gorm.Expr("CASE WHEN ? = ? OR NOT EXISTS (SELECT 1 FROM gotail_former_files AS f WHERE f.file = ? AND f.kind = ? AND f.object_id = ?) THEN ? ELSE ? END",
+				here("file"), file, file, sh.kind, here("id"), a.Value, here(a.Column.Name))
+		}
+	}
+	return set
+}
+
+// keepFile is for a plain Save. No former file may come back with it, and nothing goes into the trash bin or out of it.
 func keepFile(stmt *gorm.Statement, sh *shelf, isNew bool) {
 	guard := func(set []clause.Assignment, file any) []clause.Assignment {
-		here := func(column string) clause.Column { return clause.Column{Table: clause.CurrentTable, Name: column} }
-		set = slices.Clone(set)
+		set = sh.guarded(set, file)
 		for i, a := range set {
-			if slices.Contains(sh.columns, a.Column.Name) {
-				set[i].Value = gorm.Expr("CASE WHEN ? = ? OR NOT EXISTS (SELECT 1 FROM gotail_former_files AS f WHERE f.file = ? AND f.kind = ? AND f.object_id = ?) THEN ? ELSE ? END",
-					here("file"), file, file, sh.kind, here("id"), a.Value, here(a.Column.Name))
+			if a.Column.Name == "deleted_at" {
+				set[i].Value = here("deleted_at")
 			}
 		}
 		return set
@@ -629,7 +676,7 @@ func keepFile(stmt *gorm.Statement, sh *shelf, isNew bool) {
 		return
 	}
 	row := rowIn(reflect.ValueOf(stmt.Dest))
-	if row == nil || *row.parts().file == "" || !takes(stmt, "File") {
+	if row == nil {
 		return
 	}
 	set := guard(callbacks.ConvertToAssignments(stmt), *row.parts().file)

@@ -122,12 +122,12 @@ func (s *Store) Schedules(ctx context.Context, pages []uint) (map[uint]Schedule,
 
 // NextSchedules returns what needs somebody because it has failed, and then what goes online next.
 func (s *Store) NextSchedules(ctx context.Context, limit int) ([]Schedule, error) {
-	return findSchedules(s.db.WithContext(ctx).Order("CASE WHEN failure = '' THEN 1 ELSE 0 END, at, page_id").Limit(limit))
+	return findSchedules(notDeleted(s.db.WithContext(ctx)).Order("CASE WHEN failure = '' THEN 1 ELSE 0 END, at, page_id").Limit(limit))
 }
 
 // DueSchedules returns the schedules whose time has come, for PublishScheduled.
 func (s *Store) DueSchedules(ctx context.Context) ([]Schedule, error) {
-	return findSchedules(s.db.WithContext(ctx).Where("at <= ? AND failure = ''", time.Now().UTC()).Order("at, page_id"))
+	return findSchedules(notDeleted(s.db.WithContext(ctx)).Where("at <= ? AND failure = ''", time.Now().UTC()).Order("at, page_id"))
 }
 
 func findSchedules(q *gorm.DB) (found []Schedule, err error) {

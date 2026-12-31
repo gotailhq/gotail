@@ -375,9 +375,6 @@ func checkReadable(db *gorm.DB, from, table string, f *schema.Field, kind string
 // checkSerialized refuses a list or a struct that is stored as JSON when nothing in its column can be read as one. For the database it is
 // a text, as the field may have been before, and every page with a value would be an error. As long as one fits, the type is right.
 func checkSerialized(db *gorm.DB, s *schema.Schema) error {
-	if s.Table == "gotail_trash" { // it has whole sections in there, and never had anything else
-		return nil
-	}
 	for _, f := range s.Fields {
 		if _, isJSON := f.Serializer.(schema.JSONSerializer); !isJSON || f.DBName == "" || f.IgnoreMigration {
 			continue

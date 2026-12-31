@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"gorm.io/gorm"
+
 	"gotail.org/core/seo"
 	"gotail.org/core/streamfield"
 	"gotail.org/internal/inside"
@@ -61,6 +63,9 @@ type BasePage struct {
 
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// DeletedAt is set while the page is in the trash bin. Live then still says what it was before. The index has only such pages, or SQLite
+	// would look for all others with it.
+	DeletedAt gorm.DeletedAt `gorm:"index:idx_gotail_pages_deleted,where:deleted_at IS NOT NULL" json:"deleted_at,omitzero"`
 
 	// Unexported, so they are not columns.
 	urlBase     urlBase

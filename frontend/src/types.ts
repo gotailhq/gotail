@@ -226,6 +226,7 @@ export type TypeEntry = {
   icon: string | null;
   direct: boolean;
   pickable?: boolean; // for a snippet type: other content has a field or a block for its entries
+  has_trash?: boolean; // for a snippet type: its entries go to the trash bin, and are not gone right away
   count?: number;
 };
 

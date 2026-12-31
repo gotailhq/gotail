@@ -36,6 +36,7 @@ type Store struct {
 	hasTurn    bool         // db is the transaction of change already
 	inRevision bool         // see Revision
 	isPlain    bool         // of a program without gotail.New, see usePlain
+	isBack     bool         // the page that is saved was in the trash bin until now, see bringBack
 }
 
 func NewStore(db *gorm.DB) *Store {

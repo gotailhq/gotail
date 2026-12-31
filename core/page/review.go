@@ -192,7 +192,7 @@ func (s *Store) PageReviews(ctx context.Context, page uint) (found []Review, err
 // oldest come first, 50 of each at most.
 func (s *Store) ReviewsFor(ctx context.Context, account uint) (waiting, sentBack []Review, err error) {
 	planned := s.db.Model(&Schedule{}).Select("page_id").Where("failure = ''")
-	db := s.db.WithContext(ctx).Where("page_id NOT IN (?)", planned).Limit(50).Session(&gorm.Session{})
+	db := notDeleted(s.db.WithContext(ctx)).Where("page_id NOT IN (?)", planned).Limit(50).Session(&gorm.Session{})
 	if err = db.Where("status = ? AND submitted_by <> ?", ReviewWaiting, account).Order("submitted_at, id").Find(&waiting).Error; err != nil {
 		return nil, nil, err
 	}

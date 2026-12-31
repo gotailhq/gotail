@@ -83,6 +83,8 @@ type author struct {
 	Name   string  `gorm:"size:100" json:"name" label:"Full name"`
 	Bio    *string `gorm:"type:text" json:"bio" help:"Short biography"`
 	Active bool    `json:"active"`
+
+	DeletedAt gorm.DeletedAt `json:"-"` // so it goes to the trash bin
 }
 
 func (author) TableName() string        { return "test_authors" }

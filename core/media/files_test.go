@@ -679,7 +679,7 @@ func TestAFileThatCannotBeRemovedIsLogged(t *testing.T) {
 	if err := store.DeleteDocument(context.Background(), doc.ID); err != nil {
 		t.Fatal(err)
 	}
-	if want := "gotail media: removing documents/a.txt: disk is stuck"; !strings.Contains(log.String(), want) {
+	if want := "gotail media: a file does not follow yet: document 1: disk is stuck"; !strings.Contains(log.String(), want) {
 		t.Errorf("log = %q, want %q in it", log.String(), want)
 	}
 }

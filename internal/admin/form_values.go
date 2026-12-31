@@ -370,7 +370,7 @@ func numberRange(v reflect.Value, col column) (low, high float64) {
 func ticked(checkbox string) bool { return checkbox == "1" || checkbox == "true" }
 
 func saveForm(db *gorm.DB, item any, what string, isNew bool) error {
-	if err := unique.Check(db, item, what); err != nil {
+	if err := unique.Check(db, item, what, inTrashBin(db, item)); err != nil {
 		return err
 	}
 	return keepZeros(db, item, func() error {

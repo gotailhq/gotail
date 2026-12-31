@@ -24,6 +24,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"gotail.org"
 	"gotail.org/core/auth"
 	"gotail.org/core/media"
@@ -273,6 +275,8 @@ func TestTheBaseTemplateOfTheStarter(t *testing.T) {
 type author struct {
 	ID   uint   `gorm:"primarykey"`
 	Name string `json:"name"`
+
+	DeletedAt gorm.DeletedAt `json:"-"`
 }
 
 func (author) TableName() string    { return "authors" }

@@ -45,15 +45,3 @@ func TestCheck(t *testing.T) {
 		}
 	}
 }
-
-func TestAStoredValueIsNamed(t *testing.T) {
-	db := testutil.NewTestDB(t, &profile{})
-	owner := uint(42)
-	if err := db.Create(&profile{Name: "Ada", OwnerID: &owner}).Error; err != nil {
-		t.Fatal(err)
-	}
-	err := unique.CheckStored(db, &profile{}, func(column string) any { return map[string]any{"id": int64(9), "owner_id": int64(42)}[column] }, "profile")
-	if err == nil || err.Error() != "Owner ID “42” is already taken by another profile." {
-		t.Error(err)
-	}
-}

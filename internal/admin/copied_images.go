@@ -125,7 +125,7 @@ func (s *Server) imageAt(r *http.Request, address string) (*media.Image, media.S
 		return nil, file
 	}
 	db := s.DB.WithContext(r.Context())
-	err = db.Table(media.ImageTable()).Select("id AS image_id", "width", "height").Where("file = ?", path).Limit(1).Scan(&file).Error
+	err = db.Model(media.NewImage()).Select("id AS image_id", "width", "height").Where("file = ?", path).Limit(1).Scan(&file).Error
 	if err == nil && file.ImageID == 0 {
 		err = db.Where("file = ?", path).Limit(1).Find(&file).Error
 	}

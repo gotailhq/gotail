@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -59,15 +58,6 @@ func deletePage(t *testing.T, s *page.Store, p page.PageInterface) *trash.Entry 
 	return onlyTrashed(t, s.DB())
 }
 
-// deleteLarge is deletePage for a section that has more than one entry.
-func deleteLarge(t *testing.T, s *page.Store, p page.PageInterface) (e trash.Entry) {
-	t.Helper()
-	if err := errors.Join(s.DeletePage(context.Background(), p.GetBasePage(), true), s.DB().Where("kind = ?", trash.Page).Take(&e).Error); err != nil {
-		t.Fatal(err)
-	}
-	return e
-}
-
 // The rules of a project change, and what was there before may stay where it is.
 func TestAPageComesBackToAPlaceWhereItsTypeIsNoLongerAllowed(t *testing.T) {
 	s, root := newTestStore(t)
@@ -82,6 +72,7 @@ func TestAPageComesBackToAPlaceWhereItsTypeIsNoLongerAllowed(t *testing.T) {
 }
 
 func TestARestoredSectionIsWhatItWas(t *testing.T) {
+	defer hooks.Reset()
 	s, root := newTestStore(t)
 	ctx, db := context.Background(), s.DB()
 	mustCreate(t, s, root, "home")
@@ -108,33 +99,47 @@ func TestARestoredSectionIsWhatItWas(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := everything(t, db)
+	isThere := func() string {
+		t.Helper()
+		var bases []page.BasePage
+		var posts []BlogPostPage
+		all, total, err := s.PageList(ctx, page.PageQuery{})
+		waiting, _, err2 := s.ReviewsFor(ctx, 4)
+		below, err3 := s.GetDescendants(ctx, root)
+		if err := errors.Join(err, err2, err3, db.Find(&bases).Error, db.Find(&posts).Error); err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprint(len(all), total, len(below), len(bases), len(posts), len(waiting))
+	}
+	if was := isThere(); was != "5 5 4 5 1 1" {
+		t.Errorf("before that there were %s", was)
+	}
 
 	e := deletePage(t, s, news)
-	if e.Kind != trash.Page || e.ObjectID != news.ID || e.Title != "news" || e.Below != 1 || e.ParentID != root.ID {
+	if e.Kind != trash.Page || e.ObjectID != news.ID || e.Title != "news" || e.Below != 1 || e.ParentID != root.ID || !e.Live {
 		t.Errorf("the trash has %+v", e)
 	}
-	if left := everything(t, db); strings.Contains(left, "ferry") || strings.Contains(left, "/old") || strings.Contains(left, "Please look") {
-		t.Errorf("this is left of a deleted section:\n%s", left)
+	if left := isThere(); left != "3 3 2 3 0 0" {
+		t.Errorf("this is left of a deleted section: %s", left)
+	}
+	for _, path := range []page.Path{"root.news", "root.news.ferry", "root.news.new-ferry"} {
+		if _, err := s.GetPageByPath(ctx, path); !errors.Is(err, page.ErrNotFound) {
+			t.Errorf("%s: %v", path, err)
+		}
 	}
 
+	hooks.AfterPublish(func(_ context.Context, p *page.BasePage) error {
+		if p.LastPublishedAt.Equal(*p.FirstPublishedAt) {
+			t.Errorf("%s looks as if it went online for the first time", p.Title)
+		}
+		return nil
+	})
 	back, err := s.RestorePage(ctx, e.ID, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if back.Page.ID != news.ID || !back.Page.Live || back.IsRenamed || back.Drafts != nil {
 		t.Errorf("what came back is %+v", back)
-	}
-	for _, p := range []*page.BasePage{news.GetBasePage(), post.GetBasePage()} {
-		now, err := s.GetPage(ctx, p.ID)
-		if err != nil || now.LastPublishedAt.Equal(*now.FirstPublishedAt) {
-			t.Errorf("%s looks as if it went online for the first time (%v)", p.Title, err)
-		}
-		if moved := now.LastPublishedAt.Sub(*p.LastPublishedAt).Abs(); moved > 2*time.Microsecond {
-			t.Errorf("%s was published last at %v, and that has moved by %v", p.Title, p.LastPublishedAt, moved)
-		}
-		if err := db.Model(now).UpdateColumn("last_published_at", p.LastPublishedAt).Error; err != nil {
-			t.Fatal(err)
-		}
 	}
 	if after := everything(t, db); after != before {
 		t.Errorf("the tables were\n%s\nand are\n%s", before, after)
@@ -162,55 +167,29 @@ func manyPosts(t *testing.T, db *gorm.DB, below *page.BasePage, n int) {
 	}
 }
 
-// refusesAsBefore does what the versions 0.1.0 and 0.1.1 do with an entry. They know nothing of the rest, and must not forget it.
-func refusesAsBefore(t *testing.T, db *gorm.DB, e trash.Entry) {
-	t.Helper()
-	err := db.Transaction(func(tx *gorm.DB) error {
-		for _, table := range e.Data {
-			if err := table.Try(tx, nil); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err == nil || err.Error() != "The table gotail_trash is not there any more, so this cannot be restored." {
-		t.Fatalf("an older version restores a part of the section: %v", err)
-	}
-}
-
-func TestALargeSectionIsNeverInMemoryAsAWhole(t *testing.T) {
+func TestASectionWithManyPagesGoesAndComesBack(t *testing.T) {
 	defer hooks.Reset()
 	s, root := newTestStore(t)
 	ctx, db := context.Background(), s.DB()
 	news := mustCreate(t, s, root, "news")
 	manyPosts(t, db, news.GetBasePage(), 450)
 	before := everything(t, db)
-	if err := s.DeletePage(ctx, news.GetBasePage(), true); err != nil {
+	statements := 0
+	count := func(*gorm.DB) { statements++ }
+	if err := errors.Join(db.Callback().Query().After("*").Register("test:count", count), db.Callback().Update().After("*").Register("test:count", count),
+		db.Callback().Delete().After("*").Register("test:count", count), db.Callback().Create().After("*").Register("test:count", count)); err != nil {
 		t.Fatal(err)
 	}
-	if left := everything(t, db); strings.Contains(left, "Post") || strings.Contains(left, "/old/") {
-		t.Errorf("this is left of a deleted section:\n%.400s", left)
+	e := deletePage(t, s, news)
+	if e.Below != 450 || statements > 30 {
+		t.Errorf("%d pages went along, with %d statements", e.Below, statements)
 	}
-	var entries []trash.Entry
-	if err := db.Order("id").Find(&entries).Error; err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		for _, table := range e.Data {
-			if len(table.Rows) > 200 && table.Name != "gotail_pages" { // whose rows are short
-				t.Errorf("one row of the trash has %d rows of %s", len(table.Rows), table.Name)
-			}
-		}
-	}
-	if len(entries) < 7 || entries[0].Kind != trash.Page || entries[0].Below != 450 {
-		t.Errorf("the trash has %d rows", len(entries))
-	}
-	refusesAsBefore(t, db, entries[0])
-
 	heard := map[string]int{}
 	hooks.AfterSave(func(_ context.Context, p *BlogPostPage) error { heard[p.Excerpt]++; return nil })
-	if _, err := s.RestorePage(ctx, entries[0].ID, nil, true); err != nil {
-		t.Fatal(err)
+	if statements = 0; true {
+		if _, err := s.RestorePage(ctx, e.ID, nil, true); err != nil || statements > 40 {
+			t.Fatalf("restoring took %d statements, %v", statements, err)
+		}
 	}
 	if after := everything(t, db); after != before {
 		t.Errorf("the tables were\n%.600s\nand are\n%.600s", before, after)
@@ -218,92 +197,35 @@ func TestALargeSectionIsNeverInMemoryAsAWhole(t *testing.T) {
 	if len(heard) != 450 || heard["Text of p450"] != 1 {
 		t.Errorf("AfterSave has heard of %d posts", len(heard))
 	}
-	trashed := func() (n int64) {
-		if err := db.Model(&trash.Entry{}).Count(&n).Error; err != nil {
-			t.Fatal(err)
-		}
-		return n
-	}
-	if n := trashed(); n != 0 {
-		t.Errorf("%d rows are left in the trash", n)
-	}
 
-	if err := s.DeletePage(ctx, news.GetBasePage(), true); err != nil {
-		t.Fatal(err)
-	}
 	other := mustCreate(t, s, root, "other")
-	if err := s.DeletePage(ctx, other.GetBasePage(), true); err != nil {
+	if err := errors.Join(s.DeletePage(ctx, news.GetBasePage(), true), s.DeletePage(ctx, other.GetBasePage(), true)); err != nil {
 		t.Fatal(err)
 	}
-	all := trashed()
-	deleteFor := func(title string) {
+	deleteFor := func(title string, left int64) {
 		t.Helper()
-		n, err := trash.Empty(ctx, db, nil, func(q *gorm.DB) *gorm.DB { return q.Where("title = ?", title) })
+		n, err := emptyTrash(ctx, s, func(q *gorm.DB) *gorm.DB { return q.Where("title = ?", title) })
 		if err != nil || n != 1 {
 			t.Errorf("deleting %s for good: %d, %v", title, n, err)
 		}
+		var rows int64
+		if err := db.Unscoped().Model(&page.BasePage{}).Count(&rows).Error; err != nil || rows != left {
+			t.Errorf("%d pages are left without %s, want %d, %v", rows, title, left, err)
+		}
 	}
-	if deleteFor("other"); trashed() != all-1 {
-		t.Errorf("another page took something of the section along: %d of %d rows are left", trashed(), all)
-	}
-	if deleteFor("news"); trashed() != 0 {
-		t.Errorf("%d rows are left of what was deleted for good", trashed())
+	deleteFor("other", 452)
+	deleteFor("news", 1)
+	if left := everything(t, db); strings.Contains(left, "p450") || strings.Contains(left, "news") {
+		t.Errorf("this is left of what was deleted for good:\n%.600s", left)
 	}
 }
 
-func TestALargeSectionTakesTheRowsOfTheProjectAlong(t *testing.T) {
-	s, root := newTestStore(t)
-	ctx, db := context.Background(), s.DB()
-	testutil.KeepForeignKeys(t, db)
-	news := mustCreate(t, s, root, "news")
-	manyPosts(t, db, news.GetBasePage(), 450)
-	posts := "FROM gotail_pages WHERE content_type = 'blog.BlogPostPage'"
-	for _, sql := range []string{
-		"DELETE FROM blog_blog_post_page", "DELETE FROM gotail_page_drafts", "DELETE FROM gotail_redirects", // so there is nothing else that is too much
-		"CREATE TABLE comments (id integer PRIMARY KEY, page_id bigint REFERENCES gotail_pages (id) ON DELETE CASCADE, " +
-			"also_on bigint REFERENCES gotail_pages (id) ON DELETE CASCADE, answers integer REFERENCES comments (id))",
-		"INSERT INTO comments (id, page_id, also_on) SELECT id, id, (SELECT max(id) " + posts + ") " + posts,
-		"INSERT INTO comments (id, page_id) SELECT 10000 + id, id " + posts,
-		"UPDATE comments SET answers = (SELECT max(id) FROM comments) WHERE id % 50 = 0", // which comes back after them
-	} {
-		if err := db.Exec(sql).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	comments := func() (rows []map[string]any) {
-		t.Helper()
-		if err := db.Table("comments").Order("id").Find(&rows).Error; err != nil {
-			t.Fatal(err)
-		}
-		return rows
-	}
-	before := comments()
-	if err := s.DeletePage(ctx, news.GetBasePage(), true); err != nil || len(before) != 900 || len(comments()) != 0 {
-		t.Fatalf("%d comments were there, and %d are, %v", len(before), len(comments()), err)
-	}
-	var entries []trash.Entry
-	if err := db.Order("id").Find(&entries).Error; err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		for _, table := range e.Belongings {
-			if len(table.Rows) > 400 {
-				t.Errorf("one row of the trash has %d comments", len(table.Rows))
-			}
-		}
-	}
-	refusesAsBefore(t, db, entries[0])
-	if _, err := s.RestorePage(ctx, entries[0].ID, nil, true); err != nil {
-		t.Fatal(err)
-	}
-	if after := comments(); !reflect.DeepEqual(after, before) {
-		t.Errorf("%d comments were there, and %d are, or they have changed", len(before), len(after))
-	}
+func emptyTrash(ctx context.Context, s *page.Store, which func(q *gorm.DB) *gorm.DB) (int64, error) {
+	return trash.Empty(ctx, s.DB(), which, func(ctx context.Context, e *trash.Entry) error { return s.DeleteTrashed(ctx, e.ID) })
 }
 
-// While a page is in the trash bin, others are deleted that its comments refer to. If they had been there, the database would have
-// emptied that.
-func TestTheRowsOfAProjectComeBackAsTheyWouldBeByNow(t *testing.T) {
+// What a project has about a page stays as it is, and the rules of its tables count when the page is gone for good.
+func TestTheRowsOfAProjectStay(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx, db := context.Background(), s.DB()
 	testutil.KeepForeignKeys(t, db)
@@ -312,172 +234,41 @@ func TestTheRowsOfAProjectComeBackAsTheyWouldBeByNow(t *testing.T) {
 	if err := s.CreatePage(ctx, news.GetBasePage(), post); err != nil {
 		t.Fatal(err)
 	}
-	run := func(statements ...string) {
-		t.Helper()
-		for _, sql := range statements {
-			if err := db.Exec(strings.ReplaceAll(sql, "POST", fmt.Sprint(post.ID))).Error; err != nil {
-				t.Fatal(sql, err)
-			}
+	for _, sql := range []string{
+		"CREATE TABLE comments (id integer PRIMARY KEY, page_id bigint REFERENCES gotail_pages (id) ON DELETE CASCADE, answers integer REFERENCES comments (id) ON DELETE CASCADE)",
+		"INSERT INTO comments (id, page_id, answers) VALUES (1, POST, NULL), (2, POST, 1)",
+		"CREATE TABLE featured (id integer PRIMARY KEY, post_id bigint REFERENCES blog_blog_post_page (base_id) ON DELETE SET NULL)", "INSERT INTO featured (id, post_id) VALUES (1, POST)",
+		"CREATE TABLE orders (id integer PRIMARY KEY, page_id bigint REFERENCES gotail_pages (id))", "INSERT INTO orders (id, page_id) VALUES (1, POST)",
+	} {
+		if err := db.Exec(strings.ReplaceAll(sql, "POST", fmt.Sprint(post.ID))).Error; err != nil {
+			t.Fatal(sql, err)
 		}
 	}
-	run("CREATE TABLE people (id integer PRIMARY KEY)", "INSERT INTO people (id) VALUES (1), (2), (3)",
-		"CREATE TABLE comments (id integer PRIMARY KEY, page_id bigint REFERENCES gotail_pages (id) ON DELETE CASCADE, writer integer REFERENCES people (id) ON DELETE SET NULL, "+
-			"editor integer DEFAULT 3 REFERENCES people (id) ON DELETE SET DEFAULT, answers integer REFERENCES comments (id) ON DELETE SET NULL)",
-		"INSERT INTO comments (id, page_id, writer, editor) VALUES (2, POST, 2, 2)", "INSERT INTO comments (id, page_id, writer, editor, answers) VALUES (1, POST, 1, 1, 2)",
-		// These refer to the table of the type, and the first one to that of all pages as well.
-		"CREATE TABLE post_tags (id integer PRIMARY KEY, post_id bigint REFERENCES blog_blog_post_page ON DELETE CASCADE, page_id bigint REFERENCES gotail_pages (id) ON DELETE CASCADE)",
-		"INSERT INTO post_tags (id, post_id, page_id) VALUES (1, POST, POST), (2, POST, NULL)",
-		"CREATE TABLE featured (id integer PRIMARY KEY, post_id bigint REFERENCES blog_blog_post_page (base_id) ON DELETE SET NULL)", "INSERT INTO featured (id, post_id) VALUES (1, POST)")
-	e := deletePage(t, s, news)
-	run("DELETE FROM people WHERE id = 1")
-	if _, err := s.RestorePage(ctx, e.ID, nil, true); err != nil {
-		t.Fatal(err)
-	}
-	for table, want := range map[string]string{
-		"SELECT id || ':' || coalesce(writer, 0) || ',' || editor || ',' || coalesce(answers, 0) FROM comments ORDER BY id": "1:0,3,2 2:2,2,0",
-		"SELECT id || ':' || (post_id = POST) || ',' || coalesce(page_id = POST, false) FROM post_tags ORDER BY id":         "",
-		"SELECT id || ':' || (post_id = POST) FROM featured":                                                                "",
-	} {
-		var rows []string
-		if err := db.Raw(strings.ReplaceAll(table, "POST", fmt.Sprint(post.ID))).Scan(&rows).Error; err != nil {
+	rows := func() (got string) {
+		t.Helper()
+		if err := db.Raw("SELECT (SELECT count(*) FROM comments) || ' ' || (SELECT count(post_id) FROM featured) || ' ' || (SELECT count(*) FROM orders)").Scan(&got).Error; err != nil {
 			t.Fatal(err)
 		}
-		got := strings.Join(rows, " ")
-		if want == "" { // SQLite writes 1 and 0
-			got = strings.NewReplacer("true", "1", "false", "0").Replace(got)
-			if want = "1:1,1 2:1,0"; strings.Contains(table, "featured") {
-				want = "1:1"
-			}
-		}
-		if got != want {
-			t.Errorf("%s is %s, want %s", table, got, want)
-		}
+		return got
 	}
-}
-
-// Somebody writes a comment, others answer, and the first one's account is deleted while the page is in the trash bin.
-func TestRepliesToSomebodyWhoIsGoneComeBack(t *testing.T) {
-	for _, action := range []string{"CASCADE", "SET NULL"} {
-		t.Run(action, func(t *testing.T) {
-			s, root := newTestStore(t)
-			ctx, db := context.Background(), s.DB()
-			testutil.KeepForeignKeys(t, db)
-			news := mustCreate(t, s, root, "news")
-			run := func(statements ...string) {
-				t.Helper()
-				for _, sql := range statements {
-					if err := db.Exec(strings.ReplaceAll(sql, "PAGE", fmt.Sprint(news.ID))).Error; err != nil {
-						t.Fatal(sql, err)
-					}
-				}
-			}
-			run("CREATE TABLE people (id integer PRIMARY KEY)", "INSERT INTO people (id) VALUES (1), (2)",
-				"CREATE TABLE comments (id integer PRIMARY KEY, page_id bigint REFERENCES gotail_pages (id) ON DELETE CASCADE, "+
-					"writer integer REFERENCES people (id) ON DELETE SET NULL, answers integer REFERENCES comments (id) ON DELETE "+action+")",
-				"INSERT INTO comments (id, page_id, writer, answers) VALUES (9, PAGE, 1, NULL)",
-				"INSERT INTO comments (id, page_id, writer, answers) VALUES (3, PAGE, 2, 9)", "INSERT INTO comments (id, page_id, writer, answers) VALUES (2, PAGE, 2, 3)",
-				"INSERT INTO comments (id, page_id, writer, answers) VALUES (4, PAGE, 1, 3)", "UPDATE comments SET answers = 2 WHERE id = 4")
-			e := deletePage(t, s, news)
-			run("DELETE FROM people WHERE id = 1")
-			if _, err := s.RestorePage(ctx, e.ID, nil, true); err != nil {
-				t.Fatal(err)
-			}
-			var rows []string
-			if err := db.Raw("SELECT id || ':' || coalesce(writer, 0) || ',' || coalesce(answers, 0) FROM comments ORDER BY id").Scan(&rows).Error; err != nil {
-				t.Fatal(err)
-			}
-			if got, want := strings.Join(rows, " "), "2:2,3 3:2,9 4:0,2 9:0,0"; got != want {
-				t.Errorf("came back: %s, want %s", got, want)
-			}
-		})
+	e := deletePage(t, s, news)
+	if got := rows(); got != "2 1 1" {
+		t.Errorf("while the page is in the trash bin there are %s rows", got)
 	}
-}
-
-// keyType is what GORM makes of a uint. It would change another type, and on SQLite the column would lose its foreign key.
-func keyType(s *page.Store) string {
-	return map[string]string{"sqlite": "integer", "postgres": "bigint"}[s.DB().Dialector.Name()]
-}
-
-type gallery struct {
-	page.BasePage
-	Cover *uint `json:"cover"`
-}
-
-func (gallery) ContentType() string          { return "boats.Gallery" }
-func (gallery) AllowedParentTypes() []string { return nil }
-func (gallery) AllowedChildTypes() []string  { return nil }
-func (gallery) TemplatePath() string         { return "" }
-
-// The photos go with their page, and one of them is its cover. A photo refers to the page, or to the row of its type.
-func TestAGalleryComesBackWithItsCover(t *testing.T) {
-	for _, tc := range []struct{ of, cover string }{
-		{"gotail_pages", "REFERENCES photos"}, {"gotail_pages", "REFERENCES photos ON DELETE SET NULL"}, {"gotail_pages", "NOT NULL REFERENCES photos"},
-		{"boats_gallery", "REFERENCES photos"}, {"boats_gallery", "REFERENCES photos ON DELETE SET NULL"},
-	} {
-		t.Run(tc.of+" "+tc.cover, func(t *testing.T) {
-			s, root := newTestStore(t)
-			ctx, db, key := context.Background(), s.DB(), keyType(s)
-			testutil.KeepForeignKeys(t, db)
-			page.RegisterPageType(&gallery{})
-			run := func(statements ...string) {
-				t.Helper()
-				for _, sql := range statements {
-					if err := db.Exec(strings.ReplaceAll(sql, "KEY_TYPE", key)).Error; err != nil {
-						t.Fatal(sql, err)
-					}
-				}
-			}
-			run("CREATE TABLE photos (id KEY_TYPE PRIMARY KEY)", "INSERT INTO photos VALUES (7), (8)",
-				"CREATE TABLE boats_gallery (base_id KEY_TYPE PRIMARY KEY, cover KEY_TYPE "+tc.cover+")")
-			if err := page.MigrateExtras(db); err != nil {
-				t.Fatal(err)
-			}
-			boats := &gallery{BasePage: page.BasePage{Title: "Boats", Slug: "boats"}, Cover: new(uint(7))}
-			if err := s.CreatePage(ctx, root, boats); err != nil {
-				t.Fatal(err)
-			}
-			run("ALTER TABLE photos ADD page_id KEY_TYPE REFERENCES "+tc.of+" ON DELETE CASCADE", fmt.Sprint("UPDATE photos SET page_id = ", boats.ID))
-			for range 2 {
-				if _, err := s.RestorePage(ctx, deletePage(t, s, boats).ID, nil, true); err != nil {
-					t.Fatal(err)
-				}
-				var photos, covers int
-				if err := db.Raw("SELECT (SELECT count(*) FROM photos), (SELECT count(*) FROM boats_gallery WHERE cover = 7)").Row().Scan(&photos, &covers); err != nil || photos != 2 || covers != 1 {
-					t.Errorf("%d of 2 photos came back, and %d of 1 cover, %v", photos, covers, err)
-				}
-			}
-		})
+	empty := func() (int64, error) {
+		return emptyTrash(ctx, s, func(q *gorm.DB) *gorm.DB { return q })
 	}
-}
-
-// The versions 0.1.0 and 0.1.1 have written everything into one row.
-func TestASectionFromAnOlderVersionComesBack(t *testing.T) {
-	s, root := newTestStore(t)
-	ctx, db := context.Background(), s.DB()
-	news := mustCreate(t, s, root, "news")
-	manyPosts(t, db, news.GetBasePage(), 450)
-	before := everything(t, db)
-	if err := s.DeletePage(ctx, news.GetBasePage(), true); err != nil {
+	if n, err := empty(); n != 0 || err == nil || !strings.Contains(err.Error(), "“news” stays in the trash bin") {
+		t.Errorf("a page that somebody has ordered is gone: %d, %v", n, err)
+	}
+	if got := rows(); got != "2 1 1" || onlyTrashed(t, db).ID != e.ID {
+		t.Errorf("after that there are %s rows", got)
+	}
+	if err := db.Exec("DELETE FROM orders").Error; err != nil {
 		t.Fatal(err)
 	}
-	var entries []trash.Entry
-	if err := db.Order("id").Find(&entries).Error; err != nil {
-		t.Fatal(err)
-	}
-	old := &entries[0]
-	old.Data = slices.DeleteFunc(old.Data, func(table trash.Table) bool { return len(table.Rows) == 0 })
-	for _, e := range entries[1:] {
-		at := slices.IndexFunc(old.Data, func(table trash.Table) bool { return table.Name == e.Data[0].Name })
-		old.Data[at].Rows = append(old.Data[at].Rows, e.Data[0].Rows...)
-	}
-	if err := errors.Join(db.Save(old).Error, db.Where("id <> ?", old.ID).Delete(&trash.Entry{}).Error); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.RestorePage(ctx, old.ID, nil, true); err != nil {
-		t.Fatal(err)
-	}
-	if after := everything(t, db); after != before {
-		t.Errorf("the tables were\n%.600s\nand are\n%.600s", before, after)
+	if n, err := empty(); n != 1 || err != nil || rows() != "0 0 0" {
+		t.Errorf("%d page is gone (%v), and there are %s rows", n, err, rows())
 	}
 }
 
@@ -564,166 +355,6 @@ func TestTheDraftOfARestoredPageCanBePublished(t *testing.T) {
 	}
 }
 
-type (
-	linkedStory struct {
-		page.BasePage
-		Next   *uint `json:"next"`
-		Writer *uint `json:"writer"`
-	}
-	linkedWriter struct {
-		page.BasePage
-		Name string `json:"name"`
-	}
-)
-
-func (linkedStory) ContentType() string           { return "linked.Story" }
-func (linkedStory) AllowedParentTypes() []string  { return nil }
-func (linkedStory) AllowedChildTypes() []string   { return nil }
-func (linkedStory) TemplatePath() string          { return "" }
-func (linkedWriter) ContentType() string          { return "linked.Writer" }
-func (linkedWriter) AllowedParentTypes() []string { return nil }
-func (linkedWriter) AllowedChildTypes() []string  { return nil }
-func (linkedWriter) TemplatePath() string         { return "" }
-
-// The project has foreign keys between the tables of its types. Every story refers to the next one and to its writer, and all of them
-// are in the section.
-func TestPagesOfASectionStillReferToEachOther(t *testing.T) {
-	s, root := newTestStore(t)
-	ctx, db, key := context.Background(), s.DB(), keyType(s)
-	testutil.KeepForeignKeys(t, db)
-	page.RegisterPageType(&linkedStory{})
-	page.RegisterPageType(&linkedWriter{})
-	run := func(sql string) {
-		t.Helper()
-		if err := db.Exec(strings.ReplaceAll(sql, "KEY_TYPE", key)).Error; err != nil {
-			t.Fatal(sql, err)
-		}
-	}
-	run("CREATE TABLE linked_writer (base_id KEY_TYPE PRIMARY KEY, name text)")
-	run("CREATE TABLE linked_story (base_id KEY_TYPE PRIMARY KEY, next KEY_TYPE REFERENCES linked_story (base_id) ON DELETE SET NULL, writer KEY_TYPE REFERENCES linked_writer (base_id) ON DELETE SET NULL)")
-	if err := page.MigrateExtras(db); err != nil {
-		t.Fatal(err)
-	}
-	news, writer := &linkedWriter{BasePage: page.BasePage{Title: "News", Slug: "news"}}, &linkedWriter{BasePage: page.BasePage{Title: "Yann", Slug: "yann"}}
-	if err := s.CreatePage(ctx, root, news); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.CreatePage(ctx, news.GetBasePage(), writer); err != nil {
-		t.Fatal(err)
-	}
-	const stories = trash.Portion + 20
-	for i := range stories {
-		p := &linkedStory{BasePage: page.BasePage{Title: fmt.Sprint("Story ", i), Slug: fmt.Sprint("story-", i)}, Writer: &writer.ID}
-		if err := s.CreatePage(ctx, news.GetBasePage(), p); err != nil {
-			t.Fatal(err)
-		}
-	}
-	run("UPDATE linked_story SET next = base_id + 1 WHERE base_id < (SELECT max(base_id) FROM linked_story)")
-	for range 3 { // the types have another order each time
-		if _, err := s.RestorePage(ctx, deleteLarge(t, s, news).ID, nil, true); err != nil {
-			t.Fatal(err)
-		}
-		var nexts, writers int
-		if err := db.Raw("SELECT count(next), count(writer) FROM linked_story").Row().Scan(&nexts, &writers); err != nil || nexts != stories-1 || writers != stories {
-			t.Fatalf("%d of %d stories know the next one, and %d their writer, %v", nexts, stories-1, writers, err)
-		}
-	}
-	// One story is not in the section, and goes to the trash bin before it.
-	alone := &linkedStory{BasePage: page.BasePage{Title: "Alone", Slug: "alone"}, Writer: &writer.ID}
-	if err := s.CreatePage(ctx, root, alone); err != nil {
-		t.Fatal(err)
-	}
-	e := deletePage(t, s, alone)
-	if err := s.DeletePage(ctx, news.GetBasePage(), true); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.RestorePage(ctx, e.ID, nil, true); err == nil || err.Error() != "This refers to “News”, which is in the trash bin as well. Restore that first." {
-		t.Errorf("a story whose writer went with a section: %v", err)
-	}
-}
-
-// Their writer is deleted while the section is in the trash bin.
-func TestASectionWhosePagesLackTheSameThing(t *testing.T) {
-	s, root := newTestStore(t)
-	ctx, db, key := context.Background(), s.DB(), keyType(s)
-	testutil.KeepForeignKeys(t, db)
-	page.RegisterPageType(&linkedStory{})
-	page.RegisterPageType(&linkedWriter{})
-	for _, sql := range []string{"CREATE TABLE linked_writer (base_id KEY_TYPE PRIMARY KEY, name text)",
-		"CREATE TABLE linked_story (base_id KEY_TYPE PRIMARY KEY, next KEY_TYPE, writer KEY_TYPE REFERENCES linked_writer (base_id) ON DELETE SET NULL)"} {
-		if err := db.Exec(strings.ReplaceAll(sql, "KEY_TYPE", key)).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := page.MigrateExtras(db); err != nil {
-		t.Fatal(err)
-	}
-	news, writer := &linkedWriter{BasePage: page.BasePage{Title: "News", Slug: "news"}}, &linkedWriter{BasePage: page.BasePage{Title: "Yann", Slug: "yann"}}
-	if err := errors.Join(s.CreatePage(ctx, root, news), s.CreatePage(ctx, root, writer)); err != nil {
-		t.Fatal(err)
-	}
-	const stories = 60
-	for i := range stories {
-		if err := s.CreatePage(ctx, news.GetBasePage(), &linkedStory{BasePage: page.BasePage{Title: "Story", Slug: fmt.Sprint("story-", i)}, Writer: &writer.ID}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	e := deletePage(t, s, news)
-	if err := errors.Join(s.DeletePage(ctx, writer.GetBasePage(), true), db.Where("object_id = ?", writer.ID).Delete(&trash.Entry{}).Error); err != nil {
-		t.Fatal(err)
-	}
-	statements := 0
-	if err := db.Callback().Raw().After("gorm:raw").Register("test:count", func(*gorm.DB) { statements++ }); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.RestorePage(ctx, e.ID, nil, true); err != nil {
-		t.Fatal(err)
-	}
-	var back, writers int
-	if err := db.Raw("SELECT count(*), count(writer) FROM linked_story").Row().Scan(&back, &writers); err != nil || back != stories || writers != 0 || statements > stories {
-		t.Errorf("%d of %d stories are back, %d with their writer, after %d statements, %v", back, stories, writers, statements, err)
-	}
-}
-
-// Pages in the trash bin cannot be opened, so an editor would have to try which of them is in the way.
-func TestASectionThatCannotComeBackSaysBecauseOfWhichPage(t *testing.T) {
-	s, root := newTestStore(t)
-	ctx := context.Background()
-	page.RegisterPageType(&numberedPage{})
-	if err := page.MigrateExtras(s.DB()); err != nil {
-		t.Fatal(err)
-	}
-	create := func(parent *page.BasePage, title, number string) *numberedPage {
-		t.Helper()
-		p := &numberedPage{Number: &number, BasePage: page.BasePage{Title: title, Slug: strings.ToLower(title)}}
-		if err := errors.Join(s.CreatePage(ctx, parent, p), s.Publish(ctx, p)); err != nil {
-			t.Fatal(err)
-		}
-		return p
-	}
-	knives := create(root, "Knives", "SKU-1")
-	create(&knives.BasePage, "Bread", "SKU-2")
-	for i := range trash.Portion { // so that the last one is in an entry of its own
-		if err := s.CreatePage(ctx, &knives.BasePage, &numberedPage{BasePage: page.BasePage{Title: "Knife", Slug: fmt.Sprint("knife-", i)}}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	create(&knives.BasePage, "Cheese", "SKU-3")
-	e := deleteLarge(t, s, knives)
-	fish := create(root, "Fish", "SKU-3")
-	const says = "“Cheese” is in this section and cannot come back: Number “SKU-3” is already taken by another page."
-	if _, err := s.RestorePage(ctx, e.ID, nil, true); err == nil || err.Error() != says {
-		t.Errorf("%v, want %s", err, says)
-	}
-	fish.Number = new("SKU-1")
-	if err := s.Publish(ctx, fish); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.RestorePage(ctx, e.ID, nil, true); err == nil || err.Error() != "Number “SKU-1” is already taken by another page." {
-		t.Errorf("of the page itself: %v", err)
-	}
-}
-
 func TestAPageGoesBackBelowTheSameParent(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx := context.Background()
@@ -774,7 +405,7 @@ func TestAPageWithoutItsParentNeedsANewPlace(t *testing.T) {
 		}
 	}
 	refuses("The page above it, “news”, is in the trash bin as well. Restore that first, or choose a new place.")
-	if err := s.DB().Where("object_id = ?", news.ID).Delete(&trash.Entry{}).Error; err != nil {
+	if err := s.DB().Unscoped().Delete(news).Error; err != nil {
 		t.Fatal(err)
 	}
 	refuses("The page above it was deleted as well. Restore its section first if that is still in the trash bin, or choose a new place.")

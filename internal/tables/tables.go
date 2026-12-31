@@ -81,14 +81,14 @@ func claim(owners map[string]string, table, owner string) error {
 	return nil
 }
 
-// Changed changes the fields of a snippet, or of whatever else has a table of its own, in its old versions and in the trash bin.
+// Changed changes the fields of a snippet, or of whatever else has a table of its own, in its old versions.
 func Changed(db *gorm.DB, c migrate.Changes) error {
-	return rename.Stored(db, search.SnippetKey(c.Table), c, nil)
+	return rename.InVersions(db, search.SnippetKey(c.Table), c)
 }
 
 // Migrate brings the tables of GoTail itself up to date.
 func Migrate(db *gorm.DB) error {
-	models := []any{&versioning.Revision{}, &search.ContentIndex{}, &trash.Entry{}}
+	models := []any{&versioning.Revision{}, &search.ContentIndex{}}
 	for _, m := range replaceable() {
 		if !db.Migrator().HasTable(m) {
 			models = append(models, m)
@@ -97,7 +97,7 @@ func Migrate(db *gorm.DB) error {
 	if err := migrateAll(db, models); err != nil {
 		return err
 	}
-	for _, tables := range []func(*gorm.DB) error{media.Migrate, page.Migrate, audit.Migrate, redirect.Migrate, auth.Migrate} {
+	for _, tables := range []func(*gorm.DB) error{trash.Migrate, media.Migrate, page.Migrate, audit.Migrate, redirect.Migrate, auth.Migrate} {
 		if err := tables(db); err != nil {
 			return err
 		}

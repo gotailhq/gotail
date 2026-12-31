@@ -34,7 +34,9 @@ type typeEntry struct {
 	Icon   any  `json:"icon"`
 	Direct bool `json:"direct"` // has a sidebar entry of its own
 	// Pickable is set for snippets that a field or a block of other content takes.
-	Pickable bool   `json:"pickable,omitempty"`
+	Pickable bool `json:"pickable,omitempty"`
+	// HasTrash is set when its entries go to the trash bin.
+	HasTrash bool   `json:"has_trash,omitempty"`
 	Count    *int64 `json:"count,omitempty"`
 }
 

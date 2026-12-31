@@ -3,7 +3,9 @@ package media
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -17,8 +19,8 @@ import (
 	"gotail.org/internal/trash"
 )
 
-// FormerFile is a file that an image or a document had until somebody has replaced it. Its address stays taken, and leads to the file of
-// today. The file itself is kept for a while, where no visitor finds it, and can be used again.
+// FormerFile is a file that an image or a document had until somebody has replaced it, or has put the image into the trash bin. Its address
+// stays taken, and leads to the file of today. The file itself is kept for a while, where no visitor finds it, and can be used again.
 type FormerFile struct {
 	ID       uint   `gorm:"primarykey"`
 	File     string `gorm:"not null;index"`                                           // its address
@@ -28,6 +30,10 @@ type FormerFile struct {
 	Kept     string `gorm:"not null;default:''"`    // where it is now, below trash.Dir
 	IsKept   bool   `gorm:"not null;default:false"` // it is there, and complete
 	IsOnline bool   `gorm:"not null;default:false"` // it may still be at its address, and has to be put away
+	// IsDeleted is set while its image or document is in the trash bin, and IsBack when that is not there any more and the file has to
+	// follow. After that there is no such row.
+	IsDeleted bool `gorm:"not null;default:false"`
+	IsBack    bool `gorm:"not null;default:false"`
 
 	Width            int
 	Height           int
@@ -53,7 +59,7 @@ func (f *FormerFile) parts() parts {
 func (f *FormerFile) thumbnail() string { return f.Kept + ".webp" }
 
 func (f *FormerFile) store(db *gorm.DB) error {
-	return db.Model(f).UpdateColumns(map[string]any{"is_kept": f.IsKept, "is_online": f.IsOnline}).Error
+	return db.Model(f).UpdateColumns(map[string]any{"file": f.File, "is_kept": f.IsKept, "is_online": f.IsOnline}).Error
 }
 
 func isFormer(db *gorm.DB, file string) (bool, error) {
@@ -71,10 +77,9 @@ func (s *Store) lockedFormer(ctx context.Context, id uint, fn func(db *gorm.DB, 
 	return err
 }
 
-// putAway takes what an image or a document had before offline, once the database says so. The program can end at any moment, so there are two
-// copies of a file first, then the database says that the second one is complete, and then the first one goes.
-func (s *Store) putAway(ctx context.Context, kind string, id uint) error {
-	return s.eachFormer(ctx, s.db.Where("kind = ? AND object_id = ? AND is_online", kind, id), s.settleFormer)
+// settle lets the files of some images or documents go where the database says.
+func (s *Store) settle(ctx context.Context, kind string, ids ...uint) error {
+	return s.eachFormer(ctx, about(s.db, shelfOf(kind), ids).Where("is_online OR is_back"), s.settleFormer)
 }
 
 // eachFormer runs fn for some former files, while nobody else in this program moves a file of the same image or document.
@@ -85,13 +90,13 @@ func (s *Store) eachFormer(ctx context.Context, which *gorm.DB, fn func(ctx cont
 	}
 	var failed []error
 	for _, f := range all {
-		release, err := s.turn(ctx, &trash.Entry{Kind: f.Kind, ObjectID: f.ObjectID})
+		release, err := s.turn(ctx, f.Kind, f.ObjectID)
 		if err != nil {
 			return errors.Join(append(failed, err)...)
 		}
 		err = fn(ctx, f.ID)
 		if release(); err != nil {
-			failed = append(failed, err)
+			failed = append(failed, fmt.Errorf("%s %d: %w", f.Kind, f.ObjectID, err))
 		}
 		if len(failed) == 10 { // the storage does not answer
 			break
@@ -101,34 +106,134 @@ func (s *Store) eachFormer(ctx context.Context, which *gorm.DB, fn func(ctx cont
 }
 
 func (s *Store) settleFormer(ctx context.Context, id uint) error {
-	if err := s.lockedFormer(ctx, id, func(db *gorm.DB, f *FormerFile) error {
-		if !f.IsOnline || f.IsKept {
-			return nil
-		}
-		if err := s.deleteKept(ctx, f); err != nil { // the rest of a try before, or of the file that takes the place of this one
+	for range 4 { // more than there are steps
+		isDone := true
+		err := s.lockedFormer(ctx, id, func(db *gorm.DB, f *FormerFile) (err error) {
+			if f.IsBack {
+				isDone, err = s.bringHome(ctx, db, f)
+			} else {
+				isDone, err = s.putAway(ctx, db, f)
+			}
+			return err
+		})
+		if err != nil || isDone {
 			return err
 		}
-		if f.File == "" || f.Kept == "" || !s.hasTrash {
-			return nil
-		}
+	}
+	return nil
+}
+
+// comeHome is settle for somebody who needs the file of something that has come back from the trash bin just now.
+func (s *Store) comeHome(ctx context.Context, kind string, id uint) error {
+	if s.storage == nil {
+		return nil
+	}
+	return s.eachFormer(ctx, about(s.db, shelfOf(kind), []uint{id}).Where("is_back"), s.settleFormer)
+}
+
+// The program can end at any moment, and so can a transaction. So there are two copies of a file first, then the database says so, and then one
+// of them goes. That is a step each, and none of them believes the database that a second copy is there.
+
+// putAway takes a former file offline.
+func (s *Store) putAway(ctx context.Context, db *gorm.DB, f *FormerFile) (isDone bool, err error) {
+	if f.IsOnline && f.Kept != "" && f.File != "" {
 		isThere, err := s.storage.Exists(ctx, f.File)
-		if err == nil && isThere {
-			err = s.keepFormer(ctx, db, f)
+		if err == nil && f.IsKept {
+			f.IsKept, err = s.storage.Exists(ctx, f.Kept)
 		}
-		if f.IsKept = isThere; err != nil {
-			return err
+		if err == nil && !f.IsKept { // there may be the rest of a try before, or of the file that takes the place of this one
+			err = s.deleteKept(ctx, f)
 		}
-		return f.store(db)
-	}); err != nil {
+		if err == nil && !f.IsKept && isThere {
+			if err = s.keepFormer(ctx, db, f); err == nil {
+				f.IsKept = true
+				return false, f.store(db)
+			}
+		}
+		if err != nil {
+			return true, err
+		}
+	}
+	isOnline, err := s.isOnline(ctx, f)
+	if err != nil || !isOnline {
+		return true, err
+	}
+	if err := s.takeOffline(ctx, db, f); err != nil { // Windows refuses it while a visitor is reading the file
+		return true, err
+	}
+	f.IsOnline = false
+	return true, f.store(db)
+}
+
+// isOnline reports whether a former file is at its address. The program may have ended while somebody wanted to use it again, and code of the
+// project can have put another file there.
+func (s *Store) isOnline(ctx context.Context, f *FormerFile) (bool, error) {
+	if f.IsOnline || !f.IsKept {
+		return f.IsOnline, nil
+	}
+	for _, file := range []string{f.File, f.Kept} {
+		if isThere, err := s.storage.Exists(ctx, file); err != nil || !isThere {
+			return false, err
+		}
+	}
+	return s.isStartOf(ctx, f.File, f.Kept)
+}
+
+// bringHome puts the file of something that has come back from the trash bin where it was, or beside that when the project has put a file of
+// its own there. Then it is not a former one any more.
+func (s *Store) bringHome(ctx context.Context, db *gorm.DB, f *FormerFile) (isDone bool, err error) {
+	isThere, err := s.storage.Exists(ctx, f.File)
+	if err != nil {
+		return true, err
+	}
+	if f.IsOnline && isThere || !f.IsKept { // or it was lost already when the rest was deleted
+		return true, s.endFormer(ctx, db, f)
+	}
+	if isKept, err := s.storage.Exists(ctx, f.Kept); err != nil {
+		return true, err
+	} else if !isKept {
+		s.logf("%s %d has come back from the trash bin without its file: %s is gone", f.Kind, f.ObjectID, f.Kept)
+		return true, db.Model(f).UpdateColumns(map[string]any{"is_back": false, "is_kept": false}).Error
+	}
+	if isThere {
+		if isOurs, err := s.isStartOf(ctx, f.File, f.Kept); err != nil {
+			return true, err
+		} else if !isOurs {
+			return false, s.findPlace(ctx, db, f)
+		}
+		if err := s.storage.Delete(ctx, f.File); err != nil { // what a crash has left
+			return true, err
+		}
+	}
+	if err := s.copyFile(ctx, f.Kept, f.File); err != nil {
+		return true, err
+	}
+	f.IsOnline = true
+	return false, f.store(db)
+}
+
+// findPlace gives a file that comes back another address, before it is there.
+func (s *Store) findPlace(ctx context.Context, db *gorm.DB, f *FormerFile) error {
+	free, leave, err := s.freeName(ctx, db, path.Dir(f.File), path.Base(f.File))
+	if err != nil {
 		return err
 	}
-	return s.lockedFormer(ctx, id, func(db *gorm.DB, f *FormerFile) error {
-		if err := s.takeOffline(ctx, db, f); err != nil { // Windows refuses it while a visitor is reading the file
-			return err
-		}
-		f.IsOnline = false
-		return f.store(db)
-	})
+	defer leave()
+	was := f.File
+	f.File = free
+	return errors.Join(f.store(db), db.Model(shelfOf(f.Kind).blank()).Where("id = ? AND file = ?", f.ObjectID, was).UpdateColumn("file", free).Error)
+}
+
+// endFormer forgets the second copy, unless somebody has deleted the rest again meanwhile.
+func (s *Store) endFormer(ctx context.Context, db *gorm.DB, f *FormerFile) error {
+	f.IsKept, f.IsOnline = false, true
+	if err := f.store(db); err != nil {
+		return err
+	}
+	if err := s.deleteKept(ctx, f); err != nil {
+		return err
+	}
+	return db.Where("is_back").Delete(f).Error
 }
 
 func (s *Store) keepFormer(ctx context.Context, db *gorm.DB, f *FormerFile) error {
@@ -169,40 +274,33 @@ func (s *Store) takeOffline(ctx context.Context, db *gorm.DB, f *FormerFile) err
 	return s.storage.Delete(ctx, f.File)
 }
 
-// FinishReplacing puts away the files that were replaced in a transaction of the project, whose end nobody knows, or just before the program
-// has ended. GoTail calls it, applications never do.
-func (s *Store) FinishReplacing(ctx context.Context) error {
-	return s.eachFormer(ctx, s.db.Where("is_online"), s.settleFormer)
+// Settle lets the files follow that were replaced, deleted or restored in a transaction of the project, whose end nobody knows, by a program
+// that does not have them, or just before the program has ended. GoTail calls it, applications never do.
+func (s *Store) Settle(ctx context.Context) error {
+	return s.eachFormer(ctx, s.db.Where("is_online OR is_back"), s.settleFormer)
 }
 
-// finishFormer looks at all former files once a day. What is kept is online again if the program has ended while somebody wanted to use it
-// again, and an image or a document may be gone.
+// finishFormer looks at all former files.
 func (s *Store) finishFormer(ctx context.Context) error {
 	db := s.db.WithContext(ctx)
-	return errors.Join(
-		s.FinishReplacing(ctx),
-		s.eachFormer(ctx, db.Where("is_kept"), func(ctx context.Context, id uint) error {
-			var f FormerFile
-			if err := db.Limit(1).Find(&f, id).Error; err != nil || f.File == "" {
-				return err
-			}
-			if isThere, err := s.storage.Exists(ctx, f.File); err != nil || !isThere {
-				return err
-			}
-			return s.settleFormer(ctx, id)
-		}),
-		s.eachFormer(ctx, db.Where("NOT EXISTS (?) AND NOT EXISTS (?) AND NOT EXISTS (?)",
-			db.Table("? AS i", clause.Table{Name: ImageTable()}).Select("1").Where("gotail_former_files.kind = ? AND i.id = gotail_former_files.object_id", trash.Image),
-			db.Table("? AS d", clause.Table{Name: DocumentTable()}).Select("1").Where("gotail_former_files.kind = ? AND d.id = gotail_former_files.object_id", trash.Document),
-			db.Table("gotail_trash AS t").Select("1").Where("t.kind = gotail_former_files.kind AND t.object_id = gotail_former_files.object_id"),
-		), s.forgetFormer),
+	isGone := db.Where("NOT EXISTS (?) AND NOT EXISTS (?)",
+		db.Table("? AS i", clause.Table{Name: ImageTable()}).Select("1").Where("gotail_former_files.kind = ? AND i.id = gotail_former_files.object_id", trash.Image),
+		db.Table("? AS d", clause.Table{Name: DocumentTable()}).Select("1").Where("gotail_former_files.kind = ? AND d.id = gotail_former_files.object_id", trash.Document),
 	)
+	return errors.Join(s.eachFormer(ctx, db.Where("is_online OR is_back OR is_kept"), s.settleFormer), s.eachFormer(ctx, isGone, s.forgetFormer))
 }
 
 // forgetFormer deletes a former file with its address, because its image or document is gone for good.
 func (s *Store) forgetFormer(ctx context.Context, id uint) error {
 	return s.lockedFormer(ctx, id, func(db *gorm.DB, f *FormerFile) error {
-		if err := errors.Join(s.deleteKept(ctx, f), s.takeOffline(ctx, db, f)); err != nil {
+		isOnline, err := s.isOnline(ctx, f)
+		if err == nil && isOnline {
+			err = s.takeOffline(ctx, db, f)
+		}
+		if err == nil {
+			err = s.deleteKept(ctx, f)
+		}
+		if err != nil {
 			return err
 		}
 		return db.Delete(f).Error
@@ -212,9 +310,9 @@ func (s *Store) forgetFormer(ctx context.Context, id uint) error {
 // DropFormer deletes the files that were replaced before a time. Their addresses stay. It returns how many there were. GoTail calls it,
 // applications never do.
 func (s *Store) DropFormer(ctx context.Context, before time.Time) (n int64, err error) {
-	err = s.eachFormer(ctx, s.db.Where("is_kept AND NOT is_online AND replaced_at < ?", before.UTC()), func(ctx context.Context, id uint) error {
+	err = s.eachFormer(ctx, s.db.Where("is_kept AND NOT (is_online OR is_deleted OR is_back) AND replaced_at < ?", before.UTC()), func(ctx context.Context, id uint) error {
 		return s.lockedFormer(ctx, id, func(db *gorm.DB, f *FormerFile) error {
-			if !f.IsKept || f.IsOnline {
+			if !f.IsKept || f.IsOnline || f.IsDeleted || f.IsBack {
 				return nil
 			}
 			if err := s.deleteKept(ctx, f); err != nil {
@@ -231,13 +329,13 @@ func (s *Store) DropFormer(ctx context.Context, before time.Time) (n int64, err 
 // FormerFiles are the files that an image or a document had and that are kept, the last one first. kind is "image" or "document". GoTail
 // calls it, applications never do.
 func (s *Store) FormerFiles(ctx context.Context, kind string, id uint) (all []FormerFile, err error) {
-	db := s.db.WithContext(ctx).Where("kind = ? AND object_id = ?", kind, id).Order("replaced_at DESC, id DESC").Session(&gorm.Session{})
+	db := s.db.WithContext(ctx).Where("kind = ? AND object_id = ? AND NOT (is_deleted OR is_back)", kind, id).Order("replaced_at DESC, id DESC").Session(&gorm.Session{})
 	if err := db.Find(&all).Error; err != nil {
 		return nil, err
 	}
-	if slices.ContainsFunc(all, func(f FormerFile) bool { return f.IsOnline }) { // code has replaced it just now, see FinishReplacing
-		if err := s.putAway(ctx, kind, id); err != nil {
-			s.logf("putting away the former files of %s %d: %v", kind, id, err)
+	if slices.ContainsFunc(all, func(f FormerFile) bool { return f.IsOnline }) { // code has replaced it just now, see Settle
+		if err := s.settle(ctx, kind, id); err != nil {
+			s.logf("a former file is still online: %v", err)
 		}
 		if err := db.Find(&all).Error; err != nil {
 			return nil, err
@@ -264,12 +362,15 @@ func (s *Store) OpenFormer(ctx context.Context, f *FormerFile, isThumbnail bool)
 // applications never do.
 func (s *Store) UseAgain(ctx context.Context, former uint) error {
 	var f FormerFile
-	if err := lookup.First(s.db.WithContext(ctx), &f, former); err != nil {
+	db := s.db.WithContext(ctx)
+	if err := lookup.First(db.Where("NOT (is_deleted OR is_back)"), &f, former); err != nil {
+		return err
+	}
+	if err := s.comeHome(ctx, f.Kind, f.ObjectID); err != nil {
 		return err
 	}
 	sh := shelfOf(f.Kind)
 	c := &change{seen: sh.blank(), record: sh.blank()}
-	db := s.db.WithContext(ctx)
 	if err := errors.Join(lookup.First(db, c.seen, f.ObjectID), lookup.First(db, c.record, f.ObjectID)); err != nil {
 		return err
 	}
@@ -281,27 +382,31 @@ func (s *Store) UseAgain(ctx context.Context, former uint) error {
 	if err := s.ask(ctx, db, c.record); err != nil {
 		return err
 	}
-	release, err := s.turn(ctx, &trash.Entry{Kind: f.Kind, ObjectID: f.ObjectID})
+	if err := s.swap(ctx, &f, c); err != nil {
+		return err
+	}
+	hooks.Fire(ctx, hooks.HookAfterSave, c.record)
+	return nil
+}
+
+func (s *Store) swap(ctx context.Context, f *FormerFile, c *change) error {
+	release, err := s.turn(ctx, f.Kind, f.ObjectID)
 	if err != nil {
 		return err
 	}
 	defer release()
-	left := former // to be put away: this one again, or the one that is former now
-	err = lockedRow(db, former, func(db *gorm.DB, f *FormerFile) error {
-		if err := s.bringBack(ctx, db, f); err != nil {
-			return err
-		}
-		next, err := s.on(db).exchange(ctx, c, f)
-		if err == nil {
-			left = next
+	var next uint
+	err = lockedRow(s.db.WithContext(ctx), f.ID, func(db *gorm.DB, f *FormerFile) (err error) {
+		if err = s.bringBack(ctx, db, f); err == nil {
+			next, err = s.on(db).exchange(ctx, c, f)
 		}
 		return err
 	})
-	if err := s.settleFormer(context.WithoutCancel(ctx), left); err != nil { // also when the request is over
-		s.logf("putting away the former file of %s %d: %v", f.Kind, f.ObjectID, err)
+	if err != nil {
+		next = f.ID // this one again, and not the one that would be former now
 	}
-	if err == nil {
-		hooks.Fire(ctx, hooks.HookAfterSave, c.record)
+	if err := s.settleFormer(context.WithoutCancel(ctx), next); err != nil { // also when the request is over
+		s.logf("a former file is still online: %s %d: %v", f.Kind, f.ObjectID, err)
 	}
 	return err
 }
@@ -342,7 +447,10 @@ func (s *Store) NowAt(ctx context.Context, path string) (string, error) {
 	}
 	var f FormerFile
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		err = lookup.First(db.Where("file = ?", path).Order("id DESC"), &f)
+		err = lookup.First(db.Where("file = ?", path).Order("is_back DESC, id DESC"), &f)
+	}
+	if err == nil && f.IsBack {
+		err = s.comeHome(ctx, f.Kind, f.ObjectID)
 	}
 	if err != nil {
 		return "", err
@@ -351,7 +459,7 @@ func (s *Store) NowAt(ctx context.Context, path string) (string, error) {
 	if err := lookup.First(db, record, f.ObjectID); err != nil {
 		return "", err
 	}
-	if file := *record.parts().file; file != path && file != "" {
+	if file := *record.parts().file; file != "" && (file != path || f.IsBack) {
 		return file, nil
 	}
 	return "", gorm.ErrRecordNotFound

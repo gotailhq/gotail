@@ -5,9 +5,9 @@ import (
 	"io"
 	"time"
 
-	"gotail.org/core/hooks"
+	"gorm.io/gorm"
+
 	"gotail.org/internal/lookup"
-	"gotail.org/internal/trash"
 )
 
 // Document is a non-image file in the media library (PDF, DOCX, XLSX, ...).
@@ -24,8 +24,10 @@ type Document struct {
 	UpdatedAt        time.Time `json:"updated_at"`
 
 	// Upload is a new file. Create and Save store it, and set the fields about the file. It is nil again then.
-	Upload     io.Reader  `gorm:"-" json:"-"`
-	UploadHook uploadHook `gorm:"-" json:"-"` // lets GORM find Upload
+	Upload   io.Reader `gorm:"-" json:"-"`
+	FileHook fileHook  `gorm:"-" json:"-"` // lets the file follow what GORM does with the row. It has to come before DeletedAt.
+
+	DeletedAt gorm.DeletedAt `gorm:"index:,where:deleted_at IS NOT NULL" json:"deleted_at,omitzero"` // since when it is in the trash bin
 }
 
 // TableName pins the table name.
@@ -73,18 +75,4 @@ func (s *Store) GetDocument(ctx context.Context, id uint) (*Document, error) {
 		return nil, err
 	}
 	return m.Base(), nil
-}
-
-// DeleteDocument is Delete for a document.
-func (s *Store) DeleteDocument(ctx context.Context, id uint) error {
-	doc, err := s.DocumentByID(ctx, id)
-	if err != nil {
-		return err
-	}
-	e := trash.Entry{Kind: trash.Document, ObjectID: id, Title: doc.Base().Title}
-	if err := s.discard(ctx, NewDocument(), e); err != nil {
-		return err
-	}
-	hooks.Fire(ctx, hooks.HookAfterDelete, doc)
-	return nil
 }

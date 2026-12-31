@@ -31,7 +31,7 @@ func Do(stmt *gorm.Statement, do func(db *gorm.DB, end *End) (rows int64, err er
 	db, end := stmt.DB, &End{}
 	stmt.SQL.WriteString(isDone)
 	own := Handle(stmt)
-	_, isGORMs := db.InstanceGet("gorm:started_transaction")
+	isGORMs := IsGORMs(stmt)
 	if _, inTx := stmt.ConnPool.(gorm.TxCommitter); inTx && !isGORMs {
 		end.In = own
 	}
@@ -55,6 +55,12 @@ func Handle(stmt *gorm.Statement) *gorm.DB {
 	fresh = fresh.Session(&gorm.Session{Context: stmt.Context})
 	fresh.DisableNestedTransaction = false // what fails in the middle has to leave no traces
 	return fresh
+}
+
+// IsGORMs reports whether GORM has begun a transaction for the statement alone.
+func IsGORMs(stmt *gorm.Statement) bool {
+	_, is := stmt.DB.InstanceGet("gorm:started_transaction")
+	return is
 }
 
 // End is when the change of a statement is stored, or is not.
@@ -135,6 +141,19 @@ func ReturnIDs(stmt *gorm.Statement, ids []uint) {
 		stmt.SQL.Reset()
 		stmt.SQL.WriteString("SELECT column1 AS id FROM (VALUES " + strings.Join(values, ",") + ") AS ids")
 	}
+}
+
+// IsNothing reports whether v is NULL for the database, such as an empty gorm.DeletedAt.
+func IsNothing(v any) bool {
+	if given := reflect.ValueOf(v); !given.IsValid() || given.Kind() == reflect.Pointer && given.IsNil() {
+		return true
+	}
+	given, ok := v.(driver.Valuer)
+	if !ok {
+		return false
+	}
+	stored, err := given.Value()
+	return err == nil && stored == nil
 }
 
 // RowsOf are the structs that a statement has: that of Create(&photo), or each one of a list.

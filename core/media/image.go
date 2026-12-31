@@ -5,9 +5,9 @@ import (
 	"io"
 	"time"
 
-	"gotail.org/core/hooks"
+	"gorm.io/gorm"
+
 	"gotail.org/internal/lookup"
-	"gotail.org/internal/trash"
 )
 
 // Image is an image in the media library. AltText becomes the alt attribute.
@@ -29,8 +29,10 @@ type Image struct {
 	UpdatedAt        time.Time `json:"updated_at"`
 
 	// Upload is a new file. Create and Save store it, and set the fields about the file. It is nil again then.
-	Upload     io.Reader  `gorm:"-" json:"-"`
-	UploadHook uploadHook `gorm:"-" json:"-"` // lets GORM find Upload
+	Upload   io.Reader `gorm:"-" json:"-"`
+	FileHook fileHook  `gorm:"-" json:"-"` // lets the file follow what GORM does with the row. It has to come before DeletedAt.
+
+	DeletedAt gorm.DeletedAt `gorm:"index:,where:deleted_at IS NOT NULL" json:"deleted_at,omitzero"` // since when it is in the trash bin
 }
 
 func (Image) TableName() string { return "gotail_images" }
@@ -88,21 +90,4 @@ func (s *Store) GetImage(ctx context.Context, id uint) (*Image, error) {
 		return nil, err
 	}
 	return m.Base(), nil
-}
-
-// Delete puts the image into the trash bin, or deletes it right away when Config.DisableTrash is set.
-func (s *Store) Delete(ctx context.Context, id uint) error {
-	record, err := s.ImageByID(ctx, id)
-	if err != nil {
-		return err
-	}
-	e := trash.Entry{Kind: trash.Image, ObjectID: id, Title: record.Base().Title}
-	if err := s.discard(ctx, NewImage(), e); err != nil {
-		return err
-	}
-	if _, err := s.deleteCopies(context.WithoutCancel(ctx), id); err != nil { // they are made again when they are needed
-		s.logf("removing the copies of image %d: %v", id, err)
-	}
-	hooks.Fire(ctx, hooks.HookAfterDelete, record)
-	return nil
 }

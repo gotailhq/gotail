@@ -24,7 +24,6 @@ import (
 	"gotail.org/internal/serve"
 	"gotail.org/internal/site"
 	"gotail.org/internal/terminal"
-	"gotail.org/internal/trash"
 	"gotail.org/internal/update"
 )
 
@@ -139,7 +138,7 @@ func (a *App) StartJobs() {
 			a.emptyTrash(ctx)
 		})
 	})
-	jobs.Go(func() { a.repeat(ctx, time.Hour, a.finishReplacing) }) // finishDeleting does it at the start
+	jobs.Go(func() { a.repeat(ctx, time.Minute, a.settleFiles) }) // finishDeleting does it at the start
 	if a.beFirst != nil {
 		jobs.Go(func() {
 			for ctx.Err() == nil {
@@ -193,18 +192,14 @@ func (a *App) intoOneFile(ctx context.Context, how string) {
 }
 
 func (a *App) finishDeleting(ctx context.Context) {
-	n, err := a.mediaStore.FinishDeleting(ctx)
-	if err != nil && ctx.Err() == nil {
-		a.logger.Error("gotail: taking the files of deleted pictures and documents offline", "error", err)
-	}
-	if n > 0 {
-		a.logger.Info("gotail: took files of deleted pictures and documents offline", "count", n)
+	if err := a.mediaStore.FinishDeleting(ctx); err != nil && ctx.Err() == nil {
+		a.logger.Error("gotail: tidying up the files of pictures and documents", "error", err)
 	}
 }
 
-func (a *App) finishReplacing(ctx context.Context) {
-	if err := a.mediaStore.FinishReplacing(ctx); err != nil && ctx.Err() == nil {
-		a.logger.Error("gotail: taking replaced files offline", "error", err)
+func (a *App) settleFiles(ctx context.Context) {
+	if err := a.mediaStore.Settle(ctx); err != nil && ctx.Err() == nil {
+		a.logger.Error("gotail: taking files offline that were replaced or deleted, or restoring them", "error", err)
 	}
 }
 
@@ -275,9 +270,11 @@ func (a *App) emptyTrash(ctx context.Context) {
 		return
 	}
 	before := time.Now().UTC().AddDate(0, 0, -days)
-	a.remove(ctx, time.Hour, "what was in the trash bin for too long", func(ctx context.Context) (int64, error) {
-		return trash.Empty(ctx, a.db, a.mediaStore.DeleteTrashed, func(q *gorm.DB) *gorm.DB { return q.Where("deleted_at < ?", before) })
-	})
+	if a.adminSrv != nil {
+		a.remove(ctx, time.Hour, "what was in the trash bin for too long", func(ctx context.Context) (int64, error) {
+			return a.adminSrv.EmptyTrash(ctx, func(q *gorm.DB) *gorm.DB { return q.Where("deleted_at < ?", before) })
+		})
+	}
 	a.remove(ctx, time.Hour, "files that were replaced long ago", func(ctx context.Context) (int64, error) { return a.mediaStore.DropFormer(ctx, before) })
 }
 

@@ -58,6 +58,21 @@ func filesIn(t *testing.T, dir string) (files []string) {
 	return files
 }
 
+// keptFile is where the file of something is that is in the trash bin.
+func keptFile(t *testing.T, db *gorm.DB, kind string, id uint) string {
+	t.Helper()
+	var f media.FormerFile
+	if err := db.Where("kind = ? AND object_id = ? AND is_deleted", kind, id).Take(&f).Error; err != nil || !f.IsKept || f.IsOnline || !media.InTrash(f.Kept) {
+		t.Fatalf("the file of %s %d is not in the trash bin: %+v, %v", kind, id, f, err)
+	}
+	return f.Kept
+}
+
+func emptyTrash(ctx context.Context, store *media.Store, db *gorm.DB) (int64, error) {
+	everything := func(q *gorm.DB) *gorm.DB { return q }
+	return trash.Empty(ctx, db, everything, func(ctx context.Context, e *trash.Entry) error { return store.DeleteTrashed(ctx, e.ID) })
+}
+
 func lastTrashed(t *testing.T, db *gorm.DB) *trash.Entry {
 	t.Helper()
 	var e trash.Entry
@@ -82,14 +97,14 @@ func TestAnImageGoesToTheTrashAndComesBack(t *testing.T) {
 	if err := store.Delete(ctx, img.ID); err != nil {
 		t.Fatal(err)
 	}
-	if files := filesIn(t, dir); !slices.Equal(files, []string{"trash/*.jpg"}) {
+	if files := filesIn(t, dir); !slices.Equal(files, []string{"trash/*", "trash/*.webp"}) {
 		t.Errorf("the files are %q", files)
 	}
 	if _, err := store.GetImage(ctx, img.ID); !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Errorf("the image is still there: %v", err)
 	}
 	e := lastTrashed(t, db)
-	if e.Kind != trash.Image || e.ObjectID != img.ID || e.Title != "Quay" || !media.InTrash(e.File) {
+	if e.Kind != trash.Image || e.ObjectID != img.ID || e.Title != "Quay" {
 		t.Errorf("the trash has %+v", e)
 	}
 
@@ -102,7 +117,7 @@ func TestAnImageGoesToTheTrashAndComesBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !after.CreatedAt.Equal(before.CreatedAt) || after.File != before.File || after.AltText != "The quay" || after.UploadedBy != 4 || after.Width != 80 {
+	if !after.CreatedAt.Equal(before.CreatedAt) || !after.UpdatedAt.Equal(before.UpdatedAt) || after.File != before.File || after.AltText != "The quay" || after.UploadedBy != 4 || after.Width != 80 {
 		t.Errorf("the image was %+v and is %+v", before, after)
 	}
 	if files := filesIn(t, dir); !slices.Equal(files, []string{"images/original/quay.jpg"}) {
@@ -209,7 +224,7 @@ func TestAnEntryWhoseFileIsGoneSaysSo(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := lastTrashed(t, db)
-	if err := os.Remove(filepath.Join(dir, e.File)); err != nil {
+	if err := os.Remove(filepath.Join(dir, keptFile(t, db, trash.Document, doc.ID))); err != nil {
 		t.Fatal(err)
 	}
 	var refused *refusal.Error
@@ -219,7 +234,7 @@ func TestAnEntryWhoseFileIsGoneSaysSo(t *testing.T) {
 	if lastTrashed(t, db).ID != e.ID {
 		t.Error("the entry is gone, too")
 	}
-	if n, err := trash.Empty(ctx, db, store.DeleteTrashed, func(q *gorm.DB) *gorm.DB { return q.Where("1 = 1") }); n != 1 || err != nil {
+	if n, err := emptyTrash(ctx, store, db); n != 1 || err != nil {
 		t.Errorf("deleting it for good: %d, %v", n, err)
 	}
 }
@@ -259,7 +274,7 @@ func TestSeveralPeopleAtTheSameImage(t *testing.T) {
 	defer isOver()
 	starting.Go(func() {
 		for over.Err() == nil {
-			if _, err := other.FinishDeleting(ctx); err != nil {
+			if err := other.FinishDeleting(ctx); err != nil {
 				t.Errorf("another server starts: %v", err)
 			}
 		}
@@ -267,7 +282,7 @@ func TestSeveralPeopleAtTheSameImage(t *testing.T) {
 	for range 5 {
 		once("deleting", func(store *media.Store) error { return store.Delete(ctx, img.ID) })
 		e := lastTrashed(t, db)
-		if there, err := store.Storage().Exists(ctx, e.File); !there || err != nil {
+		if there, err := store.Storage().Exists(ctx, keptFile(t, db, trash.Image, img.ID)); !there || err != nil {
 			t.Fatalf("the trash has no file, %v", err)
 		}
 		once("restoring", func(store *media.Store) error { return store.Restore(ctx, e.ID) })
@@ -296,7 +311,7 @@ func TestAFileOfTwoDocumentsStaysAndIsInTheTrashAsWell(t *testing.T) {
 	if err := store.DeleteDocument(ctx, first.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.FinishDeleting(ctx); err != nil || readStored(t, store.Storage(), second.File) != "both" {
+	if err := store.FinishDeleting(ctx); err != nil || readStored(t, store.Storage(), second.File) != "both" {
 		t.Errorf("the other document has lost its file, %v", err)
 	}
 	if err := errors.Join(store.DeleteDocument(ctx, second.ID), store.Restore(ctx, lastTrashed(t, db).ID-1)); err != nil {
@@ -367,7 +382,7 @@ func TestNoFileIsLostWhileTheStorageOrTheDatabaseFails(t *testing.T) {
 					_ = store.Restore(ctx, e.ID)
 				}
 				if rand.IntN(4) == 0 {
-					_, _ = store.FinishDeleting(ctx)
+					_ = store.FinishDeleting(ctx)
 				}
 			}
 		})
@@ -380,57 +395,95 @@ func TestNoFileIsLostWhileTheStorageOrTheDatabaseFails(t *testing.T) {
 	scene{t, "in the end", false, store, db, dir, img.ID}.isWhole(string(picture))
 }
 
-type fullStorage struct{ media.StorageBackend }
+type fullStorage struct {
+	media.StorageBackend
+	isFull *bool
+}
 
 func (s fullStorage) Save(ctx context.Context, path string, r io.Reader) error {
-	if media.InTrash(path) {
+	if *s.isFull && media.InTrash(path) {
 		return errors.New("disk is full")
 	}
 	return s.StorageBackend.Save(ctx, path, r)
 }
 
-func TestNothingIsDeletedThatTheTrashCannotTake(t *testing.T) {
-	whole := func(b media.StorageBackend) media.StorageBackend { return b }
-	full := func(b media.StorageBackend) media.StorageBackend { return fullStorage{b} }
-	for _, c := range []struct {
-		name, menus, want string // menus is what happens to the rows of the project
-		storage           func(media.StorageBackend) media.StorageBackend
-	}{
-		{"the storage is full", "SET NULL", "disk is full", full},
-		{"a menu needs it", "RESTRICT", "foreign key", whole},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			store, db, dir := newTrashStore(t, c.storage)
-			ctx := context.Background()
-			doc, err := store.UploadDocument(ctx, media.Document{Title: "a", DownloadFilename: "a.txt"}, strings.NewReader("a"))
-			if err != nil {
+// The storage may be full, or nobody may write there for a while.
+func TestAFileFollowsWhenTheStorageTakesItAgain(t *testing.T) {
+	var log strings.Builder
+	logs.UseDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer logs.UseDefault(nil)
+	isFull := true
+	store, db, dir := newTrashStore(t, func(b media.StorageBackend) media.StorageBackend { return fullStorage{b, &isFull} })
+	ctx := context.Background()
+	doc, err := store.UploadDocument(ctx, media.Document{Title: "a", DownloadFilename: "a.txt"}, strings.NewReader("a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DeleteDocument(ctx, doc.ID); err != nil || !strings.Contains(log.String(), "disk is full") {
+		t.Fatalf("%v, and the log says %q", err, log.String())
+	}
+	if files := filesIn(t, dir); !slices.Equal(files, []string{"documents/a.txt"}) {
+		t.Errorf("the files are %q", files)
+	}
+	if err := store.Settle(ctx); err == nil {
+		t.Error("nobody says that the storage is still full")
+	}
+	isFull = false
+	if err := store.Settle(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if files := filesIn(t, dir); !slices.Equal(files, []string{"trash/*"}) || readStored(t, store.Storage(), keptFile(t, db, trash.Document, doc.ID)) != "a" {
+		t.Errorf("the files are %q", files)
+	}
+}
+
+// A table of the project may refer to a file, and not let it go.
+func TestTheProjectKeepsItsRowsWhileAFileIsInTheTrash(t *testing.T) {
+	for _, onDelete := range []string{"SET NULL", "RESTRICT"} {
+		store, db, dir := newTrashStore(t, nil)
+		ctx := context.Background()
+		doc, err := store.UploadDocument(ctx, media.Document{Title: "a", DownloadFilename: "a.txt"}, strings.NewReader("a"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		testutil.KeepForeignKeys(t, db)
+		for _, sql := range []string{"CREATE TABLE menus (document_id bigint REFERENCES gotail_documents (id) ON DELETE " + onDelete + ")", fmt.Sprintf("INSERT INTO menus VALUES (%d)", doc.ID)} {
+			if err := db.Exec(sql).Error; err != nil {
 				t.Fatal(err)
 			}
-			testutil.KeepForeignKeys(t, db)
-			for _, sql := range []string{"CREATE TABLE menus (document_id bigint REFERENCES gotail_documents (id) ON DELETE " + c.menus + ")", fmt.Sprintf("INSERT INTO menus VALUES (%d)", doc.ID)} {
-				if err := db.Exec(sql).Error; err != nil {
-					t.Fatal(err)
-				}
+		}
+		menus := func() (n int64) {
+			t.Helper()
+			if err := db.Table("menus").Where("document_id = ?", doc.ID).Count(&n).Error; err != nil {
+				t.Fatal(err)
 			}
-			if err := store.DeleteDocument(ctx, doc.ID); err == nil || !strings.Contains(strings.ToLower(err.Error()), c.want) {
-				t.Errorf("the error is %v", err)
+			return n
+		}
+		if err := store.DeleteDocument(ctx, doc.ID); err != nil || menus() != 1 {
+			t.Errorf("%s: %d menus have it in the trash bin, %v", onDelete, menus(), err)
+		}
+		e := lastTrashed(t, db)
+		_, err = emptyTrash(ctx, store, db)
+		if onDelete == "SET NULL" {
+			if err != nil || menus() != 0 || len(filesIn(t, dir)) != 0 {
+				t.Errorf("it is gone for good: %v, %d menus have it, and the files are %q", err, menus(), filesIn(t, dir))
 			}
-			if stored, err := store.GetDocument(ctx, doc.ID); err != nil || readStored(t, store.Storage(), stored.File) != "a" {
-				t.Errorf("the document is %+v, %v", stored, err)
-			}
-			var menus, trashed int64
-			err = errors.Join(db.Table("menus").Where("document_id = ?", doc.ID).Count(&menus).Error, db.Model(&trash.Entry{}).Count(&trashed).Error)
-			if files := filesIn(t, dir); err != nil || menus != 1 || trashed != 0 || len(files) != 1 {
-				t.Errorf("%d menus have it, the trash has %d entries, and the files are %q, %v", menus, trashed, files, err)
-			}
-		})
+			continue
+		}
+		var kept *trash.Kept
+		if !errors.As(err, &kept) || kept.Title != "a" || !strings.Contains(strings.ToLower(err.Error()), "foreign key") || menus() != 1 {
+			t.Errorf("the error is %v, and %d menus have it", err, menus())
+		}
+		if err := store.Restore(ctx, e.ID); err != nil || readStored(t, store.Storage(), doc.File) != "a" || !slices.Equal(filesIn(t, dir), []string{"documents/a.txt"}) {
+			t.Errorf("it cannot come back: %v, the files are %q", err, filesIn(t, dir))
+		}
 	}
 }
 
 func TestAFileStaysInTheTrashWhenItsRowCannotComeBack(t *testing.T) {
 	store, db, dir := newTrashStore(t, nil)
 	ctx := context.Background()
-	if err := db.Exec("CREATE UNIQUE INDEX one_title ON gotail_documents (title)").Error; err != nil {
+	if err := db.Exec("CREATE UNIQUE INDEX one_title ON gotail_documents (title) WHERE deleted_at IS NULL").Error; err != nil {
 		t.Fatal(err)
 	}
 	upload := func(name string) *media.Document {
@@ -448,7 +501,7 @@ func TestAFileStaysInTheTrashWhenItsRowCannotComeBack(t *testing.T) {
 	if err := store.Restore(ctx, e.ID); err == nil {
 		t.Error("two documents have the same title")
 	}
-	if files := filesIn(t, dir); !slices.Equal(files, []string{"documents/new.txt", "trash/*.txt"}) {
+	if files := filesIn(t, dir); !slices.Equal(files, []string{"documents/new.txt", "trash/*"}) || lastTrashed(t, db).ID != e.ID {
 		t.Errorf("the files are %q", files)
 	}
 	if err := errors.Join(store.DeleteDocument(ctx, now.ID), store.Restore(ctx, e.ID)); err != nil {
@@ -480,9 +533,8 @@ func TestOnTheDiskAFileIsMovedToTheTrashAndNotCopied(t *testing.T) {
 	if err := store.DeleteDocument(ctx, doc.ID); err != nil {
 		t.Fatal(err)
 	}
-	e := lastTrashed(t, db)
-	isMoved(e.File)
-	if err := store.Restore(ctx, e.ID); err != nil {
+	isMoved(keptFile(t, db, trash.Document, doc.ID))
+	if err := store.Restore(ctx, lastTrashed(t, db).ID); err != nil {
 		t.Fatal(err)
 	}
 	isMoved(doc.File)

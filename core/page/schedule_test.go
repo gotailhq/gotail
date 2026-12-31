@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -148,8 +149,10 @@ func TestWhatCancelsASchedule(t *testing.T) {
 					t.Fatalf("%s, live %v: %v", c.name, live, err)
 				}
 			}
-			if left := scheduleOf(t, s, p.ID); (left == nil) != c.cancels {
-				t.Errorf("%s, live %v: the schedule is %+v", c.name, live, left)
+			next, err := s.NextSchedules(ctx, 100)
+			isNext := slices.ContainsFunc(next, func(planned page.Schedule) bool { return planned.PageID == p.ID })
+			if err != nil || isNext == c.cancels {
+				t.Errorf("%s, live %v: the schedules are %+v, %v", c.name, live, next, err)
 			}
 		}
 	}

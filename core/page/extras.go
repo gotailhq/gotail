@@ -187,7 +187,11 @@ func checkUnique(ctx context.Context, tx *gorm.DB, p PageInterface) error {
 	if !ok {
 		return nil
 	}
-	return unique.Check(tx.WithContext(ctx).Table(m.table), m.newRow(p, false), "page")
+	return unique.Check(tx.WithContext(ctx).Table(m.table), m.newRow(p, false), "page", func(id uint) string {
+		var trashed BasePage // without a title when it is not there
+		_ = tx.WithContext(ctx).Unscoped().Where("id = ? AND deleted_at IS NOT NULL", id).Limit(1).Find(&trashed)
+		return trashed.Title
+	})
 }
 
 func saveExtras(ctx context.Context, tx *gorm.DB, p PageInterface, isNew bool) error {
