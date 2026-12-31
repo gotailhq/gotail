@@ -284,9 +284,9 @@ func TestTheTrashIsEmptiedWhenTheTimeIsOver(t *testing.T) {
 			trash.UseDefault(!c.cfg.DisableTrash)
 			app.StartJobs()
 			slices.Sort(c.left)
-			var left []string
-			for end := time.Now().Add(10 * time.Second); left == nil || !slices.Equal(left, c.left) && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
-				if err := app.DB().Model(&trash.Entry{}).Order("title").Pluck("title", &left).Error; err != nil {
+			var left, kept []string // a file goes a moment after its entry
+			for end := time.Now().Add(10 * time.Second); left == nil || (!slices.Equal(left, c.left) || len(kept) != len(left)) && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+				if err := errors.Join(app.DB().Model(&trash.Entry{}).Pluck("title", &left).Error, app.DB().Model(&media.FormerFile{}).Pluck("kept", &kept).Error); err != nil {
 					t.Fatal(err)
 				}
 				slices.Sort(left)
@@ -294,9 +294,8 @@ func TestTheTrashIsEmptiedWhenTheTimeIsOver(t *testing.T) {
 			if !slices.Equal(left, c.left) {
 				t.Errorf("left are %q, want %q", left, c.left)
 			}
-			var kept []string
-			if err := app.DB().Model(&media.FormerFile{}).Order("kept").Pluck("kept", &kept).Error; err != nil || len(kept) != len(c.left) {
-				t.Errorf("%d files are remembered, %v", len(kept), err)
+			if len(kept) != len(c.left) {
+				t.Errorf("%d files are remembered", len(kept))
 			}
 			for _, file := range kept {
 				if there, err := storage.Exists(t.Context(), file); !there || err != nil {
