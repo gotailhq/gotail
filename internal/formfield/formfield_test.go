@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"gotail.org/core/media"
+	"gotail.org/core/richtext"
 	"gotail.org/core/streamfield"
 	"gotail.org/internal/formfield"
 )
@@ -111,13 +113,13 @@ func TestCheckFields(t *testing.T) {
 		want  string // "" is accepted
 	}{
 		{struct {
-			Day   time.Time `gotail:"date"`
-			Stars *int      `gotail:"min=-1, max=5,step=0.5"`
-			Text  string    `gotail:"features=bold|link"`
-			Note  string    `json:"-"`
-			Aside string    `json:"-"`
-			Until time.Time `gotail:"date,was=end"`
-			Logo  uint      `gotail:"formats=svg|png,was=sign"`
+			Day   time.Time         `gotail:"date"`
+			Stars *int              `gotail:"min=-1, max=5,step=0.5"`
+			Text  richtext.RichText `gotail:"features=bold|link"`
+			Note  string            `json:"-"`
+			Aside string            `json:"-"`
+			Until time.Time         `gotail:"date,was=end"`
+			Logo  *media.ImageRef   `gotail:"formats=svg|png,was=sign"`
 		}{}, ""},
 		{struct {
 			Summary string `json:"Teaser,omitempty"`
@@ -154,6 +156,27 @@ func TestCheckFields(t *testing.T) {
 		{struct {
 			Logo uint `gotail:"formats="`
 		}{}, `does not know "formats="`},
+		{struct {
+			Teaser *string `gotail:"max=80"`
+		}{}, `Teaser has the tag gotail:"max=80", but max is for a number or a list: a text has gorm:"size:80"`},
+		{struct {
+			Cover media.ImageRef `gotail:"max=3"`
+		}{}, `max is for a number or a list`},
+		{struct {
+			Teaser string `gotail:"was=lead, date"`
+		}{}, `date is for a time.Time`},
+		{struct {
+			Teaser string `gotail:"without=link"`
+		}{}, `without is for a richtext.RichText`},
+		{struct {
+			Until time.Time `gotail:"step=5"`
+		}{}, `step is for a number`},
+		{struct {
+			Teaser string `gotail:"formats=svg"`
+		}{}, `formats is for an image or a document`},
+		{struct {
+			Stars int `gotail:"min=5,max=1"`
+		}{}, `min is more than max`},
 	} {
 		if got := refusal(c.model); !strings.Contains(got, c.want) || c.want == "" && got != "" {
 			t.Errorf("%T: %q, want %q", c.model, got, c.want)

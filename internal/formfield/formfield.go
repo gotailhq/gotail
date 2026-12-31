@@ -195,7 +195,47 @@ func CheckField(t reflect.Type, f reflect.StructField) {
 		panic(fmt.Sprintf("gotail: %s: the field %s has the tag gotail:%q, and GoTail does not know %q: "+
 			"a tag is date or time, or has min=, max=, step=, features=, without=, formats=, tagby=, or was= with one name, with commas in between", t, f.Name, f.Tag.Get("gotail"), option))
 	}
+	for option := range strings.SplitSeq(f.Tag.Get("gotail"), ",") {
+		name, _, _ := strings.Cut(option, "=")
+		if other := meantFor(strings.TrimSpace(name), f.Type); other != "" {
+			panic(fmt.Sprintf("gotail: %s: the field %s has the tag gotail:%q, but %s is for %s", t, f.Name, f.Tag.Get("gotail"), strings.TrimSpace(name), other))
+		}
+	}
+	if min, max, _ := Limits(f); min != nil && max != nil && *min > *max {
+		panic(fmt.Sprintf("gotail: %s: the field %s has the tag gotail:%q, where min is more than max", t, f.Name, f.Tag.Get("gotail")))
+	}
 	checkTagBy(t, f)
+}
+
+// meantFor says what an option of a gotail tag is for, when it would do nothing for a field of type t.
+func meantFor(option string, t reflect.Type) (other string) {
+	of, one := Base(t), One(t).String()
+	isCount := isNumber(of.Kind()) && !IsRef(of)
+	switch option {
+	case "date", "time":
+		if of != timeType {
+			return "a time.Time"
+		}
+	case "min", "max":
+		if option == "max" && of == reflect.TypeFor[string]() {
+			return `a number or a list: a text has gorm:"size:80"`
+		} else if !isCount && !IsList(t) {
+			return "a number or a list"
+		}
+	case "step":
+		if !isCount {
+			return "a number"
+		}
+	case "features", "without":
+		if of.String() != "richtext.RichText" {
+			return "a richtext.RichText"
+		}
+	case "formats":
+		if one != "media.ImageRef" && one != "media.DocumentRef" {
+			return "an image or a document"
+		}
+	}
+	return ""
 }
 
 func ignored(tag string) (option string, wrong bool) {
