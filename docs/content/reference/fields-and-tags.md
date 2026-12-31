@@ -170,7 +170,12 @@ In Go, this finds all stories by one author:
 db.Where("authors LIKE ?", fmt.Sprintf(`%%"%d"%%`, author.ID)).Find(&stories)
 ```
 
-This works in page types and blocks as it is. In a snippet, a setting or an account of yours, a list needs the tag `gorm:"json"`, just like [a list of choices](#a-type-with-choices).
+This works in page types and blocks as it is. In a snippet, a setting or an account of yours, a list needs the tag `gorm:"json"`, just like [a list of choices](#a-type-with-choices). The IDs have no quotes in such a column, so look for one like this:
+
+```go
+has := "',' || trim(authors, '[]') || ',' LIKE ?"
+db.Where(has, fmt.Sprintf("%%,%d,%%", author.ID)).Find(&books)
+```
 
 ### gorm.DeletedAt
 

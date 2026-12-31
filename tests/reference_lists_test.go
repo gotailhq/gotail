@@ -258,7 +258,7 @@ func TestWhatIsInAListIsInUse(t *testing.T) {
 	}
 }
 
-// A list in a snippet is stored by GORM, which knows it by its tag. This is how the reference says to change it.
+// A list in a snippet is stored by GORM, which knows it by its tag. This is how the reference says to change it, and to look into it.
 func TestAListThatGORMStores(t *testing.T) {
 	p := newExhibitions(t)
 	defer hooks.Reset()
@@ -275,6 +275,13 @@ func TestAListThatGORMStores(t *testing.T) {
 		var stored painter
 		if err := db.First(&stored, ada.ID).Error; err != nil || !slices.Equal(stored.Labels, want) {
 			t.Errorf("after %s it has %v, %v", how, stored.Labels, err)
+		}
+	}
+	add(t, db, &painter{Name: "Yann", Labels: []snippet.Ref[label]{13}})
+	for id, want := range map[int]int{3: 2, 2: 3, 13: 1} { // Ada has 2 and 1
+		var found []painter
+		if err := db.Where("',' || trim(labels, '[]') || ',' LIKE ?", fmt.Sprintf("%%,%d,%%", id)).Find(&found).Error; err != nil || len(found) != want {
+			t.Errorf("%d painters have the label %d, %v, want %d", len(found), id, err, want)
 		}
 	}
 }
