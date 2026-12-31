@@ -151,7 +151,7 @@ func tables(db *gorm.DB, models []any) (changed map[string][]Day, err error) {
 		schemas = append(schemas, stmt.Schema)
 	}
 	// In a transaction of its own, or PostgreSQL would answer nothing more after a refusal.
-	if err := db.Transaction(func(tx *gorm.DB) error { return tx.AutoMigrate(models...) }); err != nil {
+	if err := db.Transaction(func(tx *gorm.DB) error { return withoutComments(tx).AutoMigrate(models...) }); err != nil {
 		for _, s := range schemas {
 			if reason := cmp.Or(brokenRule(db, s), unreadableName(db, s)); reason != "" {
 				return nil, fmt.Errorf("%w: %s", err, reason)
