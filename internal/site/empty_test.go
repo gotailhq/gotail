@@ -139,12 +139,12 @@ func TestAnOptionalSwitch(t *testing.T) {
 		Note   *string
 		Any    any
 	}
-	text := `{{if .IsSold}}sold{{else if .Note}}{{.Note}}{{else}}free{{end}} {{not .IsSold}} {{if and .IsSold .Note}}both{{end}} {{if or .IsSold .Note}}one{{end}} {{if .Any}}any{{end}} {{if $x := .IsSold}}{{$x}}{{end}}`
+	text := `{{if .IsSold}}sold{{else if .Note}}{{.Note}}{{else}}free{{end}} {{not .IsSold}} {{if and .IsSold .Note}}both{{end}} {{if or .IsSold .Note}}one{{end}} {{if .Any}}any{{end}} {{if $x := .IsSold}}{{$x}}{{end}} {{with .IsSold}}{{.}}{{else with .Note}}{{.}}{{else}}no{{end}}`
 	for want, data := range map[string]sale{
-		"sold false both one any true": {new(true), new("Fog"), new(true)},
-		"Fog true  one  ":              {new(false), new("Fog"), new(false)},
-		"free true    ":                {new(false), nil, nil},
-		"free true   any ":             {nil, nil, 1},
+		"sold false both one any true true": {new(true), new("Fog"), new(true)},
+		"Fog true  one   Fog":               {new(false), new("Fog"), new(false)},
+		"free true     no":                  {new(false), nil, nil},
+		"free true   any  no":               {nil, nil, 1},
 	} {
 		if got, err := run(text, data, true); err != nil || got != want {
 			t.Errorf("%+v gives %q, %v, want %q", data, got, err, want)

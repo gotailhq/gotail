@@ -104,6 +104,7 @@ func (e empties) change(node parse.Node) {
 		branch(&n.BranchNode)
 	case *parse.WithNode:
 		branch(&n.BranchNode)
+		n.Pipe.Cmds = append(n.Pipe.Cmds, e.call(n.Pos, onOff))
 	case *parse.TemplateNode:
 		e.changePipe(n.Pipe)
 		if n.Pipe != nil {
