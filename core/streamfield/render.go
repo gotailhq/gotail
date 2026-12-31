@@ -118,6 +118,9 @@ func Bind(ctx context.Context, v any) { bind(together.NewContent(ctx), reflect.V
 func bind(ctx context.Context, v reflect.Value) {
 	for i := range v.NumField() {
 		f, field := v.Type().Field(i), reflect.Indirect(v.Field(i))
+		if !f.IsExported() && f.Anonymous && v.Field(i).Kind() == reflect.Struct { // a block has the fields of such a struct, too
+			bind(ctx, field)
+		}
 		if !f.IsExported() || !field.IsValid() { // it is a nil pointer
 			continue
 		}

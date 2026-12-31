@@ -259,12 +259,25 @@ func (path) GetContext(request *gotail.Request) (any, error) {
 	return request.HTTP().URL.Path, nil
 }
 
+type paths struct{}
+
+func (paths) Blocks() []streamfield.Block { return []streamfield.Block{path{}} }
+
+type inFrame struct {
+	Inner streamfield.Schema[paths]
+}
+
+type frame struct{ inFrame }
+
+func (frame) Type() string         { return "frame" }
+func (frame) TemplatePath() string { return "templates/blocks/frame.html" }
+
 func TestTheBlocksOfAnEmbeddedStructGetTheRequest(t *testing.T) {
 	streamfield.ResetBlocks()
 	defer streamfield.ResetBlocks()
 	streamfield.RegisterBlock(path{})
-	longreadBlocks = []streamfield.Block{path{}}
-	project := newProject(t, gotail.Config{}, map[string]string{"room.html": `{{.Body.HTML}}{{with .Aside}} {{.HTML}}{{end}}`, "blocks/path.html": `{{.}}`}, &room{})
+	longreadBlocks = []streamfield.Block{path{}, frame{}}
+	project := newProject(t, gotail.Config{}, map[string]string{"room.html": `{{.Body.HTML}}{{with .Aside}} {{.HTML}}{{end}}`, "blocks/path.html": `{{.}}`, "blocks/frame.html": `[{{.Inner.HTML}}]`}, &room{})
 	attic := &room{}
 	if err := json.Unmarshal([]byte(`{"items":[{"type":"path","value":{}}]}`), &attic.Body); err != nil {
 		t.Fatal(err)
@@ -272,7 +285,12 @@ func TestTheBlocksOfAnEmbeddedStructGetTheRequest(t *testing.T) {
 	project.publish(project.home, "cellar", &room{House: House{Body: attic.Body}})
 	attic.Aside = &attic.Body
 	project.publish(project.home, "attic", attic)
-	for path, want := range map[string]string{"/attic": "/attic /attic", "/cellar": "/cellar"} {
+	hall, picture := &room{}, frame{}
+	if err := errors.Join(picture.Inner.Append(path{}), hall.Body.Append(picture)); err != nil {
+		t.Fatal(err)
+	}
+	project.publish(project.home, "hall", hall)
+	for path, want := range map[string]string{"/attic": "/attic /attic", "/cellar": "/cellar", "/hall": "[/hall]"} {
 		if code, body := project.visit(path); code != 200 || body != want {
 			t.Errorf("%s gives %d %q, want %q", path, code, body, want)
 		}
