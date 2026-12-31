@@ -93,7 +93,8 @@ func (r typeReader) Initialize(db *gorm.DB) error {
 	return errors.Join(
 		db.Callback().Query().Before("gorm:query").Register(r.Name(), r.read),
 		db.Callback().Query().Before("gorm:preload").Register(r.Name()+":blocks", r.bind),
-		db.Callback().Query().After("gorm:query").Register(r.Name()+":list", func(db *gorm.DB) { giveBack(db.Statement) }),
+		db.Callback().Query().After("gorm:query").Register(r.Name()+":again", func(db *gorm.DB) { giveBack(db.Statement) }),
+		db.Callback().Row().After("gorm:row").Register(r.Name()+":again", func(db *gorm.DB) { giveBack(db.Statement) }),
 		db.Callback().Row().Before("gorm:row").Register(r.Name(), r.read),
 		db.Callback().Row().Before("gorm:row").Register(r.Name()+":preview", func(db *gorm.DB) {
 			if _, isPreview := db.Get(keptContent); isPreview {
@@ -149,7 +150,7 @@ func (typeReader) read(db *gorm.DB) {
 	}
 	if from := source(db, contentType); from != "" {
 		stmt.TableExpr = &clause.Expr{SQL: from + " AS " + stmt.Table}
-		stmt.Clauses["soft_delete_enabled"] = clause.Clause{} // or GORM looks for the same once more, and around sortIDsFirst
+		stmt.Clauses[instead.NotDeleted] = clause.Clause{Name: viewPrefix} // or GORM looks for the same once more, and around sortIDsFirst
 	}
 	named := *db.Config
 	named.QueryFields = true // PostgreSQL refuses a prepared SELECT * once a newer server has added a column
@@ -210,8 +211,12 @@ func sortIDsFirst(stmt *gorm.Statement) {
 // pick is the condition of sortIDsFirst, made of the clauses that a query had before.
 type pick map[string]clause.Clause
 
-// giveBack undoes sortIDsFirst, for code that goes on with the same query, such as q.Find(&stories) and then q.Count(&n).
+// giveBack undoes read, for code that goes on with the same query, such as q.Find(&stories) and then q.Count(&n) or q.Delete(&stories).
 func giveBack(stmt *gorm.Statement) {
+	if stmt.Clauses[instead.NotDeleted].Name == viewPrefix {
+		delete(stmt.Clauses, instead.NotDeleted)
+		stmt.TableExpr = nil
+	}
 	if where, _ := stmt.Clauses["WHERE"].Expression.(clause.Where); len(where.Exprs) == 1 {
 		if some, ok := where.Exprs[0].(pick); ok {
 			maps.Copy(stmt.Clauses, some)

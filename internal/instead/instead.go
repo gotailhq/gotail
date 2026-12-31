@@ -174,10 +174,18 @@ func rowsIn(rows reflect.Value) iter.Seq[reflect.Value] {
 	}
 }
 
+// NotDeleted is where GORM notes in a statement that it has added a condition to leave out what is deleted.
+const NotDeleted = "soft_delete_enabled"
+
 // About finds the rows that an Update or a Delete changes: those of its conditions, and those of db.Model(&photo) or db.Delete(&photos). It
 // refuses a statement without either, as GORM does.
 func About(stmt *gorm.Statement) (rows func(db *gorm.DB) *gorm.DB, err error) {
 	where, hasWhere := stmt.Clauses["WHERE"]
+	if _, hasRead := stmt.Clauses[NotDeleted]; hasRead { // the project has read something with the same handle before
+		of, _ := where.Expression.(clause.Where)
+		hasWhere = len(of.Exprs) > 1
+		delete(stmt.Clauses, NotDeleted) // or GORM asks for two conditions
+	}
 	own, model := idsIn(stmt, stmt.ReflectValue), []uint(nil)
 	if stmt.ReflectValue.CanAddr() && stmt.Dest != stmt.Model { // db.Model(&photo).Delete(&media.Image{}) is about photo
 		if model = idsIn(stmt, reflect.Indirect(reflect.ValueOf(stmt.Model))); slices.Equal(own, model) { // as in an Update

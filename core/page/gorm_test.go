@@ -400,6 +400,44 @@ func TestUpdateAndDeleteWithGORM(t *testing.T) {
 	}
 }
 
+// Code counts or reads some pages first, and goes on with the same handle.
+func TestAHandleThatHasReadChangesThePagesToo(t *testing.T) {
+	e := newPlain(t)
+	e.must(e.db.Create(newArticle("New", nil)))
+	var n int64
+	var one article
+	var some []article
+	for what, do := range map[string]func(q *gorm.DB) *gorm.DB{
+		"Count, Delete": func(q *gorm.DB) *gorm.DB { q.Model(&article{}).Count(&n); return q.Delete(&article{}) },
+		"Count, Update": func(q *gorm.DB) *gorm.DB { q.Model(&article{}).Count(&n); return q.Update("title", "Gone") },
+		"Find, Delete":  func(q *gorm.DB) *gorm.DB { return q.Find(&some).Delete(&some) },
+		"First, Delete": func(q *gorm.DB) *gorm.DB { return q.First(&one).Delete(&one) },
+		"Rows, Delete": func(q *gorm.DB) *gorm.DB {
+			rows, _ := q.Model(&article{}).Rows()
+			_ = rows.Close()
+			return q.Delete(&article{})
+		},
+		"Count, for good": func(q *gorm.DB) *gorm.DB { q.Model(&article{}).Count(&n); return q.Unscoped().Delete(&article{}) },
+	} {
+		for _, db := range []*gorm.DB{e.db, e.db.Session(&gorm.Session{SkipDefaultTransaction: true})} {
+			one, some = article{}, nil
+			e.must(e.db.Create(newArticle("Old", nil)))
+			if done := do(db.Where("title LIKE ?", "Old%")); done.Error != nil || done.RowsAffected != 1 {
+				t.Errorf("%s: %d rows, %v", what, done.RowsAffected, done.Error)
+			}
+			if left := e.titles(e.db.Where("title <> 'Home'")); !slices.Contains([]string{"[New]", "[Gone New]"}, fmt.Sprint(left)) {
+				t.Errorf("%s: there are %q", what, left)
+			}
+			e.must(e.db.Unscoped().Where("title IN ?", []string{"Old", "Gone"}).Delete(&article{}))
+		}
+	}
+	all := e.db.Model(&article{})
+	all.Count(&n)
+	if e.refuses(all.Delete(&article{}), "WHERE conditions required"); n != 2 || len(e.titles(e.db)) != 2 {
+		t.Errorf("of %d pages %q are left without a condition", n, e.titles(e.db))
+	}
+}
+
 func TestATransactionWithPages(t *testing.T) {
 	e := newPlain(t)
 	fails := errors.New("changed my mind")

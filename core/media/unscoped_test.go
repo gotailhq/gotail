@@ -160,6 +160,43 @@ func TestGORMDeletesAndRestoresManyFiles(t *testing.T) {
 	}
 }
 
+// Code counts or reads some images first, and goes on with the same handle.
+func TestAHandleThatHasReadDeletesImagesToo(t *testing.T) {
+	_, db, _ := newTrashStore(t, nil)
+	var n int64
+	var one media.Image
+	var some []media.Image
+	for what, do := range map[string]func(q *gorm.DB) *gorm.DB{
+		"Count, Delete": func(q *gorm.DB) *gorm.DB {
+			q = q.Model(&media.Image{}).Where("title = 'Old'")
+			q.Count(&n)
+			return q.Delete(&media.Image{})
+		},
+		"Find, Delete":  func(q *gorm.DB) *gorm.DB { return q.Where("title = 'Old'").Find(&some).Delete(&some) },
+		"First, Delete": func(q *gorm.DB) *gorm.DB { return q.Order("id DESC").First(&one).Delete(&one) },
+	} {
+		for _, db := range []*gorm.DB{db, db.Session(&gorm.Session{SkipDefaultTransaction: true})} {
+			one, some = media.Image{}, nil
+			img := media.Image{Title: "New", Upload: bytes.NewReader(rampPNG(t, 9, 9))}
+			old := media.Image{Title: "Old", Upload: bytes.NewReader(rampPNG(t, 9, 9))}
+			if err := errors.Join(db.Create(&img).Error, db.Create(&old).Error); err != nil {
+				t.Fatal(err)
+			}
+			if done := do(db); done.Error != nil || done.RowsAffected != 1 || storedImage(t, db, img.ID).Title != "New" || !slices.Equal(binOf(t, db), []string{"image Old"}) {
+				t.Errorf("%s: %d rows, %v, and the trash bin has %q", what, done.RowsAffected, done.Error, binOf(t, db))
+			}
+			all := db.Model(&media.Image{})
+			all.Count(&n)
+			if err := all.Delete(&media.Image{}).Error; !errors.Is(err, gorm.ErrMissingWhereClause) || storedImage(t, db, img.ID).Title != "New" {
+				t.Errorf("without a condition: %v", err)
+			}
+			if err := db.Unscoped().Where("1 = 1").Delete(&media.Image{}).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 // Nobody knows when a transaction of the project ends, or whether it does. The files follow afterwards.
 func TestFilesFollowATransactionOfTheProject(t *testing.T) {
 	store, db, dir := newTrashStore(t, nil)
