@@ -15,6 +15,8 @@ import (
 	"unicode/utf8"
 
 	"gorm.io/gorm/schema"
+
+	"gotail.org/internal/formfield"
 )
 
 // Value is what a database stores in a column. Plain JSON would lose the type.
@@ -156,7 +158,7 @@ func IsJSON(f *schema.Field) bool {
 // SetOn sets the field f of row, a struct. The field may have got another type since.
 func (v Value) SetOn(ctx context.Context, f *schema.Field, row reflect.Value) error {
 	if f.Serializer != nil {
-		return f.Serializer.Scan(ctx, f, row, v.Any())
+		return v.setSerialized(ctx, f, row)
 	}
 	kind := f.IndirectFieldType.Kind()
 	if one, ok := reflect.New(f.IndirectFieldType).Interface().(sql.Scanner); ok && v.Any() != nil && (kind <= reflect.Float64 || kind == reflect.String) {
@@ -170,6 +172,22 @@ func (v Value) SetOn(ctx context.Context, f *schema.Field, row reflect.Value) er
 		return fmt.Errorf("%v is no whole number", n) // GORM would cut it
 	}
 	return f.Set(ctx, row, value)
+}
+
+// setSerialized is SetOn for a field with a serializer. One choice or reference from before the field was a list is the first of it. GORM
+// empties a field that it cannot read, and here it keeps what it has.
+func (v Value) setSerialized(ctx context.Context, f *schema.Field, row reflect.Value) error {
+	field, was := f.ReflectValueOf(ctx, row), reflect.New(f.FieldType).Elem()
+	was.Set(field)
+	err := f.Serializer.Scan(ctx, f, row, v.Any())
+	if err == nil {
+		return nil
+	}
+	if _, inJSON := f.Serializer.(schema.JSONSerializer); inJSON && formfield.NeedsColumn(f.FieldType) && formfield.SetStored(was, fmt.Sprint(v.Any())) == nil {
+		err = nil
+	}
+	field.Set(was)
+	return err
 }
 
 func isWhole(kind reflect.Kind) bool { return kind >= reflect.Int && kind <= reflect.Uintptr }

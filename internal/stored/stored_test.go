@@ -79,3 +79,18 @@ func TestAValueFitsItsField(t *testing.T) {
 		}
 	}
 }
+
+func TestAFieldWithASerializerKeepsWhatItHas(t *testing.T) {
+	type fields struct {
+		Names []string `gorm:"serializer:json"`
+	}
+	model, err := schema.Parse(&fields{}, &sync.Map{}, schema.NamingStrategy{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := fields{Names: []string{"Ada"}}
+	value, _ := stored.Of("Fog") // from when it was a text
+	if err := value.SetOn(t.Context(), model.LookUpField("Names"), reflect.ValueOf(&row).Elem()); err == nil || !slices.Equal(row.Names, []string{"Ada"}) {
+		t.Errorf("a text in place of a list: %v, and the field has %q", err, row.Names)
+	}
+}

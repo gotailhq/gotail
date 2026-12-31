@@ -78,6 +78,8 @@ func setList(list reflect.Value, value any) error {
 		value = string(x)
 	case int64: // in a draft, of the one that was chosen before the field was a list
 		value = strconv.FormatInt(x, 10)
+	case float64:
+		value = strconv.FormatFloat(x, 'f', -1, 64)
 	}
 	if text, ok := value.(string); ok {
 		return formfield.SetStored(list, text)

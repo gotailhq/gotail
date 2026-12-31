@@ -541,10 +541,12 @@ type (
 		Column []column `gorm:"json"`
 		Dots   []dot    `gorm:"json"` // JSON has a text for them: "AQM="
 	}
-	dot uint8
+	dot   uint8
+	ratio float64
 )
 
-func (dot) Choices() []dot { return []dot{1, 2, 3} }
+func (dot) Choices() []dot     { return []dot{1, 2, 3} }
+func (ratio) Choices() []ratio { return []ratio{0.5, 1.5} }
 
 // A story had one author, and now it can have several: the one from before is the first of them.
 func TestOneValueBecomesAList(t *testing.T) {
@@ -594,6 +596,42 @@ func TestOneValueBecomesAList(t *testing.T) {
 		}
 	}()
 	versionOf(t, db, &reportInStars{}, &criticOfMany{})
+}
+
+// On a page a list needs no tag, but it may have one.
+func TestOneValueInADraftBecomesAListWithATag(t *testing.T) {
+	type reportBefore struct {
+		Report
+		Author snippet.Ref[Critic] `json:"author"`
+		Column column              `json:"column"`
+		Cover  *media.ImageRef     `json:"cover"`
+		Ratio  ratio               `json:"ratio"`
+	}
+	type reportNow struct {
+		Report
+		Authors []snippet.Ref[Critic] `json:"authors" gorm:"json" gotail:"was=author"`
+		Column  []column              `json:"column" gorm:"json"`
+		Cover   []media.ImageRef      `json:"cover" gorm:"serializer:json"`
+		Ratio   []ratio               `json:"ratio"`
+	}
+	t.Chdir(t.TempDir())
+	db := testutil.NewTestDB(t)
+	before, _ := versionOf(t, db, &reportBefore{}, nil)
+	fog := &reportBefore{Author: 7, Column: news, Cover: new(media.ImageRef(3)), Ratio: 0.5}
+	before.publish(before.home, "fog", fog)
+	fog.Author, fog.Column, fog.Cover, fog.Ratio = 8, sport, nil, 1.5
+	if err := db.Scopes(page.Revision()).Save(fog).Error; err != nil {
+		t.Fatal(err)
+	}
+	versionOf(t, db, &reportNow{}, nil)
+	var online, draft reportNow
+	if err := errors.Join(db.First(&online, fog.ID).Error, db.Scopes(page.Revision()).First(&draft, fog.ID).Error); err != nil {
+		t.Fatal(err)
+	}
+	got := fmt.Sprint(online.Authors, online.Column, online.Cover, online.Ratio, draft.Authors, draft.Column, draft.Cover, draft.Ratio)
+	if want := "[7] [News] [3] [0.5] [8] [Sport] [] [1.5]"; got != want {
+		t.Errorf("they are %s, want %s", got, want)
+	}
 }
 
 func TestAListGetsAColumnWithJSONB(t *testing.T) {
