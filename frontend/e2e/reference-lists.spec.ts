@@ -110,6 +110,7 @@ test("authors and pages are rows, and what is gone says so", async ({ page, cms 
   await dialog.getByRole("option", { name: "Tomas" }).click();
   await dialog.getByRole("button", { name: "Add 1 entry" }).click();
   await expect(titles(authors)).toHaveText(["Ada", "Tomas"]);
+  await expect(dialog).toHaveCount(0); // or the mouse would be on what is left of it
   await drag(page, authors.getByRole("button", { name: "Move Tomas" }), authors.getByRole("button", { name: "Move Ada" }));
   await expect(titles(authors)).toHaveText(["Tomas", "Ada"]);
   await authors.getByRole("button", { name: "Add authors" }).click();
