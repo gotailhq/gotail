@@ -261,8 +261,12 @@ func orNothing(v any) any {
 	if v == nil || p.Kind() == reflect.Pointer && p.IsNil() {
 		return nothing{}
 	}
-	if _, ok := v.(fmt.Stringer); !ok && p.Kind() == reflect.Pointer && isPlain(p.Type().Elem()) {
-		return p.Elem().Interface()
+	if p.Kind() == reflect.Pointer && isPlain(p.Type().Elem()) {
+		one := p.Elem().Interface()
+		_, hasName := one.(fmt.Stringer)
+		if _, ok := v.(fmt.Stringer); hasName || !ok { // or only the pointer has a name
+			return one
+		}
 	}
 	return v
 }

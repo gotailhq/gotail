@@ -200,6 +200,23 @@ func TestAMethodGetsAlongWithAnEmptyField(t *testing.T) {
 	}
 }
 
+// grade is a number with a name, as a menu can have it.
+type grade int
+
+func (g grade) String() string { return fmt.Sprintf("Grade %d", int(g)) }
+
+func TestAnOptionalNumberWithAName(t *testing.T) {
+	type race struct{ Best, Last *grade }
+	for text, want := range map[string]string{
+		`{{.Best}}, {{print .Best}}, {{printf "%s" .Best}}, {{.Best | printf "%02d"}}`: "Grade 2, Grade 2, Grade 2, 02",
+		`{{.Last}}{{printf "%d" .Last}}`:                                               "",
+	} {
+		if got, err := run(text, race{Best: new(grade(2))}, true); err != nil || got != want {
+			t.Errorf("%s gives %q, %v, want %q", text, got, err, want)
+		}
+	}
+}
+
 type parcel struct{ Sender string }
 
 func (p *parcel) String() string { return "from " + p.Sender }
