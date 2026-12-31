@@ -12,7 +12,6 @@ import (
 	"gotail.org/core/auth"
 	"gotail.org/core/hooks"
 	"gotail.org/core/media"
-	"gotail.org/core/search"
 	"gotail.org/internal/formfield"
 	"gotail.org/internal/refusal"
 	"gotail.org/internal/trash"
@@ -180,7 +179,6 @@ func (s *Server) apiMediaUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	auditObject(r, "image", img.ID, img.Title)
-	s.searchImage(r.Context(), img.ID)
 	row := s.mediaRowFrom(r.Context(), &img)
 	writeJSON(w, http.StatusCreated, H{"image": row})
 }
@@ -236,7 +234,6 @@ func (s *Server) apiMediaUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hooks.Fire(r.Context(), hooks.HookAfterSave, m)
-	s.searchImage(r.Context(), img.ID)
 	s.apiMediaGet(w, r)
 }
 
@@ -250,6 +247,5 @@ func (s *Server) apiMediaDelete(w http.ResponseWriter, r *http.Request) {
 		s.saveError(w, r, err)
 		return
 	}
-	s.searchRemoved(r.Context(), search.MediaImageKey, id)
 	s.answerDeleted(w, r, trash.Image, id)
 }

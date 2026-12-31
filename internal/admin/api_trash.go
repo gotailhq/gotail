@@ -249,15 +249,9 @@ func (s *Server) apiTrashRestore(w http.ResponseWriter, r *http.Request) {
 	case trash.Page:
 		out, err = s.restoreTrashedPage(r, e, in.Parent)
 	case trash.Image:
-		if err = s.Media.Restore(ctx, e.ID); err == nil {
-			s.searchImage(ctx, e.ObjectID)
-		}
-		out = H{"url": "/media/" + id}
+		out, err = H{"url": "/media/" + id}, s.Media.Restore(ctx, e.ID)
 	case trash.Document:
-		if err = s.Media.Restore(ctx, e.ID); err == nil {
-			s.searchDocument(ctx, e.ObjectID)
-		}
-		out = H{"url": "/documents/" + id}
+		out, err = H{"url": "/documents/" + id}, s.Media.Restore(ctx, e.ID)
 	default:
 		reg, _ := trashedSnippet(e.Kind)
 		err = s.restoreTrashedSnippet(ctx, reg, e)

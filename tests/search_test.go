@@ -1,9 +1,12 @@
 package tests
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -434,6 +437,59 @@ func TestPagesOfAProjectsOwnTransactionAreFound(t *testing.T) {
 	})
 	if got := found(t, app, "elephants"); len(got) != 0 {
 		t.Errorf("a change that was taken back is found: %v", got)
+	}
+}
+
+// The handlers of the admin leave it to the signals of a picture or a document to tell the search.
+func TestTheSearchHearsWhatEditorsDoWithPicturesAndDocuments(t *testing.T) {
+	_, env := trashEnv(t, gotail.Config{ImageModel: &photo{}}, &section{})
+	defer hooks.Reset()
+	send := func(path, name, content string) (out map[string]any) {
+		t.Helper()
+		var form bytes.Buffer
+		parts := multipart.NewWriter(&form)
+		file, err := parts.CreateFormFile("file", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = file.Write([]byte(content))
+		if err := errors.Join(err, parts.Close()); err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("POST", "/admin/api/"+path, &form)
+		r.Header.Set("Content-Type", parts.FormDataContentType())
+		r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: env.cookie})
+		w := httptest.NewRecorder()
+		env.app.Handler().ServeHTTP(w, r)
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code >= 300 {
+			t.Fatalf("POST %s: %d %s", path, w.Code, w.Body)
+		}
+		return out
+	}
+	finds := func(when, word string, want ...string) {
+		t.Helper()
+		if got := env.search(t, word); !slices.Equal(got, want) {
+			t.Errorf("%s, the search finds %q for %s, want %q", when, got, word, want)
+		}
+	}
+	for _, c := range []struct{ kind, path, name, other, ext, content, title string }{
+		{"image", "media", "quay", "pier", ".svg", `<svg xmlns="http://www.w3.org/2000/svg"/>`, "Crane"},
+		{"document", "documents", "menu", "wine", ".txt", "Fish", "Lunch"},
+	} {
+		at := fmt.Sprint(c.path, "/", send(c.path+"/upload", c.name+c.ext, c.content)[c.kind].(map[string]any)["id"])
+		finds("uploaded", c.name, c.name+c.ext)
+		env.must(t, "PUT", at, fmt.Sprintf(`{"title":%q}`, c.title))
+		finds("with a title", c.title, c.title)
+		former := send(at+"/file", c.other+c.ext, c.content)["former"].([]any)[0].(map[string]any)["id"]
+		finds("with another file", c.other, c.title)
+		finds("with another file", c.name)
+		env.must(t, "POST", fmt.Sprint(at, "/former/", former, "/use"), "")
+		finds("with the first file again", c.name, c.title)
+		finds("with the first file again", c.other)
+		entry := env.must(t, "DELETE", at, "")["trashed"]
+		finds("in the trash bin", c.title)
+		env.must(t, "POST", fmt.Sprintf("trash/%v/restore", entry), "{}")
+		finds("restored", c.title, c.title)
 	}
 }
 

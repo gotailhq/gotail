@@ -6,7 +6,6 @@ import (
 
 	"gotail.org/core/hooks"
 	"gotail.org/core/media"
-	"gotail.org/core/search"
 	"gotail.org/internal/refusal"
 	"gotail.org/internal/trash"
 )
@@ -79,7 +78,6 @@ func (s *Server) apiDocumentUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	auditObject(r, "document", doc.ID, doc.Title)
-	s.searchDocument(r.Context(), doc.ID)
 	writeJSON(w, http.StatusCreated, H{"document": documentRowFrom(&doc)})
 }
 
@@ -126,7 +124,6 @@ func (s *Server) apiDocumentUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hooks.Fire(r.Context(), hooks.HookAfterSave, m)
-	s.searchDocument(r.Context(), m.Base().ID)
 	s.apiDocumentGet(w, r)
 }
 
@@ -140,6 +137,5 @@ func (s *Server) apiDocumentDelete(w http.ResponseWriter, r *http.Request) {
 		s.saveError(w, r, err)
 		return
 	}
-	s.searchRemoved(r.Context(), search.MediaDocumentKey, id)
 	s.answerDeleted(w, r, trash.Document, id)
 }

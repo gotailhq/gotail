@@ -64,18 +64,18 @@ func hasTitle(rows []map[string]any, title string) bool {
 	return false
 }
 
-// indexed adds pages, a snippet and a setting to the index, which all have the word "invoice" in them, and uploads an image
-// and a document.
+// indexed adds something of every kind to the index, which all have the word "invoice" in them.
 func indexed(t *testing.T, env *testEnv) {
 	t.Helper()
 	home := homePageID(t, env)
 	notes, draft := createPage(t, env, home, "Invoice notes", "invoice-notes"), createPage(t, env, home, "Invoice draft", "invoice-draft")
 	ask(t, env, "POST", fmt.Sprintf("/admin/api/pages/%d/publish", notes), nil)
-	uploadFile(t, env, "/admin/api/media/upload", "Invoice scan", makeJPEG(t, 20, 20))
-	uploadFile(t, env, "/admin/api/documents/upload", "Invoice template", []byte("paper"))
+	scan, template := uploadFile(t, env, "/admin/api/media/upload", "Invoice scan", makeJPEG(t, 20, 20)), uploadFile(t, env, "/admin/api/documents/upload", "Invoice template", []byte("paper"))
 	err := search.NewIndexer(page.NewStore(env.db), search.NewSimpleBackend(env.db)).Index(t.Context(),
 		search.Entry{Type: "test.TestPage", ID: notes, Title: "Invoice notes", Body: "march paperwork", Page: true, Live: true, TypeLabel: "Page"},
 		search.Entry{Type: "test.TestPage", ID: draft, Title: "Invoice draft", Body: "unfinished", Page: true, TypeLabel: "Page"},
+		search.Entry{Type: search.MediaImageKey, ID: scan, Title: "Invoice scan", TypeLabel: "Image"},
+		search.Entry{Type: search.MediaDocumentKey, ID: template, Title: "Invoice template", TypeLabel: "Document"},
 		search.Entry{Type: search.SnippetKey("test_authors"), ID: 3, Title: "Ada Lovelace", Body: "wrote invoices", TypeLabel: "Snippet: Authors"},
 		search.Entry{Type: "setting:test_site_settings", ID: 1, Title: "Site settings", Body: "invoice address", TypeLabel: "Setting"},
 	)
@@ -133,8 +133,8 @@ func TestSearchEndpoint(t *testing.T) {
 func TestTheSectionWithTheBestResultComesFirst(t *testing.T) {
 	env := newEnv(t)
 	home := homePageID(t, env)
-	uploadFile(t, env, "/admin/api/media/upload", "Harbour at dawn", makeJPEG(t, 20, 20))
 	err := search.NewIndexer(page.NewStore(env.db), search.NewSimpleBackend(env.db)).Index(t.Context(),
+		search.Entry{Type: search.MediaImageKey, ID: uploadFile(t, env, "/admin/api/media/upload", "Harbour at dawn", makeJPEG(t, 20, 20)), Title: "Harbour at dawn"},
 		search.Entry{Type: "test.TestPage", ID: createPage(t, env, home, "News from the harbour", "news"), Title: "News from the harbour", Page: true},
 		search.Entry{Type: "test.TestPage", ID: createPage(t, env, home, "Ferry", "ferry"), Title: "Ferry", Body: "It leaves the harbour.", Page: true},
 		search.Entry{Type: search.SnippetKey("test_authors"), ID: 3, Title: "Ferry", TypeLabel: "Snippet: Authors"},
@@ -314,8 +314,7 @@ func TestSearchWithoutIndexer(t *testing.T) {
 func TestSearchFindsWhatTheAccountMaySee(t *testing.T) {
 	env := newEnv(t)
 	setGroup(t, env, "editor@test.dev", rbac.PermAdminAccess, rbac.PermMediaView)
-	uploadFile(t, env, "/admin/api/media/upload", "Harvest photo", makeJPEG(t, 20, 20))
-	var entries []search.Entry
+	entries := []search.Entry{{Type: search.MediaImageKey, ID: uploadFile(t, env, "/admin/api/media/upload", "Harvest photo", makeJPEG(t, 20, 20)), Title: "Harvest photo"}}
 	for i := range uint(100) {
 		entries = append(entries, search.Entry{Type: "test.TestPage", ID: i + 1, Title: fmt.Sprintf("Harvest %d", i), Page: true, Live: true})
 	}

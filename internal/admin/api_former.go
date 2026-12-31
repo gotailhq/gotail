@@ -86,7 +86,6 @@ func (s *Server) replaceFile(w http.ResponseWriter, r *http.Request, change func
 func (s *Server) apiMediaReplace(w http.ResponseWriter, r *http.Request) {
 	m, ok := s.loadImage(w, r)
 	if ok && s.replaceFile(w, r, func(db *gorm.DB, file io.Reader) *gorm.DB { return db.Model(m).Updates(media.Image{Upload: file}) }) {
-		s.searchImage(r.Context(), m.Base().ID)
 		s.apiMediaGet(w, r)
 	}
 }
@@ -94,21 +93,18 @@ func (s *Server) apiMediaReplace(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiDocumentReplace(w http.ResponseWriter, r *http.Request) {
 	m, ok := s.loadDocument(w, r)
 	if ok && s.replaceFile(w, r, func(db *gorm.DB, file io.Reader) *gorm.DB { return db.Model(m).Updates(media.Document{Upload: file}) }) {
-		s.searchDocument(r.Context(), m.Base().ID)
 		s.apiDocumentGet(w, r)
 	}
 }
 
 func (s *Server) apiMediaUseFormer(w http.ResponseWriter, r *http.Request) {
-	if m, ok := s.loadImage(w, r); ok && s.useFormer(w, r, trash.Image) {
-		s.searchImage(r.Context(), m.Base().ID)
+	if _, ok := s.loadImage(w, r); ok && s.useFormer(w, r, trash.Image) {
 		s.apiMediaGet(w, r)
 	}
 }
 
 func (s *Server) apiDocumentUseFormer(w http.ResponseWriter, r *http.Request) {
-	if m, ok := s.loadDocument(w, r); ok && s.useFormer(w, r, trash.Document) {
-		s.searchDocument(r.Context(), m.Base().ID)
+	if _, ok := s.loadDocument(w, r); ok && s.useFormer(w, r, trash.Document) {
 		s.apiDocumentGet(w, r)
 	}
 }
