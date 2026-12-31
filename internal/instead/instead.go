@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"iter"
 	"reflect"
@@ -26,6 +27,8 @@ func (Clause) MergeClause(*clause.Clause) {}
 
 const isDone = "/* done by GoTail */"
 
+var errReturning = errors.New("gotail: clause.Returning gives nothing back for pages, images and documents: read them with Find before you change them")
+
 // Do runs do in place of stmt, with a handle on the same connection. GORM gets the number of rows from it, and thinks that it has changed
 // them itself.
 func Do(stmt *gorm.Statement, do func(db *gorm.DB, end *End) (rows int64, err error)) {
@@ -36,7 +39,13 @@ func Do(stmt *gorm.Statement, do func(db *gorm.DB, end *End) (rows int64, err er
 	if _, inTx := stmt.ConnPool.(gorm.TxCommitter); inTx && !isGORMs {
 		end.In = own
 	}
-	rows, err := do(own, end)
+	var rows int64
+	var err error
+	if _, asks := stmt.Clauses["RETURNING"]; asks && !slices.Contains(stmt.BuildClauses, "INSERT") { // a Create fills its rows anyway
+		err = errReturning
+	} else {
+		rows, err = do(own, end)
+	}
 	if db.AddError(err) != nil {
 		run(end.undone)
 		return

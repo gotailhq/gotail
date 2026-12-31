@@ -47,6 +47,7 @@ What to change in your code:
 - The trash bin is empty after the update. Restore what you still need before that.
 - What is in the trash bin stays in its table now, with a time in `deleted_at`. GORM leaves it out by itself. If you read `gotail_pages`, `gotail_images` or `gotail_documents` with SQL of your own, add `WHERE deleted_at IS NULL`. The views of your page types, such as `page_models_story`, have only what is not deleted. If a view of your own in PostgreSQL uses one of them, drop it before the update, and create it again after it.
 - Rows of your own tables that refer to a page, an image or a document stay as they are while it is in the trash bin. What you have set with `OnDelete` happens when it is gone for good.
+- `clause.Returning{}` is refused when you change or delete pages, images and documents, because GoTail does that itself. Read them with `Find` first.
 - `db.Delete` needs the type of a page, such as `db.Delete(&models.Story{}, 12)`. For a `page.BasePage`, such as the one that a signal gets, call `app.Pages().DeletePage`.
 - A page type, or a model of your own for images or documents, can't have a field `DeletedAt` of its own any more, because GoTail has one now.
 - If your code deletes snippets that have a `DeletedAt`, they are in the trash bin now, and gone for good after 30 days. To keep them forever, set `TrashRetentionDays` to `-1`.

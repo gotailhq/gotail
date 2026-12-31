@@ -118,6 +118,27 @@ func expect(t *testing.T, want ...string) {
 	heard = nil
 }
 
+// GORM would fill the list with what its own statement answers.
+func TestReturningIsRefusedWhereItGivesNothingBack(t *testing.T) {
+	db, names := harbour(t)
+	emma := boat{Name: "Emma"}
+	if err := db.Clauses(clause.Returning{}).Create(&emma).Error; err != nil || emma.ID == 0 || emma.Name != "EMMA" {
+		t.Errorf("a Create gives %+v, %v", emma, err)
+	}
+	var gone []boat
+	for _, err := range []error{
+		db.Clauses(clause.Returning{}).Where("name = ?", "EMMA").Delete(&gone).Error,
+		db.Model(&gone).Clauses(clause.Returning{}).Where("name = ?", "EMMA").Update("name", "x").Error,
+	} {
+		if err == nil || !strings.Contains(err.Error(), "read them with Find before") {
+			t.Errorf("a change with clause.Returning gives %v", err)
+		}
+	}
+	if got := names(); got != "EMMA" {
+		t.Errorf("there are %s", got)
+	}
+}
+
 func TestGORMThinksThatItHasDoneIt(t *testing.T) {
 	db, names := harbour(t)
 	anna := boat{Name: "Anna"}
@@ -142,13 +163,10 @@ func TestGORMThinksThatItHasDoneIt(t *testing.T) {
 	if done := db.Model(&boat{}).Where("name LIKE ?", "%A").Update("name", "x"); done.Error != nil || done.RowsAffected != 2 {
 		t.Errorf("by a condition: %d rows, %v", done.RowsAffected, done.Error)
 	}
-	if done := db.Clauses(clause.Returning{}).Model(&anna).Update("name", "x"); done.Error != nil {
-		t.Errorf("with an answer: %v", done.Error)
-	}
-	if got := names(); got != "ANNA!! BERTA! CARLA!" {
+	if got := names(); got != "ANNA! BERTA! CARLA!" {
 		t.Errorf("there are %s", got)
 	}
-	if done := db.Delete(&more); done.Error != nil || done.RowsAffected != 2 || names() != "ANNA!!" {
+	if done := db.Delete(&more); done.Error != nil || done.RowsAffected != 2 || names() != "ANNA!" {
 		t.Errorf("deleted %d, %v, and there are %s", done.RowsAffected, done.Error, names())
 	}
 	for what, done := range map[string]*gorm.DB{"update": db.Model(&boat{}).Update("name", "x"), "delete": db.Delete(&boat{})} {
