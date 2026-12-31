@@ -58,6 +58,42 @@ test("a redirect to a deleted page stays in the list, and says why it leads nowh
   await expect(page.getByRole("row").filter({ hasText: "/port" })).not.toContainText("leads nowhere");
 });
 
+test("the dashboard and the redirects know at once that a page is in the trash bin, or back", async ({ page, cms, browser, site }) => {
+  await cms.send("POST", "/users", { email: "yann@example.com", password: "secret123", role: "editor", is_active: "1" });
+  const path = await cms.page({ title: "Harbour", slug: "harbour" }, "2");
+  await cms.send("POST", `${path}/publish`);
+  await cms.send("POST", "/redirects", { site: "1", old_path: "/port", page: String(idOf(path)) });
+  await cms.send("PUT", path, { title: "Harbour", slug: "harbour", headline: "New" });
+  const yann = await browser.newContext({ storageState: await site.signIn("yann@example.com") });
+  await expect(await yann.request.post(`${site.url}/admin/api${path}/submit`, { data: { note: "" } })).toBeOK();
+  await yann.close();
+
+  const waiting = page.getByRole("table", { name: "Waiting for review" });
+  const redirect = page.getByRole("row").filter({ hasText: "/port" });
+  await page.goto("./settings/redirects");
+  await expect(redirect).toContainText("Harbour");
+  await page.getByTitle("Dashboard").click();
+  await waiting.getByRole("link", { name: "Review" }).click();
+  await page.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete page" }).click();
+  await expect(page.getByText("Page deleted")).toBeVisible();
+  await page.getByTitle("Dashboard").click();
+  await expect(page.getByText("Nothing has been edited yet")).toBeVisible();
+  await expect(waiting).toHaveCount(0);
+  const settings = async (name: string) => {
+    await page.getByRole("navigation", { name: "Admin sections" }).getByRole("link", { name: "Settings" }).click();
+    await page.getByRole("link", { name: new RegExp(`^${name}`) }).click();
+  };
+  await settings("Redirects");
+  await expect(redirect).toContainText("This page is in the trash bin");
+  await settings("Trash bin");
+  await page.getByRole("button", { name: "Restore Harbour" }).click();
+  await settings("Redirects");
+  await expect(redirect).not.toContainText("This page is in the trash bin");
+  await page.getByTitle("Dashboard").click();
+  await expect(waiting).toBeVisible();
+});
+
 test("a double click on Restore brings back one thing, and not the next one as well", async ({ page, cms }) => {
   for (const title of ["Harbour", "Lighthouse", "Ferry"]) await cms.send("DELETE", await cms.page({ title }, "2"));
   await page.goto("./trash");

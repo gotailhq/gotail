@@ -21,7 +21,7 @@ import { BarButton, ButtonLink, ExternalLink, IconLink, TextLink } from "../butt
 import { ConfirmDialog } from "../confirm";
 import { EmptyState, FailureBanner, MutedText, PageHeader, PageStatus, Part, When } from "../ui";
 import { SelectList, Tick } from "../form-layout";
-import { AfterDeletion, questionOf, toastDeleted, TrashLink } from "../trash";
+import { AfterDeletion, PAGE_LISTS, questionOf, toastDeleted, TrashLink } from "../trash";
 import { lossOf } from "../uses";
 import { openOrder, PagesOrder } from "./pages-order";
 
@@ -216,9 +216,9 @@ const PagesTable = memo(function PagesTable({ rows: loaded, error, nothing }: { 
       const results = (answer.results ?? []).map((r) => ({ ...r, title: r.title || titleOf(r.id) }));
       const failed = report(results);
       const done = results.length - failed.length;
-      await invalidateApi("/pages");
+      await invalidateApi(...PAGE_LISTS);
       const text = `${count(done, "page")} ${DONE[action]}`;
-      if (done > 0 && action === "delete") toastDeleted(text, results, "/pages");
+      if (done > 0 && action === "delete") toastDeleted(text, results, ...PAGE_LISTS);
       else if (done > 0) sayAllDone(text, done, results);
       if (failed.length > 0) toast("err", `${count(failed.length, "page")} could not be ${DONE[action]}`);
       return failed.length === 0;

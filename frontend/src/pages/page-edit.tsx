@@ -29,7 +29,7 @@ import { Slot } from "../extension-hosts";
 import type { FormScope } from "../actions";
 import { FormActions, ScopedForm } from "../action-buttons";
 import { SEE_ONLY } from "../record-form";
-import { AfterDeletion, questionOf, toastDeleted, type Trashed } from "../trash";
+import { AfterDeletion, PAGE_LISTS, questionOf, toastDeleted, type Trashed } from "../trash";
 import { lossOf } from "../uses";
 
 type EditData = { page: PageRow; crumbs: Crumb[]; fields: FieldView[]; version: string; review: Review | null; preview: boolean; published: string | null };
@@ -252,10 +252,10 @@ export function PageEditPage() {
   async function del() {
     if (!data) return;
     const gone = await api.del<Trashed>(`/pages/${id}`);
-    toastDeleted("Page deleted", [gone], "/pages");
+    toastDeleted("Page deleted", [gone], ...PAGE_LISTS);
     guard.allow();
     forgetApi(`/pages/${id}`);
-    void invalidateApi("/pages");
+    void invalidateApi(...PAGE_LISTS);
     nav(backFromDeleted(data.crumbs));
   }
 

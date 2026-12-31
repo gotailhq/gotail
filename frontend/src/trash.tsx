@@ -17,6 +17,9 @@ export type Trashed = { trashed: number } | undefined;
 
 export const questionOf = (name: string, more = "") => `Delete ${quoted(name)}${more}?`;
 
+// What the API has to be asked again when pages have gone or come back: also who waits for a review, and where redirects lead.
+export const PAGE_LISTS = ["/pages", "/reviews", "/redirects"];
+
 // AfterDeletion is what one reads below that. children says what else changes. isForGood is for what never goes to the trash bin.
 export function AfterDeletion({ it = "it", isForGood, children }: { it?: string; isForGood?: boolean; children?: ReactNode }) {
   const { trashDays } = useAuth();
