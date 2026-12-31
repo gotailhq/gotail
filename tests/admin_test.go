@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -810,6 +811,9 @@ func TestAProjectHasATrashBinWhenItHasAUseForIt(t *testing.T) {
 				t.Errorf("the trash bin answers %d", w.Code)
 			}
 			one, two := testutil.Stored(t, app.DB(), media.Image{Title: "One", Upload: onePixel(t)}), testutil.Stored(t, app.DB(), media.Image{Title: "Two", Upload: onePixel(t)})
+			if got := found(t, app, "one two"); !slices.Equal(got, []string{"One", "Two"}) {
+				t.Errorf("the search finds %q", got)
+			}
 			w, _ := env.do(t, "DELETE", fmt.Sprint("/admin/api/media/", one.ID), "")
 			if want := map[bool]int{true: http.StatusOK, false: http.StatusNoContent}[c.days > 0]; w.Code != want {
 				t.Errorf("deleting an image answers %d, want %d", w.Code, want)
@@ -817,6 +821,9 @@ func TestAProjectHasATrashBinWhenItHasAUseForIt(t *testing.T) {
 			var rows int64
 			if err := errors.Join(app.DB().Delete(two).Error, app.DB().Unscoped().Model(&media.Image{}).Count(&rows).Error); err != nil || (rows == 2) != (c.days > 0) {
 				t.Errorf("%d images are still in their table, %v", rows, err)
+			}
+			if got := found(t, app, "one two"); len(got) > 0 {
+				t.Errorf("after they were deleted the search finds %q", got)
 			}
 			var kept int64
 			if err := app.DB().Model(&media.FormerFile{}).Where("is_kept").Count(&kept).Error; err != nil || (kept == 2) != (c.days > 0) {

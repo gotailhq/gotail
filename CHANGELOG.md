@@ -26,6 +26,7 @@ New for developers:
 - A field can be a list of images, documents, snippets or pages, such as `Gallery []media.ImageRef`. An editor adds several at once and drags them into order. [Here is how](https://gotail.org/reference/fields-and-tags/#lists-of-pictures-snippets-or-pages).
 - For tags, write `gotail:"tagby=Title"` at a list of snippets. An editor types them, gets suggestions, and adds new ones with Enter. [Here is how](https://gotail.org/reference/fields-and-tags/#tagby).
 - Images and documents are stored with plain GORM now: `db.Create(&media.Image{Title: "The ferry", Upload: file})`. To replace the file, set `Upload` again and save. Every page shows the new one, and old links lead to it. [Here is how](https://gotail.org/guides/code/#store-a-picture).
+- The search knows right away when your code stores or deletes an image or a document. Before, that could take up to an hour.
 - The trash bin works with GORM, too. `db.Delete(&ferry)` puts an image or a document into it with the file, as it does with a page. `db.Unscoped()` finds what is there, `Update("deleted_at", nil)` brings it back, and `db.Unscoped().Delete(&ferry)` deletes it for good. [Here is how](https://gotail.org/guides/code/#get-something-back).
 - A snippet goes to the trash bin when its type has a field `DeletedAt gorm.DeletedAt`, whether somebody deletes it in the admin or your code does. Without that field it is gone right away.
 

@@ -261,8 +261,8 @@ func (a *App) Pages() *page.Store { return a.pages }
 // Media is the library of images and documents.
 func (a *App) Media() *media.Store { return a.mediaStore }
 
-// Search finds content, for a search page of your own. Everything saved in the admin and
-// every page is indexed already; index what else your own code saves with its Index.
+// Search finds content, for a search page of your own. Everything saved in the admin is indexed already, and
+// every page, image and document that your own code stores or deletes; index what else it saves with its Index.
 func (a *App) Search() *search.Indexer { return a.search }
 
 // Mux returns the app's router, for the project's own routes:

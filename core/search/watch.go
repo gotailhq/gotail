@@ -4,13 +4,15 @@ import (
 	"context"
 
 	"gotail.org/core/hooks"
+	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/internal/logs"
 	"gotail.org/internal/sectionctx"
 )
 
-// Watch indexes pages through the page hooks until ctx ends, so a page saved by any code is
-// indexed. The admin's handlers index the other content types themselves.
+// Watch indexes pages, images and documents through their hooks until ctx ends, whichever code changes them.
+// GORM tells nobody about snippets and settings, so the admin's handlers index those themselves. What has no hook,
+// such as an image to which code only gives another title, waits for Refresh.
 func (x *Indexer) Watch(ctx context.Context) {
 	do := func(what string, work func() error) error {
 		if ctx.Err() != nil {
@@ -44,6 +46,18 @@ func (x *Indexer) Watch(ctx context.Context) {
 			return x.removeAll(ctx, gone)
 		})
 	})
+
+	// Both read the row again. One that is deleted is not there any more, so it leaves the index.
+	image := func(ctx context.Context, img *media.Image) error {
+		return do("indexing an image for search", func() error { return x.IndexImage(ctx, img.ID) })
+	}
+	document := func(ctx context.Context, doc *media.Document) error {
+		return do("indexing a document for search", func() error { return x.IndexDocument(ctx, doc.ID) })
+	}
+	hooks.AfterSave(image)
+	hooks.AfterDelete(image)
+	hooks.AfterSave(document)
+	hooks.AfterDelete(document)
 }
 
 // Fill indexes all content, unless that was finished once with this backend.

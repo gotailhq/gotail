@@ -16,6 +16,7 @@ import (
 	"gotail.org/core/media"
 	"gotail.org/core/setting"
 	"gotail.org/core/snippet"
+	"gotail.org/internal/txctx"
 )
 
 // table is content with a table of its own: the images, the documents, the snippets of one type, or a setting.
@@ -159,7 +160,7 @@ func (x *Indexer) indexRows(ctx context.Context, t table, ids ...uint) error {
 	return inPortions(ids, func(some []uint) error {
 		var failed []error
 		gone := slices.Clone(some)
-		err := t.read(x.db.WithContext(ctx), some, func(entries []Entry) {
+		err := t.read(txctx.From(ctx, x.db), some, func(entries []Entry) {
 			failed = append(failed, x.Index(ctx, entries...))
 			gone = slices.DeleteFunc(gone, func(id uint) bool { return slices.ContainsFunc(entries, func(e Entry) bool { return e.ID == id }) })
 		})
