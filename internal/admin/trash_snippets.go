@@ -129,7 +129,8 @@ func (s *Server) deleteForGood(ctx context.Context, e *trash.Entry) error {
 		if err != nil {
 			return err
 		}
-		return cleancommit.ErrorOf(tx.Unscoped().Delete(inst))
+		// GORM has called the methods of the model, such as AfterDelete, when somebody deleted it.
+		return cleancommit.ErrorOf(tx.Session(&gorm.Session{SkipHooks: true}).Unscoped().Delete(inst))
 	})
 }
 

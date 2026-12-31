@@ -59,3 +59,36 @@ func TestAnEditorReadsWhyAMethodOfTheModelHasRefused(t *testing.T) {
 		t.Errorf("Create gives a %T: %v", err, err)
 	}
 }
+
+// voucher counts how many of them there are, as a method of the model can.
+type voucher struct {
+	ID        uint
+	Name      string `json:"name"`
+	DeletedAt gorm.DeletedAt
+}
+
+var vouchersDeleted []string
+
+func (voucher) TableName() string   { return "vouchers" }
+func (voucher) DisplayName() string { return "Vouchers" }
+
+func (v *voucher) AfterDelete(*gorm.DB) error {
+	vouchersDeleted = append(vouchersDeleted, v.Name)
+	return nil
+}
+
+// GORM calls the methods of a model when somebody deletes an entry, and not once more a month later, when that leaves the trash bin.
+func TestTheMethodsOfAModelHearOfADeletionOnce(t *testing.T) {
+	defer snippet.ResetSnippets()
+	snippet.RegisterSnippet(&voucher{})
+	project, env := trashEnv(t, gotail.Config{}, &section{})
+	path := fmt.Sprint("snippets/vouchers/", env.must(t, "POST", "snippets/vouchers", `{"name":"Tour"}`)["id"])
+	entry := env.must(t, "DELETE", path, "")["trashed"]
+	if w, out := env.do(t, "DELETE", fmt.Sprint("/admin/api/trash/", entry), ""); w.Code != http.StatusNoContent {
+		t.Fatal(w.Code, out)
+	}
+	var left int64
+	if err := project.DB().Unscoped().Model(&voucher{}).Count(&left).Error; err != nil || left != 0 || fmt.Sprint(vouchersDeleted) != "[Tour]" {
+		t.Errorf("%d are left, and AfterDelete has heard of %q, %v", left, vouchersDeleted, err)
+	}
+}
