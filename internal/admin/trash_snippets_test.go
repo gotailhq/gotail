@@ -135,32 +135,42 @@ func TestAnEntryWhoseValueIsTakenStaysInTheTrashBin(t *testing.T) {
 	}
 }
 
-// A project may have deleted rows for years without a trash bin to see them in. They get the whole time that something stays there.
-func TestWhatWasDeletedLongAgoStaysForNow(t *testing.T) {
-	env := newEnv(t)
-	old := &book{ISBN: "1", Shelf: "1", Grade: new(1)}
-	recent := &book{ISBN: "2", Shelf: "2", Grade: new(1)}
-	if err := errors.Join(env.db.Create(old).Error, env.db.Create(recent).Error, env.db.Unscoped().Model(old).Update("deleted_at", time.Now().AddDate(-2, 0, 0)).Error,
-		env.db.Unscoped().Model(recent).Update("deleted_at", time.Now().Add(-time.Hour)).Error); err != nil {
-		t.Fatal(err)
-	}
-	tooOld := func(q *gorm.DB) *gorm.DB { return q.Where("deleted_at < ?", time.Now().UTC().AddDate(0, 0, -30)) }
-	if n, err := env.server.EmptyTrash(t.Context(), tooOld); err != nil || n != 0 {
-		t.Errorf("%d rows are gone, %v", n, err)
-	}
-	var entries []trash.Entry
-	if err := env.db.Order("object_id").Find(&entries).Error; err != nil || len(entries) != 2 {
-		t.Fatalf("%+v, %v", entries, err)
-	}
-	if first, second := time.Since(entries[0].DeletedAt), time.Since(entries[1].DeletedAt); first > time.Minute || second < 50*time.Minute || second > 70*time.Minute {
-		t.Errorf("they were deleted %v and %v ago", first, second)
-	}
-	if err := env.db.Model(&trash.Entry{}).Where("object_id = ?", old.ID).Update("deleted_at", time.Now().UTC().AddDate(0, 0, -31)).Error; err != nil {
-		t.Fatal(err)
-	}
-	var left []string
-	n, err := env.server.EmptyTrash(t.Context(), tooOld)
-	if err := errors.Join(err, env.db.Unscoped().Model(&book{}).Pluck("isbn", &left).Error); err != nil || n != 1 || fmt.Sprint(left) != "[2]" {
-		t.Errorf("%d row is gone, and %v are left, %v", n, left, err)
+// A project may have deleted rows for years before it had GoTail, and not to lose them. What it deleted lately gets the whole time that
+// something stays in the trash bin.
+func TestWhatWasDeletedLongAgoStays(t *testing.T) {
+	for _, days := range []int{30, -1} { // by default, and without an end
+		t.Run(fmt.Sprint(days), func(t *testing.T) {
+			env := newEnv(t)
+			env.server.TrashDays = days
+			now := time.Now()
+			for i, at := range []time.Time{now.AddDate(-2, 0, 0), now.AddDate(0, 0, -10), now.Add(-time.Hour)} {
+				one := &book{ISBN: fmt.Sprint(i), Shelf: fmt.Sprint(i), Grade: new(1)}
+				if err := errors.Join(env.db.Create(one).Error, env.db.Unscoped().Model(one).Update("deleted_at", at).Error); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tooOld := func(q *gorm.DB) *gorm.DB { return q.Where("deleted_at < ?", time.Now().UTC().AddDate(0, 0, -30)) }
+			left := func() string {
+				var isbns []string
+				if err := env.db.Unscoped().Model(&book{}).Order("isbn").Pluck("isbn", &isbns).Error; err != nil {
+					t.Fatal(err)
+				}
+				return fmt.Sprint(isbns)
+			}
+			if n, err := env.server.EmptyTrash(t.Context(), tooOld); err != nil || n != 0 || left() != "[0 1 2]" {
+				t.Errorf("%d rows are gone, %v", n, err)
+			}
+			var entries []trash.Entry
+			if err := env.db.Order("object_id").Find(&entries).Error; err != nil || len(entries) != 2 {
+				t.Fatalf("%+v, %v", entries, err)
+			}
+			if first, second := time.Since(entries[0].DeletedAt), time.Since(entries[1].DeletedAt); first > time.Minute || second < 50*time.Minute || second > 70*time.Minute {
+				t.Errorf("they were deleted %v and %v ago", first, second)
+			}
+			everything := func(q *gorm.DB) *gorm.DB { return q }
+			if n, err := env.server.EmptyTrash(t.Context(), everything); err != nil || n != 2 || left() != "[0]" {
+				t.Errorf("%d rows are gone, and %s are left, %v", n, left(), err)
+			}
+		})
 	}
 }

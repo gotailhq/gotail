@@ -220,7 +220,7 @@ type Product struct {
 Three things about the models that you have:
 
 - The primary key has to be a whole number, such as `ID uint`. With any other, the program says so and stops.
-- A model with a `DeletedAt`, as `gorm.Model` has one, gets a trash bin. What your program has deleted until now is in there too, and **30 days later it is gone for good**. To keep it, set [TrashRetentionDays](../../reference/configuration.md#trashretentiondays) to `-1`.
+- A model with a `DeletedAt`, as `gorm.Model` has one, gets a trash bin. What your program has deleted in the last [30 days](../../reference/configuration.md#trashretentiondays) is in there too. Whatever is older stays in your table, and GoTail leaves it alone.
 - The form shows texts, numbers, switches, times, and the types of GoTail. Other fields, such as a `sql.NullTime` or a list, keep their value, but nobody can edit them there.
 
 ## Decide who may do what

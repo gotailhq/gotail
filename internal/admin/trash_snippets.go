@@ -153,7 +153,13 @@ func (s *Server) noteDeletedIn(ctx context.Context, reg *snippet.Registration, f
 		return listed(db).Where("object_id NOT IN (?)", deletedRows(db, reg, field).Select(key))
 	}
 	fresh := func(db *gorm.DB) *gorm.DB {
-		return deletedRows(db, reg, field).Where("? NOT IN (?)", clause.Column{Table: clause.CurrentTable, Name: key}, listed(db).Select("object_id"))
+		days := s.TrashDays
+		if days <= 0 { // it may stay in the trash bin for good
+			days = 30
+		}
+		// What the project has deleted long before it had GoTail is not ours to remove.
+		return deletedRows(db, reg, field).Where("? NOT IN (?)", clause.Column{Table: clause.CurrentTable, Name: key}, listed(db).Select("object_id")).
+			Where("? > ?", clause.Column{Table: clause.CurrentTable, Name: field.DBName}, time.Now().AddDate(0, 0, -days))
 	}
 	var isBack, isFresh int64
 	if err := errors.Join(back(s.DB.WithContext(ctx)).Count(&isBack).Error, fresh(s.DB.WithContext(ctx)).Count(&isFresh).Error); err != nil || isBack+isFresh == 0 {
@@ -173,7 +179,7 @@ func (s *Server) noteDeletedIn(ctx context.Context, reg *snippet.Registration, f
 			for i := range rows.Elem().Len() {
 				inst := rows.Elem().Index(i).Interface()
 				e := &trash.Entry{Kind: kind, ObjectID: reg.ID(inst), Title: snippetTitle(reg, inst), DeletedAt: timeIn(ctx, field, inst).UTC()}
-				if now.Sub(e.DeletedAt) > 24*time.Hour { // it may be there for years, and nobody has ever seen it in the trash bin
+				if now.Sub(e.DeletedAt) > 24*time.Hour { // nobody has ever seen it in the trash bin
 					e.DeletedAt = now
 				}
 				entries = append(entries, e)

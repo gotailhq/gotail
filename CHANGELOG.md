@@ -72,7 +72,7 @@ What to change in your code:
 - `db.Delete` needs the type of a page, such as `db.Delete(&models.Story{}, 12)`. For a `page.BasePage`, such as the one that a signal gets, call `app.Pages().DeletePage`.
 - A page type, or a model of your own for images or documents, can't have a field `DeletedAt` of its own any more, because GoTail has one now.
 - If several programs use your database, such as two servers or an API of its own, stop all of them before the first one starts with this version. One that still has v0.1.3 can't upload or delete anything any more.
-- If your code deletes snippets that have a `DeletedAt`, they are in the trash bin now, and gone for good after 30 days. The same goes for those that it has deleted before the update. To keep them forever, set `TrashRetentionDays` to `-1`.
+- If your code deletes snippets that have a `DeletedAt`, they are in the trash bin now, and gone for good after 30 days. The same goes for those that it has deleted in the 30 days before the update. Older ones stay in your table, and GoTail leaves them alone. If nothing in the trash bin should go by itself, set `TrashRetentionDays` to `-1`.
 
 ## v0.1.3
 
