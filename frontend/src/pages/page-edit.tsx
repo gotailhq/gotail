@@ -154,8 +154,8 @@ export function PageEditPage() {
     return saved.unscheduled;
   }
 
-  const say = (done: string, unscheduled?: string, mayGoLive = true) =>
-    sayDone(done, unscheduled, mayGoLive && can(PERM.pagePublish) ? { path: `/pages/${id}`, version: () => mine.current } : undefined);
+  const say = (done: string, unscheduled?: string, mayGoLive = true, who?: string) =>
+    sayDone(done, unscheduled, mayGoLive && can(PERM.pagePublish) ? { path: `/pages/${id}`, version: () => mine.current } : undefined, "", who);
 
   async function save() {
     if (!data || busy || readOnly) return;
@@ -187,7 +187,7 @@ export function PageEditPage() {
       if (isAboutContent && form.dirty) unscheduled = await saveDraft();
       const answer = await send(run, isAboutContent);
       const goesLive = ["publish", "approve", "schedule"].includes(path);
-      say(done, goesLive ? undefined : unscheduled ?? answer.unscheduled, path !== "send-back");
+      say(done, goesLive ? undefined : unscheduled ?? answer.unscheduled, path !== "send-back", path === "duplicate" ? "The original" : undefined);
       return answer;
     } catch (err) {
       if (unscheduled) say("Draft saved", unscheduled);

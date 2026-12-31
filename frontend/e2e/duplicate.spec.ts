@@ -48,6 +48,19 @@ test("a copy opens with its title marked, and gets an address of its own", async
   await expect(titleOf(page)).not.toBeFocused();
 });
 
+test("when the unsaved edits of a planned page are saved for its copy, the message says which of the two no longer goes live", async ({ page, cms }) => {
+  const path = await cms.page({ title: "The first ferry", slug: "the-first-ferry" }, "2");
+  await cms.send("POST", `${path}/schedule`, { at: "2095-01-03T08:00:00Z" });
+  await page.goto(`.${path}`);
+  await page.getByLabel("Headline").fill("Every half hour");
+  await duplicate(page);
+  await expect(titleOf(page)).toHaveValue("The first ferry (copy)");
+  await expect(page.getByText(/^The original no longer goes live on .*2095/)).toBeVisible();
+  await page.getByRole("button", { name: "Schedule again" }).click();
+  await expect(page.getByText("Page scheduled")).toBeVisible();
+  expect((await cms.send("GET", path)).page.schedule.at).toBe("2095-01-03T08:00:00Z");
+});
+
 test("several pages are duplicated in the list, each right behind its original", async ({ page, cms }) => {
   for (const [title, slug] of [["The first ferry", "the-first-ferry"], ["Fog", "fog"], ["The new bridge", "the-new-bridge"]]) await published(cms, title, slug);
   await page.goto("./pages?section=2");

@@ -30,7 +30,7 @@ type Planned = { page: PageRow; published: string | null; review: Review | null 
 // openReview is what the screen of a page says about a review. Whoever has set a time has decided, so then it is nothing.
 export const openReview = ({ page, review }: Planned) => (plannedAt(page) ? null : review);
 
-export const noLonger = (at: string) => `It no longer goes live on ${formatDateTime(at)}.`;
+export const noLonger = (at: string, who = "It") => `${who} no longer goes live on ${formatDateTime(at)}.`;
 
 // calledOff says that a page no longer goes live, if that is so since a newer version of it.
 export function calledOff(was: Planned, is: Planned): string | undefined {
@@ -149,8 +149,9 @@ export function ScheduleBanner({ schedule, page, busy, on }: { schedule: Shown; 
 type Again = { path: string; version: () => Promise<string> | string | undefined };
 
 // sayDone tells what was done to a page, what else is new, and when it was going to go live before that. The button sets that
-// time once more, for the version that was saved. It leaves the form alone: what was typed since then is not for visitors yet.
-export function sayDone(done: string, unscheduled?: string, again?: Again, news = "") {
+// time once more, for the version that was saved. It leaves the form alone: what was typed since then is not for visitors yet. who is that
+// page when another one is on the screen.
+export function sayDone(done: string, unscheduled?: string, again?: Again, news = "", who?: string) {
   async function schedule({ path, version }: Again) {
     try {
       await api.post(`${path}/schedule?version=${await version()}`, { at: unscheduled });
@@ -161,7 +162,7 @@ export function sayDone(done: string, unscheduled?: string, again?: Again, news 
     await invalidateApi("/pages");
   }
   toast("ok", done, {
-    description: `${news} ${unscheduled ? noLonger(unscheduled) : ""}`.trim(),
+    description: `${news} ${unscheduled ? noLonger(unscheduled, who) : ""}`.trim(),
     action: unscheduled && again && !isOver(unscheduled) ? { label: "Schedule again", run: () => void schedule(again) } : undefined,
   });
 }
