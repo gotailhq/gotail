@@ -159,6 +159,28 @@ func TestAPlainSaveBringsNoFormerFileBack(t *testing.T) {
 	}
 }
 
+// Code can store the address of a former file with SQL of its own. The file is not there, and the only copy is the one that is kept.
+func TestTheLastCopyIsNotLost(t *testing.T) {
+	store, db, _ := newTrashStore(t, nil)
+	a := string(makeJPEG(t, 80, 40))
+	img := media.Image{Title: "Quay", Upload: strings.NewReader(a)}
+	if err := db.Create(&img).Error; err != nil {
+		t.Fatal(err)
+	}
+	old := img.File
+	img.Upload = bytes.NewReader(rampPNG(t, 20, 10))
+	if err := errors.Join(db.Save(&img).Error, db.Exec("UPDATE gotail_images SET file = ? WHERE id = ?", old, img.ID).Error); err != nil {
+		t.Fatal(err)
+	}
+	former, err := store.FormerFiles(t.Context(), "image", img.ID)
+	if err != nil || len(former) != 1 {
+		t.Fatal(former, err)
+	}
+	if err := store.UseAgain(t.Context(), former[0].ID); err != nil || readStored(t, store.Storage(), old) != a || storedImage(t, db, img.ID).Width != 80 {
+		t.Errorf("the image is %+v, %v", storedImage(t, db, img.ID), err)
+	}
+}
+
 func TestATransactionOfTheProjectDecides(t *testing.T) {
 	store, db, dir := newTrashStore(t, nil)
 	ctx := t.Context()

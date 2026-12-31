@@ -424,8 +424,12 @@ func (s *Store) bringBack(ctx context.Context, db *gorm.DB, f *FormerFile) error
 	} else if !isThere {
 		return refusal.New("This file is not kept any more.")
 	}
-	if isShared, err := isNamed(db, shelfOf(f.Kind).dir, f.File); err != nil || isShared {
-		return err // it is still there
+	isShared, err := isNamed(db, shelfOf(f.Kind).dir, f.File)
+	if err == nil && isShared { // then it is still there, unless code has stored the address alone
+		isShared, err = s.storage.Exists(ctx, f.File)
+	}
+	if err != nil || isShared {
+		return err
 	}
 	if err := s.storage.Delete(ctx, f.File); err != nil { // what a crash has left
 		return err
