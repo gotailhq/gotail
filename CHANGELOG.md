@@ -45,7 +45,7 @@ Fixes:
 - Saving a writer together with their stories from `Preload` no longer stores the stories again as they were read. Before, that took back what an editor had changed in them meanwhile.
 - `db.Model(&stories).Update(…)` also changes the stories in your list. Before, a later `db.Save(&stories)` took the change back.
 - `db.Select("*").Where("version = ?", 3).Updates(&story)` stores a page only if the condition is true. Before, it always stored it.
-- A page type can have a list of rows, such as `Comments []Comment`, and `db.AutoMigrate(&Comment{})` works with it. Before, that was a syntax error.
+- A page type can have a list of rows, such as ``Comments []Comment `gorm:"foreignKey:StoryID"` ``, and `db.AutoMigrate(&Comment{})` works with it. Before, that was a syntax error.
 - An import of pages with `OnConflict{DoNothing: true}` says in `RowsAffected` how many are new. Before, it counted all of them.
 - When an entry that others use is in the trash bin, their lists say `#7` instead of a bare 7.
 - The dates above the audit log say the year when it isn't this one.
