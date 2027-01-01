@@ -195,6 +195,7 @@ func New(cfg Config) (*App, error) {
 	} else if app.logger == nil {
 		app.logger = logs.WarningsOnly(logs.Default())
 	}
+	app.search.Use(db)
 	app.open, app.close = context.WithCancel(context.Background())
 	if err := registered.Use(own, app.rowsChanged); err != nil {
 		return nil, fmt.Errorf("gotail: %w", err)
@@ -273,10 +274,6 @@ func (a *App) Close() error {
 }
 
 func (a *App) DB() *gorm.DB { return a.db }
-
-// Search finds content, for a search page of your own. Everything saved in the admin is indexed already, and
-// every page, image and document that your own code stores or deletes; index what else it saves with its Index.
-func (a *App) Search() *search.Indexer { return a.search }
 
 // Mux returns the app's router, for the project's own routes:
 //

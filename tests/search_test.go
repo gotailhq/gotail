@@ -43,7 +43,7 @@ func TestPageSavesReachTheSearchIndex(t *testing.T) {
 	if len(rows) != 1 || rows[0] != "Invoice notes" {
 		t.Fatalf("a newly created page is not findable: %v", rows)
 	}
-	hits, err := env.app.Search().Search(context.Background(), "invoice", search.SearchOptions{Limit: 5})
+	hits, err := searchOf(env.app).Search(context.Background(), "invoice", search.SearchOptions{Limit: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestPageSavesReachTheSearchIndex(t *testing.T) {
 	if w, _ := env.do(t, "POST", "/admin/api/pages/"+id+"/publish", ""); w.Code != http.StatusOK {
 		t.Fatalf("publish: %d %s", w.Code, w.Body.String())
 	}
-	hits, err = env.app.Search().Search(context.Background(), "invoice", search.SearchOptions{Limit: 5})
+	hits, err = searchOf(env.app).Search(context.Background(), "invoice", search.SearchOptions{Limit: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestPageSavesReachTheSearchIndex(t *testing.T) {
 	if w, _ := env.do(t, "POST", "/admin/api/pages/"+id+"/unpublish", ""); w.Code != http.StatusOK {
 		t.Fatalf("unpublish: %d %s", w.Code, w.Body.String())
 	}
-	hits, err = env.app.Search().Search(context.Background(), "subject", search.SearchOptions{Limit: 5})
+	hits, err = searchOf(env.app).Search(context.Background(), "subject", search.SearchOptions{Limit: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestPagesSavedOutsideTheAdminAreIndexed(t *testing.T) {
 	if err := store.Publish(ctx, p); err != nil {
 		t.Fatal(err)
 	}
-	hits, err := app.Search().Search(ctx, "aardvarks", search.SearchOptions{Limit: 5})
+	hits, err := searchOf(app).Search(ctx, "aardvarks", search.SearchOptions{Limit: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestPagesSavedOutsideTheAdminAreIndexed(t *testing.T) {
 	if err := store.Unpublish(ctx, obj); err != nil {
 		t.Fatal(err)
 	}
-	hits, err = app.Search().Search(ctx, "aardvarks", search.SearchOptions{Limit: 5})
+	hits, err = searchOf(app).Search(ctx, "aardvarks", search.SearchOptions{Limit: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestCustomSearchBackendIsUsed(t *testing.T) {
 	defer app.Close()
 	app.Setup()
 
-	if app.Search().Backend() != search.SearchBackend(fake) {
+	if searchOf(app).Backend() != search.SearchBackend(fake) {
 		t.Fatal("the app does not answer with the configured search backend")
 	}
 	if !fake.rebuilt {
@@ -230,7 +230,7 @@ func TestCustomSearchBackendIsUsed(t *testing.T) {
 		t.Error("Setup indexed nothing through the configured backend")
 	}
 
-	if err := app.Search().Index(context.Background(), search.Entry{
+	if err := searchOf(app).Index(context.Background(), search.Entry{
 		Type: "e2e.E2EPage", ID: 9, Title: "From a page", Body: "the body text",
 	}); err != nil {
 		t.Fatal(err)
@@ -239,7 +239,7 @@ func TestCustomSearchBackendIsUsed(t *testing.T) {
 		t.Errorf("the backend holds %d entries (%v), want one more", fake.indexedCount(), fake.indexed)
 	}
 
-	hits, err := app.Search().Search(context.Background(), "anything", search.SearchOptions{})
+	hits, err := searchOf(app).Search(context.Background(), "anything", search.SearchOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestASearchBackendOfAProjectKnowsTheSiteOfAPage(t *testing.T) {
 	if err := project.DB().Create(&site).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := project.Search().AddressesChanged(ctx, root); err != nil {
+	if err := searchOf(project).AddressesChanged(ctx, root); err != nil {
 		t.Fatal(err)
 	}
 	if fake.sites["TIDE"] != site.ID || fake.sites["FIELD"] == site.ID || fake.sites["FIELD"] == 0 {
@@ -286,7 +286,7 @@ func (optionalPage) TemplatePath() string { return "" }
 
 func found(t *testing.T, app *gotail.App, query string) []string {
 	t.Helper()
-	hits, err := app.Search().Search(context.Background(), query, search.SearchOptions{})
+	hits, err := searchOf(app).Search(context.Background(), query, search.SearchOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -553,7 +553,7 @@ func TestSearchResultsKnowWhereAPageIsNow(t *testing.T) {
 	}
 	url := func(title string) string {
 		t.Helper()
-		hits, err := env.app.Search().Search(context.Background(), title, search.SearchOptions{})
+		hits, err := searchOf(env.app).Search(context.Background(), title, search.SearchOptions{})
 		if err != nil || len(hits) != 1 {
 			t.Fatalf("search %q: %+v, %v", title, hits, err)
 		}
@@ -584,7 +584,7 @@ func TestSearchResultsKnowWhereAPageIsNow(t *testing.T) {
 	send("PUT", fmt.Sprintf("sites/%d", site), fmt.Sprintf(`{"hostname":"2026.test","root_page":"%d"}`, year))
 	want("after a new host name", "Harvest", "https://2026.test/harvest")
 
-	if err := env.app.Search().Rebuild(context.Background()); err != nil {
+	if err := searchOf(env.app).Rebuild(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	want("after a rebuild", "Harvest", "https://2026.test/harvest")

@@ -56,7 +56,7 @@ func TestDraftStaysOffThePublicSite(t *testing.T) {
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) {
 			t.Errorf("%s: a visitor gets %d %q, want %q", step, w.Code, w.Body.String(), want)
 		}
-		hits, err := env.app.Search().Search(context.Background(), want, search.SearchOptions{Limit: 5})
+		hits, err := searchOf(env.app).Search(context.Background(), want, search.SearchOptions{Limit: 5})
 		if err != nil || len(hits) != 1 {
 			t.Errorf("%s: searching %q found %+v, error %v", step, want, hits, err)
 		}
@@ -76,7 +76,7 @@ func TestDraftStaysOffThePublicSite(t *testing.T) {
 	call("PUT", api, `{"title":"Second","slug":"start","body":"secondbody"}`)
 	visitorSees("draft saved", "firstbody")
 	editorSees("draft saved", "secondbody")
-	if hits, _ := env.app.Search().Search(context.Background(), "secondbody", search.SearchOptions{Limit: 5}); len(hits) != 0 {
+	if hits, _ := searchOf(env.app).Search(context.Background(), "secondbody", search.SearchOptions{Limit: 5}); len(hits) != 0 {
 		t.Errorf("the draft can be found by searching: %+v", hits)
 	}
 

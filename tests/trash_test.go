@@ -41,7 +41,7 @@ func TestARestoredPageIsOnTheSiteAgain(t *testing.T) {
 				t.Errorf("%s %s answers %d", when, path, code)
 			}
 		}
-		found, err := project.Search().Search(ctx, "ferry", search.SearchOptions{Live: true, Limit: 5})
+		found, err := searchOf(project).Search(ctx, "ferry", search.SearchOptions{Live: true, Limit: 5})
 		if err != nil || (len(found) == 1) != want {
 			t.Errorf("%s the search finds %+v, %v", when, found, err)
 		}

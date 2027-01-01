@@ -15,6 +15,7 @@ import (
 	"gotail.org/core/auth"
 	"gotail.org/core/media"
 	"gotail.org/core/page"
+	"gotail.org/core/search"
 	"gotail.org/internal/testutil"
 )
 
@@ -25,6 +26,9 @@ func pagesOf(app withDB) *page.Store { return page.NewStore(app.DB()) }
 
 // mediaOf is the same for images and documents.
 func mediaOf(app withDB) *media.Store { return media.LibraryOf(app.DB()) }
+
+// searchOf is what the search box of the admin asks. Code of a project uses search.For.
+func searchOf(app withDB) *search.Indexer { return search.IndexerOf(app.DB()) }
 
 func newSuperuser(app withDB, email, password, firstName, lastName string) (*auth.User, error) {
 	u := auth.User{Email: email, Password: password, FirstName: firstName, LastName: lastName, IsSuperuser: true, IsActive: true}

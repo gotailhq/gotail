@@ -96,7 +96,7 @@ UPDATE gotail_revisions SET content_type = 'models.Event'
   WHERE content_type = 'models.Story' AND object_id IN (12, 15);
 ```
 
-They are the same pages as before, so their addresses, their history and all links to them stay. The search notices the change when the program starts again. A search backend of your own does not, so call `app.Search().Rebuild(ctx)` for that.
+They are the same pages as before, so their addresses, their history and all links to them stay. The search notices the change when the program starts again. A search backend of your own does not, so call `search.IndexerOf(app.DB()).Rebuild(ctx)` for that.
 
 ## Keep old addresses
 

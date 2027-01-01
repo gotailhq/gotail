@@ -110,7 +110,7 @@ func TestSnippetsAndSettingsWithGORM(t *testing.T) {
 	hooks.AfterSave(func(_ context.Context, o *openTimes) error { heard = append(heard, "open "+o.Weekdays); return nil })
 	finds := func(word string) (n int) {
 		t.Helper()
-		found, err := p.Search().Search(t.Context(), word, search.SearchOptions{})
+		found, err := searchOf(p).Search(t.Context(), word, search.SearchOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -282,7 +282,7 @@ func TestSignalsOfFilesThatCodeChanges(t *testing.T) {
 	})
 	check := func(what string, err error, word string, want ...string) {
 		t.Helper()
-		found, failed := p.Search().Search(t.Context(), word, search.SearchOptions{})
+		found, failed := searchOf(p).Search(t.Context(), word, search.SearchOptions{})
 		if err = errors.Join(err, failed); err != nil || !slices.Equal(heard, want) || (len(found) == 1) != (len(want) > 0 && !strings.HasPrefix(want[0], "deleted")) {
 			t.Errorf("%s: the signals said %q, want %q, and the search finds %d, %v", what, heard, want, len(found), err)
 		}

@@ -99,7 +99,7 @@ Until somebody has saved the form, the fields are empty, and the `if` hides the 
 
 ## Let visitors search
 
-The search of the admin can also serve your visitors. It knows every text on a page, blocks included. Because it belongs to the admin, it also finds drafts, unless you ask for what is `Live`:
+The search of the admin can also serve your visitors. It knows every text on a page, blocks included. `search.For` makes it a part of your query, and the best match comes first. Because it belongs to the admin, it also finds drafts, unless you ask for what is `live`:
 
 ```go {file="models/search.go"}
 package models
@@ -121,18 +121,13 @@ func (SearchPage) AllowedChildTypes() []string { return page.NoTypes }
 type searchContext struct {
 	SearchPage
 	Words string
-	Found []search.SearchResult
+	Found []Story
 }
 
 func (s SearchPage) GetContext(request *gotail.Request) (any, error) {
-	visit := request.HTTP()
-	context := searchContext{SearchPage: s, Words: visit.FormValue("q")}
-	if context.Words == "" {
-		return context, nil
-	}
-	stories := search.SearchOptions{ContentTypes: []string{"models.Story"}, Live: true, Limit: 20}
-	found, err := gotail.GetApp().Search().Search(visit.Context(), context.Words, stories)
-	context.Found = found
+	context := searchContext{SearchPage: s, Words: request.HTTP().FormValue("q")}
+	stories := request.DB().Scopes(search.For(context.Words)).Where("live").Limit(20)
+	err := stories.Find(&context.Found).Error
 	return context, err
 }
 ```
@@ -144,7 +139,7 @@ func (s SearchPage) GetContext(request *gotail.Request) (any, error) {
 <form><input name="q" value="{{.Words}}" aria-label="Words"> <button>Search</button></form>
 {{range .Found}}
 <h2><a href="{{.URL}}">{{.Title}}</a></h2>
-<p>{{.Snippet}}</p>
+<p>{{.Summary}}</p>
 {{else}}
 {{with .Words}}<p>There is nothing about {{.}}.</p>{{end}}
 {{end}}
@@ -156,6 +151,13 @@ func (s SearchPage) GetContext(request *gotail.Request) (any, error) {
 
 ```go {file="main.go" at="below app.RegisterPageType(&models.Story"}
 	app.RegisterPageType(&models.SearchPage{})
+```
+
+Everything else is GORM, such as another condition, an order of your own or the next twenty. Snippets, pictures and documents can be found in the same way, and with `[]page.BasePage` pages of every type:
+
+```go
+var authors []models.Author
+err := app.DB().Scopes(search.For("harbour master")).Find(&authors).Error
 ```
 
 ## Create a page

@@ -24,7 +24,7 @@ func TestAPageThatAnotherProgramHasChanged(t *testing.T) {
 	}
 	found := func() (titles []string) {
 		t.Helper()
-		hits, err := p.Search().Search(context.Background(), "storm", search.SearchOptions{})
+		hits, err := searchOf(p).Search(context.Background(), "storm", search.SearchOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}

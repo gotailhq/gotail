@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/migrate"
@@ -88,26 +89,36 @@ func (b *PostgresFTSBackend) index(ctx context.Context, entries []Entry) error {
 	return b.conn(ctx).Transaction(func(tx *gorm.DB) error { return b.SimpleBackend.Index(txctx.With(ctx, tx), entries...) })
 }
 
-// Search finds the objects with every word of query, best first. A title that is what somebody has typed, or begins with it,
-// comes first, and a word in another title counts for more than one in a text.
-func (b *PostgresFTSBackend) Search(ctx context.Context, query string, opts SearchOptions) ([]SearchResult, error) {
-	var words []string
-	terms := lookup.Words(query)
-	for _, term := range terms {
-		word := "'" + strings.NewReplacer(`'`, `''`, `\`, `\\`, "<", " ", ">", " ").Replace(term) + "'" // no syntax in quotes
-		if opts.Fuzzy {
+// matches has the condition and the rank of an entry with every word. A title that is what somebody has typed, or begins with it, comes first,
+// and a word in another title counts for more than one in a text.
+func (b *PostgresFTSBackend) matches(words []string, isFuzzy bool) (isFound, rank clause.Expression) {
+	var quoted []string
+	for _, word := range words {
+		word = "'" + strings.NewReplacer(`'`, `''`, `\`, `\\`, "<", " ", ">", " ").Replace(word) + "'" // no syntax in quotes
+		if isFuzzy {
 			word += ":*"
 		}
-		words = append(words, word)
+		quoted = append(quoted, word)
 	}
+	query := gorm.Expr("to_tsquery(?, ?)", b.language, strings.Join(quoted, " & "))
+	begins, goesOn, all := lookup.Phrase(words)
+	// ts_rank is below 1.
+	return gorm.Expr(b.column+" @@ ?", query),
+		gorm.Expr("ts_rank("+b.column+", ?) + CASE WHEN title !~ ? THEN 0 WHEN title ~ ? THEN 3 WHEN title ~ ? THEN 2 ELSE 1 END", query, begins, all, goesOn)
+}
+
+func (b *PostgresFTSBackend) finds(words []string) (isFound, rank clause.Expression) {
+	return b.matches(words, false)
+}
+
+// Search finds the objects with every word of query, best first.
+func (b *PostgresFTSBackend) Search(ctx context.Context, query string, opts SearchOptions) ([]SearchResult, error) {
+	words := lookup.Words(query)
 	if len(words) == 0 {
 		return nil, nil
 	}
-	tsquery := gorm.Expr("to_tsquery(?, ?)", b.language, strings.Join(words, " & "))
-	begins, goesOn, all := lookup.Phrase(terms)
-	// The rank is below 1.
-	q := b.allowed(ctx, opts).Select("*, ts_rank("+b.column+", ?) + CASE WHEN title !~ ? THEN 0 WHEN title ~ ? THEN 3 WHEN title ~ ? THEN 2 ELSE 1 END AS score",
-		tsquery, begins, all, goesOn).Where(b.column+" @@ ?", tsquery)
+	isFound, rank := b.matches(words, opts.Fuzzy)
+	q := b.allowed(ctx, opts).Select("*, ? AS score", rank).Where(isFound)
 	if opts.Limit > 0 {
 		q = q.Limit(opts.Limit)
 	}

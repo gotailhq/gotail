@@ -68,8 +68,8 @@ func (s *site) steps() []step {
 		{"the sitemap", 5, nil, open("/sitemap.xml"), limit{130, 1, 35}},
 		{"an address that is not there", 20, nil, open("/news/nothing"), limit{3, 2, 0.1}},
 		{"an old address", 20, nil, open("/old/7"), limit{3, 6, 0.1}},
-		{"search on the site, a frequent word", 3, nil, open("/search?q=harvest"), limit{1000, 40, 400}},
-		{"search on the site, a rare word", 3, nil, open("/search?q=quillwort"), limit{700, 40, 5}},
+		{"search on the site, a frequent word", 3, nil, open("/search?q=harvest"), limit{1000, 10, 10}},
+		{"search on the site, a rare word", 3, nil, open("/search?q=quillwort"), limit{700, 10, 5}},
 		{"a list with 24 new images", 1, nil, open("/fresh"), limit{4000, 320, 360}},
 
 		{"the dashboard", 7, nil, list("/dashboard"), limit{15, 14, 0.5}},

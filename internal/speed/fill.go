@@ -22,6 +22,7 @@ import (
 	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/redirect"
+	"gotail.org/core/search"
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
 	"gotail.org/core/versioning"
@@ -171,7 +172,7 @@ func (s *site) fill(scale float64) {
 		old = append(old, redirect.Redirect{SiteID: 1, OldPath: fmt.Sprint("/old/", i), PageID: new(uint(firstStory + i*2))})
 	}
 	insert(old)
-	must(app.Search().Rebuild(ctx))
+	must(search.IndexerOf(app.DB()).Rebuild(ctx))
 	must(db.Exec("ANALYZE").Error)
 	if db.Name() == "sqlite" { // or the first who saves something writes all of this back into the file
 		must(db.Exec("PRAGMA wal_checkpoint(TRUNCATE)").Error)

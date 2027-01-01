@@ -118,7 +118,7 @@ func signalsInTransactions(t *testing.T, prepare bool) {
 	if _, body := p.visit("/one"); body != "One" {
 		t.Errorf("visitors see %q", body)
 	}
-	if found, err := p.Search().Search(t.Context(), "One", search.SearchOptions{}); err != nil || len(found) != 1 {
+	if found, err := searchOf(p).Search(t.Context(), "One", search.SearchOptions{}); err != nil || len(found) != 1 {
 		t.Errorf("the search finds %+v, %v", found, err)
 	}
 
@@ -234,7 +234,7 @@ func TestASignalSavesWhatItWasCalledFor(t *testing.T) {
 	if _, body := p.visit("/pier"); body != "Pier online" {
 		t.Errorf("visitors see %q", body)
 	}
-	if found, err := p.Search().Search(t.Context(), "online", search.SearchOptions{}); err != nil || len(found) != 1 {
+	if found, err := searchOf(p).Search(t.Context(), "online", search.SearchOptions{}); err != nil || len(found) != 1 {
 		t.Errorf("the search finds %+v, %v", found, err)
 	}
 }

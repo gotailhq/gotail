@@ -219,7 +219,7 @@ Default: `cache.Memory`
 
 `search.SearchBackend`
 
-Finds things in the admin, and on a search page of yours.
+Finds things in the admin, and on a search page of yours. With a search of your own, `search.For` asks it for the best 1,000 results, and the rest of your query chooses from these.
 
 Default: `search.SimpleBackend`
 

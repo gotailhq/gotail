@@ -72,14 +72,12 @@ func (SearchPage) AllowedChildTypes() []string { return page.NoTypes }
 
 // GetContext is the one of guides/code.md.
 func (s SearchPage) GetContext(request *gotail.Request) (any, error) {
-	visit := request.HTTP()
 	context := struct {
 		SearchPage
 		Words string
-		Found []search.SearchResult
-	}{SearchPage: s, Words: visit.FormValue("q")}
-	var err error
-	context.Found, err = gotail.GetApp().Search().Search(visit.Context(), context.Words, search.SearchOptions{ContentTypes: []string{"models.Story"}, Live: true, Limit: 20})
+		Found []Story
+	}{SearchPage: s, Words: request.HTTP().FormValue("q")}
+	err := request.DB().Scopes(search.For(context.Words)).Where("live").Limit(20).Find(&context.Found).Error
 	return context, err
 }
 

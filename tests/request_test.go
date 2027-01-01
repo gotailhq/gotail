@@ -208,7 +208,7 @@ func TestABlockOnTwoSites(t *testing.T) {
 	})
 	project.Mux().HandleFunc("GET /search", func(w http.ResponseWriter, r *http.Request) {
 		for _, site := range []page.SiteTree{{}, gotail.RequestOf(r).Site()} {
-			found, err := project.Search().Search(r.Context(), "inner", search.SearchOptions{Site: site})
+			found, err := searchOf(project).Search(r.Context(), "inner", search.SearchOptions{Site: site})
 			if err != nil {
 				t.Error(err)
 			}

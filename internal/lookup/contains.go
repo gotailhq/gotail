@@ -51,10 +51,34 @@ func Begins(text, column string) clause.Expression {
 	return contains{text: text, columns: []string{column}, begins: true}
 }
 
+// Is is true where a column has this text and nothing else, in capitals or not.
+func Is(text, column string) clause.Expression {
+	return contains{text: text, columns: []string{column}, begins: true, ends: true}
+}
+
+// HasWord is Contains for one column and a whole word: "art" is not in "Party".
+func HasWord(word, column string) clause.Expression { return hasWord{word, column} }
+
+type hasWord struct{ word, column string }
+
+func (w hasWord) Build(b clause.Builder) {
+	_, _ = b.WriteString("' ' || CAST(")
+	b.WriteQuoted(w.column)
+	if b.(*gorm.Statement).Dialector.Name() == "postgres" {
+		_, _ = b.WriteString(" AS TEXT) || ' ' ~ ")
+		gap := `[\s` + regexp.QuoteMeta(around) + `]`
+		b.AddVar(b, gap+anyCase(w.word, regexp.QuoteMeta)+gap)
+		return
+	}
+	_, _ = b.WriteString(" AS TEXT) || ' ' GLOB ")
+	gap := "[]" + strings.ReplaceAll(around, "]", "") + " ]" // the bracket has to be the first one
+	b.AddVar(b, "*"+gap+anyCase(w.word, globText.Replace)+gap+"*")
+}
+
 type contains struct {
-	text    string
-	columns []string
-	begins  bool
+	text         string
+	columns      []string
+	begins, ends bool
 }
 
 var globText = strings.NewReplacer("*", "[*]", "?", "[?]", "[", "[[]")
@@ -66,14 +90,19 @@ func (c contains) Build(b clause.Builder) {
 	if b.(*gorm.Statement).Dialector.Name() == "postgres" {
 		operator, patterns = " ~ ", []string{anyCase(c.text, regexp.QuoteMeta)}
 	}
-	for i := range patterns {
-		switch {
-		case !c.begins:
-		case operator == " ~ ":
-			patterns[i] = "^" + patterns[i]
-		default:
-			patterns[i] = strings.TrimPrefix(patterns[i], "*")
+	for i, pattern := range patterns {
+		isGlob := operator == " GLOB "
+		if c.begins && isGlob {
+			pattern = strings.TrimPrefix(pattern, "*")
+		} else if c.begins {
+			pattern = "^" + pattern
 		}
+		if c.ends && isGlob {
+			pattern = strings.TrimSuffix(pattern, "*")
+		} else if c.ends {
+			pattern += "$"
+		}
+		patterns[i] = pattern
 	}
 	b.WriteByte('(')
 	for i, column := range c.columns {

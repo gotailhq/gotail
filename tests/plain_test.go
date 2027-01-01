@@ -79,7 +79,7 @@ func TestAnotherProgramHasNothingButGORM(t *testing.T) {
 		}
 	}
 	shows("/news/north", "North from Odesa")
-	hits, err := p.Search().Search(context.Background(), "Odesa", search.SearchOptions{})
+	hits, err := searchOf(p).Search(context.Background(), "Odesa", search.SearchOptions{})
 	if err != nil || len(hits) != 1 || hits[0].URL != "/news/north" {
 		t.Errorf("the search finds %+v, %v", hits, err)
 	}
