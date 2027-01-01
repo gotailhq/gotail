@@ -40,6 +40,15 @@ Fixes:
 - A `BeforeSave` signal may save something itself when your code creates or changes a page with GORM. Before, SQLite answered "database is locked" after five seconds, and with PostgreSQL the program waited forever if that was another page.
 - When your code saves something in a transaction, the signals come after it, and only for what is really stored. Before, `AfterPublish` could tell of a page that never went online, and on SQLite a signal couldn't save anything there.
 - A signal may save the thing that it was called for, and isn't called for that again. Before, it called itself a thousand times, or for ever without `WithContext(ctx)`.
+- `db.Model(&models.Story{}).Where(…).Update("author", ben.ID)` changes the author of all these stories. Before, it changed nothing when several stories had an author already, and said that it had worked. The same goes for every other optional field.
+- A `BeforeSave` signal can ask the database when your code saves a page or a file, also when `SetMaxOpenConns` limits the connections. Before, the whole site could stand still until you started it again. That can still happen if you save a page together with other rows, such as an author from `Preload`.
+- Saving a writer together with their stories from `Preload` no longer stores the stories again as they were read. Before, that took back what an editor had changed in them meanwhile.
+- `db.Model(&stories).Update(…)` also changes the stories in your list. Before, a later `db.Save(&stories)` took the change back.
+- `db.Select("*").Where("version = ?", 3).Updates(&story)` stores a page only if the condition is true. Before, it always stored it.
+- A page type can have a list of rows, such as `Comments []Comment`, and `db.AutoMigrate(&Comment{})` works with it. Before, that was a syntax error.
+- An import of pages with `OnConflict{DoNothing: true}` says in `RowsAffected` how many are new. Before, it counted all of them.
+- When an entry that others use is in the trash bin, their lists say `#7` instead of a bare 7.
+- The dates above the audit log say the year when it isn't this one.
 
 What to change in your code:
 
@@ -63,8 +72,9 @@ What to change in your code:
 - `app.Pages()`, `app.Redirects()`, `app.Media()`, `app.SiteRoot()` and `request.Pages()` are gone, because GORM does all of it now, with `app.DB()` or `request.DB()`:
   - Pages, redirects and sites are created, changed and deleted with `db.Create`, `db.Save`, `Update` and `db.Delete`.
   - `DeletePage(ctx, &news.BasePage, true)` is `db.Select("Children").Delete(&news)`.
-  - `GetDescendants(ctx, &news.BasePage)` is `db.Scopes(news.Below).Find(&stories)`.
-  - `SiteForHost(ctx, host)` is `db.Where("hostname = ? OR is_default_site", host).Order("is_default_site").First(&site)`.
+  - `SavePage(ctx, &story)` kept the change of an online page as a draft. That is `db.Scopes(page.Revision()).Save(&story)` now, and `db.Save(&story)` puts it online.
+  - `GetDescendants(ctx, &news.BasePage)` is `db.Scopes(news.Below).Order("path").Find(&stories)`.
+  - `SiteForHost(ctx, host)` is `db.Where("hostname = ? OR is_default_site", host).Order("is_default_site").First(&site)`. Here `host` has no port, such as `old.Hostname()` of a `url.URL`.
   - `Submit`, `Approve` and `SendBack` are `db.Create(&review)`, and `db.Save(&review)` with another `Status`.
   - `app.Media().Storage().Get(ctx, ferry.File)` is `ferry.Open()`.
 - `Items`, the list with the JSON of each block, is now `Blocks()`, a list of your structs: `switch b := block.(type)` takes the place of `switch item.Type` and `streamfield.Decode`, and `streamfield.Encode(block)` gives you the JSON that was in `item.Value`. In a template, `{{if .Body.Items}}` is now `{{if .Body.Blocks}}`. What is in the database stays as it is, also blocks whose type is no longer in your code.
@@ -74,6 +84,7 @@ What to change in your code:
 - With PostgreSQL, `tx.Statement.ConnPool` is no longer a `*sql.Tx` inside of a transaction. For a library that needs one, write `tx.Statement.ConnPool.(interface{ SQLTx() *sql.Tx }).SQLTx()`.
 - `app.CreateSuperuser` is gone. Create an `auth.User` with `IsSuperuser: true` and `IsActive: true`.
 - `BeforeSave`, `AfterSave` and `AfterDelete` are now also called for snippets and settings that your own code saves or deletes. If you call your function yourself there, take that out. With `UpdateColumn`, or `SkipHooks` in the session, GORM leaves them out for these tables.
+- An import that changes accounts, redirects or sites which are there already, with `OnConflict` by their email or their old path, is refused now. Read the row, change it and save it. `OnConflict{DoNothing: true}` still works.
 - Your code can no longer store an account without a password, with an address that isn't one, or in a group that doesn't exist. It can't delete a group that accounts still use, or the last superuser.
 
 ## v0.1.4
