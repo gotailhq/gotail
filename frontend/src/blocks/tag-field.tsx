@@ -306,7 +306,7 @@ function Marked({ text, q }: { text: string; q: string }) {
 function NewTag({ table, start, onClose, onCreated }: { table: string; start: Record<string, string>; onClose: () => void; onCreated: (id: number) => void }) {
   const formId = useId();
   const [isBusy, setBusy] = useState(false);
-  const { setTyped, onInput, leaveBy, question } = useTyped();
+  const { setTyped, typing, leaveBy, question } = useTyped();
   return (
     <Modal isOpen onOpenChange={() => leaveBy(onClose)}>
       <Modal.Backdrop isDismissable={false}>
@@ -316,7 +316,7 @@ function NewTag({ table, start, onClose, onCreated }: { table: string; start: Re
               <Modal.Heading className="wrap-anywhere">Add {quoted(Object.values(start)[0])}</Modal.Heading>
               <Modal.CloseTrigger aria-label="Close" />
             </Modal.Header>
-            <Modal.Body onInput={onInput}>
+            <Modal.Body {...typing}>
               <SnippetCreatePanel
                 formId={formId}
                 table={table}

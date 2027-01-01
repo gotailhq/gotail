@@ -282,7 +282,7 @@ export function ChooseModal<T>({
   const [creating, setCreating] = useState(false);
   const [isAdding, setAdding] = useState(false);
   const [uploaded, setUploaded] = useState(0); // the last one from here
-  const { isTyped, setTyped, onInput, leaveBy, question } = useTyped(open);
+  const { isTyped, setTyped, typing, leaveBy, question } = useTyped(open);
   const selectButton = useRef<HTMLButtonElement>(null);
   const newButton = useRef<HTMLButtonElement>(null);
   const [searchBox, choices] = [useRef<HTMLDivElement>(null), useRef<HTMLDivElement>(null)];
@@ -410,11 +410,11 @@ export function ChooseModal<T>({
 
             <Modal.Body className="mt-4 flex flex-col gap-3 overflow-x-hidden">
               {isNew ? null : toolbar}
-              {form && <div onInput={onInput}>{form.render(formId)}</div>}
+              {form && <div {...typing}>{form.render(formId)}</div>}
               {inlineCreate && <div>{inlineCreate.render(handleCreated, setTyped)}</div>}
 
               {isNew ? (
-                <div onInput={onInput}>{create.render(formId, handleNew, setAdding, query.trim(), () => setTyped(true))}</div>
+                <div {...typing}>{create.render(formId, handleNew, setAdding, query.trim(), () => setTyped(true))}</div>
               ) : form ? null : (
                 <>
                 <div

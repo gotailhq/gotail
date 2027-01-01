@@ -1,6 +1,6 @@
 // The dialogs that ask before something is done, and the buttons that delete.
 
-import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, type SyntheticEvent, useId, useRef, useState } from "react";
 import { AlertDialog, Button } from "@heroui/react";
 import { BarButton } from "./buttons";
 import { TrashIcon } from "./icons";
@@ -143,12 +143,13 @@ export function DeleteAction({ label = "Delete", of, ...deletion }: Deletion & {
 // screen below it.
 export function useTyped(isOpen = true) {
   const [isTyped, setTyped] = useState(false);
+  const notice = (e: SyntheticEvent) => e.currentTarget.contains(e.target as Node) && setTyped(true); // and not in a dialog above this one
   const [asked, setAsked] = useState<{ leave: () => void }>();
   useEdits(() => isOpen && isTyped);
   return {
     isTyped,
     setTyped,
-    onInput: (e: FormEvent) => e.currentTarget.contains(e.target as Node) && setTyped(true), // and not in a dialog above this one
+    typing: { onInput: notice, onPaste: notice }, // an editor of texts tells its form about a paste a moment later
     leaveBy: (leave: () => void) => (isTyped ? setAsked({ leave }) : leave()),
     question: (
       <ConfirmDialog
