@@ -259,7 +259,7 @@ func (s *Store) appear(ctx context.Context, p PageInterface, at *time.Time) erro
 			}
 		}
 		// Without the first date, or the page would get that one again.
-		if err := s.db.Model(&BasePage{}).Where("id = ?", base.ID).UpdateColumn("first_published_at", nil).Error; err != nil {
+		if err := rowsOfPages(s.db).Where("id = ?", base.ID).UpdateColumn("first_published_at", nil).Error; err != nil {
 			return err
 		}
 		base.FirstPublishedAt = nil
@@ -282,7 +282,7 @@ func (s *Store) appear(ctx context.Context, p PageInterface, at *time.Time) erro
 func (s *Store) show(ctx context.Context, p PageInterface, columns map[string]any, event hooks.HookType) error {
 	base, now := p.GetBasePage(), time.Now()
 	columns["last_published_at"], base.LastPublishedAt = now, &now
-	err := s.db.Model(&BasePage{}).Where("id = ?", base.ID).UpdateColumns(columns).Error
+	err := rowsOfPages(s.db).Where("id = ?", base.ID).UpdateColumns(columns).Error
 	if err := visitorsSee(s.db, err); err != nil {
 		return err
 	}

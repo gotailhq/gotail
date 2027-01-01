@@ -453,26 +453,110 @@ func TestAValueOfAPageInTheTrashBinStaysTaken(t *testing.T) {
 	}
 }
 
-// A signal gets a BasePage, and so does whoever asks for the pages below another one. What belongs to such a page is only known by its type.
-func TestABasePageIsNotDeletedByHalf(t *testing.T) {
+// A signal gets a BasePage, and so does whoever asks for the pages below another one. What belongs to such a page is found by its type.
+func TestABasePageIsChangedAsAWhole(t *testing.T) {
 	e := newPlain(t)
-	quay, pier := newArticle("Quay", new(time.Now())), newArticle("Pier", nil)
-	e.must(e.db.Create(&[]*article{quay, pier}))
-	e.must(e.db.Delete(pier))
-	before := stateOf(t, e.db)
-	const why = "needs the type of a page"
-	var below []page.BasePage
-	e.must(e.db.Where("parent_id = ?", e.home.ID).Find(&below))
-	e.refuses(e.db.Delete(&below), why)
-	e.refuses(e.db.Delete(&page.BasePage{}, quay.ID), why)
-	e.refuses(e.db.Unscoped().Delete(quay.GetBasePage()), why)
-	e.refuses(e.db.Unscoped().Model(pier.GetBasePage()).Update("deleted_at", nil), why)
-	e.refuses(e.db.Unscoped().Model(&page.BasePage{}).Where("id = ?", pier.ID).Updates(map[string]any{"DeletedAt": nil, "title": "Mole"}), why)
-	if after := stateOf(t, e.db); after != before {
-		t.Errorf("the tables were\n%s\nand are\n%s", before, after)
+	defer hooks.Reset()
+	quay, pier, mole := newArticle("Quay", new(time.Now())), newArticle("Pier", new(time.Now())), newArticle("Mole", nil)
+	e.must(e.db.Create(&[]*article{quay, pier, mole}))
+	box := newArticle("Box", nil)
+	box.ParentID = pier.ID
+	e.must(e.db.Create(box))
+	read := func(id uint) *article {
+		t.Helper()
+		var p article
+		e.must(e.db.Unscoped().First(&p, id))
+		return &p
 	}
-	if err := e.s.DeletePage(t.Context(), &below[0], false); err != nil {
-		t.Error(err)
+	e.refuses(e.db.Create(&page.BasePage{Title: "Nothing", ParentID: e.home.ID}), "needs the type of a new page")
+	e.refuses(e.db.Model(quay.GetBasePage()).Update("live", false), "GoTail sets \"live\" itself")
+
+	var seen []string
+	hooks.AfterUnpublish(func(_ context.Context, p *article) error { seen = append(seen, p.Title+": "+p.Excerpt); return nil })
+	var base page.BasePage
+	e.must(e.db.First(&base, quay.ID))
+	e.must(e.db.Model(&base).Update("published_at", nil))
+	if now := read(quay.ID); now.Live || base.Live || !slices.Equal(seen, []string{"Quay: About Quay"}) {
+		t.Errorf("taken offline: %v, the signals got %q", now.Live, seen)
 	}
-	e.trashed("Pier 0", "Quay 0")
+	base.Title, base.Slug, base.ParentID = "Old quay", "old-quay", mole.ID
+	e.must(e.db.Save(&base))
+	if now := read(quay.ID); now.Title != "Old quay" || now.Path != read(mole.ID).Path+".old-quay" || base.Path != now.Path || now.Excerpt != "About Quay" {
+		t.Errorf("saved: %q at %s, and the page in hand is at %s", now.Title, now.Path, base.Path)
+	}
+
+	e.refuses(e.db.Save(&page.BasePage{ID: 999, Title: "Gone"}), gorm.ErrRecordNotFound.Error())
+	e.refuses(e.db.Delete(&page.BasePage{}, pier.ID), "“Pier” has pages below it.")
+	e.must(e.db.Delete(&page.BasePage{}, quay.ID))
+	e.must(e.db.Select("Children").Delete(pier.GetBasePage()))
+	e.trashed("Old quay 0", "Pier 1")
+	if !pier.DeletedAt.Valid || !read(box.ID).DeletedAt.Valid {
+		t.Errorf("the page in hand was deleted at %v, and the one below it at %v", pier.DeletedAt, read(box.ID).DeletedAt)
+	}
+	e.must(e.db.Unscoped().Model(pier.GetBasePage()).Update("deleted_at", nil))
+	if now := read(box.ID); now.DeletedAt.Valid || pier.DeletedAt.Valid || now.Path != read(pier.ID).Path+".box" {
+		t.Errorf("brought back: %+v below %+v", now.BasePage, pier.BasePage)
+	}
+	e.must(e.db.Unscoped().Delete(&page.BasePage{}, quay.ID))
+	var left int64
+	e.must(e.db.Unscoped().Model(&page.BasePage{}).Where("id = ?", quay.ID).Count(&left))
+	if e.trashed(); left != 0 {
+		t.Error("it is not gone for good")
+	}
+}
+
+func TestDeletingPagesWithThoseBelowThem(t *testing.T) {
+	for name, isForGood := range map[string]bool{"into the trash bin": false, "for good": true} {
+		t.Run(name, func(t *testing.T) {
+			e := newPlain(t)
+			below := func(parent uint, title string) *article {
+				p := newArticle(title, new(time.Now()))
+				p.ParentID = parent
+				e.must(e.db.Create(p))
+				return p
+			}
+			news, other := below(e.home.ID, "News"), below(e.home.ID, "Newsroom")
+			ferry := below(news.ID, "Ferry")
+			timetable := below(ferry.ID, "Timetable")
+			offline := newArticle("Offline", nil)
+			offline.ParentID = news.ID
+			e.must(e.db.Create(offline))
+
+			titles := func(q *gorm.DB) (all []string) {
+				t.Helper()
+				e.must(q.Order("title").Pluck("title", &all))
+				return all
+			}
+			if got := titles(e.db.Model(&article{}).Scopes(news.Below)); !slices.Equal(got, []string{"Ferry", "Offline", "Timetable"}) {
+				t.Errorf("below the news are %q", got)
+			}
+			if got := titles(e.db.Model(&page.BasePage{}).Scopes(news.Below).Where("live")); !slices.Equal(got, []string{"Ferry", "Timetable"}) {
+				t.Errorf("online below the news are %q", got)
+			}
+			if got := titles(e.db.Model(&page.BasePage{}).Scopes(timetable.Below)); len(got) != 0 {
+				t.Errorf("below the timetable are %q", got)
+			}
+			if got := titles(e.db.Model(&page.BasePage{}).Scopes((&article{}).Below)); len(got) != 0 {
+				t.Errorf("below a page that is not stored are %q", got)
+			}
+
+			db := e.db
+			if isForGood {
+				db = db.Unscoped().Session(&gorm.Session{})
+			}
+			e.refuses(db.Delete(news), "has pages below it")
+			done := db.Select("Children").Where("title IN ?", []string{"News", "Ferry"}).Delete(&article{})
+			if e.must(done); done.RowsAffected != 2 {
+				t.Errorf("%d rows", done.RowsAffected)
+			}
+			if got := titles(e.db.Model(&article{}).Scopes(e.home.Below)); !slices.Equal(got, []string{other.Title}) {
+				t.Errorf("%q are left", got)
+			}
+			if isForGood {
+				e.trashed()
+			} else {
+				e.trashed("News 3")
+			}
+		})
+	}
 }

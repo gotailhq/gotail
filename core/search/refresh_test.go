@@ -393,7 +393,7 @@ func TestAPageThatIsNotThereIsNotFound(t *testing.T) {
 	for _, id := range []uint{there.ID, offline.ID, 999} {
 		u.must(backend.Index(t.Context(), search.Entry{Type: there.ContentType(), ID: id, Title: "Fog", Page: true, Live: true}))
 	}
-	u.must(u.db.Model(&page.BasePage{}).Where("id = ?", offline.ID).UpdateColumn("live", false).Error)
+	u.must(u.db.Exec("UPDATE gotail_pages SET live = false WHERE id = ?", offline.ID).Error)
 	for live, want := range map[bool]int{true: 1, false: 2} {
 		found, err := search.NewIndexer(u.Store, backend).Search(t.Context(), "fog", search.SearchOptions{Live: live})
 		if err != nil || len(found) != want {

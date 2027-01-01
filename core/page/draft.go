@@ -240,7 +240,7 @@ func saveDraft(ctx context.Context, tx *gorm.DB, existing *BasePage, p PageInter
 		}
 	}
 	// UpdateColumn, because a draft does not change when the live page was last updated.
-	return tx.Model(&BasePage{}).Where("id = ?", base.ID).
+	return rowsOfPages(tx).Where("id = ?", base.ID).
 		UpdateColumn("has_unpublished_changes", base.HasUnpublishedChanges).Error
 }
 

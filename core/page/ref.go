@@ -77,7 +77,7 @@ func (r Ref[T]) Get() (PageInterface, error) {
 	}
 	if db := plain.DB(); db != nil {
 		for _, proto := range protos {
-			usePlain(db, proto.ContentType(), protoType(proto))
+			usePlainType(db, proto.ContentType(), protoType(proto))
 		}
 	}
 	p, err := FindLive(context.Background(), uint(r))

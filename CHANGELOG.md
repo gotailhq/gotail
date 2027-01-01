@@ -8,10 +8,14 @@ New for developers:
 
 - Redirects work with GORM: `db.Create(&redirect.Redirect{SiteID: site.ID, OldPath: "/about-us", PageID: &team.ID})`. So do `Save`, `Update` and `Delete`. GoTail checks each one as the admin does, and says in the error what is wrong.
 - Sites work with GORM in the same way: `db.Create(&page.Site{Hostname: "sea.example.com", RootPageID: sea.ID})`. A new or changed site is known to the running program at once, and there is always exactly one default site.
+- `db.Select("Children").Delete(&story)` deletes a page with everything below it.
+- `Below` finds the pages below another one, at any depth: `db.Scopes(news.Below).Find(&stories)`.
+- A `page.BasePage`, such as the one that a signal gets, can be changed, moved, taken offline and deleted with GORM like a page of its own type.
 
 Fixes:
 
 - Templates and static files whose names begin with `_` or a dot, such as `templates/_card.html`, are in the program now. Before, you saw them on your own computer, and they were missing on the server.
+- `db.Model(&page.BasePage{}).Where(…).Update("published_at", nil)` takes a page offline. Before, it changed only the date, and the page stayed online.
 
 What to change in your code:
 

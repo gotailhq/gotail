@@ -25,6 +25,7 @@ import (
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
 	"gotail.org/core/versioning"
+	"gotail.org/internal/instead"
 )
 
 // The first section has 3,000 stories, and the nine others share the rest. Story n is /news/story-n for the first ones.
@@ -55,7 +56,7 @@ func (s *site) fill(scale float64) {
 	ctx, app, w := context.Background(), s.app, newWriter()
 	db := app.DB().Session(&gorm.Session{SkipDefaultTransaction: true, CreateBatchSize: 200})
 	insert := func(rows any) {
-		must(db.Transaction(func(tx *gorm.DB) error { return tx.Create(rows).Error }))
+		must(db.Transaction(func(tx *gorm.DB) error { return instead.Own(tx).Create(rows).Error }))
 	}
 	_, err := app.CreateSuperuser("admin@example.com", "secret123", "Ada", "Admin")
 	must(err)
@@ -150,7 +151,7 @@ func (s *site) fill(scale float64) {
 	}
 	finder := made(news+uint(len(sections)), home, "models.SearchPage", "Search", "search", len(sections))
 	insert(&finder)
-	must(db.Model(&page.BasePage{}).Where("id = ?", home.ID).UpdateColumn("numchild", len(sections)+1).Error)
+	must(db.Exec("UPDATE gotail_pages SET numchild = ? WHERE id = ?", len(sections)+1, home.ID).Error)
 	must(db.Exec("UPDATE gotail_pages SET latest_revision_id = (SELECT max(r.id) FROM gotail_revisions r WHERE r.content_type = gotail_pages.content_type AND r.object_id = gotail_pages.id) WHERE id >= ?", firstStory).Error)
 	if db.Name() == "postgres" {
 		for _, table := range []string{"gotail_images", "gotail_pages"} {

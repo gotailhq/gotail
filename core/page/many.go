@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm/schema"
 
 	"gotail.org/core/hooks"
+	"gotail.org/internal/instead"
 	"gotail.org/internal/sectionctx"
 	"gotail.org/internal/trash"
 )
@@ -73,7 +74,7 @@ func (s *Store) addMany(ctx context.Context, pages []PageInterface) (isDone bool
 		}
 		bases = append(bases, *base)
 	}
-	if err := s.db.CreateInBatches(&bases, rowsAtOnce).Error; err != nil {
+	if err := instead.Own(s.db).CreateInBatches(&bases, rowsAtOnce).Error; err != nil {
 		return false, err
 	}
 	for i, p := range pages {
@@ -315,17 +316,17 @@ func (s *Store) writeMany(ctx context.Context, pages, before []PageInterface) er
 		for column := range seoColumns(bases[0].SEOFields) {
 			columns = append(columns, column)
 		}
-		if err := s.upsert(s.db, &bases, "id", columns); err != nil {
+		if err := s.upsert(instead.Own(s.db), &bases, "id", columns); err != nil {
 			return err
 		}
 	}
 	for some := range slices.Chunk(all, 1000) {
-		if err := s.db.Model(&BasePage{}).Where("id IN ?", some).UpdateColumn("updated_at", now).Error; err != nil {
+		if err := rowsOfPages(s.db).Where("id IN ?", some).UpdateColumn("updated_at", now).Error; err != nil {
 			return err
 		}
 	}
 	for some := range slices.Chunk(live, 1000) {
-		if err := s.db.Model(&BasePage{}).Where("id IN ?", some).UpdateColumn("last_published_at", now).Error; err != nil {
+		if err := rowsOfPages(s.db).Where("id IN ?", some).UpdateColumn("last_published_at", now).Error; err != nil {
 			return err
 		}
 	}
@@ -375,6 +376,9 @@ func (s *Store) tell(ctx context.Context, pages []PageInterface, online hooks.Ho
 // deleteMany deletes pages that have none below them. It has done nothing yet when it is not done.
 func (s *Store) deleteMany(ctx context.Context, pages []PageInterface) (isDone bool, err error) {
 	if len(pages) < 2 {
+		return false, nil
+	}
+	if _, isOfAnyType := pages[0].(*OrphanPage); isOfAnyType { // the signals need their types, which DeletePage finds
 		return false, nil
 	}
 	ids := make([]uint, len(pages))
@@ -432,7 +436,7 @@ func (s *Store) putAside(ctx context.Context, pages []PageInterface, ids []uint)
 			return err
 		}
 		aside := map[string]any{"path": gorm.Expr("'~' || id"), "depth": 0, "deleted_at": now}
-		if err := s.db.Model(&BasePage{}).Where("id IN ?", some).UpdateColumns(aside).Error; err != nil {
+		if err := rowsOfPages(s.db).Where("id IN ?", some).UpdateColumns(aside).Error; err != nil {
 			return err
 		}
 	}

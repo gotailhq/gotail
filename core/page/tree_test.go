@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gotail.org/core/page"
+	"gotail.org/internal/instead"
 	"gotail.org/internal/testutil"
 )
 
@@ -817,7 +818,7 @@ func TestReorderPageInAHugeSection(t *testing.T) {
 		slug := fmt.Sprintf("story-%05d", i)
 		pages[i] = page.BasePage{Path: section.Path.ChildPath(slug), Depth: 2, Title: slug, Slug: slug, ContentType: "blog.BlogPostPage", SortOrder: i}
 	}
-	if err := s.DB().CreateInBatches(pages, 500).Error; err != nil {
+	if err := instead.Own(s.DB()).CreateInBatches(pages, 500).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := s.ReorderPage(ctx, &pages[11_999], 1); err != nil {

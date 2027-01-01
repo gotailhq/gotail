@@ -11,7 +11,7 @@ import (
 // and with whether they are online or planned. An older version of GoTail does not know these columns, and may have been at work since
 // this one was here.
 func fillColumns(tx *gorm.DB, which func(q *gorm.DB) *gorm.DB) error {
-	pages := func() *gorm.DB { return which(tx.Model(&BasePage{})).Where("path <> ?", RootPath) }
+	pages := func() *gorm.DB { return which(rowsOfPages(tx)).Where("path <> ?", RootPath) }
 	if err := fillParents(tx, pages); err != nil {
 		return err
 	}
@@ -66,7 +66,7 @@ func fillParents(tx *gorm.DB, pages func() *gorm.DB) error {
 	}
 	for parent, ids := range below {
 		for ids := range slices.Chunk(ids, 1000) { // a statement holds a limited number of values
-			if err := tx.Model(&BasePage{}).Where("id IN ?", ids).UpdateColumn("parent_id", parent).Error; err != nil {
+			if err := rowsOfPages(tx).Where("id IN ?", ids).UpdateColumn("parent_id", parent).Error; err != nil {
 				return err
 			}
 		}
@@ -79,7 +79,7 @@ func plan(tx *gorm.DB, id uint, at *time.Time) error {
 	if at != nil {
 		at = new(at.Local()) // SQLite sorts times as texts, and all others are written like this
 	}
-	return tx.Model(&BasePage{}).Where("id = ? AND live = ?", id, false).UpdateColumn("published_at", at).Error
+	return rowsOfPages(tx).Where("id = ? AND live = ?", id, false).UpdateColumn("published_at", at).Error
 }
 
 // isToCome reports whether a page has to wait for at. Schedules know no parts of a second.

@@ -11,6 +11,7 @@ import (
 
 	"gotail.org/core/hooks"
 	"gotail.org/core/seo"
+	"gotail.org/internal/instead"
 	"gotail.org/internal/refusal"
 )
 
@@ -181,7 +182,7 @@ func (s *Store) takeOffline(ctx context.Context, tx *gorm.DB, existing *BasePage
 			return nil
 		}
 	}
-	return tx.Model(existing).UpdateColumns(offline()).Error
+	return instead.Own(tx).Model(existing).UpdateColumns(offline()).Error
 }
 
 // writePage writes p's content over the stored page existing, with the columns in updates.
@@ -205,7 +206,7 @@ func (s *Store) writePage(ctx context.Context, tx *gorm.DB, existing *BasePage, 
 	for column, value := range seoColumns(base.SEOFields) {
 		updates[column] = value
 	}
-	if err := tx.Model(&BasePage{}).Where("id = ?", base.ID).Updates(updates).Error; err != nil {
+	if err := rowsOfPages(tx).Where("id = ?", base.ID).Updates(updates).Error; err != nil {
 		return false, err
 	}
 	if err := saveExtras(ctx, tx, p, false); err != nil {

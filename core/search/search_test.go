@@ -16,6 +16,7 @@ import (
 
 	"gotail.org/core/page"
 	"gotail.org/core/search"
+	"gotail.org/internal/instead"
 	"gotail.org/internal/testutil"
 )
 
@@ -424,7 +425,7 @@ func TestTheSearchOfOneSiteLeavesOutThePagesOfOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for id, path := range map[uint]page.Path{3: "root.home", 4: "root.home.tickets", 5: "root.festival", 6: "root.festival.tickets", 7: "root.festival-2.tickets"} {
-		if err := db.Create(&page.BasePage{ID: id, Path: path, Title: "Tickets", Slug: path.Slug(), ContentType: "blog.Post"}).Error; err != nil {
+		if err := instead.Own(db).Create(&page.BasePage{ID: id, Path: path, Title: "Tickets", Slug: path.Slug(), ContentType: "blog.Post"}).Error; err != nil {
 			t.Fatal(err)
 		}
 		if err := backends[0].Index(ctx, search.Entry{Type: "blog.Post", ID: id, Title: "Tickets", Page: true, Live: id != 5}); err != nil {

@@ -46,8 +46,8 @@ func (s *Store) TypeOf(ctx context.Context, id uint) (contentType string, live b
 	return base.ContentType, base.Live, nil
 }
 
-// usePlain gets a program without gotail.New ready for a statement about pages: GORM hands over its database, and the type of the page.
-func usePlain(db *gorm.DB, contentType string, model reflect.Type) {
+// usePlain gets a program without gotail.New ready for a statement about pages: GORM hands over its database.
+func usePlain(db *gorm.DB) {
 	own := defaultStore.Load()
 	if own != nil && !own.isPlain {
 		return
@@ -58,7 +58,12 @@ func usePlain(db *gorm.DB, contentType string, model reflect.Type) {
 		s.isPlain = true
 		defaultStore.CompareAndSwap(own, s)
 	}
-	if _, isKnown := LookupPageType(contentType); !isKnown {
+}
+
+// usePlainType is usePlain for a statement with pages of one type, which such a program has not registered.
+func usePlainType(db *gorm.DB, contentType string, model reflect.Type) {
+	usePlain(db)
+	if _, isKnown := LookupPageType(contentType); !isKnown && defaultStore.Load().isPlain {
 		RegisterPageType(reflect.New(model).Interface().(PageInterface))
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"gotail.org/core/snippet"
 	"gotail.org/core/versioning"
 	"gotail.org/internal/formfield"
+	"gotail.org/internal/instead"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/rowlock"
 	"gotail.org/internal/samejson"
@@ -142,7 +143,7 @@ func (s *Server) recordPageRevision(ctx context.Context, tx *gorm.DB, p page.Pag
 	if err != nil {
 		return err
 	}
-	return tx.Model(&page.BasePage{}).Where("id = ?", base.ID).
+	return instead.Own(tx).Model(&page.BasePage{}).Where("id = ?", base.ID).
 		UpdateColumn("latest_revision_id", rev.ID).Error // the live page did not change
 }
 

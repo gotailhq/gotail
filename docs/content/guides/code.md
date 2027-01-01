@@ -217,7 +217,18 @@ story.PublishedAt = nil
 story.ParentID = archive.ID
 ```
 
-`Delete` puts it into the trash bin, and you can [get it back](#get-something-back). It refuses a page that has others below it. This takes them along: `app.Pages().DeletePage(ctx, &story.BasePage, true)`.
+`Delete` puts it into the trash bin, and you can [get it back](#get-something-back). It refuses a page that has others below it, unless you take them along:
+
+```go
+err := app.DB().Select("Children").Delete(&story).Error
+```
+
+`Below` finds all pages below another one, at any depth:
+
+```go
+var stories []models.Story
+err := app.DB().Scopes(news.Below).Find(&stories).Error
+```
 
 `Update` and `Delete` also take many pages at once:
 

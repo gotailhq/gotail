@@ -11,6 +11,7 @@ import (
 
 	"gotail.org/core/auth"
 	"gotail.org/core/page"
+	"gotail.org/internal/instead"
 )
 
 func TestListSearchAndPaging(t *testing.T) {
@@ -150,7 +151,7 @@ func TestListSearchAndPaging(t *testing.T) {
 	if len(prows) != 1 || fmt.Sprint(prows[0].(map[string]any)["title"]) != "Beta page" {
 		t.Fatalf("pages search: %v", out)
 	}
-	if err := env.db.Model(&page.BasePage{}).Where("slug = ?", "beta").
+	if err := instead.Own(env.db).Model(&page.BasePage{}).Where("slug = ?", "beta").
 		Updates(map[string]any{"live": true, "has_unpublished_changes": true}).Error; err != nil {
 		t.Fatal(err)
 	}

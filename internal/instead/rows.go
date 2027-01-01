@@ -41,8 +41,13 @@ const isOwn = "gotail:own"
 // Own is a handle for the statements of GoTail itself, which store rows as they are.
 func Own(db *gorm.DB) *gorm.DB { return db.Set(isOwn, true).Session(&gorm.Session{}) }
 
+func IsOwn(db *gorm.DB) bool {
+	is, _ := db.Get(isOwn)
+	return is == true
+}
+
 func (c rowClause[T]) ModifyStatement(stmt *gorm.Statement) {
-	if _, is := stmt.DB.Get(isOwn); is || stmt.DB.Error != nil || stmt.DB.DryRun || stmt.SQL.Len() > 0 || stmt.Table != stmt.Schema.Table || stmt.Schema.ModelType != reflect.TypeFor[T]() {
+	if IsOwn(stmt.DB) || stmt.DB.Error != nil || stmt.DB.DryRun || stmt.SQL.Len() > 0 || stmt.Table != stmt.Schema.Table || stmt.Schema.ModelType != reflect.TypeFor[T]() {
 		return
 	}
 	Do(stmt, func(db *gorm.DB, end *End) (n int64, err error) {

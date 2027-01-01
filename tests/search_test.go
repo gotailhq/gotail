@@ -375,7 +375,7 @@ func TestTheSearchFindsWhatItHasMissed(t *testing.T) {
 		rename("Harbour cranes")
 		finds("Right after a change", "Harbour cranes", "Harbour planes")
 		time.Sleep(time.Second)
-		must(db.Model(&page.BasePage{}).Where("id = ?", boats.ID).Update("title", "Harbour ferries").Error) // which nobody counts
+		must(db.Exec("UPDATE gotail_pages SET title = 'Harbour ferries', updated_at = ? WHERE id = ?", time.Now(), boats.ID).Error) // which nobody counts
 		finds("After a change by SQL", "Harbour cranes", "Harbour planes")
 		time.Sleep(time.Hour)
 		finds("An hour later", "Harbour ferries", "Harbour planes")

@@ -15,7 +15,6 @@ import (
 
 	"gotail.org/core/hooks"
 	"gotail.org/core/page"
-	"gotail.org/core/redirect"
 	"gotail.org/core/versioning"
 	"gotail.org/internal/refusal"
 	"gotail.org/internal/testutil"
@@ -95,7 +94,7 @@ func TestARestoredSectionIsWhatItWas(t *testing.T) {
 	if err := s.Submit(ctx, post, 3, "Please look"); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&redirect.Redirect{SiteID: 1, OldPath: "/old", PageID: &post.ID}).Error; err != nil {
+	if err := db.Exec("INSERT INTO gotail_redirects (site_id, old_path, page_id) VALUES (1, '/old', ?)", post.ID).Error; err != nil { // there is no site
 		t.Fatal(err)
 	}
 	before := everything(t, db)

@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"gotail.org/core/hooks"
+	"gotail.org/internal/instead"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/refusal"
 	"gotail.org/internal/sectionctx"
@@ -34,7 +35,7 @@ func (s *Store) EnsureAbstractRoot(ctx context.Context) (*BasePage, error) {
 		SortOrder:   0,
 		Live:        true, // the root is always published
 	}
-	if err := s.db.WithContext(ctx).Create(&p).Error; err != nil {
+	if err := instead.Own(s.db.WithContext(ctx)).Create(&p).Error; err != nil {
 		return nil, err
 	}
 	return &p, nil
@@ -81,7 +82,7 @@ func (s *Store) create(ctx context.Context, parent *BasePage, p PageInterface) e
 		if base.SortOrder, err = nextSortOrder(tx, above.Path); err != nil {
 			return err
 		}
-		if err := tx.Create(base).Error; err != nil {
+		if err := instead.Own(tx).Create(base).Error; err != nil {
 			return err
 		}
 		if err := saveExtras(ctx, tx, p, true); err != nil {
@@ -118,7 +119,7 @@ func nextSortOrder(tx *gorm.DB, parent Path) (int, error) {
 }
 
 func countChild(tx *gorm.DB, parent Path, change int) error {
-	return tx.Model(&BasePage{}).Where("path = ?", string(parent)).
+	return rowsOfPages(tx).Where("path = ?", string(parent)).
 		UpdateColumn("numchild", gorm.Expr("numchild + ?", change)).Error
 }
 
@@ -179,7 +180,7 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 		if err != nil {
 			return err
 		}
-		if err := tx.Model(stored).UpdateColumns(map[string]any{"sort_order": last, "parent_id": dest.ID}).Error; err != nil {
+		if err := instead.Own(tx).Model(stored).UpdateColumns(map[string]any{"sort_order": last, "parent_id": dest.ID}).Error; err != nil {
 			return err
 		}
 		if err := countChild(tx, parentPathOf(stored.Path), -1); err != nil {
@@ -212,7 +213,7 @@ func (s *Store) MovePage(ctx context.Context, p *BasePage, newParent *BasePage) 
 // the depths by depthDelta.
 func rewriteSubtreePaths(tx *gorm.DB, oldPrefix, newPrefix Path, depthDelta int) error {
 	from := len(oldPrefix) + 1 // substr counts from 1, so this is just past the prefix
-	return subtreeWhere(tx.Model(&BasePage{}), oldPrefix, true).Updates(map[string]any{
+	return subtreeWhere(rowsOfPages(tx), oldPrefix, true).Updates(map[string]any{
 		"path":  gorm.Expr("? || substr(path, ?)", newPrefix, from),
 		"depth": gorm.Expr("depth + ?", depthDelta),
 	}).Error
@@ -245,7 +246,7 @@ func (s *Store) ReorderPage(ctx context.Context, p *BasePage, newIndex int, behi
 		if err != nil {
 			return err
 		}
-		return visitorsSee(tx, tx.Model(stored).UpdateColumn("sort_order", newIndex).Error)
+		return visitorsSee(tx, instead.Own(tx).Model(stored).UpdateColumn("sort_order", newIndex).Error)
 	})
 	if err != nil {
 		return err
@@ -273,7 +274,7 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 			return err
 		}
 		if len(pages) > 1 && !cascade {
-			return refusal.New("“%s” has pages below it. Delete those first, or call app.Pages().DeletePage, which can take them along.", stored.Title)
+			return refusal.New("“%s” has pages below it. Delete those first, or take them along: db.Select(\"Children\").Delete(&page).", stored.Title)
 		}
 		// Thousands of whole pages take a lot of memory, and on most sites nobody listens to more than their titles.
 		isWhole := func(p PageInterface) bool { return hooks.Wants(hooks.HookAfterDelete, p) }

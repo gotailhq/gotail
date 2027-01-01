@@ -127,11 +127,15 @@ func keepAddresses(app *gotail.App) {
 		if err != nil {
 			return err
 		}
-		site, err := app.Pages().SiteForHost(ctx, old.Host)
+		db := app.DB().WithContext(ctx)
+		var site page.Site
+		err = db.Where("hostname = ? OR is_default_site", old.Hostname()).
+			Order("is_default_site").First(&site).Error
 		if err != nil {
 			return err
 		}
-		moved, err := app.Pages().GetDescendants(ctx, p)
+		var moved []page.BasePage
+		err = db.Scopes(p.Below).Find(&moved).Error
 		if err != nil {
 			return err
 		}
@@ -139,9 +143,9 @@ func keepAddresses(app *gotail.App) {
 			if !m.Live {
 				continue
 			}
-			lead := &redirect.Redirect{SiteID: site.ID, PageID: &m.ID}
+			lead := redirect.Redirect{SiteID: site.ID, PageID: &m.ID}
 			lead.OldPath = from + page.RelativeURL(p.Path, m.Path)
-			err := app.DB().WithContext(ctx).Create(lead).Error
+			err := db.Create(&lead).Error
 			if err != nil && !errors.Is(err, redirect.ErrExists) {
 				return err
 			}
@@ -156,6 +160,6 @@ func keepAddresses(app *gotail.App) {
 
 ```
 
-The signal comes once, for the page that somebody has moved, and `GetDescendants` finds the pages below it. `RelativeURL` is the way from one to the other. With [several sites](sites.md), `from` is a whole address, and `SiteForHost` finds the site that the page has left. A redirect leads to its page, wherever that goes next. If a new page gets an old address, visitors see the new page.
+The signal comes once, for the page that somebody has moved, and `Below` finds the pages below it. `RelativeURL` is the way from one to the other. With [several sites](sites.md), `from` is a whole address, and its name says which site the page has left. If no site has that name, it is the default one. A redirect leads to its page, wherever that goes next. If a new page gets an old address, visitors see the new page.
 
 A document that is gone can have a redirect as well: its old path is that of the file, such as `/media/documents/menu.pdf`.

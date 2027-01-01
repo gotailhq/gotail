@@ -21,6 +21,9 @@ func (p BasePage) Children() ([]PageInterface, error) {
 	return found, err
 }
 
+// Below is a scope for the pages below p, at any depth, whether they are online or not: db.Scopes(news.Below).Find(&stories).
+func (p BasePage) Below(db *gorm.DB) *gorm.DB { return subtreeWhere(db, p.Path, false) }
+
 // Ancestors are the live pages above p, from the one at "/" down.
 func (p BasePage) Ancestors() ([]PageInterface, error) {
 	return p.livePagesAt(func(root, path Path) (above []Path) {

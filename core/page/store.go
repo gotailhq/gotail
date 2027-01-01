@@ -71,6 +71,9 @@ func (s *Store) SetBaseURL(baseURL string) {
 func (s *Store) BaseURL() string { return s.baseURL }
 func (s *Store) DB() *gorm.DB    { return s.db }
 
+// rowsOfPages is for the statements of GoTail itself, which store the columns of pages as they are.
+func rowsOfPages(tx *gorm.DB) *gorm.DB { return instead.Own(tx).Model(&BasePage{}) }
+
 // change runs fn in a transaction that is the only one changing the pages.
 func (s *Store) change(ctx context.Context, fn func(tx *gorm.DB) error) error {
 	if s.hasTurn {

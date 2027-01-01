@@ -257,7 +257,7 @@ func recordRevision(ctx context.Context, tx *gorm.DB, p PageInterface) error {
 			return err
 		}
 	}
-	return tx.Model(&BasePage{}).Where("id = ?", base.ID).UpdateColumn("latest_revision_id", rev.ID).Error
+	return rowsOfPages(tx).Where("id = ?", base.ID).UpdateColumn("latest_revision_id", rev.ID).Error
 }
 
 // toRevision returns what the form of the admin has of p, and the columns of its own fields.

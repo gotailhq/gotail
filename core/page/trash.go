@@ -37,7 +37,7 @@ func notDeleted(q *gorm.DB) *gorm.DB {
 
 // relocate moves a page and everything below it into the trash bin or back. deletedAt is nil for pages that are not there any more.
 func relocate(tx *gorm.DB, from, to Path, deletedAt any) error {
-	return subtreeWhere(tx.Unscoped().Model(&BasePage{}), from, true).UpdateColumns(map[string]any{
+	return subtreeWhere(rowsOfPages(tx).Unscoped(), from, true).UpdateColumns(map[string]any{
 		"path":       gorm.Expr("? || substr(path, ?)", to, len(from)+1),
 		"depth":      gorm.Expr("depth + ?", to.Depth()-from.Depth()),
 		"deleted_at": deletedAt,
@@ -212,11 +212,11 @@ func (s *Store) restore(ctx context.Context, tx *gorm.DB, id uint, under *BasePa
 		changes["slug"] = path.Slug()
 	}
 	if len(changes) > 0 {
-		if err := tx.Model(&BasePage{}).Where("id = ?", id).UpdateColumns(changes).Error; err != nil {
+		if err := rowsOfPages(tx).Where("id = ?", id).UpdateColumns(changes).Error; err != nil {
 			return nil, nil, err
 		}
 	}
-	restored := func() *gorm.DB { return subtreeWhere(tx.Model(&BasePage{}), path, true) }
+	restored := func() *gorm.DB { return subtreeWhere(rowsOfPages(tx), path, true) }
 	if err := restored().Order("path").Pluck("id", &ids).Error; err != nil {
 		return nil, nil, err
 	}

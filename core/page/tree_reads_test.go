@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm/logger"
 
 	"gotail.org/core/page"
+	"gotail.org/internal/instead"
 	"gotail.org/internal/testutil"
 )
 
@@ -294,7 +295,7 @@ func TestGetPagesTakesAnyNumberOfIDs(t *testing.T) {
 	db := testutil.NewTestDB(t, &page.BasePage{})
 	last := page.BasePage{Title: "Last", Slug: "last", Path: "last", ContentType: "section.SectionPage"}
 	last.ID = 40000
-	if err := db.Create(&last).Error; err != nil {
+	if err := instead.Own(db).Create(&last).Error; err != nil {
 		t.Fatal(err)
 	}
 	ids := make([]uint, 40000)

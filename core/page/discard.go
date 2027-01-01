@@ -6,6 +6,7 @@ import (
 	"gorm.io/gorm"
 
 	"gotail.org/core/hooks"
+	"gotail.org/internal/instead"
 	"gotail.org/internal/refusal"
 )
 
@@ -28,7 +29,7 @@ func (s *Store) DiscardDraft(ctx context.Context, p PageInterface, by uint, when
 		if err := deleteDrafts(tx, base.ID); err != nil {
 			return err
 		}
-		if err := tx.Model(stored).UpdateColumn("has_unpublished_changes", false).Error; err != nil {
+		if err := instead.Own(tx).Model(stored).UpdateColumn("has_unpublished_changes", false).Error; err != nil {
 			return err
 		}
 		if err := settleReviews(tx, base.ID, ReviewWithdrawn, by); err != nil {

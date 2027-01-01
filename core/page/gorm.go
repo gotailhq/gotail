@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -43,13 +44,18 @@ func (part) MergeClause(*clause.Clause) {}
 func (of part) ModifyStatement(stmt *gorm.Statement) {
 	db := stmt.DB
 	contentType, ok := pageTypeOf(stmt.Schema)
-	if of.isHalf(stmt) {
+	isBase := of != reads && stmt.Schema != nil && stmt.Schema.ModelType == reflect.TypeFor[BasePage]() && !instead.IsOwn(db)
+	if isBase && of == creates {
 		_ = db.AddError(errNoType)
 	}
-	if !ok || stmt.Table != stmt.Schema.Table || db.Error != nil {
+	if !ok && !isBase || stmt.Table != stmt.Schema.Table || db.Error != nil {
 		return
 	}
-	usePlain(db, contentType, stmt.Schema.ModelType)
+	if isBase {
+		usePlain(db)
+	} else {
+		usePlainType(db, contentType, stmt.Schema.ModelType)
+	}
 	if of == reads && db.Plugins[typeReader{}.Name()] == nil {
 		if (typeReader{}).read(db); !db.DryRun {
 			stmt.ConnPool = &lent{stmt.ConnPool, stmt}
@@ -69,7 +75,7 @@ func (of part) ModifyStatement(stmt *gorm.Statement) {
 		_ = db.AddError(errors.New("page: Revision() is for reading and saving a page, and Revision(7) only for reading it"))
 		return
 	}
-	if _, ok := LookupPageType(contentType); !ok {
+	if _, ok := LookupPageType(contentType); !ok && !isBase {
 		_ = db.AddError(fmt.Errorf("page: %s is not registered: call app.RegisterPageType", contentType))
 		return
 	}
@@ -201,14 +207,19 @@ func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
 		if last = pages[len(pages)-1]; len(values) == 0 {
 			return nil
 		}
+		isBase := stmt.Schema.ModelType == reflect.TypeFor[BasePage]()
 		for _, base := range basesOf(pages) {
 			if base.DeletedAt.Valid {
 				return errInTrash(base)
 			}
 		}
 		if err := s.saveMany(stmt.Context, pages, func(p PageInterface) error {
+			into := reflect.ValueOf(p).Elem()
+			if isBase {
+				into = reflect.ValueOf(p.GetBasePage()).Elem()
+			}
 			for f, v := range values {
-				if err := f.Set(stmt.Context, reflect.ValueOf(p).Elem(), v); err != nil {
+				if err := f.Set(stmt.Context, into, v); err != nil {
 					return err
 				}
 			}
@@ -235,7 +246,7 @@ func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
 		}
 		return nil
 	})
-	if model, ok := stmt.Model.(PageInterface); ok && err == nil && last != nil && model.GetBasePage().ID == last.GetBasePage().ID {
+	if model, ok := stmt.Model.(based); ok && err == nil && last != nil && model.GetBasePage().ID == last.GetBasePage().ID {
 		for f, v := range values { // db.Model(&story).Update
 			_ = f.Set(stmt.Context, reflect.ValueOf(model).Elem(), v)
 		}
@@ -246,13 +257,24 @@ func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
 			s.stampURL(stmt.Context, base)
 		}
 	}
+	if err == nil && n == 0 && stmt.Schema.ModelType == reflect.TypeFor[BasePage]() && slices.Equal(stmt.Selects, []string{"*"}) { // Save, which would go on with a Create
+		err = gorm.ErrRecordNotFound
+	}
 	return n, err
 }
 
+// based is a page of any type, or only what all of them have.
+type based interface{ GetBasePage() *BasePage }
+
+// deleteRows takes the pages below along for db.Select("Children").Delete(&story), as GORM does with what a row has.
 func (s *Store) deleteRows(stmt *gorm.Statement) (int64, error) {
 	s.hasTrash = s.hasTrash && !stmt.Unscoped
+	order, withChildren := "depth DESC, id", slices.Contains(stmt.Selects, "Children")
+	if withChildren {
+		order = "depth, id"
+	}
 	at := map[uint]gorm.DeletedAt{}
-	n, err := s.each(stmt, "depth DESC, id", nil, func(s *Store, pages []PageInterface) error {
+	n, err := s.each(stmt, order, nil, func(s *Store, pages []PageInterface) error {
 		pages, err := s.deleteTrashed(stmt.Context, pages)
 		if err != nil {
 			return err
@@ -263,7 +285,10 @@ func (s *Store) deleteRows(stmt *gorm.Statement) (int64, error) {
 		}
 		for _, base := range basesOf(pages) {
 			if !isDone {
-				if err := s.DeletePage(stmt.Context, base, false); err != nil {
+				err := s.DeletePage(stmt.Context, base, withChildren)
+				if withChildren && errors.Is(err, ErrNotFound) {
+					base.DeletedAt = gorm.DeletedAt{Time: time.Now(), Valid: s.hasTrash} // it went along with one above it
+				} else if err != nil {
 					return err
 				}
 			}
@@ -276,7 +301,7 @@ func (s *Store) deleteRows(stmt *gorm.Statement) (int64, error) {
 	}
 	for row := range instead.RowsOf(stmt) { // db.Delete(&story), and then GORM fills it in as well
 		if row.Kind() == reflect.Struct && row.CanAddr() {
-			if base := row.Addr().Interface().(PageInterface).GetBasePage(); at[base.ID].Valid {
+			if base := row.Addr().Interface().(based).GetBasePage(); at[base.ID].Valid {
 				base.DeletedAt = at[base.ID]
 			}
 		}
@@ -304,6 +329,17 @@ func (s *Store) each(stmt *gorm.Statement, order string, values map[*schema.Fiel
 			return err
 		}
 		for some := range slices.Chunk(ids, 1000) { // a statement holds a limited number of values
+			if stmt.Schema.ModelType == reflect.TypeFor[BasePage]() {
+				pages, err := ofAnyType(stmt.Context, s.db, db.Where("id IN ?", some).Order(order), values == nil)
+				if err == nil && len(pages) > 0 {
+					err = fn(s, pages)
+				}
+				if err != nil {
+					return err
+				}
+				n += int64(len(pages))
+				continue
+			}
 			list := reflect.New(reflect.SliceOf(reflect.PointerTo(stmt.Schema.ModelType)))
 			if err := db.Where("id IN ?", some).Order(order).Find(list.Interface()).Error; err != nil {
 				return err
@@ -320,6 +356,26 @@ func (s *Store) each(stmt *gorm.Statement, order string, values map[*schema.Fiel
 		return nil
 	})
 	return n, err
+}
+
+// ofAnyType reads pages for a statement about a BasePage, such as the one that a signal gets. To be deleted they need no type.
+func ofAnyType(ctx context.Context, db, q *gorm.DB, isDelete bool) (pages []PageInterface, err error) {
+	var bases []BasePage
+	if err := q.Find(&bases).Error; err != nil {
+		return nil, err
+	}
+	if isDelete {
+		for _, base := range bases {
+			pages = append(pages, &OrphanPage{base})
+		}
+		return pages, nil
+	}
+	for _, base := range bases {
+		if _, isKnown := LookupPageType(base.ContentType); !isKnown {
+			return nil, fmt.Errorf("page: “%s” is a %s, which this program does not know: call app.RegisterPageType", base.Title, base.ContentType)
+		}
+	}
+	return materialize(ctx, db, bases, func(PageInterface) bool { return true })
 }
 
 // notByHand are the columns that GoTail sets, with what to do instead.
@@ -373,7 +429,7 @@ func fieldsOf(stmt *gorm.Statement) (values map[*schema.Field]any, read *BasePag
 		own.Set(from)
 		from = own
 	}
-	values, read = map[*schema.Field]any{}, from.Addr().Interface().(PageInterface).GetBasePage()
+	values, read = map[*schema.Field]any{}, from.Addr().Interface().(based).GetBasePage()
 	selected, isRestricted := stmt.SelectAndOmitColumns(false, true)
 	for _, f := range stmt.Schema.Fields {
 		v, isZero := f.ValueOf(stmt.Context, from)

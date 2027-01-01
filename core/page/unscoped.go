@@ -23,20 +23,7 @@ func errInTrash(p *BasePage) error {
 	return fmt.Errorf("page: “%s” is in the trash bin: set deleted_at to nil to bring it back", p.Title)
 }
 
-var errNoType = errors.New("page: GORM needs the type of a page to delete it or to bring it back, such as db.Delete(&models.Story{}, 12). For a page.BasePage there is DeletePage of app.Pages()")
-
-// isHalf reports whether the project deletes a BasePage or brings it back, such as one that a signal gets. Nothing that belongs to the
-// page would follow. GoTail itself changes the path along with deleted_at.
-func (of part) isHalf(stmt *gorm.Statement) bool {
-	if stmt.Schema == nil || stmt.Schema.ModelType != reflect.TypeFor[BasePage]() {
-		return false
-	}
-	values, _ := stmt.Dest.(map[string]any)
-	_, isSet := values[deletedAt]
-	_, isNamed := values["DeletedAt"]
-	_, isMoved := values["path"]
-	return of == deletes || of == updates && (isSet || isNamed) && !isMoved
-}
+var errNoType = errors.New("page: GORM needs the type of a new page, such as db.Create(&models.Story{…})")
 
 // bringsBack reports whether a statement empties deleted_at.
 func bringsBack(stmt *gorm.Statement, f *schema.Field, v any) bool {
@@ -163,7 +150,7 @@ func (s *Store) restoreTogether(ctx context.Context, trashed []BasePage) (others
 	if len(back) == 0 {
 		return others, nil
 	}
-	restored := func() *gorm.DB { return s.db.Model(&BasePage{}).Where("id IN ?", back) }
+	restored := func() *gorm.DB { return rowsOfPages(s.db).Where("id IN ?", back) }
 	parent := func(what string) clause.Expr {
 		return gorm.Expr("(SELECT " + what + " FROM gotail_pages above WHERE above.id = gotail_pages.parent_id)")
 	}
