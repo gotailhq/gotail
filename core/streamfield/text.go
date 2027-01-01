@@ -17,9 +17,14 @@ var gone = BlockView{Words: MarkupWords}
 // Text returns the words a stream holds, for search indexing. It reads the stored
 // blocks and not the rendered HTML, which would need the resolvers.
 func (s Schema[T]) Text() string {
-	var b strings.Builder
+	var b tidy.Builder
 	allowed := s.AllowedBlocks()
 	items, _ := s.items()
+	size := 0
+	for _, item := range items {
+		size += len(item.Value)
+	}
+	b.Grow(size)
 	for _, item := range items {
 		var value any
 		if err := json.Unmarshal(item.Value, &value); err != nil {
@@ -31,10 +36,10 @@ func (s Schema[T]) Text() string {
 		}
 		writeWords(&b, view, value)
 	}
-	return tidy.Text(b.String())
+	return b.String()
 }
 
-func writeWords(b *strings.Builder, view BlockView, v any) {
+func writeWords(b *tidy.Builder, view BlockView, v any) {
 	fields, isStruct := v.(map[string]any)
 	switch {
 	case view.Kind == "choice" || view.Kind == "multi_choice":
@@ -47,13 +52,14 @@ func writeWords(b *strings.Builder, view BlockView, v any) {
 	}
 }
 
-func writeValueText(b *strings.Builder, view BlockView, v any) {
+func writeValueText(b *tidy.Builder, view BlockView, v any) {
 	switch val := v.(type) {
 	case string:
 		if view.Words != nil {
 			val = view.Words(val)
 		}
-		b.WriteString(" " + val)
+		b.Space()
+		b.WriteString(val)
 	case []any:
 		for _, item := range val {
 			writeValueText(b, view, item)
@@ -94,20 +100,24 @@ func skipKey(key string) bool {
 
 // MarkupWords returns the words that a browser shows for HTML.
 func MarkupWords(markup string) string {
-	var b strings.Builder
+	if !strings.ContainsAny(markup, "<&") {
+		return tidy.Text(markup)
+	}
+	var b tidy.Builder
+	b.Grow(len(markup))
 	isHidden := false
 	tokens := html.NewTokenizer(strings.NewReader(markup))
 	for {
 		switch kind := tokens.Next(); {
 		case kind == html.ErrorToken:
-			return tidy.Text(b.String())
+			return b.String()
 		case kind == html.TextToken && !isHidden:
-			b.Write(tokens.Text())
-		case kind != html.TextToken:
+			b.WriteBytes(tokens.Text())
+		case kind != html.TextToken && kind != html.CommentToken:
 			tag, _ := tokens.TagName()
 			isHidden = kind == html.StartTagToken && hidden[string(tag)]
 			if !inline[string(tag)] {
-				b.WriteByte(' ')
+				b.Space()
 			}
 		}
 	}
@@ -116,4 +126,9 @@ func MarkupWords(markup string) string {
 // hidden are the elements with a text in them that a browser does not show.
 var hidden = map[string]bool{"script": true, "style": true, "iframe": true, "noembed": true, "noframes": true, "noscript": true, "object": true, "title": true}
 
-var inline = map[string]bool{"a": true, "b": true, "code": true, "em": true, "i": true, "s": true, "span": true, "strong": true, "sub": true, "sup": true, "u": true}
+// inline are the elements that can stand in the middle of a word.
+var inline = map[string]bool{
+	"a": true, "abbr": true, "b": true, "bdi": true, "bdo": true, "big": true, "cite": true, "code": true, "data": true, "del": true, "dfn": true, "em": true,
+	"font": true, "i": true, "ins": true, "kbd": true, "label": true, "mark": true, "q": true, "s": true, "samp": true, "small": true, "span": true,
+	"strike": true, "strong": true, "sub": true, "sup": true, "time": true, "tt": true, "u": true, "var": true, "wbr": true,
+}
