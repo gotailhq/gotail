@@ -141,7 +141,7 @@ func keepAddresses(app *gotail.App) {
 			}
 			lead := &redirect.Redirect{SiteID: site.ID, PageID: &m.ID}
 			lead.OldPath = from + page.RelativeURL(p.Path, m.Path)
-			err := app.Redirects().Create(ctx, lead)
+			err := app.DB().WithContext(ctx).Create(lead).Error
 			if err != nil && !errors.Is(err, redirect.ErrExists) {
 				return err
 			}

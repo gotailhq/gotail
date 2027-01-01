@@ -18,7 +18,7 @@ import (
 )
 
 // newServingEnv builds a site with one published page, at /hello.
-func newServingEnv(t *testing.T, withRedirects bool) (*http.ServeMux, *redirect.Store, *gorm.DB, page.Site, *page.BasePage) {
+func newServingEnv(t *testing.T, withRedirects bool) (*http.ServeMux, *gorm.DB, page.Site, *page.BasePage) {
 	t.Helper()
 	page.ResetPageTypes()
 	page.RegisterPageType(&testPage{})
@@ -63,21 +63,17 @@ func newServingEnv(t *testing.T, withRedirects bool) (*http.ServeMux, *redirect.
 		t.Fatal(err)
 	}
 
-	store := redirect.NewStore(db)
-	h := site.New(site.Options{DB: db, Pages: pages, Media: ms, StaticDir: t.TempDir()})
-	if withRedirects {
-		h.Redirects = store
-	}
+	h := site.New(site.Options{DB: db, Pages: pages, Media: ms, StaticDir: t.TempDir(), Redirects: withRedirects})
 	mux := http.NewServeMux()
 	h.Register(mux)
-	return mux, store, db, *defaultSite, hello.GetBasePage()
+	return mux, db, *defaultSite, hello.GetBasePage()
 }
 
 func TestRedirectServing(t *testing.T) {
-	mux, store, db, site, hello := newServingEnv(t, true)
+	mux, db, site, hello := newServingEnv(t, true)
 	ctx := context.Background()
 
-	if err := store.Create(ctx, &redirect.Redirect{SiteID: site.ID, OldPath: "/hi", PageID: &hello.ID}); err != nil {
+	if err := db.Create(&redirect.Redirect{SiteID: site.ID, OldPath: "/hi", PageID: &hello.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
@@ -89,7 +85,7 @@ func TestRedirectServing(t *testing.T) {
 		t.Errorf("GET /hi Location = %q, want /hello", loc)
 	}
 
-	if err := store.Create(ctx, &redirect.Redirect{SiteID: site.ID, OldPath: "/pricing", URL: "https://example.com/prices", Temporary: true}); err != nil {
+	if err := db.Create(&redirect.Redirect{SiteID: site.ID, OldPath: "/pricing", URL: "https://example.com/prices", Temporary: true}).Error; err != nil {
 		t.Fatal(err)
 	}
 	w = httptest.NewRecorder()
@@ -107,7 +103,7 @@ func TestRedirectServing(t *testing.T) {
 		"/wiki/What_is_Go%3F": "/wiki/What_is_Go%3F?from=search",
 		"/latin-1/caf%E9":     "/latin-1/caf%E9",
 	} {
-		if err := store.Create(ctx, &redirect.Redirect{SiteID: site.ID, OldPath: typed, PageID: &hello.ID}); err != nil {
+		if err := db.Create(&redirect.Redirect{SiteID: site.ID, OldPath: typed, PageID: &hello.ID}).Error; err != nil {
 			t.Fatal(err)
 		}
 		w = httptest.NewRecorder()
@@ -117,8 +113,8 @@ func TestRedirectServing(t *testing.T) {
 		}
 	}
 
-	// A live page wins. The store refuses such a redirect, so it is inserted directly.
-	if err := db.Create(&redirect.Redirect{SiteID: site.ID, OldPath: "/hello", URL: "/elsewhere"}).Error; err != nil {
+	// A live page wins. Nobody can add such a redirect, so this goes around GoTail.
+	if err := db.Exec("INSERT INTO gotail_redirects (site_id, old_path, url) VALUES (?, '/hello', '/elsewhere')", site.ID).Error; err != nil {
 		t.Fatal(err)
 	}
 	w = httptest.NewRecorder()
@@ -127,7 +123,7 @@ func TestRedirectServing(t *testing.T) {
 		t.Errorf("GET /hello = %d, want the page to win over a redirect", w.Code)
 	}
 
-	// The store refuses a redirect to a draft...
+	// A redirect to a draft is refused...
 	pages := page.NewStore(db)
 	pages.SetBaseURL("https://example.com")
 	draft := &testPage{}
@@ -135,11 +131,11 @@ func TestRedirectServing(t *testing.T) {
 	if err := pages.CreatePage(ctx, hello, draft); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Create(ctx, &redirect.Redirect{SiteID: site.ID, OldPath: "/soon", PageID: &draft.BasePage.ID}); err == nil {
+	if err := db.Create(&redirect.Redirect{SiteID: site.ID, OldPath: "/soon", PageID: &draft.BasePage.ID}).Error; err == nil {
 		t.Error("a redirect to a draft was stored")
 	}
-	// ...and one that exists anyway is a 404.
-	if err := db.Create(&redirect.Redirect{SiteID: site.ID, OldPath: "/soon", PageID: &draft.BasePage.ID}).Error; err != nil {
+	// ...and one that is there anyway is a 404.
+	if err := db.Exec("INSERT INTO gotail_redirects (site_id, old_path, page_id) VALUES (?, '/soon', ?)", site.ID, draft.BasePage.ID).Error; err != nil {
 		t.Fatal(err)
 	}
 	w = httptest.NewRecorder()
@@ -156,12 +152,12 @@ func TestRedirectServing(t *testing.T) {
 }
 
 func TestARedirectForAFileThatIsGone(t *testing.T) {
-	mux, store, _, site, _ := newServingEnv(t, true)
+	mux, db, site, _ := newServingEnv(t, true)
 	for old, to := range map[string]string{"/media/documents/menu-2025.pdf": "/media/documents/menu.pdf", "/static/old.css": "/static/style.css"} {
 		if w := getFrom(mux, "example.com", old); w.Code != http.StatusNotFound {
 			t.Errorf("%s = %d, want 404", old, w.Code)
 		}
-		if err := store.Create(t.Context(), &redirect.Redirect{SiteID: site.ID, OldPath: old, URL: to}); err != nil {
+		if err := db.Create(&redirect.Redirect{SiteID: site.ID, OldPath: old, URL: to}).Error; err != nil {
 			t.Fatal(err)
 		}
 		if w := getFrom(mux, "example.com", old); w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != to {
@@ -171,8 +167,8 @@ func TestARedirectForAFileThatIsGone(t *testing.T) {
 }
 
 func TestRedirectsOffServesNothing(t *testing.T) {
-	mux, store, _, site, hello := newServingEnv(t, false)
-	if err := store.Create(context.Background(), &redirect.Redirect{SiteID: site.ID, OldPath: "/hi", PageID: &hello.ID}); err != nil {
+	mux, db, site, hello := newServingEnv(t, false)
+	if err := db.Create(&redirect.Redirect{SiteID: site.ID, OldPath: "/hi", PageID: &hello.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
@@ -183,7 +179,7 @@ func TestRedirectsOffServesNothing(t *testing.T) {
 }
 
 func TestAVisitorWhoLeavesIsNoServerError(t *testing.T) {
-	_, _, db, _, _ := newServingEnv(t, true)
+	_, db, _, _ := newServingEnv(t, true)
 	var log bytes.Buffer
 	h := site.New(site.Options{DB: db, Pages: page.NewStore(db), Media: media.NewStore(db, media.NewLocalBackend(t.TempDir())), StaticDir: t.TempDir(), Logger: slog.New(slog.NewTextHandler(&log, nil))})
 	mux := http.NewServeMux()

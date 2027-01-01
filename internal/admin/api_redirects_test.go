@@ -1,7 +1,6 @@
 package admin_test
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -155,8 +154,8 @@ func TestRedirectsAPI(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("update: %d %s", w.Code, w.Body.String())
 	}
-	stored, err := redirect.NewStore(env.db).Get(context.Background(), mustID(t, id))
-	if err != nil {
+	var stored redirect.Redirect
+	if err := env.db.First(&stored, mustID(t, id)).Error; err != nil {
 		t.Fatal(err)
 	}
 	if stored.OldPath != "/about-us" {

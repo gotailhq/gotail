@@ -3,7 +3,6 @@
 package redirect
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -13,8 +12,10 @@ import (
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"gorm.io/gorm/schema"
 
 	"gotail.org/core/page"
+	"gotail.org/internal/instead"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/migrate"
 	"gotail.org/internal/refusal"
@@ -22,6 +23,11 @@ import (
 
 // Redirect sends a path of a site to a page or to a URL, never both. A page destination
 // follows the page when it moves.
+//
+//	db.Create(&redirect.Redirect{SiteID: site.ID, OldPath: "/about-us", PageID: &team.ID})
+//
+// The path must be free of live pages and other redirects, and a destination page must be
+// published. What is wrong comes back as the error.
 type Redirect struct {
 	ID     uint `gorm:"primaryKey" json:"id"`
 	SiteID uint `gorm:"uniqueIndex:idx_gotail_redirects_target;not null" json:"site_id"`
@@ -35,6 +41,8 @@ type Redirect struct {
 	Temporary bool      `gorm:"not null;default:false" json:"temporary"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+
+	Hook hook `gorm:"-" json:"-"` // lets GoTail check what GORM is going to store
 }
 
 func (Redirect) TableName() string { return "gotail_redirects" }
@@ -55,14 +63,6 @@ var ErrPathInUse = refusal.Taken("old_path", "A live page is at this path, so vi
 // ErrSelf is returned when the destination page is served at the redirect's own path.
 var ErrSelf = refusal.Taken("page", "A page cannot be redirected to its own address.")
 
-// Store reads and writes redirects.
-type Store struct {
-	db *gorm.DB
-}
-
-// NewStore returns a store backed by db.
-func NewStore(db *gorm.DB) *Store { return &Store{db: db} }
-
 // Migrate creates the redirects table.
 func Migrate(db *gorm.DB) error {
 	if err := migrate.Tables(db, &Redirect{}); err != nil {
@@ -71,39 +71,27 @@ func Migrate(db *gorm.DB) error {
 	return nil
 }
 
-// List returns a site's redirects, oldest first.
-func (s *Store) List(ctx context.Context, siteID uint) ([]Redirect, error) {
-	var out []Redirect
-	err := s.db.WithContext(ctx).Where("site_id = ?", siteID).Order("id ASC").Find(&out).Error
-	if err != nil {
-		return nil, fmt.Errorf("redirect: listing: %w", err)
-	}
-	return out, nil
-}
+// GORM asks the type of every field whether it takes part in a statement, see internal/instead. This one does it for the whole redirect, so
+// that Create, Save and Update check it.
+type hook struct{}
 
-// Get loads one redirect.
-func (s *Store) Get(ctx context.Context, id uint) (*Redirect, error) {
-	var out Redirect
-	if err := lookup.First(s.db.WithContext(ctx), &out, id); err != nil {
-		return nil, fmt.Errorf("redirect: %w", err)
-	}
-	return &out, nil
-}
+func (hook) CreateClauses(*schema.Field) []clause.Interface { return rows.Creates() }
+func (hook) UpdateClauses(*schema.Field) []clause.Interface { return rows.Updates() }
 
-// Create stores a redirect. The path must be free of live pages and other redirects, and
-// a destination page must be published.
-func (s *Store) Create(ctx context.Context, r *Redirect) error {
+var rows = instead.Rows[Redirect]{Add: add, Change: change}
+
+func add(db *gorm.DB, _ *instead.End, r *Redirect) error {
 	r.OldPath = NormalizePath(r.OldPath)
 	if err := validate(r); err != nil {
 		return err
 	}
-	if err := s.checkPathFree(ctx, r); err != nil {
+	if err := checkPathFree(db, r); err != nil {
 		return err
 	}
-	if err := s.checkDestination(ctx, r); err != nil {
+	if err := checkDestination(db, r); err != nil {
 		return err
 	}
-	created := s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(r)
+	created := db.Clauses(clause.OnConflict{DoNothing: true}).Create(r)
 	if created.Error != nil {
 		return fmt.Errorf("redirect: creating: %w", created.Error)
 	}
@@ -113,46 +101,42 @@ func (s *Store) Create(ctx context.Context, r *Redirect) error {
 	return nil
 }
 
-// Update changes where a redirect goes. Its path and site never change.
-func (s *Store) Update(ctx context.Context, r *Redirect) error {
-	stored, err := s.Get(ctx, r.ID)
-	if err != nil {
-		return err
-	}
-	r.SiteID = stored.SiteID
-	r.OldPath = stored.OldPath
+func change(db *gorm.DB, _ *instead.End, r, before *Redirect) error {
+	r.OldPath = NormalizePath(r.OldPath)
 	if err := validate(r); err != nil {
 		return err
 	}
-	if err := s.checkDestination(ctx, r); err != nil {
-		return err
+	isElsewhere := r.OldPath != before.OldPath || r.SiteID != before.SiteID
+	if isElsewhere {
+		if err := checkPathFree(db, r); err != nil {
+			return err
+		}
+		var others int64
+		if err := db.Model(r).Where("site_id = ? AND old_path = ?", r.SiteID, r.OldPath).Count(&others).Error; err != nil {
+			return err
+		}
+		if others > 0 {
+			return ErrExists
+		}
 	}
-	updates := map[string]any{
-		"page_id":   r.PageID,
-		"url":       r.URL,
-		"temporary": r.Temporary,
+	if isElsewhere || r.PageID != nil && (before.PageID == nil || *r.PageID != *before.PageID) {
+		if err := checkDestination(db, r); err != nil {
+			return err
+		}
 	}
-	if err := s.db.WithContext(ctx).Model(&Redirect{}).Where("id = ?", r.ID).Updates(updates).Error; err != nil {
+	if err := db.Select("*").Updates(r).Error; err != nil {
 		return fmt.Errorf("redirect: updating: %w", err)
 	}
 	return nil
 }
 
-// Delete removes one redirect. A missing one is not an error.
-func (s *Store) Delete(ctx context.Context, id uint) error {
-	if err := s.db.WithContext(ctx).Delete(&Redirect{}, id).Error; err != nil {
-		return fmt.Errorf("redirect: deleting: %w", err)
-	}
-	return nil
-}
-
 // checkPathFree refuses a path that a live page serves, or GoTail itself.
-func (s *Store) checkPathFree(ctx context.Context, r *Redirect) error {
+func checkPathFree(db *gorm.DB, r *Redirect) error {
 	switch path := r.OldPath; {
 	case path == "/sitemap.xml", path == "/robots.txt", path == "/favicon.ico", path == "/admin", strings.HasPrefix(path, "/admin/"):
 		return invalid("old_path", "GoTail itself answers at %s, so visitors would never see the redirect.", path)
 	}
-	live, err := s.livePageAtURL(ctx, r.SiteID, r.OldPath)
+	live, err := livePageAtURL(db, r.SiteID, r.OldPath)
 	if err != nil {
 		return err
 	}
@@ -163,15 +147,15 @@ func (s *Store) checkPathFree(ctx context.Context, r *Redirect) error {
 }
 
 // checkDestination refuses a page that is not published or is served at the old path.
-func (s *Store) checkDestination(ctx context.Context, r *Redirect) error {
+func checkDestination(db *gorm.DB, r *Redirect) error {
 	if r.PageID == nil || *r.PageID == 0 {
 		return nil
 	}
-	target, err := s.livePage(ctx, *r.PageID)
+	target, err := livePage(db, *r.PageID)
 	if err != nil {
 		return err
 	}
-	root, err := s.rootPath(ctx, r.SiteID)
+	root, err := rootPath(db, r.SiteID)
 	if err != nil {
 		return err
 	}
@@ -182,13 +166,13 @@ func (s *Store) checkDestination(ctx context.Context, r *Redirect) error {
 }
 
 // livePageAtURL reports whether a site has a live page at url.
-func (s *Store) livePageAtURL(ctx context.Context, siteID uint, url string) (bool, error) {
-	root, err := s.rootPath(ctx, siteID)
+func livePageAtURL(db *gorm.DB, siteID uint, url string) (bool, error) {
+	root, err := rootPath(db, siteID)
 	if err != nil {
 		return false, err
 	}
 	var n int64
-	if err := s.db.WithContext(ctx).Model(&page.BasePage{}).
+	if err := db.Model(&page.BasePage{}).
 		Where("path = ? AND live = ?", string(root.PathForURL(url)), true).
 		Count(&n).Error; err != nil {
 		return false, fmt.Errorf("redirect: looking up the page at %s: %w", url, err)
@@ -197,13 +181,13 @@ func (s *Store) livePageAtURL(ctx context.Context, siteID uint, url string) (boo
 }
 
 // rootPath is the path of the page that serves "/" on a site.
-func (s *Store) rootPath(ctx context.Context, siteID uint) (page.Path, error) {
+func rootPath(db *gorm.DB, siteID uint) (page.Path, error) {
 	var site page.Site
-	if err := lookup.First(s.db.WithContext(ctx), &site, siteID); err != nil {
+	if err := lookup.First(db, &site, siteID); err != nil {
 		return "", fmt.Errorf("redirect: reading site %d: %w", siteID, err)
 	}
 	var root page.BasePage
-	if err := lookup.First(s.db.WithContext(ctx).Select("path"), &root, site.RootPageID); err != nil {
+	if err := lookup.First(db.Select("path"), &root, site.RootPageID); err != nil {
 		return "", fmt.Errorf("redirect: reading the site root: %w", err)
 	}
 	return root.Path, nil

@@ -25,7 +25,6 @@ import (
 	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/rbac"
-	"gotail.org/core/redirect"
 	"gotail.org/core/richtext"
 	"gotail.org/core/search"
 	"gotail.org/core/snippet"
@@ -269,14 +268,6 @@ func (a *App) Search() *search.Indexer { return a.search }
 //
 //	app.Mux().HandleFunc("GET /api/articles/{id}", getArticle)
 func (a *App) Mux() *http.ServeMux { return a.mux }
-
-// Redirects returns the redirect store, or nil when Config.DisableRedirects is set.
-func (a *App) Redirects() *redirect.Store {
-	if a.cfg.DisableRedirects {
-		return nil
-	}
-	return redirect.NewStore(a.db)
-}
 
 // SiteRoot returns the default site and the page that serves "/" for it. A project with
 // several sites uses page.Store.SiteForHost instead.

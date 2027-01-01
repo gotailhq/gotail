@@ -143,7 +143,7 @@ func (s *Server) registerRoutes() {
 	s.api("PUT", "/admin/api/sites/{id}", s.apiSiteUpdate, rbac.PermSettingsEdit)
 	s.api("DELETE", "/admin/api/sites/{id}", s.apiSiteDelete, rbac.PermSettingsEdit)
 
-	if s.Redirects != nil {
+	if s.Redirects {
 		s.api("GET", "/admin/api/redirects", s.apiRedirectsList, rbac.PermSettingsView)
 		s.api("GET", "/admin/api/redirects/new", s.apiRedirectNewForm, rbac.PermSettingsEdit)
 		s.api("POST", "/admin/api/redirects", s.apiRedirectCreate, rbac.PermSettingsEdit)

@@ -70,7 +70,7 @@ func (s *Server) apiSettings(w http.ResponseWriter, r *http.Request) {
 	out := H{
 		"sites":     canView && page.AnyPageType(),
 		"groups":    canView,
-		"redirects": canView && page.AnyPageType() && s.Redirects != nil,
+		"redirects": canView && page.AnyPageType() && s.Redirects,
 		"trash":     s.hasTrash && len(s.trashKinds(r)) > 0,
 		"audit":     s.can(r, rbac.PermAuditView) && !s.DisableAudit,
 	}

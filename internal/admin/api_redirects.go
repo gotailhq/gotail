@@ -195,7 +195,11 @@ func (s *Server) apiRedirectEditForm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) loadRedirect(w http.ResponseWriter, r *http.Request) (*redirect.Redirect, bool) {
-	return load(s, w, r, "redirect", s.Redirects.Get, func(rd *redirect.Redirect) string { return rd.OldPath })
+	find := func(ctx context.Context, id uint) (*redirect.Redirect, error) {
+		var found redirect.Redirect
+		return &found, lookup.First(s.DB.WithContext(ctx), &found, id)
+	}
+	return load(s, w, r, "redirect", find, func(rd *redirect.Redirect) string { return rd.OldPath })
 }
 
 // apiRedirectCreate stores a redirect from raw form values.
@@ -213,7 +217,7 @@ func (s *Server) apiRedirectCreate(w http.ResponseWriter, r *http.Request) {
 	if !setDestination(w, rd, vals) {
 		return
 	}
-	if err := s.Redirects.Create(r.Context(), rd); err != nil {
+	if err := s.DB.WithContext(r.Context()).Create(rd).Error; err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -231,7 +235,7 @@ func (s *Server) apiRedirectUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok || !setDestination(w, rd, vals) {
 		return
 	}
-	if err := s.Redirects.Update(r.Context(), rd); err != nil {
+	if err := s.DB.WithContext(r.Context()).Save(rd).Error; err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -243,7 +247,7 @@ func (s *Server) apiRedirectDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.Redirects.Delete(r.Context(), rd.ID); err != nil {
+	if err := s.DB.WithContext(r.Context()).Delete(rd).Error; err != nil {
 		s.fail(w, r, "deleting a redirect", err)
 		return
 	}

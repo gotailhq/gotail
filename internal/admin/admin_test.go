@@ -238,7 +238,7 @@ func newEnv(t *testing.T) *testEnv {
 	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 
 	srv := admin.NewServer(admin.Options{DB: db, Sessions: sessions, Enforcer: enforcer, Pages: pages, Media: ms, SiteName: "Test Site",
-		Search: search.NewIndexer(page.NewStore(db), search.NewSimpleBackend(db)), Redirects: redirect.NewStore(db)})
+		Search: search.NewIndexer(page.NewStore(db), search.NewSimpleBackend(db)), Redirects: true})
 
 	ctx := context.Background()
 	if _, err := pages.EnsureAbstractRoot(ctx); err != nil {
@@ -292,7 +292,7 @@ func (e *testEnv) restart(t *testing.T) {
 	t.Helper()
 	e.sessions = auth.NewStore(e.db, testutil.SecretKey, 0)
 	e.server = admin.NewServer(admin.Options{DB: e.db, Sessions: e.sessions, Enforcer: e.enforcer, Pages: page.NewStore(e.db), Media: e.media, SiteName: "Test Site",
-		Search: search.NewIndexer(page.NewStore(e.db), search.NewSimpleBackend(e.db)), Redirects: redirect.NewStore(e.db)})
+		Search: search.NewIndexer(page.NewStore(e.db), search.NewSimpleBackend(e.db)), Redirects: true})
 }
 
 // doJSON sends a request with an optional JSON body and returns the parsed response.

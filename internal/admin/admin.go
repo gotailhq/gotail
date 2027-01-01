@@ -19,7 +19,6 @@ import (
 	"gotail.org/core/page"
 	"gotail.org/core/ratelimit"
 	"gotail.org/core/rbac"
-	"gotail.org/core/redirect"
 	"gotail.org/core/search"
 	"gotail.org/core/versioning"
 	"gotail.org/internal/trash"
@@ -35,8 +34,8 @@ type Options struct {
 	Pages     *page.Store
 	Media     *media.Store    // its upload limit is that of the admin
 	Search    *search.Indexer // nil means no search
-	Redirects *redirect.Store // nil means no redirects
-	Logger    *slog.Logger    // nil means slog.Default
+	Redirects bool
+	Logger    *slog.Logger // nil means slog.Default
 	SiteName  string
 	Version   string        // of GoTail, or "" when it is not known
 	Updates   *update.Check // nil means that nobody looks for a newer GoTail

@@ -4,6 +4,10 @@ What is new in each version of GoTail, and what you have to change in your code 
 
 ## v0.1.5
 
+New for developers:
+
+- Redirects work with GORM: `db.Create(&redirect.Redirect{SiteID: site.ID, OldPath: "/about-us", PageID: &team.ID})`. So do `Save`, `Update` and `Delete`. GoTail checks each one as the admin does, and says in the error what is wrong.
+
 Fixes:
 
 - Templates and static files whose names begin with `_` or a dot, such as `templates/_card.html`, are in the program now. Before, you saw them on your own computer, and they were missing on the server.
@@ -26,6 +30,7 @@ What to change in your code:
 
   func init() { gotail.Embed(files) }
   ```
+- `app.Redirects()` is gone. Use `db.Create`, `db.Save` and `db.Delete` in place of its `Create`, `Update` and `Delete`.
 
 ## v0.1.4
 

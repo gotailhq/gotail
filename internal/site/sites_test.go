@@ -60,9 +60,8 @@ func getFrom(mux http.Handler, host, path string) *httptest.ResponseRecorder {
 }
 
 func TestASecondSite(t *testing.T) {
-	mux, redirects, db, mainSite, hello := newServingEnv(t, true)
+	mux, db, mainSite, hello := newServingEnv(t, true)
 	shopSite, cart := addSecondSite(t, db)
-	ctx := context.Background()
 
 	if w := getFrom(mux, "shop.example", "/cart"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Cart") {
 		t.Errorf("shop.example/cart = %d", w.Code)
@@ -87,7 +86,7 @@ func TestASecondSite(t *testing.T) {
 	} {
 		id := tc.target.ID
 		old := "/old-" + tc.target.Slug
-		if err := redirects.Create(ctx, &redirect.Redirect{SiteID: tc.site.ID, OldPath: old, PageID: &id}); err != nil {
+		if err := db.Create(&redirect.Redirect{SiteID: tc.site.ID, OldPath: old, PageID: &id}).Error; err != nil {
 			t.Fatal(err)
 		}
 		w := getFrom(mux, tc.site.Hostname, old)
@@ -106,7 +105,7 @@ func TestASecondSite(t *testing.T) {
 }
 
 func TestSitemapLeavesOutPagesWithoutATemplate(t *testing.T) {
-	mux, _, db, mainSite, _ := newServingEnv(t, false)
+	mux, db, mainSite, _ := newServingEnv(t, false)
 	page.RegisterPageType(&dataPage{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
@@ -135,7 +134,7 @@ func TestSitemapLeavesOutPagesWithoutATemplate(t *testing.T) {
 
 // Another server gives the front page a new slug, and shares no cache with this one.
 func TestTheFrontPageGetsANewSlugOnAnotherServer(t *testing.T) {
-	mux, _, db, _, _ := newServingEnv(t, true)
+	mux, db, _, _ := newServingEnv(t, true)
 	queries := 0
 	if err := db.Callback().Query().After("gorm:query").Register("test:count", func(*gorm.DB) { queries++ }); err != nil {
 		t.Fatal(err)
@@ -163,7 +162,7 @@ func TestTheFrontPageGetsANewSlugOnAnotherServer(t *testing.T) {
 
 // A sitemap may have 50,000 addresses.
 func TestTheSitemapOfALargeSiteIsInParts(t *testing.T) {
-	mux, _, db, _, _ := newServingEnv(t, false) // with two pages
+	mux, db, _, _ := newServingEnv(t, false) // with two pages
 	err := db.Exec(`INSERT INTO gotail_pages (path, depth, title, slug, content_type, live)
 		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 49999)
 		SELECT 'root.home.hello.p' || i, 3, 'P', 'p' || i, 'test.TestPage', true FROM n`).Error
@@ -197,7 +196,7 @@ func TestTheSitemapOfALargeSiteIsInParts(t *testing.T) {
 }
 
 func TestADatabaseErrorIsNotAMissingPage(t *testing.T) {
-	mux, _, db, _, _ := newServingEnv(t, true)
+	mux, db, _, _ := newServingEnv(t, true)
 	if w := getFrom(mux, "example.com", "/hello"); w.Code != http.StatusOK {
 		t.Fatalf("/hello = %d", w.Code)
 	}

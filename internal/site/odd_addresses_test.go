@@ -14,7 +14,7 @@ import (
 )
 
 func TestAddressesThatNoPageCanHaveAreNotFound(t *testing.T) {
-	mux, _, db, _, hello := newServingEnv(t, true)
+	mux, db, _, hello := newServingEnv(t, true)
 	ctx, pages := context.Background(), page.NewStore(db)
 	again := &testPage{}
 	again.Title, again.Slug = "Again", "again"

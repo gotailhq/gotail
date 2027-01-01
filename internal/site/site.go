@@ -40,7 +40,7 @@ type Options struct {
 	Embed     fs.FS            // templates and static files that the program has with it
 	Funcs     template.FuncMap // for every template
 	Favicon   []byte           // for /favicon.ico, unless the static directory has one
-	Redirects *redirect.Store  // for paths without a live page
+	Redirects bool             // for paths without a live page
 	Cache     cache.Cache
 	Logger    *slog.Logger // for failures that a visitor is not told about; nil means slog.Default
 	Visits    func(r *http.Request, site page.SiteTree) Visit
@@ -298,10 +298,10 @@ func writePage(w http.ResponseWriter, status int, body []byte, who Audience) {
 }
 
 func (h *Handler) serveRedirect(w http.ResponseWriter, r *http.Request, siteID uint) bool {
-	if h.Redirects == nil || siteID == 0 {
+	if !h.Redirects || siteID == 0 {
 		return false
 	}
-	res, ok := h.Redirects.Resolve(r.Context(), siteID, r.URL.EscapedPath())
+	res, ok := redirect.Resolve(h.DB.WithContext(r.Context()), siteID, r.URL.EscapedPath())
 	if !ok {
 		return false
 	}
