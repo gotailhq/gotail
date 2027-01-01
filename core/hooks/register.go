@@ -3,6 +3,7 @@ package hooks
 import (
 	"reflect"
 	"slices"
+	"sync"
 )
 
 // Model is a model an event can be about: a page type, a snippet, a setting, an
@@ -58,15 +59,22 @@ func baseOf(subject any) any {
 
 var baseMethods = []string{"GetBasePage", "Base"}
 
+var embedded sync.Map // [2]reflect.Type -> bool, because every event asks for each handler
+
 // embeds reports whether base points to a part of model. A project can have a method Base that means something else.
 func embeds(model any, base reflect.Type) bool {
 	t := reflect.TypeOf(model)
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	return t.Kind() == reflect.Struct && slices.ContainsFunc(reflect.VisibleFields(t), func(f reflect.StructField) bool {
+	if known, ok := embedded.Load([2]reflect.Type{t, base}); ok {
+		return known.(bool)
+	}
+	is := t.Kind() == reflect.Struct && slices.ContainsFunc(reflect.VisibleFields(t), func(f reflect.StructField) bool {
 		return f.Anonymous && (f.Type == base || reflect.PointerTo(f.Type) == base)
 	})
+	embedded.Store([2]reflect.Type{t, base}, is)
+	return is
 }
 
 // requireModel panics if a handler's argument is not one of GoTail's models. A

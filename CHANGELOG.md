@@ -22,6 +22,7 @@ New for developers:
 Faster:
 
 - With `search.For`, a search on your site takes 5 queries instead of 27, and about a hundredth of the memory for a frequent word.
+- Deleting a section with 3,000 pages takes a third of the time.
 
 Fixes:
 

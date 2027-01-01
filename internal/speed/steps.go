@@ -114,7 +114,7 @@ func (s *site) steps() []step {
 			if i > 0 {
 				restore(i)
 			}
-		}, remove, limit{1200, 450, 200}},
+		}, remove, limit{600, 450, 45}},
 		{"restoring that section", 2, func(i int) {
 			if i > 0 || inTrash == 0 {
 				remove(i)
