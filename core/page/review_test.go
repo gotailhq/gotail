@@ -2,11 +2,17 @@ package page_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"gorm.io/gorm"
+
+	"gotail.org/core/auth"
 	"gotail.org/core/hooks"
 	"gotail.org/core/page"
 )
@@ -207,5 +213,100 @@ func TestReviewsOfVeryManyPages(t *testing.T) {
 	}
 	if open, err := s.OpenReviews(context.Background(), ids); err != nil || len(open) != 1 {
 		t.Errorf("%d open reviews, %v", len(open), err)
+	}
+}
+
+func TestReviewsWithGORM(t *testing.T) {
+	e := newPlain(t)
+	defer hooks.Reset()
+	const author, reviewer = 3, 4
+	var heard []string
+	hear := func(what string) func(context.Context, *article, hooks.Review) error {
+		return func(_ context.Context, p *article, r hooks.Review) error {
+			heard = append(heard, fmt.Sprintf("%s %s, %d %q, %d %q", what, p.Title, r.SubmittedBy, r.Note, r.DecidedBy, r.Comment))
+			return nil
+		}
+	}
+	hooks.AfterSubmit(hear("submitted"))
+	hooks.AfterApprove(hear("approved"))
+	hooks.AfterSendBack(hear("sent back"))
+	expect := func(want ...string) {
+		t.Helper()
+		if !slices.Equal(heard, want) {
+			t.Errorf("the signals are %q, want %q", heard, want)
+		}
+		heard = nil
+	}
+
+	story, live := newArticle("Story", nil), newArticle("Live", new(time.Now()))
+	e.must(e.db.Create(&[]*article{story, live}))
+	e.refuses(e.db.Create(&page.Review{PageID: story.ID}), "SubmittedBy has to say")
+	e.refuses(e.db.Create(&page.Review{PageID: 999, SubmittedBy: author}), "not found")
+	e.refuses(e.db.Create(&page.Review{PageID: live.ID, SubmittedBy: author}), "There is nothing to review")
+	e.refuses(e.db.Create(&page.Review{PageID: story.ID, SubmittedBy: author, Status: page.ReviewApproved}), "A new review is waiting")
+
+	review := page.Review{PageID: story.ID, SubmittedBy: author, Note: " The numbers, please "}
+	e.must(e.db.Create(&review))
+	if review.ID == 0 || review.Status != page.ReviewWaiting || review.SubmittedAt.IsZero() || review.Note != "The numbers, please" {
+		t.Errorf("the new review is %+v", review)
+	}
+	expect(`submitted Story, 3 "The numbers, please", 0 ""`)
+	e.refuses(e.db.Create(&page.Review{PageID: story.ID, SubmittedBy: reviewer}), "waiting for a review already")
+
+	decide := func(status string, by uint, comment string) *gorm.DB {
+		r := review
+		r.Status, r.DecidedBy, r.Comment = status, by, comment
+		return e.db.Save(&r)
+	}
+	e.refuses(decide(page.ReviewApproved, 0, ""), "DecidedBy has to say")
+	e.refuses(decide(page.ReviewApproved, author, ""), "Somebody else has to approve")
+	e.refuses(decide(page.ReviewRejected, reviewer, " "), "Say what has to change.")
+	e.refuses(decide("fine", reviewer, ""), "and not “fine”")
+	e.refuses(e.db.Model(&page.Review{ID: review.ID}).Update("page_id", live.ID), "stays with its page")
+	if expect(); e.read(story.ID).Live {
+		t.Error("what was refused has put the page online")
+	}
+
+	e.must(decide(page.ReviewRejected, reviewer, "The date is wrong."))
+	expect(`sent back Story, 3 "The numbers, please", 4 "The date is wrong."`)
+	e.refuses(decide(page.ReviewApproved, reviewer, ""), "not waiting for a review any more")
+
+	again := page.Review{PageID: story.ID, SubmittedBy: author}
+	e.must(e.db.Create(&again))
+	heard = nil
+	e.must(e.db.Model(&page.Review{}).Where("page_id = ? AND status = ?", story.ID, page.ReviewWaiting).
+		Updates(map[string]any{"status": page.ReviewApproved, "decided_by": reviewer, "comment": "Well done"}))
+	expect(`approved Story, 3 "", 4 "Well done"`)
+	if !e.read(story.ID).Live {
+		t.Error("the page was approved and is not online")
+	}
+	var all []page.Review
+	e.must(e.db.Where("page_id = ?", story.ID).Order("id").Find(&all))
+	if len(all) != 2 || all[0].Status != page.ReviewWithdrawn || all[1].Status != page.ReviewApproved || all[1].DecidedAt == nil || all[1].Comment != "Well done" {
+		t.Errorf("the reviews are %+v", all)
+	}
+
+	other := newArticle("Other", nil)
+	e.must(e.db.Create(other))
+	err := e.db.Transaction(func(tx *gorm.DB) error {
+		mine := page.Review{PageID: other.ID, SubmittedBy: author}
+		e.must(tx.Create(&mine))
+		e.must(tx.Model(&mine).Update("status", page.ReviewWithdrawn))
+		if mine.Status != page.ReviewWithdrawn || e.must(tx.First(&page.Review{}, "id = ? AND decided_by = ?", mine.ID, author)).Error != nil {
+			t.Errorf("withdrawn: %+v", mine)
+		}
+		return errors.New("something else has failed")
+	})
+	var left int64
+	if e.must(e.db.Model(&page.Review{}).Where("page_id = ?", other.ID).Count(&left)); err == nil || left != 0 {
+		t.Errorf("%v, and %d reviews are left of the transaction", err, left)
+	}
+
+	// Who is signed in needs no name.
+	ctx := auth.WithSession(t.Context(), &auth.Session{UserID: author})
+	e.must(e.db.WithContext(ctx).Create(&page.Review{PageID: other.ID}))
+	var last page.Review
+	if e.must(e.db.Last(&last)); last.SubmittedBy != author {
+		t.Errorf("the review was asked for by %d", last.SubmittedBy)
 	}
 }

@@ -10,6 +10,7 @@ New for developers:
 - Sites work with GORM in the same way: `db.Create(&page.Site{Hostname: "sea.example.com", RootPageID: sea.ID})`. A new or changed site is known to the running program at once, and there is always exactly one default site.
 - `db.Select("Children").Delete(&story)` deletes a page with everything below it.
 - `Below` finds the pages below another one, at any depth: `db.Scopes(news.Below).Find(&stories)`.
+- Reviews work with GORM: `db.Create(&page.Review{PageID: story.ID, SubmittedBy: ada.ID})` asks for one. Set its `Status` to `page.ReviewApproved` and save it, and the page goes online.
 - A `page.BasePage`, such as the one that a signal gets, can be changed, moved, taken offline and deleted with GORM like a page of its own type.
 
 Fixes:

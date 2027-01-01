@@ -74,11 +74,11 @@ func (siteHook) CreateClauses(*schema.Field) []clause.Interface { return siteRow
 func (siteHook) UpdateClauses(*schema.Field) []clause.Interface { return siteRows.Updates() }
 func (siteHook) DeleteClauses(*schema.Field) []clause.Interface { return siteRows.Deletes() }
 
-var siteRows = instead.Rows[Site]{
-	In: func(db *gorm.DB, fn func(tx *gorm.DB) error) error {
-		return NewStore(db).change(db.Statement.Context, fn)
-	},
-	Add: addSite, Change: changeSite, Remove: removeSite,
+var siteRows = instead.Rows[Site]{In: alone, Add: addSite, Change: changeSite, Remove: removeSite}
+
+// alone lets a statement be the only one that changes the pages and what belongs to them.
+func alone(db *gorm.DB, fn func(tx *gorm.DB) error) error {
+	return NewStore(db).change(db.Statement.Context, fn)
 }
 
 func addSite(tx *gorm.DB, end *instead.End, site *Site) error {
