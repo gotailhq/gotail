@@ -8,10 +8,10 @@ weight: 9
 project: any
 also: pageless snippets only crud back office backoffice dashboard models tables existing database sidebar menu icon direct django admin
 thing: clipboard
-things: [braces, label, clipboard, browser, puzzle, barrel, key]
+things: [braces, clipboard, browser, puzzle, barrel, key]
 ---
 
-Not everything is a page. A shop has products and orders, a harbour has berths. If that is all you have, register only [snippets](../../tutorial/authors/index.md), and GoTail is the admin for your tables.
+Not everything is a page. A shop has products and orders, a harbour has berths. If that is all you have, register only [snippets](../snippets/index.md), and GoTail is the admin for your tables.
 
 ## Start with your tables
 
@@ -117,55 +117,9 @@ There is no page type, and that is the whole trick. Pages, sites and redirects a
 
 ![The dashboard of a rope shop. The sidebar has products, orders and makers, cards count them, and below is what was edited last.](admin.webp)
 
-## Put it into the sidebar
+## Give it a better list
 
-`Direct` gives a type an entry of its own in the sidebar. The others share the entry **Snippets**, which disappears when all of them are direct.
-
-- They stand in the order in which you register them.
-- `Icon` is an SVG or a PNG in your `static` folder: `icons/box.svg` is `static/icons/box.svg`. The sidebar is always dark, so take a light gray such as `#a1a1aa`.
-- `Description` is the line below the title of the list.
-
-## Shape the list and the form
-
-These methods are optional as well:
-
-| Method | What it decides |
-|---|---|
-| `ListFields() []string` | The columns of the list |
-| `String() string` | What an entry is called everywhere in the admin. By default, that is what is in the first column. |
-| `Filters() []snippet.Filter` | What editors can narrow the list by |
-| `EditFields() []snippet.FieldGroup` | Groups of fields in the form, each with a title |
-| `Defaults() map[string]any` | What a new entry starts with |
-
-An order, for example, can be called after its number and its customer, and not only after one of them:
-
-```go
-func (o Order) String() string { return o.Number + ", " + o.Customer }
-```
-
-Use only fields of the order itself there, because lists and choosers call `String` for every entry.
-
-A filter for a field offers what fits its type: the [choices](../../reference/fields-and-tags.md#a-type-with-choices), yes or no, a range of days, or a chooser for a reference. A filter with a condition of your own is a switch:
-
-```go
-func (Order) Filters() []snippet.Filter {
-	return []snippet.Filter{
-		{Field: "Status"},
-		{Field: "Customer"},
-		{Name: "Overdue", Where: overdue},
-	}
-}
-
-func overdue(db *gorm.DB) *gorm.DB {
-	return db.Where("paid = ? AND due < ?", false, time.Now())
-}
-```
-
-`overdue` is a scope of GORM, so your own code can use it as well: `db.Scopes(overdue).Find(&orders)`. The address of the list has what is chosen, so editors can bookmark it or send it to each other.
-
-The search above the list looks in its columns and in all other texts of an entry, except in fields with the tag [`nosearch`](../../reference/fields-and-tags.md#nosearch). Entries with the word in their name come first.
-
-Which field gets which control is in [Fields and struct tags](../../reference/fields-and-tags.md). An entry can also have [blocks](../../guides/blocks.md).
+`Direct` has given the products an entry of their own in the sidebar. What the list shows, which filters stand above it, and what an entry is called is up to a few methods like that one. They are all in the guide [Snippets](../snippets/index.md).
 
 When an entry belongs to another one, as a product to its maker, write a `snippet.Ref` in place of the bare id. The column stays the same, but in the form it becomes a chooser, and the list shows the name:
 

@@ -1,4 +1,5 @@
-// Package snippet registers content types that the admin manages outside the page tree.
+// Package snippet registers content types that the admin manages outside the page tree. The guide https://gotail.org/guides/snippets/ shows
+// what they can do.
 package snippet
 
 import (

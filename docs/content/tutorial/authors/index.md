@@ -101,4 +101,4 @@ When Ada gets a new portrait, you change it in one place, and all her stories ha
 
 ## What you have now
 
-People who write stories, and stories that know who wrote them. Categories, events and opening hours are made the same way.
+People who write stories, and stories that know who wrote them. Categories, events and opening hours are made the same way. What else a snippet can have, such as filters above its list, is in the guide [Snippets](../../guides/snippets/index.md).
