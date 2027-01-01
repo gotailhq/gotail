@@ -15,7 +15,11 @@ import (
 
 // RenderPublic renders the blocks in order. It leaves out those that fail and returns why.
 func (s Schema[T]) RenderPublic(ctx context.Context) (template.HTML, error) {
-	return RenderItems(ctx, s.AllowedBlocks(), s.Items)
+	items, err := s.items()
+	if err != nil {
+		return "", err
+	}
+	return RenderItems(ctx, s.AllowedBlocks(), items)
 }
 
 // RenderItems is RenderPublic for the items of any block that holds others.
@@ -69,7 +73,8 @@ func ItemReferences(allowed []Block, items []TypedBlock, add func(kind string, i
 
 // References names all records that the blocks show, see ReferringBlock.
 func (s Schema[T]) References(add func(kind string, id uint)) {
-	ItemReferences(s.AllowedBlocks(), s.Items, add)
+	items, _ := s.items()
+	ItemReferences(s.AllowedBlocks(), items, add)
 }
 
 // Render is the HTML of a block: from its template, or else its own.
@@ -110,7 +115,23 @@ func Data(ctx context.Context, b Block) (any, error) {
 }
 
 // In sets the context that HTML gives to the blocks. HTML is empty once that is done.
-func (s *Schema[T]) In(ctx context.Context) { s.ctx = ctx }
+func (s *Schema[T]) In(ctx context.Context) {
+	if s.asked == nil {
+		return // it was not read, and has to stay empty for an Updates
+	}
+	s.ctx = ctx
+	list, _ := s.asked.blocks()
+	for _, b := range list {
+		bindBlock(ctx, b)
+	}
+}
+
+// bindBlock is for the lists of blocks in b.
+func bindBlock(ctx context.Context, b Block) {
+	if at := reflect.ValueOf(b); at.Kind() == reflect.Pointer && !at.IsNil() && formOf(b) != nil {
+		bind(ctx, at.Elem())
+	}
+}
 
 // Bind does so for every StreamField in v, a pointer to a struct.
 func Bind(ctx context.Context, v any) { bind(together.NewContent(ctx), reflect.ValueOf(v).Elem()) }
@@ -139,7 +160,8 @@ func (s Schema[T]) HTML() (out template.HTML) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if inside.Ends(ctx, len(s.Items)) {
+	list, _ := s.asked.blocks()
+	if inside.Ends(ctx, max(len(s.stored), len(list))) {
 		return ""
 	}
 	err := context.Cause(ctx)

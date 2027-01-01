@@ -164,9 +164,11 @@ func (body) Blocks() []streamfield.Block {
 
 func items(t *testing.T, typesAndValues ...string) (s streamfield.Schema[body]) {
 	t.Helper()
+	var stored []streamfield.TypedBlock
 	for i := 0; i < len(typesAndValues); i += 2 {
-		s.Items = append(s.Items, streamfield.TypedBlock{Type: typesAndValues[i], Value: []byte(typesAndValues[i+1])})
+		stored = append(stored, streamfield.TypedBlock{Type: typesAndValues[i], Value: []byte(typesAndValues[i+1])})
 	}
+	s = testutil.Blocks[body](stored...)
 	if err := s.Validate(); err != nil {
 		t.Fatal(err)
 	}

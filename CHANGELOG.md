@@ -14,6 +14,7 @@ New for developers:
 - Accounts work with GORM: `db.Create(&auth.User{Email: "ada@example.com", Password: "…", Role: "editor", IsActive: true})`. GoTail stores only the hash of the password, checks the account as the admin does, and calls your signals.
 - Groups work with GORM, together with their permissions: `db.Create(&rbac.Role{Name: "press", Permissions: []rbac.Perm{rbac.PermAdminAccess, rbac.PermPageView}})`. A change counts at once.
 - The search is a part of your query now: `db.Scopes(search.For("ferry")).Where("live").Limit(20).Find(&stories)`. You get whole stories, the best match first, and can add a condition, an order or a `Count` as in any other query. It finds snippets, pictures and documents, too.
+- The blocks of a page are your own structs: `for _, block := range story.Body.Blocks() { if box, ok := block.(*models.FactBox); ok { box.Title = "The Marie" } }`, and then `db.Save(&story)`. With `story.Body.SetBlocks(list)` you can sort them or take one out.
 - Snippets and settings that your code saves with GORM count like those from the admin: your signals are called, and the search and your visitors see the change at once. The same goes for the title or the alternative text of a picture.
 - `Open` gives you the file of an image or a document: `file, err := ferry.Open()`.
 - A `page.BasePage`, such as the one that a signal gets, can be changed, moved, taken offline and deleted with GORM like a page of its own type.
@@ -56,6 +57,7 @@ What to change in your code:
   - `SiteForHost(ctx, host)` is `db.Where("hostname = ? OR is_default_site", host).Order("is_default_site").First(&site)`.
   - `Submit`, `Approve` and `SendBack` are `db.Create(&review)`, and `db.Save(&review)` with another `Status`.
   - `app.Media().Storage().Get(ctx, ferry.File)` is `ferry.Open()`.
+- `Items`, the list with the JSON of each block, is now `Blocks()`, a list of your structs: `switch b := block.(type)` takes the place of `switch item.Type` and `streamfield.Decode`, and `streamfield.Encode(block)` gives you the JSON that was in `item.Value`. In a template, `{{if .Body.Items}}` is now `{{if .Body.Blocks}}`. What is in the database stays as it is, also blocks whose type is no longer in your code.
 - `app.Search()` is gone. Use `search.For` in a query, as above. It gives you your own types, so a template shows `{{.Summary}}` or another field where it had `{{.Snippet}}`. It finds what has every word. Before, one of them was enough, except with the search of PostgreSQL.
 - A signal that begins with `After` comes after your transaction now, and no longer in the middle of it. If the rest of the transaction needs what it does, call that function yourself.
 - With PostgreSQL, `tx.Statement.ConnPool` is no longer a `*sql.Tx` inside of a transaction. For a library that needs one, write `tx.Statement.ConnPool.(interface{ SQLTx() *sql.Tx }).SQLTx()`.

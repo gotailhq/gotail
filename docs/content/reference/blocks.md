@@ -17,6 +17,8 @@ Every block that comes with GoTail, and what its template gets. A template is a 
 
 Editors see a block that you register under the name that you give it: `fact_box` is “Fact box”.
 
+A function such as `blocks.RegisterChoiceBlock` makes a block that has no type of its own in Go. Your code finds it by its name, `block.Type()`, and `streamfield.Encode(block)` gives you its value.
+
 ## Text
 
 ### rich_text

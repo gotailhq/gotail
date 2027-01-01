@@ -331,17 +331,17 @@ When the address is all you need, `s.Cover.URL("width-1600")` is shorter. Withou
 
 ## Send blocks instead of HTML
 
-A front end in React or Vue may want to draw every block with a component of its own. `Items` has them, each with its type and its stored value. Texts and pictures refer to something else, so these two need a hand:
+A front end in React or Vue may want to draw every block with a component of its own. `Blocks` has them, and `Encode` turns one into JSON. Texts and pictures refer to something else, so these two need a hand:
 
 ```go {file="blocks.go"}
 package main
 
 import (
-	"encoding/json"
-
 	"gotail.org"
 	"gotail.org/core/media"
 	"gotail.org/core/richtext"
+	"gotail.org/core/streamfield"
+	"gotail.org/core/streamfield/blocks"
 
 	"harbour/models"
 )
@@ -353,21 +353,21 @@ type blockJSON struct {
 
 func blocksOf(request *gotail.Request, s models.Story) []blockJSON {
 	answer := []blockJSON{}
-	for _, b := range s.Body.Items {
-		var value any = b.Value
-		switch b.Type {
-		case "rich_text":
-			var text richtext.RichText
-			json.Unmarshal(b.Value, &text)
+	for _, block := range s.Body.Blocks() {
+		var value any
+		switch b := block.(type) {
+		case *blocks.RichTextBlock:
+			text := richtext.RichText(b.HTML)
 			value = whole(request, string(text.HTML()))
-		case "image_chooser":
-			var image media.ImageRef
-			json.Unmarshal(b.Value, &image)
+		case *blocks.ImageChooserBlock:
+			image := media.ImageRef(b.ImageID)
 			picture, _ := image.Rendition("max-1200x1200")
 			picture.URL = whole(request, picture.URL)
 			value = picture
+		default:
+			value, _ = streamfield.Encode(block)
 		}
-		answer = append(answer, blockJSON{b.Type, value})
+		answer = append(answer, blockJSON{block.Type(), value})
 	}
 	return answer
 }

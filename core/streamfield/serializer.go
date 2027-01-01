@@ -4,7 +4,6 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
-	"slices"
 
 	"gotail.org/internal/samejson"
 )
@@ -15,9 +14,13 @@ func (s Schema[T]) GormDataType() string { return "jsonb" }
 // Value serializes the stream as {"items":[...]}, with every payload in its canonical
 // shape. It is text, because without prepared statements pgx sends bytes as a bytea.
 func (s Schema[T]) Value() (driver.Value, error) {
+	items, err := s.items()
+	if err != nil {
+		return nil, err
+	}
 	wire := struct {
 		Items []TypedBlock `json:"items"`
-	}{Items: s.canonicalItems()}
+	}{Items: rewritten(s.AllowedBlocks(), items, FlatPayload)}
 	if wire.Items == nil {
 		wire.Items = []TypedBlock{}
 	}
@@ -29,16 +32,10 @@ func (s Schema[T]) Value() (driver.Value, error) {
 	return string(b), err
 }
 
-func (s Schema[T]) canonicalItems() []TypedBlock {
-	s.Items = slices.Clone(s.Items)
-	s.Rewrite(FlatPayload)
-	return s.Items
-}
-
 // Scan loads a stored stream, with the blocks that are no longer allowed. Validate refuses those.
 func (s *Schema[T]) Scan(value any) error {
 	if value == nil {
-		s.Items = nil
+		s.take(nil)
 		return nil
 	}
 	var raw []byte
@@ -51,7 +48,7 @@ func (s *Schema[T]) Scan(value any) error {
 		return fmt.Errorf("streamfield: unsupported scan type %T", value)
 	}
 	if len(raw) == 0 || string(raw) == "null" || string(raw) == `""` { // an empty text from before
-		s.Items = nil
+		s.take(nil)
 		return nil
 	}
 	var wire struct {
@@ -64,8 +61,7 @@ func (s *Schema[T]) Scan(value any) error {
 		}
 		wire.Items = first
 	}
-	s.Items = wire.Items
-	s.Items = s.canonicalItems()
+	s.take(rewritten(s.AllowedBlocks(), wire.Items, FlatPayload))
 	return nil
 }
 
@@ -95,7 +91,7 @@ func (s Schema[T]) MarshalJSON() ([]byte, error) {
 
 func (s *Schema[T]) UnmarshalJSON(data []byte) error {
 	if len(data) == 0 || string(data) == "null" {
-		s.Items = nil
+		s.take(nil)
 		return nil
 	}
 	return s.Scan(data)

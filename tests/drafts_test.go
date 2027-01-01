@@ -19,6 +19,7 @@ import (
 	"gotail.org/core/streamfield"
 	"gotail.org/core/streamfield/blocks"
 	"gotail.org/core/versioning"
+	"gotail.org/internal/testutil"
 )
 
 // voyage has a field of every kind that the edit form has.
@@ -196,7 +197,7 @@ func TestOldRevisionsWithGORM(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if first := want[0]; first.Places != 120 || first.Cover == nil || first.Leaves == nil || len(first.Body.Items) != 1 {
+	if first := want[0]; first.Places != 120 || first.Cover == nil || first.Leaves == nil || len(first.Body.Blocks()) != 1 {
 		t.Fatalf("the editor has saved %+v", first)
 	}
 	var versions []versioning.Revision
@@ -232,7 +233,7 @@ func contentText(v *voyage) string {
 	var b strings.Builder
 	for _, name := range []string{"Title", "Slug", "MetaTitle", "NoIndex", "Harbour", "Notes", "Day", "At", "Places", "Open", "Body"} {
 		value := fmt.Sprintf("%+v", map[string]any{"Title": v.Title, "Slug": v.Slug, "MetaTitle": v.MetaTitle, "NoIndex": v.NoIndex, "Harbour": v.Harbour, "Notes": v.Notes,
-			"Day": v.Day.UTC(), "At": v.At.UTC(), "Places": v.Places, "Open": v.Open, "Body": v.Body}[name])
+			"Day": v.Day.UTC(), "At": v.At.UTC(), "Places": v.Places, "Open": v.Open, "Body": testutil.ItemsOf(v.Body)}[name])
 		fmt.Fprintf(&b, "%s: %s\n", name, value)
 	}
 	fmt.Fprintln(&b, v.Class, v.Back != nil && *v.Back == 2)

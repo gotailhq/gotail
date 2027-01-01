@@ -141,8 +141,19 @@ func (e *End) Keep(model *schema.Schema, row reflect.Value) (kept reflect.Value,
 	kept.Set(row)
 	Separate(model, kept)
 	return kept, func() {
+		own := reflect.New(row.Type()).Elem()
+		own.Set(row)
 		row.Set(kept)
 		Separate(model, row)
+		for _, f := range model.Fields { // where nothing has changed the project keeps its own, such as the blocks that it still holds
+			if f.DBName == "" {
+				continue
+			}
+			ctx := context.Background()
+			if was := f.ReflectValueOf(ctx, own); Same(was.Interface(), f.ReflectValueOf(ctx, row).Interface()) {
+				f.ReflectValueOf(ctx, row).Set(was)
+			}
+		}
 	}
 }
 

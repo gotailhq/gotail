@@ -10,11 +10,17 @@ import (
 )
 
 // Validate is ValidateItems for the blocks of the schema.
-func (s Schema[T]) Validate() error { return ValidateItems(s.AllowedBlocks(), s.Items) }
+func (s Schema[T]) Validate() error {
+	items, err := s.items()
+	if err != nil {
+		return unusable{err}
+	}
+	return ValidateItems(s.AllowedBlocks(), items)
+}
 
 // ValidateDraft is for the draft of a page, which may be unfinished. It refuses only what is Unusable.
 func (s Schema[T]) ValidateDraft() error {
-	if err := ValidateItems(s.AllowedBlocks(), s.Items); Unusable(err) {
+	if err := s.Validate(); Unusable(err) {
 		return err
 	}
 	return nil
@@ -66,7 +72,7 @@ func Unusable(err error) bool { return errors.As(err, new(unusable)) }
 
 // KeepValid leaves out the blocks that Validate refuses, such as one that has only just been
 // added. It is for showing a stream that somebody is still writing.
-func (s *Schema[T]) KeepValid() { s.Items = ValidItems(s.AllowedBlocks(), s.Items) }
+func (s *Schema[T]) KeepValid() { s.change(ValidItems) }
 
 // Unfinished is a block with others inside that can go on without the ones that are not valid.
 type Unfinished interface {
@@ -92,7 +98,7 @@ func keep(allowed []Block, items []TypedBlock, part func(Block, json.RawMessage)
 }
 
 // KeepKnown leaves out the blocks that are not allowed any more, such as those of a type that is gone from the program.
-func (s *Schema[T]) KeepKnown() { s.Items = KnownItems(s.AllowedBlocks(), s.Items) }
+func (s *Schema[T]) KeepKnown() { s.change(KnownItems) }
 
 // KnownItems is KeepKnown for the items of any block that holds others.
 func KnownItems(allowed []Block, items []TypedBlock) []TypedBlock {

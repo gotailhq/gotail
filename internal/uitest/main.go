@@ -308,10 +308,7 @@ func main() {
 func addPageWithRemovedBlock(db *gorm.DB) {
 	old := &article{Headline: "Old", Notes: "Note", Body: "<p>Text</p>", Rating: 3}
 	old.Title, old.Slug = "Old blocks", "old-blocks"
-	old.Parts.Items = []streamfield.TypedBlock{
-		{Type: "gone", Value: json.RawMessage(`{"a":1}`)},
-		{Type: "char", Value: json.RawMessage(`"Stays"`)},
-	}
+	check(old.Parts.Scan(`{"items":[{"type":"gone","value":{"a":1}},{"type":"char","value":"Stays"}]}`))
 	pages := page.NewStore(db)
 	root, err := pages.EnsureAbstractRoot(context.Background())
 	check(err)

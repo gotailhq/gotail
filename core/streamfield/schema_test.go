@@ -13,6 +13,7 @@ import (
 
 	"gotail.org/core/streamfield"
 	"gotail.org/core/streamfield/blocks"
+	"gotail.org/internal/testutil"
 )
 
 type testSchema struct{}
@@ -58,12 +59,11 @@ func setupRegistry(t *testing.T) {
 func TestSchemaValueScanRoundTrip(t *testing.T) {
 	setupRegistry(t)
 
-	s := streamfield.Schema[testSchema]{}
-	s.Items = []streamfield.TypedBlock{
+	s := testutil.Blocks[testSchema]([]streamfield.TypedBlock{
 		{Type: "char", Value: json.RawMessage(`{"value":"Hello"}`)},
 		{Type: "rich_text", Value: json.RawMessage(`{"html":"<p>World</p>"}`)},
 		{Type: "block_quote", Value: json.RawMessage(`{"content":"Quoted","citation":"me"}`)},
-	}
+	}...)
 
 	raw, err := s.Value()
 	if err != nil {
@@ -83,8 +83,8 @@ func TestSchemaValueScanRoundTrip(t *testing.T) {
 	if err := s2.Scan(raw); err != nil {
 		t.Fatalf("Scan: %v", err)
 	}
-	if len(s2.Items) != 3 {
-		t.Fatalf("scanned items = %d", len(s2.Items))
+	if len(s2.Blocks()) != 3 {
+		t.Fatalf("scanned items = %d", len(s2.Blocks()))
 	}
 
 	out, err := s2.RenderPublic(context.Background())
@@ -124,14 +124,12 @@ func TestRemovedBlockTypeStillLoads(t *testing.T) {
 func TestSchemaBlockLevelValidation(t *testing.T) {
 	setupRegistry(t)
 
-	s := streamfield.Schema[testSchema]{}
-	s.Items = []streamfield.TypedBlock{{Type: "char", Value: json.RawMessage(`{"value":"aaaaaaaaaa","max_length":5}`)}}
+	s := testutil.Blocks[testSchema](streamfield.TypedBlock{Type: "char", Value: json.RawMessage(`{"value":"aaaaaaaaaa","max_length":5}`)})
 	if err := s.Validate(); err == nil {
 		t.Error("Validate should reject char over max_length")
 	}
 
-	var s2 streamfield.Schema[testSchema]
-	s2.Items = []streamfield.TypedBlock{{Type: "email", Value: json.RawMessage(`{"value":"not-an-email"}`)}}
+	s2 := testutil.Blocks[testSchema](streamfield.TypedBlock{Type: "email", Value: json.RawMessage(`{"value":"not-an-email"}`)})
 	if err := s2.Validate(); err == nil {
 		t.Error("Validate should reject invalid email")
 	}
@@ -140,22 +138,21 @@ func TestSchemaBlockLevelValidation(t *testing.T) {
 func TestSchemaMinMaxCounts(t *testing.T) {
 	setupRegistry(t)
 
-	s := streamfield.Schema[limitedSchema]{}
-	s.Items = []streamfield.TypedBlock{{Type: "boolean", Value: json.RawMessage(`{"value":true}`)}}
+	s := testutil.Blocks[limitedSchema](streamfield.TypedBlock{Type: "boolean", Value: json.RawMessage(`{"value":true}`)})
 	if err := s.Validate(); err == nil {
 		t.Error("Validate should enforce MinCount=1 for limited block")
 	}
 
-	s.Items = []streamfield.TypedBlock{
+	s = testutil.Blocks[limitedSchema]([]streamfield.TypedBlock{
 		{Type: "limited", Value: json.RawMessage(`{"text":"a"}`)},
 		{Type: "limited", Value: json.RawMessage(`{"text":"b"}`)},
 		{Type: "limited", Value: json.RawMessage(`{"text":"c"}`)},
-	}
+	}...)
 	if err := s.Validate(); err == nil {
 		t.Error("Validate should enforce MaxCount=2 for limited block")
 	}
 
-	s.Items = []streamfield.TypedBlock{{Type: "limited", Value: json.RawMessage(`{"text":"a"}`)}}
+	s = testutil.Blocks[limitedSchema](streamfield.TypedBlock{Type: "limited", Value: json.RawMessage(`{"text":"a"}`)})
 	if err := s.Validate(); err != nil {
 		t.Errorf("valid counts rejected: %v", err)
 	}
@@ -212,16 +209,24 @@ func TestSchemaAppendAndContent(t *testing.T) {
 	if err := s.Append(blocks.BlockQuoteBlock{Content: "Q", Citation: "c"}); err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Items) != 2 || s.Items[0].Type != "rich_text" || s.Items[1].Type != "block_quote" {
-		t.Fatalf("items = %+v", s.Items)
+	if len(s.Blocks()) != 2 || s.Blocks()[0].Type() != "rich_text" || s.Blocks()[1].Type() != "block_quote" {
+		t.Fatalf("blocks = %+v", s.Blocks())
 	}
 
 	if err := s.Append(blocks.URLBlock{}); err == nil {
 		t.Error("Append should reject disallowed block type")
 	}
-	if len(s.Items) != 2 {
-		t.Errorf("rejected append changed items: %d", len(s.Items))
+	if len(s.Blocks()) != 2 {
+		t.Errorf("rejected append changed items: %d", len(s.Blocks()))
 	}
+	s.Blocks()[0].(*blocks.RichTextBlock).HTML = "<p>Ho</p>"
+	if err := s.Append(blocks.CharBlock{Value: "Hu"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Value(); len(s.Blocks()) != 3 || !strings.Contains(got.(string), "Ho") || !strings.Contains(got.(string), "Hu") || strings.Contains(got.(string), "Hi") {
+		t.Errorf("after a change and another Append it is %v", got)
+	}
+	s.Blocks()[0].(*blocks.RichTextBlock).HTML = "<p>Hi</p>"
 
 	out := s.HTML()
 	for _, want := range []string{"<p>Hi</p>", "Q"} {
@@ -236,13 +241,12 @@ func TestSchemaAppendAndContent(t *testing.T) {
 func TestPayloadShapes(t *testing.T) {
 	setupRegistry(t)
 
-	s := streamfield.Schema[testSchema]{}
-	s.Items = []streamfield.TypedBlock{
+	s := testutil.Blocks[testSchema]([]streamfield.TypedBlock{
 		{Type: "char", Value: json.RawMessage(`{"value":"Hello"}`)},
 		{Type: "rich_text", Value: json.RawMessage(`{"html":"<p>World</p>"}`)},
 		{Type: "block_quote", Value: json.RawMessage(`{"content":"Quoted","citation":"me"}`)},
 		{Type: "limited", Value: json.RawMessage(`{"text":"kept"}`)},
-	}
+	}...)
 	raw, err := s.Value()
 	if err != nil {
 		t.Fatal(err)
@@ -262,27 +266,23 @@ func TestPayloadShapes(t *testing.T) {
 	if err := bare.Scan([]byte(`{"items":[{"type":"char","value":"Hello"}]}`)); err != nil {
 		t.Fatal(err)
 	}
-	if got := string(bare.Items[0].Value); got != `"Hello"` {
+	if got := string(testutil.ItemsOf(bare)[0].Value); got != `"Hello"` {
 		t.Errorf("scanned payload = %s", got)
 	}
 	if out := string(bare.HTML()); !strings.Contains(out, "Hello") {
 		t.Errorf("bare payload did not render: %s", out)
-	}
-	if got := string(s.Items[0].Value); got != `{"value":"Hello"}` {
-		t.Errorf("Value() rewrote the schema's items: %s", got)
 	}
 }
 
 func TestDeclaredPrototypeGovernsValidation(t *testing.T) {
 	setupRegistry(t)
 
-	s := streamfield.Schema[limitedCharSchema]{}
-	s.Items = []streamfield.TypedBlock{{Type: "char", Value: json.RawMessage(`"too long"`)}}
+	s := testutil.Blocks[limitedCharSchema](streamfield.TypedBlock{Type: "char", Value: json.RawMessage(`"too long"`)})
 	if err := s.Validate(); err == nil {
 		t.Error("Validate should apply the declared CharBlock MaxLength")
 	}
 
-	s.Items = []streamfield.TypedBlock{{Type: "char", Value: json.RawMessage(`"ok"`)}}
+	s = testutil.Blocks[limitedCharSchema](streamfield.TypedBlock{Type: "char", Value: json.RawMessage(`"ok"`)})
 	if err := s.Validate(); err != nil {
 		t.Errorf("value within the declared MaxLength rejected: %v", err)
 	}
@@ -306,9 +306,7 @@ func TestOneFailingBlockLeavesTheRest(t *testing.T) {
 	item := func(blockType string) streamfield.TypedBlock {
 		return streamfield.TypedBlock{Type: blockType, Value: json.RawMessage(`{"text":"ok "}`)}
 	}
-	s := streamfield.Schema[brokenSchema]{Items: []streamfield.TypedBlock{
-		item("limited"), item("broken"), item("removed"), item("limited"),
-	}}
+	s := testutil.Blocks[brokenSchema](item("limited"), item("broken"), item("removed"), item("limited"))
 	if got := s.HTML(); got != "ok ok " {
 		t.Errorf("content: %q", got)
 	}

@@ -26,6 +26,7 @@ import (
 	"gotail.org/internal/instead"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/rowlock"
+	"gotail.org/internal/together"
 )
 
 // GORM asks the type of every field whether it takes part in a statement, see internal/instead. This one does it for Upload and DeletedAt: a
@@ -494,11 +495,20 @@ func (s *Store) update(stmt *gorm.Statement, rows []filed, library *Store, end *
 	return 1, nil
 }
 
+// copyRow makes to a row of its own, or what a signal changes in its blocks would change from as well.
+func copyRow(to, from filed) {
+	if into := reflect.ValueOf(to).Elem(); together.CanCopy(into.Type()) {
+		together.Copy(into, reflect.ValueOf(from).Elem())
+	} else {
+		into.Set(reflect.ValueOf(from).Elem())
+	}
+}
+
 // prepareSave is for a statement that stores all that is in the row of c. seen is the stored one.
 func (s *Store) prepareSave(ctx context.Context, db *gorm.DB, seen filed, c *change) error {
 	if c.record = c.row; isPlain(c.row) {
 		c.record = seen.shelf().blank()
-		reflect.ValueOf(c.record).Elem().Set(reflect.ValueOf(seen).Elem())
+		copyRow(c.record, seen)
 		c.record.become(c.row)
 	}
 	// What code has read along with the old file belongs to that.
@@ -513,7 +523,7 @@ func same(a, b *int) bool { return a == b || a != nil && b != nil && *a == *b }
 // prepareUpdate is for a statement that changes some columns.
 func (s *Store) prepareUpdate(stmt *gorm.Statement, db *gorm.DB, seen filed, c *change, set clause.Set) error {
 	c.seen, c.record = seen, c.row.shelf().blank()
-	reflect.ValueOf(c.record).Elem().Set(reflect.ValueOf(seen).Elem())
+	copyRow(c.record, seen)
 	own := &gorm.Statement{DB: db}
 	if err := own.Parse(c.record); err != nil {
 		return err
@@ -651,7 +661,7 @@ func keepOthers(db *gorm.DB, c *change, stored filed) error {
 	record, seen, now := reflect.ValueOf(c.record).Elem(), reflect.ValueOf(c.seen).Elem(), reflect.ValueOf(stored).Elem()
 	for name, f := range stmt.Schema.FieldsByDBName {
 		in := func(row reflect.Value) reflect.Value { return f.ReflectValueOf(db.Statement.Context, row) }
-		if !slices.Contains(stored.shelf().columns, name) && reflect.DeepEqual(in(record).Interface(), in(seen).Interface()) {
+		if !slices.Contains(stored.shelf().columns, name) && instead.Same(in(record).Interface(), in(seen).Interface()) {
 			in(record).Set(in(now))
 		}
 	}

@@ -865,7 +865,7 @@ func TestEntriesThatShowEachOther(t *testing.T) {
 			t.Fatal(err)
 		}
 		p := &longread{}
-		p.Body.Items = []streamfield.TypedBlock{show("term", all[0].ID)}
+		p.Body = testutil.Blocks[longreadBody](show("term", all[0].ID))
 		project.publish(project.home, slug, p)
 		var said bytes.Buffer
 		defer captureDefaultLog(&said)()
@@ -879,7 +879,8 @@ func TestEntriesThatShowEachOther(t *testing.T) {
 		return func(all []term, i int) {
 			for j := range all {
 				if j != i {
-					all[i].Body.Items = append(all[i].Body.Items, show(kind, all[j].ID))
+					shown := testutil.Blocks[longreadBody](show(kind, all[j].ID))
+					all[i].Body.SetBlocks(append(all[i].Body.Blocks(), shown.Blocks()...))
 				}
 			}
 		}
@@ -893,7 +894,7 @@ func TestEntriesThatShowEachOther(t *testing.T) {
 	}
 	if body, log := entries("chain", 7, func(all []term, i int) {
 		if i < len(all)-1 {
-			all[i].Body.Items = append(all[i].Body.Items, show("term", all[i+1].ID))
+			all[i].Body = testutil.Blocks[longreadBody](show("term", all[i+1].ID))
 		}
 	}); body != "(a(b(c(d(e(f))))))" || !strings.Contains(log, "too deep") {
 		t.Errorf("seven in a row are\n%s, and the log says\n%s", body, log)
@@ -944,7 +945,7 @@ func TestTheLogNamesThePageThatLacksABlock(t *testing.T) {
 	if err := pagesOf(project).CreatePage(context.Background(), project.home, draft); err != nil {
 		t.Fatal(err)
 	}
-	teased := &teaser{Body: streamfield.Schema[longreadBody]{Items: []streamfield.TypedBlock{{Type: "gone", Value: []byte("1")}}}}
+	teased := &teaser{Body: testutil.Blocks[longreadBody](streamfield.TypedBlock{Type: "gone", Value: []byte("1")})}
 	if err := project.DB().Create(teased).Error; err != nil {
 		t.Fatal(err)
 	}

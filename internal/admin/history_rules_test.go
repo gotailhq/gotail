@@ -2,7 +2,6 @@ package admin_test
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -95,14 +94,16 @@ func TestABlockWhoseTypeIsGone(t *testing.T) {
 	put := func() {
 		t.Helper()
 		p := draft()
-		p.Body.Items = []streamfield.TypedBlock{{Type: "facts", Value: json.RawMessage(`{"a":1}`)}, {Type: "rich_text", Value: json.RawMessage(`"<p>One</p>"`)}}
+		if err := p.Body.Scan(`{"items":[{"type":"facts","value":{"a":1}},{"type":"rich_text","value":"<p>One</p>"}]}`); err != nil {
+			t.Fatal(err)
+		}
 		if err := pages.SavePage(ctx, p); err != nil {
 			t.Fatal(err)
 		}
 	}
 	check := func(when string) {
 		t.Helper()
-		if items := draft().Body.Items; len(items) != 1 || items[0].Type != "rich_text" {
+		if items := draft().Body.Blocks(); len(items) != 1 || items[0].Type() != "rich_text" {
 			t.Errorf("%s the page has %+v", when, items)
 		}
 	}

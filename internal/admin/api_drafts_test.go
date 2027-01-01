@@ -87,13 +87,13 @@ func TestADraftMayHaveAnUnfinishedBlock(t *testing.T) {
 	if stored := body(); !strings.Contains(stored, "Ines") {
 		t.Fatalf("the draft has %s", stored)
 	}
-	if shown := behind(t, env, link).Body.Items; len(shown) != 1 || shown[0].Type != "rich_text" {
+	if shown := behind(t, env, link).Body.Blocks(); len(shown) != 1 || shown[0].Type() != "rich_text" {
 		t.Errorf("the preview shows %v", shown)
 	}
 	var asked concertPage
 	at, _ := url.Parse(link)
-	if err := env.db.Scopes(page.Preview(at.Query().Get("token"))).First(&asked).Error; err != nil || len(asked.Body.Items) != 1 {
-		t.Errorf("a query for the preview gets %v, %v", asked.Body.Items, err)
+	if err := env.db.Scopes(page.Preview(at.Query().Get("token"))).First(&asked).Error; err != nil || len(asked.Body.Blocks()) != 1 {
+		t.Errorf("a query for the preview gets %v, %v", asked.Body.Blocks(), err)
 	}
 	const why = "Body is not valid: block 2 (Quote): the quote is empty."
 	refused("POST", "/publish", nil, http.StatusBadRequest, why)

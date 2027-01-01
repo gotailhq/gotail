@@ -25,6 +25,7 @@ import (
 	"gotail.org/core/search"
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
+	"gotail.org/core/streamfield/blocks"
 	"gotail.org/core/versioning"
 	"gotail.org/internal/instead"
 )
@@ -182,7 +183,7 @@ func (s *site) fill(scale float64) {
 // snapshot is what the admin keeps of a page when somebody saves it. An older one has a block less.
 func snapshot(p *page.BasePage, row *storyRow, age int) versioning.Snapshot {
 	body := row.Body
-	body.Items = body.Items[:len(body.Items)-age]
+	body.SetBlocks(body.Blocks()[:len(body.Blocks())-age])
 	raw, err := json.Marshal(map[string]any{
 		"title": p.Title, "slug": p.Slug, "summary": row.Summary, "author": fmt.Sprint(uint(row.Author)), "cover": fmt.Sprint(uint(row.Cover)),
 		"date": row.Date.Format(time.DateOnly), "featured": fmt.Sprint(row.Featured), "body": body,
@@ -256,19 +257,17 @@ func (w *writer) paragraph(n int) (text string) {
 // body is a story of n blocks: half of them are texts of about 1,500 letters, the others images, quotes and boxes.
 func (w *writer) body(n, stories, images int) (body streamfield.Schema[StoryBody]) {
 	for i := range n {
-		kind, value := "rich_text", any(fmt.Sprintf(`<h2>%s</h2><p>%s <a href="page:%d">%s</a> %s</p><p><strong>%s</strong> %s</p><ul><li><p>%s</p></li><li><p>%s</p></li></ul>`,
-			w.some(5), w.paragraph(100), firstStory+w.IntN(stories), w.some(3), w.paragraph(20), w.some(4), w.paragraph(80), w.some(8), w.some(6)))
+		var b streamfield.Block = blocks.RichTextBlock{HTML: fmt.Sprintf(`<h2>%s</h2><p>%s <a href="page:%d">%s</a> %s</p><p><strong>%s</strong> %s</p><ul><li><p>%s</p></li><li><p>%s</p></li></ul>`,
+			w.some(5), w.paragraph(100), firstStory+w.IntN(stories), w.some(3), w.paragraph(20), w.some(4), w.paragraph(80), w.some(8), w.some(6))}
 		switch i % 6 {
 		case 1:
-			kind, value = "image_chooser", 1+w.IntN(images)
+			b = blocks.ImageChooserBlock{ImageID: uint(1 + w.IntN(images))}
 		case 3:
-			kind, value = "block_quote", map[string]any{"content": w.paragraph(20), "citation": w.some(2)}
+			b = blocks.BlockQuoteBlock{Content: w.paragraph(20), Citation: w.some(2)}
 		case 5:
-			kind, value = "fact_box", map[string]any{"title": w.some(3), "text": w.paragraph(30), "important": i%4 == 1}
+			b = FactBox{Title: w.some(3), Text: w.paragraph(30), Important: i%4 == 1}
 		}
-		raw, err := json.Marshal(value)
-		must(err)
-		body.Items = append(body.Items, streamfield.TypedBlock{Type: kind, Value: raw})
+		must(body.Append(b))
 	}
 	return body
 }

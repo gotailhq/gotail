@@ -112,7 +112,7 @@ func (quotes) Blocks() []streamfield.Block { return []streamfield.Block{blocks.B
 type strictStream struct{ streamfield.Schema[quotes] }
 
 func (s strictStream) Validate() error {
-	if raw, _ := json.Marshal(s.Items); strings.Contains(string(raw), "forbidden") {
+	if raw, _ := json.Marshal(s.Schema); strings.Contains(string(raw), "forbidden") {
 		return errors.New("this word is not allowed")
 	}
 	return s.Schema.Validate()
@@ -129,8 +129,8 @@ func TestAPreviewKeepsTheRulesOfAProject(t *testing.T) {
 	for _, text := range []string{"fine", "forbidden"} {
 		showFields(&m, map[string]string{"body": `{"items":[` + quote("") + "," + quote(text) + `]}`})
 	}
-	if len(m.Body.Items) != 1 || !strings.Contains(string(m.Body.Items[0].Value), "fine") {
-		t.Errorf("the preview has %+v", m.Body.Items)
+	if len(m.Body.Blocks()) != 1 || m.Body.Blocks()[0].(*blocks.BlockQuoteBlock).Content != "fine" {
+		t.Errorf("the preview has %+v", m.Body.Blocks())
 	}
 }
 
@@ -181,22 +181,22 @@ func (p *filmPage) EditFields() []page.FieldGroup {
 func TestAFieldThatTheFormHidesIsNoDraft(t *testing.T) {
 	body := `{"items":[` + quote("") + "," + quote("Come") + `]}`
 	p := &filmPage{}
-	if err := bindDraft(p, map[string]string{"has_film": "", "body": body}); err != nil || len(p.Body.Items) != 2 {
-		t.Fatalf("a draft with an unfinished quote: %v, %v", p.Body.Items, err)
+	if err := bindDraft(p, map[string]string{"has_film": "", "body": body}); err != nil || len(p.Body.Blocks()) != 2 {
+		t.Fatalf("a draft with an unfinished quote: %v, %v", p.Body.Blocks(), err)
 	}
 	if err := bindDraft(&filmPage{}, map[string]string{"has_film": "1", "body": body}); fmt.Sprint(err) != "Body is not valid: block 1 (Quote): the quote is empty." {
 		t.Errorf("the form hides the quote after this, and nobody asks for it: %v", err)
 	}
 	dropUnfinished(p)
-	if len(p.Body.Items) != 1 {
-		t.Errorf("the preview has %v", p.Body.Items)
+	if len(p.Body.Blocks()) != 1 {
+		t.Errorf("the preview has %v", p.Body.Blocks())
 	}
 	hidden := &filmPage{HasFilm: true}
 	if err := json.Unmarshal([]byte(body), &hidden.Body); err != nil {
 		t.Fatal(err)
 	}
 	dropUnfinished(hidden)
-	if len(hidden.Body.Items) != 2 {
-		t.Errorf("the preview has not what visitors see: %v", hidden.Body.Items)
+	if len(hidden.Body.Blocks()) != 2 {
+		t.Errorf("the preview has not what visitors see: %v", hidden.Body.Blocks())
 	}
 }

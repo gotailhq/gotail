@@ -17,7 +17,8 @@ var gone = BlockView{Words: MarkupWords}
 func (s Schema[T]) Text() string {
 	var b strings.Builder
 	allowed := s.AllowedBlocks()
-	for _, item := range s.Items {
+	items, _ := s.items()
+	for _, item := range items {
 		var value any
 		if err := json.Unmarshal(item.Value, &value); err != nil {
 			continue

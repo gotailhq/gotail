@@ -60,6 +60,9 @@ var forms sync.Map // reflect.Type -> *form
 
 // formOf returns nil when b is no such struct.
 func formOf(b Block) *form {
+	if _, ok := b.(*Unknown); ok {
+		return nil
+	}
 	t := reflect.Indirect(reflect.ValueOf(b)).Type()
 	if known, ok := forms.Load(t); ok {
 		return known.(*form)
@@ -415,6 +418,9 @@ func (f *field) write(v reflect.Value) (json.RawMessage, error) {
 
 // Encode is the JSON of a block as it is stored. Decode reads it.
 func Encode(b Block) (json.RawMessage, error) {
+	if unknown, ok := b.(*Unknown); ok {
+		return unknown.Stored.Value, nil
+	}
 	if own := formOf(b); own != nil {
 		return own.write(b)
 	}

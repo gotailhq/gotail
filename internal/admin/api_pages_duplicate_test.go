@@ -258,7 +258,7 @@ func TestSignalsHearOfACopy(t *testing.T) {
 			if strings.HasPrefix(p.Title, "Leaflet") {
 				mu.Lock()
 				defer mu.Unlock()
-				heard = append(heard, fmt.Sprintf("%s %s %q free=%v copies=%d blocks=%d", signal, p.Title, p.Lead, p.IsFree, p.Copies, len(p.Body.Items)))
+				heard = append(heard, fmt.Sprintf("%s %s %q free=%v copies=%d blocks=%d", signal, p.Title, p.Lead, p.IsFree, p.Copies, len(p.Body.Blocks())))
 				if signal == "before" && p.ID == 0 {
 					p.Lead += " by a signal"
 				}

@@ -18,6 +18,7 @@ import (
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
 	"gotail.org/core/streamfield/blocks"
+	"gotail.org/internal/testutil"
 )
 
 // boxed makes a block of the structs in here that need no name.
@@ -91,7 +92,7 @@ func fullTeaser() teaser {
 		Day: time.Date(2026, 10, 30, 0, 0, 0, 0, time.UTC), Doors: new(time.Date(2000, 1, 1, 9, 5, 0, 0, time.UTC)), Ends: &evening,
 		Side: "left", Level: new(level(2)), Topics: []side{"right"}, Levels: []level{3, 1}, Album: []media.ImageRef{9, 2}, Crew: []snippet.Ref[writer]{4}, Photo: 5, Paper: new(media.DocumentRef(6)),
 		By: new(snippet.Ref[writer](7)), Next: new(page.Ref[page.Any](8)), Video: &blocks.EmbedBlock{URL: "https://vimeo.com/1"}, Link: blocks.URLBlock{Value: "/news"},
-		Aside: streamfield.Schema[asides]{Items: []streamfield.TypedBlock{{Type: "char", Value: json.RawMessage(`"Hi"`)}}},
+		Aside: testutil.Blocks[asides](streamfield.TypedBlock{Type: "char", Value: json.RawMessage(`"Hi"`)}),
 		Extra: map[string]int{"a": 1}, internal: internal{Note: new("psst")},
 	}
 }
@@ -126,7 +127,7 @@ func TestAStructIsABlock(t *testing.T) {
 	untouched := `{"title":"","intro":"","text":"","count":null,"places":null,"price":null,"is_loud":false,"day":"","doors":"","ends":"","side":"","level":"","topics":[],"levels":[],` +
 		`"photo":0,"paper":0,"by":{"snippet_type":"writers","snippet_id":0},"next":0,"video":"","link":"","aside":{"items":[]},"note":""}`
 	empty, err := streamfield.Decode(teaser{Title: "for a new one", IsLoud: true, Link: blocks.URLBlock{Value: "/new"}}, json.RawMessage(untouched))
-	if want := (teaser{Topics: []side{}, Levels: []level{}, Aside: streamfield.Schema[asides]{Items: []streamfield.TypedBlock{}}}); err != nil || !reflect.DeepEqual(*empty.(*teaser), want) {
+	if want := (teaser{Topics: []side{}, Levels: []level{}, Aside: testutil.Blocks[asides]([]streamfield.TypedBlock{}...)}); err != nil || !reflect.DeepEqual(*empty.(*teaser), want) {
 		t.Errorf("an empty one is read as %+v, %v", empty, err)
 	}
 	chosen := json.RawMessage(`{"level":"3","levels":["1","2"]}`)

@@ -611,8 +611,8 @@ func TestTextsBecomeBlocksAndGoBack(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i, n := range now {
-			if want, _ := json.Marshal(texts[i]); len(n.Text.Items) != 1 || string(n.Text.Items[0].Value) != string(want) {
-				t.Errorf("the %s time %s became %+v", round, want, n.Text.Items)
+			if want, _ := json.Marshal(texts[i]); len(n.Text.Blocks()) != 1 || string(testutil.ItemsOf(n.Text)[0].Value) != string(want) {
+				t.Errorf("the %s time %s became %+v", round, want, n.Text.Blocks())
 			}
 		}
 		if err := migrate.Tables(db, &notice{}); err != nil {

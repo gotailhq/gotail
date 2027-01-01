@@ -3,6 +3,7 @@ package instead
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"reflect"
 
 	"gorm.io/gorm"
@@ -52,13 +53,28 @@ func (s Seen) Look(ctx context.Context, model *schema.Schema, row reflect.Value,
 		if f.DBName == "" {
 			continue
 		}
-		if now := f.ReflectValueOf(ctx, row); !reflect.DeepEqual(f.ReflectValueOf(ctx, before).Interface(), now.Interface()) {
+		if now := f.ReflectValueOf(ctx, row); !Same(f.ReflectValueOf(ctx, before).Interface(), now.Interface()) {
 			changed[f.DBName] = now
 		}
 	}
 	key, _ := model.PrioritizedPrimaryField.ValueOf(ctx, row)
 	s[key] = changed
 	return true, nil
+}
+
+// Same reports whether two values of a field are equal, at least for the database: blocks look different once somebody has read them.
+func Same(a, b any) bool {
+	if reflect.DeepEqual(a, b) {
+		return true
+	}
+	one, ok := a.(driver.Valuer)
+	other, also := b.(driver.Valuer)
+	if !ok || !also || IsNothing(a) || IsNothing(b) {
+		return false
+	}
+	first, err := one.Value()
+	second, failed := other.Value()
+	return err == nil && failed == nil && reflect.DeepEqual(first, second)
 }
 
 // Give puts what the signal has changed into the same row, which was read once more, and reports whether the project has seen it.

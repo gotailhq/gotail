@@ -187,21 +187,6 @@ If its text is made of blocks, append them before you create it:
 err := story.Body.Append(blocks.RichTextBlock{HTML: "<p>Fog lay on the water.</p>"})
 ```
 
-To read a block of a story, look for its type, and `Decode` gives you the struct:
-
-```go
-for _, item := range story.Body.Items {
-	if item.Type != "fact_box" {
-		continue
-	}
-	block, err := streamfield.Decode(models.FactBox{}, item.Value)
-	if err != nil {
-		return err
-	}
-	fmt.Println(block.(*models.FactBox).Title)
-}
-```
-
 ## Change a page
 
 Read it, change it, save it. Visitors see the change right away:
@@ -220,6 +205,18 @@ In the same way you take it offline or move it, with everything below it:
 story.PublishedAt = nil
 story.ParentID = archive.ID
 ```
+
+The blocks of a story are pointers to your structs. Find the ones you need by their type, change them, and save the story:
+
+```go
+for _, block := range story.Body.Blocks() {
+	if box, ok := block.(*models.FactBox); ok {
+		box.Title = "The Marie"
+	}
+}
+```
+
+To sort them or to take one out, give the story another list: `story.Body.SetBlocks(list)`.
 
 `Delete` puts it into the trash bin, and you can [get it back](#get-something-back). It refuses a page that has others below it, unless you take them along:
 

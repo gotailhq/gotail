@@ -74,8 +74,8 @@ func TestAPreviewTakesAHalfFilledForm(t *testing.T) {
 	if p.Seats == nil || *p.Seats != 7 || p.Day.Format("2006-01-02") != "2026-03-14" {
 		t.Errorf("a value that cannot be saved took the place of the saved one: %v seats, %v", p.Seats, p.Day)
 	}
-	if len(p.Body.Items) != 1 || p.Body.Items[0].Type != "rich_text" {
-		t.Errorf("the blocks are %+v, want the finished one", p.Body.Items)
+	if len(p.Body.Blocks()) != 1 || p.Body.Blocks()[0].Type() != "rich_text" {
+		t.Errorf("the blocks are %+v, want the finished one", p.Body.Blocks())
 	}
 
 	after := ask(t, env, "GET", api, nil)

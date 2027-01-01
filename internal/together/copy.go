@@ -111,7 +111,13 @@ func build(t reflect.Type, outer map[reflect.Type]bool) separator {
 	return made
 }
 
+// separates is a type that does it itself, such as a list of blocks.
+type separates interface{ Separate() }
+
 func buildNew(t reflect.Type, build func(reflect.Type) separator) separator {
+	if reflect.PointerTo(t).Implements(reflect.TypeFor[separates]()) {
+		return func(v reflect.Value) { v.Addr().Interface().(separates).Separate() }
+	}
 	switch t.Kind() {
 	case reflect.Interface:
 		return func(v reflect.Value) {
