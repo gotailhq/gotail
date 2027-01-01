@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+
+	"gotail.org/internal/tidy"
 )
 
 // Text returns the words in a value's exported fields. A field with a Text method
@@ -67,7 +69,7 @@ func walkText(v reflect.Value, parts *[]string, depth int) {
 		slices.Sort(values)
 		*parts = append(*parts, slices.DeleteFunc(values, func(s string) bool { return s == "" })...)
 	case reflect.String:
-		if s := cleanText(v.String()); s != "" {
+		if s := tidy.Text(v.String()); s != "" {
 			*parts = append(*parts, s)
 		}
 	}
@@ -85,7 +87,7 @@ func ownText(v reflect.Value) (text string, ok bool) {
 	if !ok {
 		return "", false
 	}
-	return cleanText(t.Text()), true
+	return tidy.Text(t.Text()), true
 }
 
 // namedFields returns a model's heading and the rest of its text.
@@ -120,7 +122,7 @@ func titleField(rv reflect.Value) string {
 		if !ok || !f.IsExported() || f.Type.Kind() != reflect.String {
 			continue
 		}
-		if s := cleanText(rv.FieldByIndex(f.Index).String()); s != "" {
+		if s := tidy.Text(rv.FieldByIndex(f.Index).String()); s != "" {
 			return s
 		}
 	}
@@ -145,6 +147,3 @@ func isBookkeeping(f reflect.StructField) bool {
 	}
 	return false
 }
-
-// cleanText collapses whitespace.
-func cleanText(s string) string { return strings.Join(strings.Fields(s), " ") }

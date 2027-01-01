@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"golang.org/x/net/html"
+
+	"gotail.org/internal/tidy"
 )
 
 // gone is the view of a block whose type is no longer there: its texts may be HTML.
@@ -29,7 +31,7 @@ func (s Schema[T]) Text() string {
 		}
 		writeWords(&b, view, value)
 	}
-	return strings.Join(strings.Fields(b.String()), " ")
+	return tidy.Text(b.String())
 }
 
 func writeWords(b *strings.Builder, view BlockView, v any) {
@@ -93,20 +95,25 @@ func skipKey(key string) bool {
 // MarkupWords returns the words that a browser shows for HTML.
 func MarkupWords(markup string) string {
 	var b strings.Builder
-	code := false
+	isHidden := false
 	tokens := html.NewTokenizer(strings.NewReader(markup))
-	for tokens.Next() != html.ErrorToken {
-		switch tok := tokens.Token(); {
-		case tok.Type != html.TextToken:
-			code = tok.Type == html.StartTagToken && (tok.Data == "script" || tok.Data == "style")
-			if !inline[tok.Data] {
+	for {
+		switch kind := tokens.Next(); {
+		case kind == html.ErrorToken:
+			return tidy.Text(b.String())
+		case kind == html.TextToken && !isHidden:
+			b.Write(tokens.Text())
+		case kind != html.TextToken:
+			tag, _ := tokens.TagName()
+			isHidden = kind == html.StartTagToken && hidden[string(tag)]
+			if !inline[string(tag)] {
 				b.WriteByte(' ')
 			}
-		case !code:
-			b.WriteString(tok.Data)
 		}
 	}
-	return strings.Join(strings.Fields(b.String()), " ")
 }
+
+// hidden are the elements with a text in them that a browser does not show.
+var hidden = map[string]bool{"script": true, "style": true, "iframe": true, "noembed": true, "noframes": true, "noscript": true, "object": true, "title": true}
 
 var inline = map[string]bool{"a": true, "b": true, "code": true, "em": true, "i": true, "s": true, "span": true, "strong": true, "sub": true, "sup": true, "u": true}

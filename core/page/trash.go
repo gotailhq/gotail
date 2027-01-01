@@ -266,7 +266,10 @@ func (s *Store) reportRestored(ctx context.Context, all []uint) error {
 				ordered = append(ordered, p)
 			}
 		}
-		full, err := MaterializePages(ctx, s.db.WithContext(ctx), ordered)
+		isWhole := func(p PageInterface) bool { // or nobody listens to more than its title
+			return hooks.Wants(hooks.HookAfterSave, p) || hooks.Wants(hooks.HookAfterPublish, p)
+		}
+		full, err := materialize(ctx, s.db.WithContext(ctx), ordered, isWhole)
 		if err != nil {
 			return err
 		}

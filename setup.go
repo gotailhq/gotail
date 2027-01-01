@@ -27,6 +27,7 @@ import (
 	"gotail.org/internal/formfield"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/migrate"
+	"gotail.org/internal/sectionctx"
 	"gotail.org/internal/site"
 	"gotail.org/internal/spa"
 	"gotail.org/internal/tables"
@@ -370,8 +371,8 @@ func (a *App) mountPublicSite() {
 		h.Register(a.mux)
 		a.publicSite.Store(true)
 		a.beFirst = h.BeFirst
-		online := func(_ context.Context, p *page.BasePage) error {
-			if a.open.Err() == nil {
+		online := func(ctx context.Context, p *page.BasePage) error {
+			if a.open.Err() == nil && !sectionctx.IsBack(ctx) { // what comes out of the trash bin still has its pictures
 				h.Fresh(p)
 			}
 			return nil

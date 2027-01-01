@@ -96,6 +96,9 @@ func HTML(ctx context.Context, stored string) (template.HTML, error) {
 
 // Words returns the words of a stored text, for the search index.
 func Words(stored string) string {
+	if _, ok := defaultBackend.Load().(backendHolder).Backend.(TiptapBackend); ok { // what HTML takes out has no words
+		return streamfield.MarkupWords(paragraphs(stored))
+	}
 	// Without resolvers: the words do not depend on where a link leads.
 	shown, err := HTML(streamfield.WithResolvers(context.Background(), streamfield.Resolvers{}), stored)
 	if err != nil {
