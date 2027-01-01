@@ -404,7 +404,7 @@ test("what one clicks below the kinds stays below the mouse while they go", asyn
   await expect(places(page)).toHaveCount(0);
   await expect(field).toBeFocused();
   expect(await field.evaluate((el: HTMLInputElement) => el.value.slice(el.selectionStart!, el.selectionEnd!).trim())).toBe("word");
-  expect(Math.abs((await field.boundingBox())!.y - y)).toBeLessThan(2);
+  await expect.poll(async () => Math.abs((await field.boundingBox())!.y - y)).toBeLessThan(2);
 
   // A calendar does not follow its button, so there the kinds stay.
   await atTheEnd(page).click();

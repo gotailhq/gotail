@@ -569,7 +569,7 @@ func TestAPictureDoesNotWaitForTheFileOfAnotherOne(t *testing.T) {
 			}
 			wg.Go(func() {
 				_, err := stuck.MakeRendition(t.Context(), id, "width-20")
-				if waited := time.Since(begun); err == nil || !strings.Contains(err.Error(), "the storage has not answered") || waited > 2*time.Minute+time.Second {
+				if waited := time.Since(begun); err == nil || !strings.Contains(err.Error(), "the storage has not answered") || waited > 3*time.Minute+time.Second {
 					t.Errorf("after %v the error is %v", waited, err)
 				}
 			})

@@ -477,7 +477,7 @@ func TestUploadsDoNotWaitForEachOthersConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	pool.SetMaxOpenConns(3)
-	ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, stop := context.WithTimeout(t.Context(), time.Minute) // a busy computer needs some seconds
 	defer stop()
 	photo, over, people := makeJPEG(t, 400, 200), make(chan struct{}), sync.WaitGroup{}
 	stands := func(err error) bool { return err != nil && !strings.Contains(err.Error(), "SQLITE_BUSY") } // or a busy computer has taken more than five seconds

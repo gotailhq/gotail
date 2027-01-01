@@ -237,6 +237,7 @@ test("on a tablet the open navigation has the keyboard, and gives it back", asyn
 
   await open.press("Enter");
   await page.setViewportSize({ width: 1280, height: 800 }); // it was turned
+  await expect(page.getByRole("button", { name: "Close navigation" })).toHaveCount(0); // the links are others then
   await page.getByRole("link", { name: "Trash bin" }).press("Enter");
   await expect(page.getByRole("heading", { name: "Trash bin", level: 1 })).toBeFocused();
 });
