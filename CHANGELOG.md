@@ -133,7 +133,7 @@ Faster:
 - Long pages open as fast as short ones in the admin. With 30 blocks that is about twice as fast as before, with 100 blocks four times.
 - The menu of a large site is ready sooner, because GoTail only reads the pages in it.
 - The images of a new page are made right after you publish it, so the first visitor doesn't have to wait for them.
-- New projects save about twice as fast on SQLite. [Here is how to speed up yours](https://gotail.org/reference/configuration/#db).
+- New projects save about twice as fast on SQLite.
 - Large photos, documents and long pages need less memory, so GoTail runs better on a small server.
 
 Fixes:
