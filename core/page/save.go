@@ -79,7 +79,7 @@ func (s *Store) save(ctx context.Context, p PageInterface) error {
 // ask lets the project look at p before it is stored, and refuses what no page may have.
 func (s *Store) ask(ctx context.Context, p PageInterface) error {
 	base := p.GetBasePage()
-	if err := hooks.Fire(ctx, hooks.HookBeforeSave, p); err != nil {
+	if err := s.beforeSave(ctx, p); err != nil {
 		return err
 	}
 	if base.Slug == "" {

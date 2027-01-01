@@ -131,23 +131,10 @@ func (s *Store) createRows(stmt *gorm.Statement) (int64, error) {
 	for i, p := range pages {
 		before[i] = *p.GetBasePage()
 	}
-	err := s.inOne(stmt.Context, func(s *Store) error {
-		if conflict.DoNothing {
-			return s.addFree(stmt.Context, pages)
-		}
-		if isDone, err := s.addMany(stmt.Context, pages); isDone || err != nil {
-			return err
-		}
-		if isUpsert {
-			return s.saveList(stmt.Context, pages)
-		}
-		for _, p := range pages {
-			if err := s.add(stmt.Context, p); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	err := s.showAll(stmt, pages, func(p *BasePage) bool { return p.ID == 0 || !isUpsert || conflict.DoNothing })
+	if err == nil {
+		err = s.createAll(stmt.Context, pages, conflict.DoNothing, isUpsert)
+	}
 	if err != nil {
 		for i, p := range pages { // or the next try would look like a page that is there
 			*p.GetBasePage() = before[i]
@@ -160,6 +147,26 @@ func (s *Store) createRows(stmt *gorm.Statement) (int64, error) {
 	}
 	instead.ReturnIDs(stmt, ids)
 	return int64(len(pages)), nil
+}
+
+func (s *Store) createAll(ctx context.Context, pages []PageInterface, onlyFree, isUpsert bool) error {
+	return s.inOne(ctx, func(s *Store) error {
+		if onlyFree {
+			return s.addFree(ctx, pages)
+		}
+		if isDone, err := s.addMany(ctx, pages); isDone || err != nil {
+			return err
+		}
+		if isUpsert {
+			return s.saveList(ctx, pages)
+		}
+		for _, p := range pages {
+			if err := s.add(ctx, p); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // addFree is add for OnConflict{DoNothing: true}: it leaves out pages whose address is taken, and they get no ID.
@@ -182,14 +189,17 @@ func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
 			stmt.AddClause(clause.Where{Exprs: []clause.Expression{clause.Eq{Column: "id", Value: p.GetBasePage().ID}}})
 		}
 		before := *p.GetBasePage()
-		err := s.inOne(stmt.Context, func(s *Store) error {
-			if stmt.Unscoped {
-				if err := s.bringBack(stmt.Context, p); err != nil {
-					return err
+		err := s.showAll(stmt, []PageInterface{p}, func(*BasePage) bool { return false })
+		if err == nil {
+			err = s.inOne(stmt.Context, func(s *Store) error {
+				if stmt.Unscoped {
+					if err := s.bringBack(stmt.Context, p); err != nil {
+						return err
+					}
 				}
-			}
-			return s.save(stmt.Context, p)
-		})
+				return s.save(stmt.Context, p)
+			})
+		}
 		if err != nil {
 			*p.GetBasePage() = before // with what code wants, for the next try
 		}
@@ -202,31 +212,50 @@ func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	about, err := instead.About(stmt)
+	if err != nil {
+		return 0, err
+	}
+	isBase := stmt.Schema.ModelType == reflect.TypeFor[BasePage]()
+	change := func(p PageInterface) error {
+		into := reflect.ValueOf(p).Elem()
+		if isBase {
+			into = reflect.ValueOf(p.GetBasePage()).Elem()
+		}
+		for f, v := range values {
+			if err := f.Set(stmt.Context, into, v); err != nil {
+				return err
+			}
+		}
+		if base := p.GetBasePage(); read != nil && read.ID == base.ID {
+			base.Path, base.Live = read.Path, read.Live
+		}
+		return nil
+	}
+	if _, isBack := values[stmt.Schema.LookUpField(deletedAt)]; !isBack && len(values) > 0 {
+		if err := s.showChanged(stmt, about, change); err != nil {
+			return 0, err
+		}
+	}
 	var last PageInterface
-	n, err := s.each(stmt, "id", values, func(s *Store, pages []PageInterface) error {
+	n, err := s.each(stmt, about, "id", values, func(s *Store, pages []PageInterface) error {
 		if last = pages[len(pages)-1]; len(values) == 0 {
 			return nil
 		}
-		isBase := stmt.Schema.ModelType == reflect.TypeFor[BasePage]()
 		for _, base := range basesOf(pages) {
 			if base.DeletedAt.Valid {
 				return errInTrash(base)
 			}
 		}
 		if err := s.saveMany(stmt.Context, pages, func(p PageInterface) error {
-			into := reflect.ValueOf(p).Elem()
-			if isBase {
-				into = reflect.ValueOf(p.GetBasePage()).Elem()
+			if err := change(p); err != nil || len(s.seen) == 0 {
+				return err
 			}
-			for f, v := range values {
-				if err := f.Set(stmt.Context, into, v); err != nil {
-					return err
-				}
+			model, err := schemaOf(s.db, p)
+			if err == nil {
+				s.seen.Give(stmt.Context, model, reflect.ValueOf(p).Elem())
 			}
-			if base := p.GetBasePage(); read != nil && read.ID == base.ID {
-				base.Path, base.Live = read.Path, read.Live
-			}
-			return nil
+			return err
 		}); err != nil {
 			return err
 		}
@@ -274,7 +303,11 @@ func (s *Store) deleteRows(stmt *gorm.Statement) (int64, error) {
 		order = "depth, id"
 	}
 	at := map[uint]gorm.DeletedAt{}
-	n, err := s.each(stmt, order, nil, func(s *Store, pages []PageInterface) error {
+	about, err := instead.About(stmt)
+	if err != nil {
+		return 0, err
+	}
+	n, err := s.each(stmt, about, order, nil, func(s *Store, pages []PageInterface) error {
 		pages, err := s.deleteTrashed(stmt.Context, pages)
 		if err != nil {
 			return err
@@ -309,53 +342,56 @@ func (s *Store) deleteRows(stmt *gorm.Statement) (int64, error) {
 	return n, nil
 }
 
-// each reads the pages that a statement is about, a thousand at a time, and gives them to fn. When values, which an Update has for them,
-// empty deleted_at, they come back from the trash bin first.
-func (s *Store) each(stmt *gorm.Statement, order string, values map[*schema.Field]any, fn func(s *Store, pages []PageInterface) error) (n int64, err error) {
-	about, err := instead.About(stmt)
-	if err != nil {
-		return 0, err
-	}
-	err = s.inOne(stmt.Context, func(s *Store) error {
-		db := s.db
-		if stmt.Unscoped {
-			db = db.Unscoped().Session(&gorm.Session{})
-		}
-		var ids []uint
-		if err := about(db).Order(order).Pluck("id", &ids).Error; err != nil {
-			return err
-		}
-		if err := s.restoreRows(stmt, ids, values); err != nil {
-			return err
-		}
-		for some := range slices.Chunk(ids, 1000) { // a statement holds a limited number of values
-			if stmt.Schema.ModelType == reflect.TypeFor[BasePage]() {
-				pages, err := ofAnyType(stmt.Context, s.db, db.Where("id IN ?", some).Order(order), values == nil)
-				if err == nil && len(pages) > 0 {
-					err = fn(s, pages)
-				}
-				if err != nil {
-					return err
-				}
-				n += int64(len(pages))
-				continue
-			}
-			list := reflect.New(reflect.SliceOf(reflect.PointerTo(stmt.Schema.ModelType)))
-			if err := db.Where("id IN ?", some).Order(order).Find(list.Interface()).Error; err != nil {
-				return err
-			}
-			pages := make([]PageInterface, list.Elem().Len())
-			for i := range pages {
-				pages[i] = list.Elem().Index(i).Interface().(PageInterface)
-			}
-			if err := fn(s, pages); err != nil {
-				return err
-			}
-			n += int64(len(pages))
-		}
-		return nil
+// each gives the pages that a statement is about to fn. When values, which an Update has for them, empty deleted_at, they come back from the
+// trash bin first.
+func (s *Store) each(stmt *gorm.Statement, about func(db *gorm.DB) *gorm.DB, order string, values map[*schema.Field]any, fn func(s *Store, pages []PageInterface) error) (n int64, err error) {
+	err = s.inOne(stmt.Context, func(s *Store) (err error) {
+		n, err = s.read(stmt, about, order, values == nil,
+			func(ids []uint) error { return s.restoreRows(stmt, ids, values) },
+			func(pages []PageInterface) error { return fn(s, pages) })
+		return err
 	})
 	return n, err
+}
+
+// read finds the pages that a statement is about, and gives them to fn, a thousand at a time. begin gets all their IDs before that.
+func (s *Store) read(stmt *gorm.Statement, about func(db *gorm.DB) *gorm.DB, order string, isDelete bool, begin func(ids []uint) error, fn func(pages []PageInterface) error) (n int64, err error) {
+	db := s.db.WithContext(stmt.Context)
+	if stmt.Unscoped {
+		db = db.Unscoped().Session(&gorm.Session{})
+	}
+	var ids []uint
+	if err := about(db).Order(order).Pluck("id", &ids).Error; err != nil {
+		return 0, err
+	}
+	if err := begin(ids); err != nil {
+		return 0, err
+	}
+	for some := range slices.Chunk(ids, 1000) { // a statement holds a limited number of values
+		q := db.Where("id IN ?", some).Order(order)
+		var pages []PageInterface
+		if stmt.Schema.ModelType == reflect.TypeFor[BasePage]() {
+			if pages, err = ofAnyType(stmt.Context, s.db, q, isDelete); err != nil {
+				return 0, err
+			}
+		} else {
+			list := reflect.New(reflect.SliceOf(reflect.PointerTo(stmt.Schema.ModelType)))
+			if err := q.Find(list.Interface()).Error; err != nil {
+				return 0, err
+			}
+			for i := range list.Elem().Len() {
+				pages = append(pages, list.Elem().Index(i).Interface().(PageInterface))
+			}
+		}
+		if len(pages) == 0 { // somebody has deleted them meanwhile
+			continue
+		}
+		if err := fn(pages); err != nil {
+			return 0, err
+		}
+		n += int64(len(pages))
+	}
+	return n, nil
 }
 
 // ofAnyType reads pages for a statement about a BasePage, such as the one that a signal gets. To be deleted they need no type.

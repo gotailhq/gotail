@@ -20,6 +20,7 @@ Fixes:
 
 - Templates and static files whose names begin with `_` or a dot, such as `templates/_card.html`, are in the program now. Before, you saw them on your own computer, and they were missing on the server.
 - `db.Model(&page.BasePage{}).Where(…).Update("published_at", nil)` takes a page offline. Before, it changed only the date, and the page stayed online.
+- A `BeforeSave` signal may save something itself when your code creates or changes a page with GORM. Before, SQLite answered "database is locked" after five seconds, and with PostgreSQL the program waited forever if that was another page.
 
 What to change in your code:
 

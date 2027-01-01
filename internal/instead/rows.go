@@ -23,6 +23,8 @@ type Rows[T any] struct {
 	Table func() string
 	// Before gets a statement ready while nothing is locked yet. isAsked says that the project has seen its rows.
 	Before func(stmt *gorm.Statement, isNew bool) (isAsked bool, err error)
+	// Ask lets the project see a row of an Update that Before could not know. It may be nil.
+	Ask func(db *gorm.DB, end *End, row T) error
 	// In runs fn in the transaction of a statement. It is for a table where one row depends on others.
 	In     func(db *gorm.DB, fn func(tx *gorm.DB) error) error
 	Add    func(db *gorm.DB, end *End, row T) error
@@ -82,13 +84,19 @@ func (c rowClause[T]) ModifyStatement(stmt *gorm.Statement) {
 		if in == nil {
 			in = func(db *gorm.DB, fn func(tx *gorm.DB) error) error { return Writing(db, stmt.Schema, fn) }
 		}
+		var change *updateOf[T]
+		if err == nil && c.what == updating {
+			if change, err = c.begin(stmt); err == nil && c.Ask != nil && !isAsked {
+				err = c.look(change, end)
+			}
+		}
 		if err == nil {
 			err = in(Own(db), func(tx *gorm.DB) (err error) {
 				switch c.what {
 				case creating:
 					n, err = c.create(stmt, tx, end)
 				case updating:
-					n, err = c.update(stmt, tx, end)
+					n, err = c.update(change, tx, end)
 				default:
 					n, err = c.delete(stmt, tx, end)
 				}
@@ -177,62 +185,114 @@ func (r Rows[T]) create(stmt *gorm.Statement, db *gorm.DB, end *End) (n int64, e
 	return n, nil
 }
 
-func (r Rows[T]) update(stmt *gorm.Statement, db *gorm.DB, end *End) (int64, error) {
-	isSave := reflect.TypeOf(stmt.Dest).Kind() == reflect.Pointer && stmt.Dest == stmt.Model && slices.Equal(stmt.Selects, []string{"*"}) && len(stmt.Omits) == 0
-	rows, err := r.about(stmt, db)
+// updateOf is an Update, Updates or Save.
+type updateOf[T any] struct {
+	stmt   *gorm.Statement
+	about  func(db *gorm.DB) *gorm.DB
+	held   map[any]reflect.Value // by the project, as in db.Save(&row) and db.Model(&row)
+	set    clause.Set
+	dest   any
+	isMap  bool
+	isSave bool
+	seen   Seen
+}
+
+func (r Rows[T]) begin(stmt *gorm.Statement) (*updateOf[T], error) {
+	about, err := About(stmt)
+	if err != nil {
+		return nil, err
+	}
+	u := &updateOf[T]{stmt: stmt, about: about, held: map[any]reflect.Value{}, seen: Seen{}}
+	u.isSave = reflect.TypeOf(stmt.Dest).Kind() == reflect.Pointer && stmt.Dest == stmt.Model && slices.Equal(stmt.Selects, []string{"*"}) && len(stmt.Omits) == 0
+	for v := range RowsOf(stmt) {
+		if v.Kind() == reflect.Struct && v.CanAddr() {
+			id, _ := stmt.Schema.PrioritizedPrimaryField.ValueOf(stmt.Context, v)
+			u.held[id] = v
+		}
+	}
+	u.set = callbacks.ConvertToAssignments(stmt) // It also tells the model, which may get another key.
+	u.dest, u.isMap = valuesOf(stmt.Dest)
+	return u, nil
+}
+
+// look lets the project see the rows while nothing is locked yet.
+func (r Rows[T]) look(u *updateOf[T], end *End) error {
+	db := Reading(u.stmt)
+	if db == nil {
+		return nil
+	}
+	rows, err := r.find(u.stmt, u.about(db).Order(byKey(u.stmt.Schema)))
+	if err != nil {
+		return err
+	}
+	for _, before := range rows {
+		row, _, err := r.changed(u, before)
+		if err == nil {
+			_, err = u.seen.Look(u.stmt.Context, u.stmt.Schema, reflect.ValueOf(row).Elem(), func() error { return r.Ask(db, end, row) })
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// changed is a row with everything that the statement has for it.
+func (r Rows[T]) changed(u *updateOf[T], before T) (row T, fields []*schema.Field, err error) {
+	into := reflect.New(u.stmt.Schema.ModelType)
+	into.Elem().Set(reflect.ValueOf(before).Elem())
+	row = into.Interface().(T)
+	for _, a := range u.set {
+		f := u.stmt.Schema.LookUpField(a.Column.Name)
+		if f == nil || f.DBName == "" {
+			if u.isMap && r.Besides != nil && strings.EqualFold(a.Column.Name, r.Field) {
+				continue
+			}
+			return row, nil, fmt.Errorf("gotail: %s has no field %q", u.stmt.Schema.Name, a.Column.Name)
+		}
+		switch a.Value.(type) {
+		case clause.Expression, *gorm.DB:
+			return row, nil, fmt.Errorf("gotail: %q needs a value, and not one that the database calculates", a.Column.Name)
+		}
+		if err := f.Set(u.stmt.Context, into.Elem(), a.Value); err != nil {
+			return row, nil, err
+		}
+		fields = append(fields, f)
+	}
+	if r.Besides != nil {
+		err = r.Besides(u.dest, u.isSave, row)
+	}
+	return row, fields, err
+}
+
+func (r Rows[T]) update(u *updateOf[T], db *gorm.DB, end *End) (int64, error) {
+	if len(u.set) == 0 {
+		return 0, nil
+	}
+	model, ctx := u.stmt.Schema, u.stmt.Context
+	rows, err := r.locked(u.stmt, u.about(db))
 	if err != nil {
 		return 0, err
 	}
-	key := stmt.Schema.PrioritizedPrimaryField
-	held := map[any]reflect.Value{} // by the project, as in db.Save(&row) and db.Model(&row)
-	for v := range RowsOf(stmt) {
-		if v.Kind() == reflect.Struct && v.CanAddr() {
-			id, _ := key.ValueOf(stmt.Context, v)
-			held[id] = v
-		}
-	}
-	set := callbacks.ConvertToAssignments(stmt) // It also tells the model, which may get another key.
-	if len(set) == 0 {
-		return 0, nil
-	}
-	dest, isMap := valuesOf(stmt.Dest)
+	isAsked := end.IsAsked
 	for _, before := range rows {
-		into := reflect.New(stmt.Schema.ModelType)
-		into.Elem().Set(reflect.ValueOf(before).Elem())
-		row, changed := into.Interface().(T), []*schema.Field(nil)
-		for _, a := range set {
-			f := stmt.Schema.LookUpField(a.Column.Name)
-			if f == nil || f.DBName == "" {
-				if isMap && r.Besides != nil && strings.EqualFold(a.Column.Name, r.Field) {
-					continue
-				}
-				return 0, fmt.Errorf("gotail: %s has no field %q", stmt.Schema.Name, a.Column.Name)
-			}
-			switch a.Value.(type) {
-			case clause.Expression, *gorm.DB:
-				return 0, fmt.Errorf("gotail: %q needs a value, and not one that the database calculates", a.Column.Name)
-			}
-			if err := f.Set(stmt.Context, into.Elem(), a.Value); err != nil {
-				return 0, err
-			}
-			changed = append(changed, f)
+		row, fields, err := r.changed(u, before)
+		if err != nil {
+			return 0, err
 		}
-		if r.Besides != nil {
-			if err := r.Besides(dest, isSave, row); err != nil {
-				return 0, err
-			}
-		}
-		was, _ := key.ValueOf(stmt.Context, reflect.ValueOf(before).Elem())
+		into := reflect.ValueOf(row).Elem()
+		end.IsAsked = u.seen.Give(ctx, model, into) || isAsked
+		was, _ := model.PrioritizedPrimaryField.ValueOf(ctx, reflect.ValueOf(before).Elem())
 		if err := r.Change(db, end, row, before); err != nil {
 			return 0, err
 		}
-		if isSave { // what a signal or a method of the project has changed as well
-			changed = stmt.Schema.Fields
+		if u.isSave { // what a signal or a method of the project has changed as well
+			fields = model.Fields
 		}
-		if v, isHeld := held[was]; isHeld {
-			for _, f := range changed {
+		if v, isHeld := u.held[was]; isHeld {
+			for _, f := range fields {
 				if f.DBName != "" {
-					f.ReflectValueOf(stmt.Context, v).Set(f.ReflectValueOf(stmt.Context, into.Elem()))
+					f.ReflectValueOf(ctx, v).Set(f.ReflectValueOf(ctx, into))
 				}
 			}
 		}
@@ -258,7 +318,11 @@ func valuesOf(dest any) (values any, isMap bool) {
 }
 
 func (r Rows[T]) delete(stmt *gorm.Statement, db *gorm.DB, end *End) (int64, error) {
-	rows, err := r.about(stmt, db)
+	about, err := About(stmt)
+	if err != nil {
+		return 0, err
+	}
+	rows, err := r.locked(stmt, about(db))
 	if err != nil {
 		return 0, err
 	}
@@ -270,13 +334,13 @@ func (r Rows[T]) delete(stmt *gorm.Statement, db *gorm.DB, end *End) (int64, err
 	return int64(len(rows)), nil
 }
 
-func (r Rows[T]) about(stmt *gorm.Statement, db *gorm.DB) ([]T, error) {
-	about, err := About(stmt)
-	if err != nil {
-		return nil, err
-	}
-	q := about(db).Order(clause.OrderByColumn{Column: clause.Column{Name: stmt.Schema.PrioritizedPrimaryField.DBName}})
-	if db.Dialector.Name() == "postgres" { // or what somebody else changes at this moment would get lost
+func byKey(model *schema.Schema) clause.OrderByColumn {
+	return clause.OrderByColumn{Column: clause.Column{Name: model.PrioritizedPrimaryField.DBName}}
+}
+
+// locked reads the rows of a statement so that nobody else changes them meanwhile, or that would get lost.
+func (r Rows[T]) locked(stmt *gorm.Statement, q *gorm.DB) ([]T, error) {
+	if q = q.Order(byKey(stmt.Schema)); q.Dialector.Name() == "postgres" {
 		q = q.Clauses(clause.Locking{Strength: "NO KEY UPDATE"})
 	}
 	return r.find(stmt, q)

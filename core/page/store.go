@@ -37,6 +37,8 @@ type Store struct {
 	inRevision bool         // see Revision
 	isPlain    bool         // of a program without gotail.New, see usePlain
 	isBack     bool         // the page that is saved was in the trash bin until now, see bringBack
+	isAsked    bool         // the project has seen the pages, see beforeSave
+	seen       instead.Seen // those of an Update
 }
 
 func NewStore(db *gorm.DB) *Store {

@@ -64,7 +64,7 @@ func (s *Store) create(ctx context.Context, parent *BasePage, p PageInterface) e
 	base.Live, base.PublishedAt, base.FirstPublishedAt, base.LastPublishedAt = false, nil, nil, nil // p may be a copy of a page that is online
 
 	// The hook may fill in the title or the slug, so both are checked after it.
-	if err := hooks.Fire(ctx, hooks.HookBeforeSave, p); err != nil {
+	if err := s.beforeSave(ctx, p); err != nil {
 		return err
 	}
 	if err := validateBase(base); err != nil {

@@ -19,7 +19,7 @@ import (
 // and Publish puts on the site.
 func (s *Store) SavePage(ctx context.Context, p PageInterface, when ...Condition) error {
 	base := p.GetBasePage()
-	if err := hooks.Fire(ctx, hooks.HookBeforeSave, p); err != nil {
+	if err := s.beforeSave(ctx, p); err != nil {
 		return err
 	}
 	if err := validateBase(base); err != nil {
@@ -140,7 +140,7 @@ func (s *Store) askAboutChanges(ctx context.Context, before *drafted, p PageInte
 	if err := errors.Join(errWas, errIs); err != nil || is.equal(was) {
 		return err
 	}
-	return hooks.Fire(ctx, hooks.HookBeforeSave, p)
+	return s.beforeSave(ctx, p)
 }
 
 // Unpublish takes the page offline. A draft is what the page has then, in lists and in the search as well.

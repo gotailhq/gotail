@@ -29,6 +29,7 @@ func (userHook) DeleteClauses(*schema.Field) []clause.Interface { return account
 
 var accounts = instead.Rows[UserModel]{
 	Table: UserTable, Before: prepare, In: alone,
+	Ask: func(db *gorm.DB, end *instead.End, u UserModel) error { return ask(signals(db, end), end, u) },
 	Add: addAccount, Change: changeAccount, Remove: removeAccount,
 }
 
