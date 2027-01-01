@@ -237,8 +237,12 @@ func (s *Store) follow(ctx context.Context, sh *shelf, ids []uint, isForGood boo
 	}
 }
 
-// IsPlain reports whether GORM does an Update itself: without a new file, and when nothing comes back from the trash bin.
-func IsPlain(stmt *gorm.Statement) bool {
+// IsPlain reports whether GORM does a Create or an Update itself: without a new file, and when nothing comes back from the trash bin.
+func IsPlain(stmt *gorm.Statement, isNew bool) bool {
+	if isNew {
+		files, err := newFiles(stmt)
+		return err == nil && files == nil
+	}
 	// newFile may put another Dest into the statement.
 	files, err := newFile(&gorm.Statement{DB: stmt.DB, Schema: stmt.Schema, Dest: stmt.Dest, Selects: stmt.Selects, Omits: stmt.Omits})
 	return err == nil && files == nil && !restores(stmt)

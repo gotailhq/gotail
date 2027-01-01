@@ -16,6 +16,7 @@ import (
 	"gotail.org/core/hooks"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/refusal"
+	"gotail.org/internal/sectionctx"
 	"gotail.org/internal/trash"
 )
 
@@ -404,7 +405,7 @@ func (s *Store) UseAgain(ctx context.Context, former uint) error {
 	if err != nil {
 		return err
 	}
-	hooks.Fire(ctx, hooks.HookAfterSave, c.record)
+	hooks.Fire(sectionctx.With(ctx, nil), hooks.HookAfterSave, c.record)
 	return nil
 }
 

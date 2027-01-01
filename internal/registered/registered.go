@@ -31,6 +31,7 @@ import (
 	"gotail.org/internal/cleancommit"
 	"gotail.org/internal/instead"
 	"gotail.org/internal/logs"
+	"gotail.org/internal/sectionctx"
 	"gotail.org/internal/together"
 	"gotail.org/internal/txctx"
 )
@@ -45,6 +46,12 @@ type listener struct {
 
 	savesMu sync.Mutex
 	saves   map[any]save // by the pointer to the row
+}
+
+// batch has the rows of one table that a transaction has changed. The search reads all of them at once, and not each by itself.
+type batch struct {
+	ids    []uint
+	isTold bool
 }
 
 // save is one whose row was not there. GORM begins with an UPDATE then, and goes on with a Create that has SkipHooks and the same pointer.
@@ -98,6 +105,8 @@ func (l *listener) Initialize(db *gorm.DB) error {
 		on.Create().Before("*").Register(name+":before", l.before(creating)),
 		on.Update().Before("*").Register(name+":before", l.before(updating)),
 		on.Delete().Before("*").Register(name+":before", l.before(deleting)),
+		on.Create().Before("gorm:begin_transaction").Register(name+":alone", withoutOuter(true)),
+		on.Update().Before("gorm:begin_transaction").Register(name+":alone", withoutOuter(false)),
 		on.Update().After("gorm:update").Register(name+":given", storeGiven),
 		on.Create().After("*").Register(name, l.after),
 		on.Update().After("*").Register(name, l.after),
@@ -113,6 +122,8 @@ type work struct {
 	rows     reflect.Value  // what the project has in hand
 	isCreate bool
 	isDelete bool
+	isFile   bool // an image or a document
+	isTold   bool // the search and the site have heard of it
 	isQuiet  bool
 	isAsked  bool          // the project has seen every row
 	isPlain  bool          // a Create stores all of the structs, and they know their IDs afterwards
@@ -142,11 +153,11 @@ func (l *listener) before(what int) func(db *gorm.DB) {
 		}
 		instead.Plain(stmt)
 		blank, isFile := newRow(stmt.Table)
-		if blank == nil || isFile && (stmt.Schema == nil || what != updating || !media.IsPlain(stmt)) {
+		if blank == nil || isFile && (stmt.Schema == nil || what == deleting || !media.IsPlain(stmt, what == creating)) {
 			return
 		}
 		model, err := instead.SchemaOf(db, blank)
-		w := &work{stmt: stmt, model: model, of: cmp.Or(stmt.Schema, model), rows: stmt.ReflectValue, isQuiet: stmt.SkipHooks}
+		w := &work{stmt: stmt, model: model, of: cmp.Or(stmt.Schema, model), rows: stmt.ReflectValue, isQuiet: stmt.SkipHooks, isFile: isFile}
 		if err == nil && what == creating && w.isSecondPart() && reflect.ValueOf(stmt.Dest).Kind() == reflect.Pointer {
 			if first, ok := l.recall(stmt.Dest); ok {
 				w.isQuiet, w.isAsked = first.isQuiet, first.isAsked
@@ -664,7 +675,17 @@ func (l *listener) after(db *gorm.DB) {
 	case cleancommit.Knows(pool):
 		ctx := context.WithoutCancel(stmt.Context)
 		w.inHand = nil // the project goes on with them
-		cleancommit.Later(pool, func() { l.tell(ctx, w, l.db.WithContext(ctx)) }, func() {})
+		// The first statement that is stored tells of the rows of all. To look at one again that was taken back does no harm.
+		all := cleancommit.Shared(pool, noted+stmt.Table, func() any { return &batch{} }).(*batch)
+		all.ids = append(all.ids, w.ids...)
+		cleancommit.Later(pool, func() {
+			db := l.db.WithContext(ctx)
+			if w.isTold = true; !all.isTold && !w.isToldBySignal() {
+				all.isTold = true
+				(*l.changed.Load())(ctx, stmt.Table, slices.Compact(slices.Sorted(slices.Values(all.ids))))
+			}
+			l.tell(ctx, w, db)
+		}, func() {})
 	case inTx:
 		l.tell(inTransaction(stmt), w, instead.Handle(stmt))
 	default:
@@ -673,7 +694,9 @@ func (l *listener) after(db *gorm.DB) {
 			own := instead.Handle(stmt)
 			l.tell(txctx.With(stmt.Context, own), w, own)
 		} else {
-			l.tell(stmt.Context, w, l.db.WithContext(stmt.Context))
+			ctx, stop := hooks.Detached(stmt.Context)
+			l.tell(ctx, w, l.db.WithContext(ctx))
+			stop()
 		}
 		if time.Since(start) > 50*time.Millisecond {
 			logNow(db, took)
@@ -726,18 +749,31 @@ func (w *work) noteNew() {
 
 const atOnce = 200
 
+// signal is the one that comes when the change is stored.
+func (w *work) signal() hooks.HookType {
+	if w.isDelete {
+		return hooks.HookAfterDelete
+	}
+	return hooks.HookAfterSave
+}
+
+// isToldBySignal is for images and documents: package search has handlers for their signals.
+func (w *work) isToldBySignal() bool { return w.isFile && w.wants(w.signal()) }
+
 // tell comes when the change is stored. db sees it.
 func (l *listener) tell(ctx context.Context, w *work, db *gorm.DB) {
-	(*l.changed.Load())(ctx, w.stmt.Table, w.ids)
-	signal := hooks.HookAfterSave
-	if w.isDelete {
-		signal = hooks.HookAfterDelete
+	if !w.isTold && !w.isToldBySignal() {
+		(*l.changed.Load())(ctx, w.stmt.Table, w.ids)
 	}
+	signal := w.signal()
 	if !w.wants(signal) {
 		return
 	}
 	ctx = hooks.Many(ctx)
 	fire := func(rows []any) {
+		if w.isFile {
+			ctx = inStep(ctx, rows)
+		}
 		for _, row := range rows {
 			_ = hooks.Fire(ctx, signal, row)
 		}
@@ -765,4 +801,21 @@ func anys(ids []uint) (all []any) {
 		all = append(all, id)
 	}
 	return all
+}
+
+// inStep lets the search read all files of a statement at the first one.
+func inStep(ctx context.Context, rows []any) context.Context {
+	var images []*media.Image
+	var documents []*media.Document
+	for _, row := range rows {
+		if i, ok := row.(media.ImageModel); ok {
+			images = append(images, i.Base())
+		} else if d, ok := row.(media.DocumentModel); ok {
+			documents = append(documents, d.Base())
+		}
+	}
+	if len(images) > 0 {
+		return sectionctx.With(ctx, images)
+	}
+	return sectionctx.With(ctx, documents)
 }

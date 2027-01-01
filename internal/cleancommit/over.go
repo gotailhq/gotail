@@ -20,6 +20,7 @@ type transaction struct {
 	later   []later
 	dropped []later // by a step back to a savepoint
 	marks   []mark
+	shared  map[string]any
 }
 
 type later struct{ stored, undone func() }
@@ -39,6 +40,20 @@ func Later(pool gorm.ConnPool, stored, undone func()) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.later = append(t.later, later{stored, undone})
+}
+
+// Shared is a value that all statements of the transaction behind pool have together.
+func Shared(pool gorm.ConnPool, key string, first func() any) any {
+	t := transactionOf(pool)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.shared == nil {
+		t.shared = map[string]any{}
+	}
+	if t.shared[key] == nil {
+		t.shared[key] = first()
+	}
+	return t.shared[key]
 }
 
 func transactionOf(pool gorm.ConnPool) *transaction {

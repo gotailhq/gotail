@@ -70,18 +70,25 @@ const deepest = 1000
 
 type inside struct{} // the key of how deep it is
 
+// Detached is a context for what has happened: everybody has to hear of it, also when the visitor who has caused it leaves. It still ends in
+// time, for a signal that hangs.
+func Detached(ctx context.Context) (detached context.Context, stop func()) {
+	until, isLimited := ctx.Deadline()
+	detached = context.WithoutCancel(ctx)
+	if isLimited {
+		return context.WithDeadline(detached, until)
+	}
+	return detached, func() {}
+}
+
 // Fire runs the handlers of hookType in order. GoTail calls it, applications never do.
 // more is what the event has besides its model, such as the old and the new URL of a page
 // that was moved. Only an error from a BeforeSave handler is returned, as a Refusal.
 func Fire(ctx context.Context, hookType HookType, model any, more ...any) error {
-	if hookType != HookBeforeSave { // it has happened, so all of them have to hear of it, also when the visitor who has caused it leaves
-		until, isLimited := ctx.Deadline()
-		ctx = context.WithoutCancel(ctx)
-		if isLimited { // for a signal that hangs
-			limited, stop := context.WithDeadline(ctx, until)
-			defer stop()
-			ctx = limited
-		}
+	if hookType != HookBeforeSave {
+		detached, stop := Detached(ctx)
+		defer stop()
+		ctx = detached
 	}
 	goroutine, of := goroutineOf(ctx), thingOf(model)
 	deep, _ := ctx.Value(inside{}).(int)

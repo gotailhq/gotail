@@ -415,3 +415,37 @@ func TestSignalsOfAnImageOfTheProject(t *testing.T) {
 		t.Errorf("%v, the title is %q, and the signals said %q", err, photo.Title, heard)
 	}
 }
+
+// A script corrects the texts of all pictures and saves them together.
+func TestAListOfPicturesIsSaved(t *testing.T) {
+	db := shop(t, gotail.Config{}).DB()
+	for i := range 3 {
+		var file bytes.Buffer
+		ok(t, png.Encode(&file, image.NewGray(image.Rect(0, 0, 4, 3+i))))
+		ok(t, db.Create(&media.Image{Title: fmt.Sprint("Pic ", i), AltText: "old", Upload: &file}).Error)
+	}
+	asked, heard := 0, 0
+	hooks.BeforeSave(func(context.Context, *media.Image) error { asked++; return nil })
+	hooks.AfterSave(func(context.Context, *media.Image) error { heard++; return nil })
+	var all []media.Image
+	change := func(text string) *[]media.Image {
+		ok(t, db.Order("id").Find(&all).Error)
+		for i := range all {
+			all[i].AltText = text
+		}
+		asked, heard = 0, 0
+		return &all
+	}
+	upsert := clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoUpdates: clause.AssignmentColumns([]string{"alt_text"})}
+	for text, save := range map[string]func(all *[]media.Image) error{
+		"lighthouse": func(all *[]media.Image) error { return db.Save(all).Error },
+		"harbour":    func(all *[]media.Image) error { return db.Clauses(upsert).Create(all).Error },
+	} {
+		ok(t, save(change(text)))
+		var found []media.Image
+		ok(t, db.Scopes(search.For(text)).Find(&found).Error)
+		if asked != 3 || heard != 3 || len(found) != 3 {
+			t.Errorf("%s: BeforeSave came %d times, AfterSave %d times, and the search finds %d, want 3 of each", text, asked, heard, len(found))
+		}
+	}
+}

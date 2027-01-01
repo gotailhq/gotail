@@ -5,6 +5,7 @@ import (
 	"context"
 	"reflect"
 	"runtime"
+	"slices"
 	"strconv"
 	"sync"
 )
@@ -53,20 +54,17 @@ func thingOf(model any) thing {
 func (h *handler) begin(goroutine uint64, of thing) (end func(), isNew bool) {
 	working.Lock()
 	defer working.Unlock()
-	before := working.on[goroutine]
-	for _, w := range before {
-		if w == (work{h, of}) {
-			return nil, false
-		}
+	isThis := func(w work) bool { return w == work{h, of} }
+	if slices.ContainsFunc(working.on[goroutine], isThis) {
+		return nil, false
 	}
-	working.on[goroutine] = append(before, work{h, of})
+	working.on[goroutine] = append(working.on[goroutine], work{h, of})
 	return func() {
 		working.Lock()
 		defer working.Unlock()
-		if len(before) == 0 {
+		// Only its own: a handler may have begun another goroutine with its context, which goes on when it is over itself.
+		if working.on[goroutine] = slices.DeleteFunc(working.on[goroutine], isThis); len(working.on[goroutine]) == 0 {
 			delete(working.on, goroutine)
-		} else {
-			working.on[goroutine] = before
 		}
 	}, true
 }
