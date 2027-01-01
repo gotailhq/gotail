@@ -48,7 +48,7 @@ func TestURL(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	children, err := store.GetLiveChildren(ctx, got)
+	children, err := liveChildrenOf(ctx, store, got)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,6 +81,8 @@ func TestURL(t *testing.T) {
 
 func TestURLInTemplate(t *testing.T) {
 	store, root := newTestStore(t)
+	page.UseDefaultStore(store)
+	t.Cleanup(func() { page.UseDefaultStore(nil) })
 	ctx := context.Background()
 
 	for _, slug := range []string{"news", "about"} {
@@ -93,7 +95,7 @@ func TestURLInTemplate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	children, err := store.GetLiveChildren(ctx, root)
+	children, err := liveChildrenOf(ctx, store, root)
 	if err != nil {
 		t.Fatal(err)
 	}

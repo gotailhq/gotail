@@ -2,6 +2,7 @@
 package tables
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 
@@ -88,6 +89,9 @@ func Changed(db *gorm.DB, c migrate.Changes) error {
 
 // Migrate brings the tables of GoTail itself up to date.
 func Migrate(db *gorm.DB) error {
+	if trash.IsOlder(db) {
+		return errors.New("this database is from GoTail v0.1.3 or older: start your site once with v0.1.4 (go get gotail.org@v0.1.4), and then with this version")
+	}
 	models := []any{&versioning.Revision{}, &search.ContentIndex{}}
 	for _, m := range replaceable() {
 		if !db.Migrator().HasTable(m) {

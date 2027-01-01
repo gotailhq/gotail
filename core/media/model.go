@@ -63,7 +63,7 @@ func RegisterDocumentModel(m DocumentModel) {
 	documentModel.Store(&m)
 }
 
-// refuseDeletedAt is for models from before v0.1.4 with a DeletedAt of their own, which GORM would take for that of the trash bin.
+// refuseDeletedAt is for models with a DeletedAt of their own, which GORM would take for that of the trash bin.
 func refuseDeletedAt(model any) {
 	row := reflect.New(reflect.TypeOf(model).Elem())
 	own, ours := row.Elem().FieldByName("DeletedAt"), row.Interface().(filed).parts().deleted

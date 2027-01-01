@@ -10,7 +10,6 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -335,41 +334,6 @@ func TestOneRowPerSpec(t *testing.T) {
 	}
 	if err := db.Create(&media.StoredRendition{ImageID: other.ID, FilterSpec: "width-50", File: "images/renditions/four.jpg"}).Error; err != nil {
 		t.Errorf("the same spec on another image was refused: %v", err)
-	}
-}
-
-// TestRenditionsInOneCall: several sizes in one call come back in the order
-// asked for, and a spec named twice is made once.
-// Before v0.1.4 a copy did not say which file it was made of.
-func TestTheCopiesOfAnOlderVersionAreStillGood(t *testing.T) {
-	db := testutil.NewTestDB(t, &media.Image{})
-	for _, sql := range []string{
-		"CREATE TABLE gotail_renditions (id integer PRIMARY KEY, image_id bigint NOT NULL, filter_spec text NOT NULL, file text NOT NULL, width bigint, height bigint)",
-		"CREATE UNIQUE INDEX idx_gotail_renditions_image_spec ON gotail_renditions (image_id, filter_spec)",
-		"INSERT INTO gotail_renditions VALUES (1, 1, 'width-50', 'images/renditions/quay.width-50.jpg', 50, 25), (2, 7, 'width-50', 'images/renditions/gone.jpg', 50, 25)",
-	} {
-		if err := db.Exec(sql).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := db.Create(&media.Image{Title: "Quay", File: "images/original/quay.jpg", Width: 80, Height: 40, MimeType: "image/jpeg"}).Error; err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		if err := media.Migrate(db); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if db.Migrator().HasIndex(&media.StoredRendition{}, "idx_gotail_renditions_image_spec") {
-		t.Error("the old index is still there, so a new file could have no copy of the same size")
-	}
-	rd, err := media.NewStore(db, nil).MakeRendition(t.Context(), 1, "width-50")
-	if err != nil || rd.ID != 1 || rd.Source != "images/original/quay.jpg" {
-		t.Errorf("the copy is %+v, %v", rd, err)
-	}
-	var sources []string
-	if err := db.Model(&media.StoredRendition{}).Order("id").Pluck("source", &sources).Error; err != nil || !slices.Equal(sources, []string{"images/original/quay.jpg", ""}) {
-		t.Errorf("the copies are of %q, %v", sources, err)
 	}
 }
 

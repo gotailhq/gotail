@@ -228,17 +228,6 @@ func TestTheIndexOfAnOlderVersionIsReadOnce(t *testing.T) {
 	}
 }
 
-// Up to v0.1.2 an image of the project's own model was only found by its title.
-func TestTheImagesInAnOlderIndexAreReadOnceMore(t *testing.T) {
-	media.RegisterImageModel(&credited{})
-	t.Cleanup(func() { media.RegisterImageModel(nil) })
-	u := newUnheard(t)
-	quay := &credited{Image: media.Image{Title: "Quay", AltText: "A zebra", File: "quay.jpg"}}
-	u.must(u.db.Create(quay).Error, u.indexer.Rebuild(t.Context()),
-		u.db.Exec("UPDATE gotail_content_index SET body_text = '', state = ? WHERE object_id = 1 AND title = 'Quay'", quay.UpdatedAt.UnixMicro()).Error)
-	u.refresh("image 1 Quay: A zebra")
-}
-
 // Otherwise a page would vanish from the search when somebody adds it while a refresh reads.
 func TestAPageThatIsAddedDuringARefreshStays(t *testing.T) {
 	u := newUnheard(t)

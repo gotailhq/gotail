@@ -75,11 +75,6 @@ func days(db *gorm.DB, model any, s *schema.Schema) (found []Day, err error) {
 		case d.Is == "date" && (c.Type == "datetime" || isMoment),
 			d.Is == "time" && isMoment: // on SQLite every value has its zone, and with it the hours that somebody has typed
 			d.Was = "datetime"
-		case postgres && d.Is == "time" && c.Type == "timestamp without time zone": // made by v0.1.2 or before, see aTimeOfDay
-			_ = db.Transaction(func(tx *gorm.DB) error { // PostgreSQL refuses it when a view uses the column
-				return tx.Exec("ALTER TABLE " + table + " ALTER COLUMN " + column + " TYPE " + aTimeOfDay).Error
-			})
-			continue
 		case d.Is == "datetime" && c.Type == "date":
 			d.Was = "date"
 		case d.Is == "datetime" && strings.HasPrefix(c.Type, "timestamp") && !isMoment:

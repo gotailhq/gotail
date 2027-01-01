@@ -44,18 +44,7 @@ func (StoredRendition) TableName() string { return "gotail_renditions" }
 
 // Migrate creates or updates the tables of the copies and of the former files. That of the images has to be there.
 func Migrate(db *gorm.DB) error {
-	if err := migrate.Tables(db, &StoredRendition{}, &FormerFile{}); err != nil {
-		return err
-	}
-	const old = "idx_gotail_renditions_image_spec" // before v0.1.4, when an image had one file for ever
-	if !db.Migrator().HasIndex(&StoredRendition{}, old) {
-		return nil
-	}
-	const fill = "UPDATE gotail_renditions SET source = COALESCE((SELECT i.file FROM ? AS i WHERE i.id = gotail_renditions.image_id), '')"
-	if err := db.Exec(fill, clause.Table{Name: ImageTable()}).Error; err != nil {
-		return err
-	}
-	return db.Migrator().DropIndex(&StoredRendition{}, old)
+	return migrate.Tables(db, &StoredRendition{}, &FormerFile{})
 }
 
 var errNoStore = errors.New("media: gotail.New has to run first")

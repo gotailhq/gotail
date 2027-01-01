@@ -77,3 +77,11 @@ func newTestStore(t *testing.T) (*page.Store, *page.BasePage) {
 	}
 	return s, root
 }
+
+func childrenOf(ctx context.Context, s *page.Store, p *page.BasePage) (found []page.BasePage, err error) {
+	return found, s.DB().WithContext(ctx).Scopes(p.Below).Where("depth = ?", p.Path.Depth()+1).Order("sort_order, id").Find(&found).Error
+}
+
+func liveChildrenOf(ctx context.Context, s *page.Store, p *page.BasePage) (found []page.BasePage, err error) {
+	return found, s.DB().WithContext(ctx).Scopes(p.Below).Where("depth = ? AND live", p.Path.Depth()+1).Order("sort_order, id").Find(&found).Error
+}

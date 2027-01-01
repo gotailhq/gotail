@@ -219,10 +219,6 @@ func (x *Indexer) indexPages(ctx context.Context, db *gorm.DB, bases []page.Base
 	return x.Index(ctx, entries...)
 }
 
-func (x *Indexer) IndexPages(ctx context.Context) error {
-	return x.IndexPagesBelow(ctx, &page.BasePage{Path: page.RootPath})
-}
-
 func (x *Indexer) IndexPagesBelow(ctx context.Context, p *page.BasePage) error {
 	pages, err := x.pageStore.GetDescendants(ctx, p)
 	if err != nil {

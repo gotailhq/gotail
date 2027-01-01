@@ -58,16 +58,6 @@ func (s *Store) GetAncestors(ctx context.Context, page *BasePage) ([]BasePage, e
 	return out, nil
 }
 
-// GetChildren returns the direct children of page, ordered by sort_order.
-func (s *Store) GetChildren(ctx context.Context, page *BasePage) ([]BasePage, error) {
-	return directChildrenQuery(ctx, s.db.WithContext(ctx), page.Path, false, s)
-}
-
-// GetLiveChildren returns the live direct children of page, ordered by sort_order.
-func (s *Store) GetLiveChildren(ctx context.Context, page *BasePage) ([]BasePage, error) {
-	return directChildrenQuery(ctx, s.db.WithContext(ctx), page.Path, true, s)
-}
-
 // UsualTypes returns the types of the pages directly below path, or of all pages when path is empty and the top level does not
 // count. The most frequent one comes first.
 func (s *Store) UsualTypes(ctx context.Context, path Path) (types []string, err error) {
@@ -79,20 +69,6 @@ func (s *Store) UsualTypes(ctx context.Context, path Path) (types []string, err 
 	}
 	err = q.Group("content_type").Order("COUNT(*) DESC, content_type").Pluck("content_type", &types).Error
 	return types, err
-}
-
-// directChildrenQuery returns the pages exactly one segment below parentPath.
-func directChildrenQuery(ctx context.Context, q *gorm.DB, parentPath Path, liveOnly bool, s *Store) ([]BasePage, error) {
-	q = childrenWhere(q.Model(&BasePage{}), parentPath)
-	if liveOnly {
-		q = q.Where("live = ?", true)
-	}
-	var out []BasePage
-	if err := q.Order("sort_order ASC, id ASC").Find(&out).Error; err != nil {
-		return nil, err
-	}
-	s.stampURLs(ctx, out)
-	return out, nil
 }
 
 // GetPages returns the pages with the given ids, keyed by id. Unknown ids are left out.

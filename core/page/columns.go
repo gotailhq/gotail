@@ -1,24 +1,12 @@
 package page
 
 import (
-	"slices"
 	"time"
 
 	"gorm.io/gorm"
 )
 
-// fillColumns brings parent_id and published_at of some pages in line with the rest of what is stored about them: with their paths,
-// and with whether they are online or planned. An older version of GoTail does not know these columns, and may have been at work since
-// this one was here.
-func fillColumns(tx *gorm.DB, which func(q *gorm.DB) *gorm.DB) error {
-	pages := func() *gorm.DB { return which(rowsOfPages(tx)).Where("path <> ?", RootPath) }
-	if err := fillParents(tx, pages); err != nil {
-		return err
-	}
-	return fillDates(tx, pages)
-}
-
-// fillDates is the part of fillColumns for published_at.
+// fillDates brings published_at of some pages in line with whether they are online or planned.
 func fillDates(tx *gorm.DB, pages func() *gorm.DB) error {
 	planned := tx.Model(&Schedule{}).Select("page_id").Where("failure = ''")
 	if err := pages().Where("live = ? AND published_at IS NOT NULL AND id NOT IN (?)", false, planned).UpdateColumn("published_at", nil).Error; err != nil {
@@ -36,39 +24,6 @@ func fillDates(tx *gorm.DB, pages func() *gorm.DB) error {
 	for _, s := range schedules {
 		if err := plan(tx, s.PageID, &s.At); err != nil {
 			return err
-		}
-	}
-	return nil
-}
-
-// fillParents compares the paths here and not in SQL, because these are not always as long as the slugs say.
-func fillParents(tx *gorm.DB, pages func() *gorm.DB) error {
-	type place struct {
-		ID, ParentID uint
-		Path         Path
-	}
-	var all, some []place
-	if err := tx.Model(&BasePage{}).Select("id", "path").Find(&all).Error; err != nil {
-		return err
-	}
-	at := make(map[Path]uint, len(all))
-	for _, p := range all {
-		at[p.Path] = p.ID
-	}
-	if err := pages().Select("id", "parent_id", "path").Find(&some).Error; err != nil {
-		return err
-	}
-	below := map[uint][]uint{}
-	for _, p := range some {
-		if parent := at[parentPathOf(p.Path)]; parent != p.ParentID {
-			below[parent] = append(below[parent], p.ID)
-		}
-	}
-	for parent, ids := range below {
-		for ids := range slices.Chunk(ids, 1000) { // a statement holds a limited number of values
-			if err := rowsOfPages(tx).Where("id IN ?", ids).UpdateColumn("parent_id", parent).Error; err != nil {
-				return err
-			}
 		}
 	}
 	return nil

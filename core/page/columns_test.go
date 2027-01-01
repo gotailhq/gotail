@@ -3,7 +3,6 @@ package page_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"testing"
 	"time"
 
@@ -86,63 +85,5 @@ func TestAPlannedPageIsOnlineSinceTheTimeThatWasSet(t *testing.T) {
 	}
 	if stored, err := s.GetPage(ctx, p.ID); err != nil || !stored.Live || !stored.PublishedAt.Equal(set) {
 		t.Errorf("it is online since %v (%v), want %v", stored.PublishedAt, err, set)
-	}
-}
-
-// The pages of a database that an older version has written, or has worked with in between.
-func TestAnOlderDatabaseGetsTheNewColumns(t *testing.T) {
-	s, root := newTestStore(t)
-	ctx := context.Background()
-	made := map[string]*SectionPage{}
-	add := func(parent *page.BasePage, name string) *page.BasePage {
-		p := &SectionPage{}
-		p.Title, p.Slug = name, name
-		if err := s.CreatePage(ctx, parent, p); err != nil {
-			t.Fatal(err)
-		}
-		made[name] = p
-		return &p.BasePage
-	}
-	news := add(root, "news")
-	add(news, "online")
-	add(news, "planned")
-	add(add(news, "deep"), "deeper")
-	add(news, "offline")
-	tomorrow := time.Now().Add(24 * time.Hour)
-	if err := errors.Join(s.Publish(ctx, made["online"]), s.Publish(ctx, made["offline"]), s.SchedulePublish(ctx, made["planned"], tomorrow, 0)); err != nil {
-		t.Fatal(err)
-	}
-	what := func() (all []string) {
-		t.Helper()
-		var pages []page.BasePage
-		if err := s.DB().Where("path <> 'root'").Order("path").Find(&pages).Error; err != nil {
-			t.Fatal(err)
-		}
-		for _, p := range pages {
-			all = append(all, fmt.Sprint(p.Slug, " below ", p.ParentID, " since ", p.PublishedAt != nil && p.PublishedAt.After(time.Now().Add(-time.Hour))))
-		}
-		return all
-	}
-	if err := s.DB().Exec("UPDATE gotail_pages SET live = ? WHERE slug = 'offline'", false).Error; err != nil { // the older version does no more
-		t.Fatal(err)
-	}
-	want := []string{"news below 1 since false", "deep below 2 since false", "deeper below 5 since false", "offline below 2 since false",
-		"online below 2 since true", "planned below 2 since true"}
-	for _, before := range []string{
-		"UPDATE gotail_pages SET parent_id = 0, published_at = NULL", // all is new
-		"UPDATE gotail_pages SET parent_id = 1 WHERE depth > 1",      // it has moved some
-	} {
-		if err := s.DB().Exec(before).Error; err != nil {
-			t.Fatal(err)
-		}
-		if err := page.MigrateExtras(s.DB()); err != nil {
-			t.Fatal(err)
-		}
-		if got := what(); fmt.Sprint(got) != fmt.Sprint(want) {
-			t.Errorf("after %s: %q, want %q", before, got, want)
-		}
-	}
-	if s.DB().Migrator().HasIndex(&page.BasePage{}, "idx_gotail_pages_newest") {
-		t.Error("the index that nobody uses any more is still there")
 	}
 }

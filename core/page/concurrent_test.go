@@ -55,7 +55,7 @@ func TestEditorsWorkingAtTheSameMoment(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		children, err := s.GetChildren(ctx, stored)
+		children, err := childrenOf(ctx, s, stored)
 		if err != nil {
 			t.Fatal(err)
 		}

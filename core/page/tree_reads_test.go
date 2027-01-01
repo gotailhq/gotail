@@ -209,7 +209,7 @@ func TestTreeRangeCoversEverySlug(t *testing.T) {
 	mk(deep.GetBasePage(), "under")
 	neighbour := mk(root, "neighbour") // same level, must stay out of home's subtree
 
-	kids, err := s.GetChildren(ctx, home.GetBasePage())
+	kids, err := childrenOf(ctx, s, home.GetBasePage())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ func TestSubtreeReadIsIndexed(t *testing.T) {
 	db.Logger = cap
 
 	cap.reset()
-	if _, err := s.GetChildren(ctx, home.GetBasePage()); err != nil {
+	if _, err := childrenOf(ctx, s, home.GetBasePage()); err != nil {
 		t.Fatal(err)
 	}
 	plan := explain(t, db, cap.only(t))

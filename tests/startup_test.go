@@ -489,6 +489,21 @@ func (packedPage) AllowedChildTypes() []string { return nil }
 
 func (packedPage) TemplatePath() string { return "templates/page.html" }
 
+// Until v0.1.3 the trash bin had the only copy of what was deleted, in a column of its own.
+func TestADatabaseThatIsTooOldIsLeftAsItIs(t *testing.T) {
+	db := testutil.NewMemoryDB(t)
+	if err := db.Exec("CREATE TABLE gotail_trash (id integer PRIMARY KEY, kind text, data text)").Error; err != nil {
+		t.Fatal(err)
+	}
+	_, err := gotail.New(gotail.Config{DB: db, SecretKey: testutil.SecretKey})
+	if err == nil || !strings.Contains(err.Error(), "start your site once with v0.1.4") {
+		t.Errorf("the program says %v", err)
+	}
+	if all, err := db.Migrator().GetTables(); err != nil || len(all) != 1 {
+		t.Errorf("the tables are %q now (%v)", all, err)
+	}
+}
+
 var packedFiles = fstest.MapFS{
 	"templates/page.html":  {Data: []byte(`{{define "content"}}{{.Title}}{{end}}{{template "base.html" .}}`)},
 	"templates/base.html":  {Data: []byte(`<h1>{{block "content" .}}{{end}}</h1>`)},

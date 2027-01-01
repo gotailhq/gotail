@@ -1,10 +1,10 @@
 // Package updates opens the sites in the folder kept, which older versions of GoTail have made. Every later version has to show
-// the same, and do the same with them, as with a site of its own.
+// the same, and do the same with them, as with a site of its own. The oldest one is from the first version that an update can start from.
 //
 // After a release its site is kept as well. At the tag of the release, once on each database:
 //
-//	go test ./tests/updates -keep v0.1.2
-//	GOTAIL_TEST_POSTGRES=… go test ./tests/updates -keep v0.1.2 -pgdump "docker exec CONTAINER pg_dump -U postgres"
+//	go test ./tests/updates -keep v0.1.4
+//	GOTAIL_TEST_POSTGRES=… go test ./tests/updates -keep v0.1.4 -pgdump "docker exec CONTAINER pg_dump -U postgres"
 package updates
 
 import (
@@ -14,7 +14,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"html/template"
@@ -47,9 +46,7 @@ import (
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
 	"gotail.org/core/streamfield/blocks"
-	"gotail.org/core/versioning"
 	"gotail.org/internal/testutil"
-	"gotail.org/internal/trash"
 )
 
 var (
@@ -74,7 +71,6 @@ func TestAnUpdateKeepsEverything(t *testing.T) {
 		return
 	}
 	ours.signIn() // as they do below
-	ours.emptyTrash()
 	before := ours.everything()
 	ours.goOn()
 	after := ours.everything()
@@ -90,7 +86,6 @@ func TestAnUpdateKeepsEverything(t *testing.T) {
 			theirs := open(t, kind, dir)
 			theirs.signIn()
 			theirs.compare("right after the update", before)
-			theirs.nothingIsLeft()
 			theirs.goOn()
 			theirs.compare("when people went on with it", after)
 		})
@@ -137,7 +132,6 @@ var (
 	writer = blocks.RegisterSnippetChooser("writer", &author{})
 )
 
-// box was made with blocks.RegisterStructBlock until v0.1.3.
 type box struct {
 	Title string
 	Facts streamfield.Schema[facts]
@@ -161,7 +155,7 @@ type author struct {
 	Portrait *media.ImageRef   `json:"portrait"`
 	Born     *time.Time        `json:"born" gotail:"date"`
 
-	DeletedAt gorm.DeletedAt `json:"-"` // new in v0.1.4
+	DeletedAt gorm.DeletedAt `json:"-"`
 }
 
 func (author) TableName() string   { return "authors" }
@@ -421,30 +415,6 @@ func (s *site) fill() {
 	s.do("POST", "/sites", values{"hostname": "second.example", "site_name": "Second", "root_page": strings.TrimPrefix(news, "/pages/")})
 	s.do("POST", "/redirects", values{"site": "1", "old_path": "/old", "url": "https://example.com/new", "temporary": "1"})
 	s.do("POST", "/redirects", values{"site": "1", "old_path": "/older", "page": strings.TrimPrefix(news, "/pages/")})
-}
-
-// emptyTrash does what happens in the kept sites: before v0.1.4 the trash bin had copies, and an update leaves them behind.
-func (s *site) emptyTrash() {
-	s.Helper()
-	deleted := s.app.DB().Unscoped().Where("deleted_at IS NOT NULL").Session(&gorm.Session{})
-	for _, all := range []any{&story{}, &media.Image{}, &media.Document{}, &author{}} {
-		s.must(deleted.Delete(all).Error)
-	}
-	s.must(errors.Join(s.app.DB().Migrator().DropTable(&trash.Entry{}), trash.Migrate(s.app.DB())))
-}
-
-// nothingIsLeft says that the versions and the files of what was in the trash bin are gone with it.
-func (s *site) nothingIsLeft() {
-	s.Helper()
-	s.must(media.LibraryOf(s.app.DB()).FinishDeleting(s.Context())) // the first job of the program may be at it still
-	files, err := filepath.Glob(filepath.Join(s.dir, "media", "trash", "*"))
-	s.must(err)
-	var versions []versioning.Revision
-	s.must(s.app.DB().Select("content_type", "object_id").Where("content_type = 'updates.Story' AND object_id NOT IN (SELECT id FROM gotail_pages)").
-		Or("content_type = 'snippet:authors' AND object_id NOT IN (SELECT id FROM authors)").Find(&versions).Error)
-	if len(files)+len(versions) > 0 {
-		s.Errorf("of what was in the trash bin there are still the files %v and the versions %v", files, versions)
-	}
 }
 
 func number(path string) (n int) {

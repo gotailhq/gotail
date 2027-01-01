@@ -37,8 +37,9 @@ What to change in your code:
 
   func init() { gotail.Embed(files) }
   ```
+- You can update to this version from v0.1.4. A site from before that says so and changes nothing: start it once with v0.1.4 (`go get gotail.org@v0.1.4`), and then with this one.
 - `app.Pages()`, `app.Redirects()`, `app.Media()`, `app.SiteRoot()` and `request.Pages()` are gone, because GORM does all of it now, with `app.DB()` or `request.DB()`:
-  - Pages, redirects and sites are created, changed and deleted with `db.Create`, `db.Save`, `db.Update` and `db.Delete`.
+  - Pages, redirects and sites are created, changed and deleted with `db.Create`, `db.Save`, `Update` and `db.Delete`.
   - `DeletePage(ctx, &news.BasePage, true)` is `db.Select("Children").Delete(&news)`.
   - `GetDescendants(ctx, &news.BasePage)` is `db.Scopes(news.Below).Find(&stories)`.
   - `SiteForHost(ctx, host)` is `db.Where("hostname = ? OR is_default_site", host).Order("is_default_site").First(&site)`.

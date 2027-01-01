@@ -371,31 +371,6 @@ func TestAnEntryKeepsItsHoursWhenAVersionIsTakenBack(t *testing.T) {
 	}
 }
 
-// The table is from v0.1.2, and nobody has typed a time yet. The project gets the new GoTail, and later the field gets its date.
-func TestAnEmptyTimeOfDayFromAnOlderVersion(t *testing.T) {
-	defer snippet.ResetSnippets()
-	t.Chdir(t.TempDir())
-	testutil.SetTimeZone(t, "Kyiv", 2)
-	first := testutil.NewTestDB(t)
-	if first.Dialector.Name() != "postgres" {
-		t.Skip("SQLite has the zone in every value")
-	}
-	if err := errors.Join(first.Exec("CREATE TABLE shops (id bigserial PRIMARY KEY, name text, opens timestamp)").Error, first.Exec("INSERT INTO shops (name) VALUES ('Fish')").Error); err != nil {
-		t.Fatal(err)
-	}
-	versionOf(t, first, &reportBefore{}, &shopDaily{})
-	db := reopen(t, first)
-	versionOf(t, db, &reportBefore{}, &shopAt{})
-	var shop shopAt
-	typed := time.Date(2026, 5, 1, 8, 30, 0, 0, time.Local)
-	if err := errors.Join(db.Model(&shopAt{ID: 1}).Update("opens", typed).Error, db.First(&shop, 1).Error); err != nil {
-		t.Fatal(err)
-	}
-	if !shop.Opens.Equal(typed) {
-		t.Errorf("somebody types 08:30, and it is %s", shop.Opens.Local().Format("15:04"))
-	}
-}
-
 // good is in a table that another program has made. Nothing was ever deleted there.
 type good struct {
 	ID        uint

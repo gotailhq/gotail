@@ -283,7 +283,7 @@ func TestTwoServersPublishAPageOnce(t *testing.T) {
 		})
 	}
 	both.Wait()
-	if live, err := s.GetLiveChildren(ctx, root); err != nil || len(live) != pages || published.Load() != pages {
+	if live, err := liveChildrenOf(ctx, s, root); err != nil || len(live) != pages || published.Load() != pages {
 		t.Errorf("%d pages are online and %d were published (error %v), want %d", len(live), published.Load(), err, pages)
 	}
 }

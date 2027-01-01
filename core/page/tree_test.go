@@ -349,7 +349,7 @@ func TestReorderPage(t *testing.T) {
 		t.Fatalf("ReorderPage: %v", err)
 	}
 
-	sibs, err := s.GetChildren(ctx, root)
+	sibs, err := childrenOf(ctx, s, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,14 +405,14 @@ func TestTreeQueries(t *testing.T) {
 	if err := s.Publish(ctx, b); err != nil {
 		t.Fatal(err)
 	}
-	liveKids, err := s.GetLiveChildren(ctx, a.GetBasePage())
+	liveKids, err := liveChildrenOf(ctx, s, a.GetBasePage())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(liveKids) != 1 || liveKids[0].Slug != "b" {
 		t.Errorf("live children of a = %+v, want only b", liveKids)
 	}
-	all, err := s.GetChildren(ctx, a.GetBasePage())
+	all, err := childrenOf(ctx, s, a.GetBasePage())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -422,7 +422,7 @@ func TestTreeQueries(t *testing.T) {
 	if err := s.Unpublish(ctx, b); err != nil {
 		t.Fatal(err)
 	}
-	liveDrafts, err := s.GetLiveChildren(ctx, a.GetBasePage())
+	liveDrafts, err := liveChildrenOf(ctx, s, a.GetBasePage())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -430,7 +430,7 @@ func TestTreeQueries(t *testing.T) {
 		t.Errorf("live children of a = %+v, want none", liveDrafts)
 	}
 
-	children, err := s.GetChildren(ctx, root)
+	children, err := childrenOf(ctx, s, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -789,7 +789,7 @@ func TestReorderPageDown(t *testing.T) {
 		if err := s.ReorderPage(ctx, bases[step.slug], step.index, step.behind); err != nil {
 			t.Fatal(err)
 		}
-		siblings, err := s.GetChildren(ctx, root)
+		siblings, err := childrenOf(ctx, s, root)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -824,7 +824,7 @@ func TestReorderPageInAHugeSection(t *testing.T) {
 	if err := s.ReorderPage(ctx, &pages[11_999], 1); err != nil {
 		t.Fatal(err)
 	}
-	children, err := s.GetChildren(ctx, section.GetBasePage())
+	children, err := childrenOf(ctx, s, section.GetBasePage())
 	if err != nil {
 		t.Fatal(err)
 	}

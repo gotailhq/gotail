@@ -25,18 +25,14 @@ type table struct {
 	model     any
 	entry     func(row any) Entry // an empty one if the row has no text
 	isSetting bool                // which has one row, whatever its ID is
-	edition   int64               // belongs to the state: with another one Refresh reads all rows once more
 }
 
-// mediaEdition is 1 because up to v0.1.2 an entry had little more than the title when the project has a model of its own.
-const mediaEdition = 1
-
 func images() table {
-	return table{key: MediaImageKey, model: media.NewImage(), edition: mediaEdition, entry: func(row any) Entry { return ImageEntry(row.(media.ImageModel)) }}
+	return table{key: MediaImageKey, model: media.NewImage(), entry: func(row any) Entry { return ImageEntry(row.(media.ImageModel)) }}
 }
 
 func documents() table {
-	return table{key: MediaDocumentKey, model: media.NewDocument(), edition: mediaEdition, entry: func(row any) Entry { return DocumentEntry(row.(media.DocumentModel)) }}
+	return table{key: MediaDocumentKey, model: media.NewDocument(), entry: func(row any) Entry { return DocumentEntry(row.(media.DocumentModel)) }}
 }
 
 func snippets(reg *snippet.Registration) table {
@@ -87,7 +83,7 @@ func (t table) read(db *gorm.DB, ids []uint, do func(entries []Entry)) error {
 			if changed != nil {
 				value, _ := changed.ValueOf(db.Statement.Context, row)
 				at, _ := value.(time.Time) // NULL, if there is none
-				e.state = at.UnixMicro() + t.edition
+				e.state = at.UnixMicro()
 			} else {
 				e.state = int64(crc32.ChecksumIEEE([]byte(e.Title + "\n" + e.Body)))
 			}
@@ -150,7 +146,7 @@ func (t table) stored(db *gorm.DB) (rows []ContentIndex, err error) {
 		return nil, unread{fmt.Errorf("search: listing %s: %w", t.key, err)}
 	}
 	for i, row := range rows {
-		rows[i].ContentType, rows[i].State = t.key, row.UpdatedAt.UnixMicro()+t.edition
+		rows[i].ContentType, rows[i].State = t.key, row.UpdatedAt.UnixMicro()
 	}
 	return rows, nil
 }
