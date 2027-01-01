@@ -70,10 +70,13 @@ type finder interface {
 	finds(words []string) (isFound, rank clause.Expression)
 }
 
-// finder is nil with a backend of the project, also when that has one of GoTail's inside.
+// finder is nil with a backend of the project, also when that has one of GoTail's inside, and with an index in another database.
 func (s *search) finder() finder {
 	if s.index == nil {
 		return &SimpleBackend{}
+	}
+	if !s.index.isBeside {
+		return nil
 	}
 	switch b := s.index.backend.(type) {
 	case *SimpleBackend:

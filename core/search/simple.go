@@ -72,6 +72,9 @@ func (b *SimpleBackend) conn(ctx context.Context) *gorm.DB {
 // allowed is every object that opts does not leave out.
 func (b *SimpleBackend) allowed(ctx context.Context, opts SearchOptions) *gorm.DB {
 	q := b.conn(ctx).Model(&ContentIndex{})
+	if opts.hidesTrash {
+		q = q.Where("NOT (page AND object_id IN (?))", b.db.Unscoped().Model(&page.BasePage{}).Select("id").Where("deleted_at IS NOT NULL"))
+	}
 	if len(opts.ContentTypes) > 0 {
 		q = q.Where("content_type IN ?", opts.ContentTypes)
 	}

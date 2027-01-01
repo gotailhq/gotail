@@ -7,6 +7,7 @@ import (
 
 	"gotail.org/core/page"
 	"gotail.org/core/redirect"
+	"gotail.org/core/search"
 	"gotail.org/core/versioning"
 	"gotail.org/internal/testutil"
 	"gotail.org/internal/trash"
@@ -66,7 +67,7 @@ func newTestStore(t *testing.T) (*page.Store, *page.BasePage) {
 	t.Helper()
 	registerTestTypes(t)
 	trash.UseDefault(true)
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &redirect.Redirect{}, &versioning.Revision{}, &trash.Entry{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &redirect.Redirect{}, &versioning.Revision{}, &search.ContentIndex{}, &trash.Entry{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}

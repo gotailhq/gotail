@@ -119,7 +119,7 @@ func (s *site) steps() []step {
 			if i > 0 || inTrash == 0 {
 				remove(i)
 			}
-		}, restore, limit{4000, 200, 1100}},
+		}, restore, limit{600, 150, 60}},
 		{"emptying a trash bin of 1,000 pages and 200 images", 2, func(int) { s.throwAway(1000, 200) }, func(int) {
 			s.ask("POST", "/admin/api/trash/empty", map[string]int{"newest": 1 << 30})
 		}, limit{2000, 850, 22}},

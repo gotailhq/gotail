@@ -27,7 +27,12 @@ func (x *Indexer) Watch(ctx context.Context) {
 		for _, p := range sectionctx.Step(ctx, p) {
 			ids = append(ids, p.ID)
 		}
-		return do("indexing pages for search", func() error { return x.indexStored(ctx, ids) })
+		return do("indexing pages for search", func() error {
+			if sectionctx.IsBack(ctx) {
+				return x.indexBack(ctx, ids)
+			}
+			return x.indexStored(ctx, ids)
+		})
 	}
 	hooks.AfterSave(index)
 	hooks.AfterPublish(index)
@@ -40,7 +45,9 @@ func (x *Indexer) Watch(ctx context.Context) {
 		return do("dropping pages from the search index", func() error {
 			gone := map[string][]uint{}
 			for _, p := range sectionctx.Step(ctx, p) {
-				gone[p.ContentType] = append(gone[p.ContentType], p.ID)
+				if !p.DeletedAt.Valid || x.beside() == nil { // in the trash bin it keeps its entry, for when it comes back
+					gone[p.ContentType] = append(gone[p.ContentType], p.ID)
+				}
 			}
 			return x.removeAll(ctx, gone)
 		})

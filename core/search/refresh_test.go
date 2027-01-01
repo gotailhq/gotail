@@ -11,11 +11,13 @@ import (
 
 	"gorm.io/gorm"
 
+	"gotail.org/core/hooks"
 	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/search"
 	"gotail.org/core/setting"
 	"gotail.org/core/snippet"
+	"gotail.org/core/versioning"
 	"gotail.org/internal/migrate"
 	"gotail.org/internal/testutil"
 	"gotail.org/internal/trash"
@@ -89,7 +91,7 @@ func newUnheard(t *testing.T) *unheard {
 	trash.UseDefault(true)
 	t.Cleanup(func() { snippet.ResetSnippets(); setting.ResetSettings(); trash.UseDefault(false) })
 	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.Document{}, &media.FormerFile{}, &search.ContentIndex{},
-		&idxAuthor{}, &idxBook{}, &idxShip{}, &idxRope{}, &idxSettings{}, &trash.Entry{})
+		&idxAuthor{}, &idxBook{}, &idxShip{}, &idxRope{}, &idxSettings{}, &trash.Entry{}, &versioning.Revision{})
 	if err := errors.Join(page.MigrateExtras(db), db.Exec("CREATE TABLE gotail_redirects (page_id bigint)").Error); err != nil {
 		t.Fatal(err)
 	}
@@ -117,11 +119,12 @@ func (u *unheard) publish(below *page.BasePage, title string) *idxPage {
 	return p
 }
 
-// index is all that is in the index, such as "IndexedPage 3 Fog: About Fog, online".
+// index is all that is in the index, such as "IndexedPage 3 Fog: About Fog, online", without what waits in the trash bin.
 func (u *unheard) index() (rows []string) {
 	u.t.Helper()
 	var entries []search.ContentIndex
-	u.must(u.db.Where("content_type <> 'gotail:built'").Order("content_type, object_id").Find(&entries).Error)
+	trashed := u.db.Unscoped().Model(&page.BasePage{}).Select("id").Where("deleted_at IS NOT NULL")
+	u.must(u.db.Where("content_type <> 'gotail:built' AND NOT (page AND object_id IN (?))", trashed).Order("content_type, object_id").Find(&entries).Error)
 	for _, e := range entries {
 		row := fmt.Sprintf("%s %d %s: %s", e.ContentType[strings.IndexAny(e.ContentType, ".:")+1:], e.ObjectID, e.Title, e.BodyText)
 		if e.Live {
@@ -350,6 +353,61 @@ func TestARefreshLeavesAloneWhatItDoesNotKnow(t *testing.T) {
 	u.must(u.DeletePage(t.Context(), &fog.BasePage, false), u.indexer.Refresh(t.Context()))
 	if now := u.index(); len(now) != len(before)-1 {
 		t.Errorf("after the page was deleted, the index has %q", now)
+	}
+}
+
+// A section can have thousands of pages, and to read all their texts again takes long.
+func TestPagesKeepTheirEntriesInTheTrashBin(t *testing.T) {
+	u := newUnheard(t)
+	hooks.Reset()
+	defer hooks.Reset()
+	ctx := t.Context()
+	u.indexer.Watch(ctx)
+	news := u.publish(u.root, "News")
+	fog := u.publish(&news.BasePage, "Fog")
+	u.publish(&news.BasePage, "Rain")
+	finds := func(words string, isLive bool, want int) {
+		u.t.Helper()
+		found, err := u.indexer.Search(ctx, words, search.SearchOptions{Live: isLive})
+		if err != nil || len(found) != want {
+			t.Errorf("for %q the search finds %v, %v, and not %d", words, found, err, want)
+		}
+	}
+	deletes := func() (entry uint) {
+		u.t.Helper()
+		now, err := u.GetPage(ctx, news.ID)
+		u.must(err, u.DeletePage(ctx, now, true))
+		var deleted trash.Entry
+		u.must(u.db.Take(&deleted).Error)
+		finds("about", false, 0)
+		u.must(u.indexer.Refresh(ctx))
+		finds("about", false, 0)
+		return deleted.ID
+	}
+	finds("about", true, 3)
+
+	entry := deletes()
+	for _, sql := range u.statementsOf(func() error { _, err := u.RestorePage(ctx, entry, nil, true); return err }) {
+		if strings.Contains(sql, "idx_indexed_page") || strings.Contains(sql, "body_text") {
+			t.Errorf("a restore reads or writes texts: %s", sql)
+		}
+	}
+	finds("about", true, 3)
+
+	entry = deletes()
+	later()
+	u.must(u.db.Exec("UPDATE gotail_pages SET title = 'Mist', updated_at = ? WHERE id = ?", time.Now().UTC(), fog.ID).Error)
+	_, err := u.RestorePage(ctx, entry, nil, false)
+	u.must(err)
+	finds("mist", false, 1)
+	finds("about", false, 3)
+	finds("about", true, 0)
+
+	_, err = u.DeleteTrashed(ctx, []uint{deletes()})
+	u.must(err)
+	var left int64
+	if err := u.db.Model(&search.ContentIndex{}).Where("page").Count(&left).Error; err != nil || left != 0 {
+		t.Errorf("%d pages are in the index after they were deleted for good, %v", left, err)
 	}
 }
 

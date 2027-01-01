@@ -14,6 +14,7 @@ import (
 
 	"gotail.org/core/page"
 	"gotail.org/core/redirect"
+	"gotail.org/core/search"
 	"gotail.org/core/versioning"
 	"gotail.org/internal/testutil"
 )
@@ -24,7 +25,7 @@ func newEnv(t *testing.T) (*gorm.DB, *page.Store, page.Site, *page.BasePage) {
 	// The registry is process-wide, so each test starts from its own types.
 	page.ResetPageTypes()
 	page.RegisterPageType(&redirPage{})
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &redirect.Redirect{}, &versioning.Revision{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &redirect.Redirect{}, &versioning.Revision{}, &search.ContentIndex{})
 	if err := page.MigrateExtras(db); err != nil {
 		t.Fatal(err)
 	}

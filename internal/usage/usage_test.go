@@ -16,6 +16,7 @@ import (
 	"gotail.org/core/page"
 	"gotail.org/core/redirect"
 	"gotail.org/core/richtext"
+	"gotail.org/core/search"
 	"gotail.org/core/setting"
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
@@ -188,7 +189,7 @@ func newSite(t *testing.T) (*gorm.DB, *page.Store) {
 	setting.RegisterSetting(&footer{})
 	media.RegisterImageModel(&photo{})
 	t.Cleanup(func() { media.RegisterImageModel(nil) })
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &author{}, &hours{}, &film{}, &footer{}, &photo{}, &media.StoredRendition{}, &media.FormerFile{}, &media.Document{}, &auth.User{}, &redirect.Redirect{}, &versioning.Revision{})
+	db := testutil.NewTestDB(t, &search.ContentIndex{}, &page.BasePage{}, &page.Site{}, &author{}, &hours{}, &film{}, &footer{}, &photo{}, &media.StoredRendition{}, &media.FormerFile{}, &media.Document{}, &auth.User{}, &redirect.Redirect{}, &versioning.Revision{})
 	if err := errors.Join(page.MigrateExtras(db), page.CreateViews(db), page.ReadTypes(db)); err != nil {
 		t.Fatal(err)
 	}

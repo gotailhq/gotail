@@ -55,6 +55,8 @@ type SearchOptions struct {
 	Limit  int
 	Offset int
 	Fuzzy  bool
+
+	hidesTrash bool // the index has entries of pages that are in the trash bin
 }
 
 // SearchResult is one hit from the search backend.

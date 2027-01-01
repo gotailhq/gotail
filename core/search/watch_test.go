@@ -150,7 +150,7 @@ func TestTheSearchHearsWhatCodeDoesWithPicturesAndDocuments(t *testing.T) {
 	}
 	// open is a program without pages.
 	open := func(ctx context.Context) (*gorm.DB, func(when string, want ...string)) {
-		db := testutil.NewTestDB(t, &idxPhoto{}, &idxPaper{}, &media.StoredRendition{}, &media.FormerFile{}, &search.ContentIndex{}, &trash.Entry{})
+		db := testutil.NewTestDB(t, &page.BasePage{}, &idxPhoto{}, &idxPaper{}, &media.StoredRendition{}, &media.FormerFile{}, &search.ContentIndex{}, &trash.Entry{})
 		media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 		backends := backendsOf(t, db)
 		indexer := search.NewIndexer(page.NewStore(db), backends[len(backends)-1])
@@ -220,7 +220,7 @@ func TestTheSearchHearsWhatCodeDoesWithPicturesAndDocuments(t *testing.T) {
 // It can add an alt text with plain GORM, which sends no other signal, and to each one of a list.
 func TestTheSearchReadsAPictureAfterTheSignalOfTheProject(t *testing.T) {
 	defer hooks.Reset()
-	db := testutil.NewTestDB(t, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{}, &search.ContentIndex{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{}, &search.ContentIndex{})
 	media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 	hooks.AfterSave(func(_ context.Context, img *media.Image) error {
 		return db.Model(img).Update("alt_text", "A lighthouse in the "+img.Title).Error

@@ -11,6 +11,7 @@ import (
 
 	"gotail.org/core/page"
 	"gotail.org/core/redirect"
+	"gotail.org/core/search"
 	"gotail.org/core/versioning"
 	"gotail.org/internal/testutil"
 	"gotail.org/internal/trash"
@@ -201,7 +202,7 @@ func (shapeAfter) TemplatePath() string          { return "" }
 // newVersions gives a store, and a function that starts a version of the project with another type.
 func newVersions(t *testing.T) (s *page.Store, root *page.BasePage, start func(page.PageInterface)) {
 	t.Helper()
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &redirect.Redirect{}, &versioning.Revision{}, &trash.Entry{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &redirect.Redirect{}, &versioning.Revision{}, &search.ContentIndex{}, &trash.Entry{})
 	s = page.NewStore(db)
 	root, err := s.EnsureAbstractRoot(context.Background())
 	if err != nil {

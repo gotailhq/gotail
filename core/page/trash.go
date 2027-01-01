@@ -62,6 +62,9 @@ func deleteForGood(ctx context.Context, tx *gorm.DB, pages []BasePage) error {
 			if err := versioning.NewStore(tx).Forget(ctx, contentType, ids...); err != nil {
 				return err
 			}
+			if err := tx.Table("gotail_content_index").Where("content_type = ? AND object_id IN ?", contentType, ids).Delete(nil).Error; err != nil {
+				return fmt.Errorf("page: deleting from the search index: %w", err)
+			}
 			if own := ExtrasTableName(contentType); own != "" {
 				if err := remove(own, "base_id", ids); err != nil {
 					return err

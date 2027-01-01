@@ -22,6 +22,7 @@ type Indexer struct {
 	db        *gorm.DB
 	backend   SearchBackend
 	pageStore *page.Store
+	isBeside  bool // the index is in the database of the content
 
 	catching sync.Mutex
 	caughtUp int64 // the number of changes that the index knows of
@@ -30,7 +31,21 @@ type Indexer struct {
 // NewIndexer builds an indexer that reads the pages of store, and all else from the same
 // database, and feeds backend.
 func NewIndexer(store *page.Store, backend SearchBackend) *Indexer {
-	return &Indexer{db: store.DB(), backend: backend, pageStore: store}
+	x := &Indexer{db: store.DB(), backend: backend, pageStore: store}
+	if own := x.builtIn(); own != nil {
+		content, err := x.db.DB()
+		index, failed := own.db.DB()
+		x.isBeside = err == nil && failed == nil && content == index
+	}
+	return x
+}
+
+// beside returns the backend if it is one of GoTail's with its table beside the content, so that one query can ask for both, or nil.
+func (x *Indexer) beside() *SimpleBackend {
+	if x.isBeside {
+		return x.builtIn()
+	}
+	return nil
 }
 
 // Backend returns the backend the indexer writes to.
@@ -39,6 +54,7 @@ func (x *Indexer) Backend() SearchBackend { return x.backend }
 // Search asks the backend, and adds the address and the site that each page has now.
 func (x *Indexer) Search(ctx context.Context, query string, opts SearchOptions) ([]SearchResult, error) {
 	x.noticeOthers(ctx)
+	opts.hidesTrash = x.isBeside
 	found, err := x.backend.Search(ctx, query, opts)
 	if err != nil {
 		return nil, err
@@ -180,6 +196,44 @@ func (x *Indexer) indexStored(ctx context.Context, ids []uint) error {
 		}
 		return x.indexPages(ctx, db, pages)
 	})
+}
+
+// indexBack is indexStored for pages that come out of the trash bin. They have kept their entries, so nobody has to read their texts again.
+func (x *Indexer) indexBack(ctx context.Context, ids []uint) error {
+	backend := x.beside()
+	if backend == nil {
+		return x.indexStored(ctx, ids)
+	}
+	var failed []error
+	for some := range slices.Chunk(ids, 1000) { // a statement holds a limited number of values
+		stored, err := storedPages(txctx.From(ctx, x.db).WithContext(ctx).Where("id IN ?", some))
+		if err != nil {
+			return err
+		}
+		var kept []ContentIndex
+		if err := backend.conn(ctx).Select("content_type", "object_id", "live", "state").Where("page AND object_id IN ?", some).Find(&kept).Error; err != nil {
+			return fmt.Errorf("search: reading the index: %w", err)
+		}
+		entries := make(map[uint]ContentIndex, len(kept))
+		for _, e := range kept {
+			entries[e.ObjectID] = e
+		}
+		var others []uint
+		turned := map[bool][]uint{} // online before and not any more, or the other way round
+		for _, p := range stored {
+			switch e := entries[p.ObjectID]; {
+			case e.ContentType != p.ContentType || e.State != p.State:
+				others = append(others, p.ObjectID)
+			case e.Live != p.Live:
+				turned[p.Live] = append(turned[p.Live], p.ObjectID)
+			}
+		}
+		for isLive, ids := range turned {
+			failed = append(failed, backend.conn(ctx).Model(&ContentIndex{}).Where("page AND object_id IN ?", ids).UpdateColumn("live", isLive).Error)
+		}
+		failed = append(failed, x.indexStored(ctx, others))
+	}
+	return errors.Join(failed...)
 }
 
 // unread is an error of the database. What comes after it could not be read either.

@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
+
+	"gorm.io/gorm"
 
 	"gotail.org/core/page"
 )
@@ -49,13 +52,20 @@ func (x *Indexer) catchUp(ctx context.Context, entries []ContentIndex) error {
 		return ids
 	}
 
-	pages, err := x.storedPages(ctx)
+	pages, err := storedPages(x.db.WithContext(ctx))
 	if err != nil {
 		return err
 	}
 	ids, gone := changed(pages), map[string][]uint{}
+	var trashed []uint // which keep their entries
+	isLeft := func(e ContentIndex) bool { return e.Page }
+	if x.isBeside && slices.ContainsFunc(slices.Collect(maps.Values(left)), isLeft) {
+		if err := x.db.WithContext(ctx).Unscoped().Model(&page.BasePage{}).Where("deleted_at IS NOT NULL").Order("id").Pluck("id", &trashed).Error; err != nil {
+			return fmt.Errorf("search: listing the trash bin: %w", err)
+		}
+	}
 	for at, e := range left {
-		if e.Page {
+		if _, isTrashed := slices.BinarySearch(trashed, at.id); isLeft(e) && !isTrashed {
 			gone[at.contentType] = append(gone[at.contentType], at.id)
 		}
 	}
@@ -77,9 +87,9 @@ func (x *Indexer) catchUp(ctx context.Context, entries []ContentIndex) error {
 	return errors.Join(failed...)
 }
 
-// storedPages lists the pages as the index has them if it is right, but without their texts.
-func (x *Indexer) storedPages(ctx context.Context) (pages []ContentIndex, err error) {
-	err = x.db.WithContext(ctx).Model(&page.BasePage{}).Where("depth > 0").Order("path").
+// storedPages lists pages as the index has them if it is right, but without their texts.
+func storedPages(which *gorm.DB) (pages []ContentIndex, err error) {
+	err = which.Model(&page.BasePage{}).Where("depth > 0").Order("path").
 		Select("content_type", "id AS object_id", "live", "updated_at").Find(&pages).Error
 	if err != nil {
 		return nil, fmt.Errorf("search: listing pages: %w", err)

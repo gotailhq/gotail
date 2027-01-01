@@ -187,8 +187,12 @@ func searchWithGORM(t *testing.T, prepare, isFullText bool) {
 	if err := db.Delete(draft).Error; err != nil {
 		t.Fatal(err)
 	}
-	if got := titles(db.Unscoped().Scopes(night).Where("title LIKE ?", "A night%")); len(got) != 0 {
+	if got := titles(db.Scopes(night).Where("title LIKE ?", "A night%")); len(got) != 0 {
 		t.Errorf("it finds what is in the trash bin: %q", got)
+	}
+	var trashed []string
+	if err := db.Unscoped().Model(&chronicle{}).Scopes(night).Where("deleted_at IS NOT NULL").Pluck("title", &trashed).Error; err != nil || !slices.Equal(trashed, []string{draft.Title}) {
+		t.Errorf("in the trash bin it finds %q, %v", trashed, err)
 	}
 }
 
@@ -223,6 +227,30 @@ func TestASearchAroundThatOfGoTail(t *testing.T) {
 	}
 }
 
+// The index may be somewhere else than the content.
+func TestAnIndexInAnotherDatabaseWithGORM(t *testing.T) {
+	elsewhere := testutil.NewTestDB(t, &search.ContentIndex{})
+	db := newProject(t, gotail.Config{Search: search.NewSimpleBackend(elsewhere)}, map[string]string{"gallery.html": `{{.Title}}`}, &chronicle{}).DB()
+	first := testutil.Stored(t, db, chronicle{BasePage: page.BasePage{Title: "The ferry"}})
+	testutil.Stored(t, db, chronicle{BasePage: page.BasePage{Title: "Ferry"}})
+	check := func(when string, want ...string) {
+		t.Helper()
+		var found []string
+		if err := db.Model(&chronicle{}).Scopes(search.For("ferry")).Pluck("title", &found).Error; err != nil || !slices.Equal(found, want) {
+			t.Errorf("%s it finds %q, %v, want %q", when, found, err, want)
+		}
+	}
+	check("at first", "Ferry", "The ferry")
+	if err := db.Delete(first).Error; err != nil {
+		t.Fatal(err)
+	}
+	check("after a deletion", "Ferry")
+	if err := db.Unscoped().Model(first).Update("deleted_at", nil).Error; err != nil {
+		t.Fatal(err)
+	}
+	check("when it is back", "Ferry", "The ferry")
+}
+
 func TestAnotherSearchWithGORM(t *testing.T) {
 	elsewhere := &foundElsewhere{}
 	db := newProject(t, gotail.Config{Search: elsewhere}, map[string]string{"gallery.html": `{{.Title}}`}, &chronicle{}).DB()
@@ -241,5 +269,25 @@ func TestAnotherSearchWithGORM(t *testing.T) {
 	elsewhere.found = nil
 	if err := db.Scopes(search.For("ferry")).Find(&found).Error; err != nil || len(found) != 0 {
 		t.Errorf("%+v, %v", found, err)
+	}
+}
+
+// A page keeps its text in the index while it is in the trash bin. Once it is gone for good, the text is gone as well.
+func TestPagesThatCodeDeletesForGoodLeaveTheIndex(t *testing.T) {
+	t.Chdir(t.TempDir())
+	p := startProject(t, gotail.Config{DB: testutil.NewTestDB(t), SecretKey: testutil.SecretKey}, map[string]string{"gallery.html": `{{.Title}}`}, &chronicle{})
+	year := testutil.Stored(t, p.DB(), chronicle{BasePage: page.BasePage{Title: "Year"}})
+	day := testutil.Stored(t, p.DB(), chronicle{BasePage: page.BasePage{Title: "Day", ParentID: year.ID}, Summary: "lawyer"})
+	entries := func() (n int64) {
+		if err := p.DB().Model(&search.ContentIndex{}).Where("page AND object_id IN ?", []uint{year.ID, day.ID}).Count(&n).Error; err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if err := p.DB().Select("Children").Delete(year).Error; err != nil || entries() != 2 {
+		t.Fatalf("in the trash bin: %d entries, %v", entries(), err)
+	}
+	if err := p.DB().Unscoped().Select("Children").Delete(year).Error; err != nil || entries() != 0 {
+		t.Errorf("gone for good: %d entries, %v", entries(), err)
 	}
 }

@@ -317,9 +317,11 @@ func (s *Store) DeletePage(ctx context.Context, p *BasePage, cascade bool) error
 	p.DeletedAt = at
 	s.siteChanged(ctx)
 	ctx = sectionctx.With(s.hookContext(ctx), basesOf(deleted))
-	for _, full := range deleted {
+	for _, full := range deleted { // all of them before the first signal, because the search takes the whole step at once
 		full.GetBasePage().DeletedAt = at
 		s.stampURL(ctx, full.GetBasePage())
+	}
+	for _, full := range deleted {
 		s.fire(ctx, hooks.HookAfterDelete, full)
 	}
 	return nil
