@@ -3,17 +3,27 @@ package page
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
+	"regexp"
 	"slices"
 	"strings"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+	"gorm.io/gorm/schema"
 
-	"gotail.org/internal/lookup"
+	"gotail.org/internal/instead"
 	"gotail.org/internal/refusal"
 )
 
 // Site maps a hostname to the page that serves "/" for it. A Port other than 80 and 443
 // becomes part of its URLs.
+//
+//	db.Create(&page.Site{Hostname: "sea.example.com", RootPageID: sea.ID})
+//
+// One site is always the default, and another one takes its place when it gets IsDefaultSite. The
+// program knows a new or changed site at once. What is wrong with it comes back as the error.
 type Site struct {
 	ID            uint   `gorm:"primaryKey" json:"id"`
 	Hostname      string `gorm:"uniqueIndex" json:"hostname"`
@@ -21,6 +31,8 @@ type Site struct {
 	SiteName      string `json:"site_name"`
 	RootPageID    uint   `gorm:"index" json:"root_page_id"`
 	IsDefaultSite bool   `gorm:"not null;default:false" json:"is_default_site"`
+
+	Hook siteHook `gorm:"-" json:"-"` // lets GoTail check what GORM is going to store
 }
 
 // TableName is the shared table for all sites.
@@ -48,112 +60,107 @@ func (s *Store) EnsureDefaultSite(ctx context.Context, hostname string, rootPage
 		return nil
 	}
 	site := Site{Hostname: hostname, Port: 80, RootPageID: rootPageID, IsDefaultSite: true}
-	if err := s.db.WithContext(ctx).Create(&site).Error; err != nil {
+	if err := instead.Own(s.db.WithContext(ctx)).Create(&site).Error; err != nil { // whatever the base URL has for a name
 		return err
 	}
 	s.siteChanged(ctx)
 	return nil
 }
 
-// ListSites returns all sites ordered by id.
-func (s *Store) ListSites(ctx context.Context) ([]Site, error) {
-	var out []Site
-	err := s.db.WithContext(ctx).Order("id ASC").Find(&out).Error
-	return out, err
+// siteHook does for a site what Path does for a page, see internal/instead.
+type siteHook struct{}
+
+func (siteHook) CreateClauses(*schema.Field) []clause.Interface { return siteRows.Creates() }
+func (siteHook) UpdateClauses(*schema.Field) []clause.Interface { return siteRows.Updates() }
+func (siteHook) DeleteClauses(*schema.Field) []clause.Interface { return siteRows.Deletes() }
+
+var siteRows = instead.Rows[Site]{
+	In: func(db *gorm.DB, fn func(tx *gorm.DB) error) error {
+		return NewStore(db).change(db.Statement.Context, fn)
+	},
+	Add: addSite, Change: changeSite, Remove: removeSite,
 }
 
-// GetSite loads a site by ID.
-func (s *Store) GetSite(ctx context.Context, id uint) (*Site, error) {
-	return siteByID(s.db.WithContext(ctx), id)
-}
-
-func siteByID(db *gorm.DB, id uint) (*Site, error) {
-	var out Site
-	err := lookup.First(db, &out, id)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, ErrNotFound
-	}
+func addSite(tx *gorm.DB, end *instead.End, site *Site) error {
+	others, err := checkSite(tx, site)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return &out, nil
+	site.IsDefaultSite = site.IsDefaultSite || others == 0
+	if site.Port == 0 {
+		site.Port = 80
+	}
+	if err := tx.Create(site).Error; err != nil {
+		return err
+	}
+	return siteIsStored(tx, end, site)
 }
 
-// CreateSite inserts a site. The hostname must be unique, and the first one is the default.
-func (s *Store) CreateSite(ctx context.Context, site *Site) error {
-	return s.saveSite(ctx, site, func(tx *gorm.DB, others int64) error {
-		site.IsDefaultSite = site.IsDefaultSite || others == 0
-		if site.Port == 0 {
-			site.Port = 80
-		}
-		return tx.Create(site).Error
-	})
+func changeSite(tx *gorm.DB, end *instead.End, site, before *Site) error {
+	if _, err := checkSite(tx, site); err != nil {
+		return err
+	}
+	if before.IsDefaultSite && !site.IsDefaultSite {
+		return refusal.New("One site has to be the default. Make another one the default instead.")
+	}
+	if err := tx.Select("*").Updates(site).Error; err != nil {
+		return err
+	}
+	return siteIsStored(tx, end, site)
 }
 
-// UpdateSite persists the given site's fields (hostname stays unique).
-func (s *Store) UpdateSite(ctx context.Context, site Site) error {
-	return s.saveSite(ctx, &site, func(tx *gorm.DB, _ int64) error {
-		stored, err := siteByID(tx, site.ID)
-		if err != nil {
+func removeSite(tx *gorm.DB, end *instead.End, site *Site) error {
+	if site.IsDefaultSite {
+		return refusal.New("%s is the default site. Make another one the default first.", site.Hostname)
+	}
+	if err := tx.Delete(site).Error; err != nil {
+		return err
+	}
+	sitesHaveChanged(tx, end)
+	return nil
+}
+
+func siteIsStored(tx *gorm.DB, end *instead.End, site *Site) error {
+	if site.IsDefaultSite {
+		if err := tx.Model(&Site{}).Where("id <> ?", site.ID).Update("is_default_site", false).Error; err != nil {
 			return err
 		}
-		if stored.IsDefaultSite && !site.IsDefaultSite {
-			return refusal.New("One site has to be the default. Make another one the default instead.")
-		}
-		return tx.Model(stored).Updates(map[string]any{
-			"hostname":        site.Hostname,
-			"port":            site.Port,
-			"site_name":       site.SiteName,
-			"root_page_id":    site.RootPageID,
-			"is_default_site": site.IsDefaultSite,
-		}).Error
-	})
+	}
+	sitesHaveChanged(tx, end)
+	return nil
 }
 
-// saveSite runs save, which gets the number of other sites, and leaves one default site.
-func (s *Store) saveSite(ctx context.Context, site *Site, save func(tx *gorm.DB, others int64) error) error {
+func sitesHaveChanged(tx *gorm.DB, end *instead.End) {
+	s := NewStore(tx)
+	s.end = end
+	s.siteChanged(tx.Statement.Context)
+}
+
+var hostnames = regexp.MustCompile(`^[a-z0-9]([a-z0-9_.-]{0,251}[a-z0-9])?$`)
+
+// checkSite refuses a site that could not work, and returns how many others there are.
+func checkSite(tx *gorm.DB, site *Site) (others int, err error) {
 	site.Hostname = strings.ToLower(strings.TrimSpace(site.Hostname))
-	if site.Hostname == "" {
-		return refusal.On("hostname", "A hostname is required.")
+	if !hostnames.MatchString(site.Hostname) && net.ParseIP(site.Hostname) == nil {
+		return 0, refusal.On("hostname", "Hostname must be a name such as example.com, without https:// or a path.")
 	}
-	err := s.change(ctx, func(tx *gorm.DB) error {
-		var others []Site
-		if err := tx.Where("id <> ?", site.ID).Find(&others).Error; err != nil {
-			return err
-		}
-		if slices.ContainsFunc(others, func(o Site) bool { return o.Hostname == site.Hostname }) {
-			return refusal.Taken("hostname", "Another site already uses the hostname %s.", site.Hostname)
-		}
-		if err := checkFront(tx, site.RootPageID); err != nil {
-			return err
-		}
-		if err := save(tx, int64(len(others))); err != nil || !site.IsDefaultSite {
-			return err
-		}
-		return tx.Model(&Site{}).Where("id <> ?", site.ID).Update("is_default_site", false).Error
-	})
-	if err != nil {
-		return err
+	var all []Site
+	if err := tx.Where("id <> ?", site.ID).Find(&all).Error; err != nil {
+		return 0, err
 	}
-	s.siteChanged(ctx)
-	return nil
-}
-
-// DeleteSite removes a site by ID, but not the default one.
-func (s *Store) DeleteSite(ctx context.Context, id uint) error {
-	err := s.change(ctx, func(tx *gorm.DB) error {
-		site, err := siteByID(tx, id)
-		if err != nil {
-			return err
-		}
-		if site.IsDefaultSite {
-			return refusal.New("%s is the default site. Make another one the default first.", site.Hostname)
-		}
-		return tx.Delete(site).Error
-	})
-	if err != nil {
-		return err
+	if slices.ContainsFunc(all, func(o Site) bool { return o.Hostname == site.Hostname }) {
+		return 0, refusal.Taken("hostname", "Another site already uses the hostname %s.", site.Hostname)
 	}
-	s.siteChanged(ctx)
-	return nil
+	if site.RootPageID == 0 {
+		return 0, refusal.On("root_page", "Root page is required.")
+	}
+	switch front, err := readPage(tx, site.RootPageID); {
+	case errors.Is(err, ErrNotFound):
+		return 0, fmt.Errorf("%w (%w)", refusal.On("root_page", "Unknown root page."), err)
+	case err != nil:
+		return 0, err
+	case IsRoot(front):
+		return 0, refusal.On("root_page", "The root page cannot be a site root.")
+	}
+	return len(all), checkFront(tx, site.RootPageID)
 }

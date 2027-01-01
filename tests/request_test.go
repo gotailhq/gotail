@@ -186,7 +186,7 @@ func TestABlockOnTwoSites(t *testing.T) {
 		t.Fatal(err)
 	}
 	sea := project.publish(root, "sea", &section{})
-	if err := project.Pages().CreateSite(context.Background(), &page.Site{Hostname: "sea.example", RootPageID: sea.ID}); err != nil {
+	if err := project.DB().Create(&page.Site{Hostname: "sea.example", RootPageID: sea.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, at := range []struct {
@@ -355,7 +355,7 @@ func TestTheBlocksOfTheFrontPageAreOnEveryPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	sea := project.publish(root, "sea", &longread{})
-	if err := project.Pages().CreateSite(ctx, &page.Site{Hostname: "sea.example", RootPageID: sea.ID}); err != nil {
+	if err := project.DB().Create(&page.Site{Hostname: "sea.example", RootPageID: sea.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
 	for front, below := range map[*page.BasePage]string{project.home: "wood", sea: "tide"} {

@@ -13,7 +13,7 @@ func TestAfterMove(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx := context.Background()
 	home := mustCreate(t, s, root, "home")
-	if err := s.CreateSite(ctx, &page.Site{Hostname: "localhost", RootPageID: home.ID, IsDefaultSite: true}); err != nil {
+	if err := s.DB().Create(&page.Site{Hostname: "localhost", RootPageID: home.ID, IsDefaultSite: true}).Error; err != nil {
 		t.Fatal(err)
 	}
 	news := mustCreate(t, s, home.GetBasePage(), "news")
@@ -66,7 +66,7 @@ func TestURLsFollowTheSiteRoot(t *testing.T) {
 	home := mustCreate(t, s, root, "home")
 	other := mustCreate(t, s, root, "other")
 	child := mustCreate(t, s, home.GetBasePage(), "child")
-	if err := s.CreateSite(ctx, &page.Site{Hostname: "localhost", RootPageID: home.ID, IsDefaultSite: true}); err != nil {
+	if err := s.DB().Create(&page.Site{Hostname: "localhost", RootPageID: home.ID, IsDefaultSite: true}).Error; err != nil {
 		t.Fatal(err)
 	}
 	url := func() string {

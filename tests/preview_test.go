@@ -213,7 +213,7 @@ func TestPreviewOfAPageOnAnotherSite(t *testing.T) {
 		t.Fatal(err)
 	}
 	blog := p.publish(root, "blog", &report{})
-	if err := p.Pages().CreateSite(ctx, &page.Site{Hostname: "blog.test", Port: 443, RootPageID: blog.ID}); err != nil {
+	if err := p.DB().Create(&page.Site{Hostname: "blog.test", Port: 443, RootPageID: blog.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
 	entry := p.publish(blog, "entry", &report{Summary: "one"})
@@ -253,7 +253,7 @@ func TestPreviewOfAPageThatShowsItself(t *testing.T) {
 	if err := p.Pages().CreatePage(context.Background(), root, blog); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Pages().CreateSite(context.Background(), &page.Site{Hostname: "blog.test", RootPageID: blog.ID}); err != nil {
+	if err := p.DB().Create(&page.Site{Hostname: "blog.test", RootPageID: blog.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
 	p.wantPreview(p.types(blog.ID, nil), "Blog:; Blog, Printed at sea")
@@ -389,7 +389,7 @@ func TestPreviewURLIsAPathOfTheSite(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := alone.publish(root, "second", &dispatch{})
-	if err := alone.Pages().CreateSite(context.Background(), &page.Site{Hostname: "blog.test", Port: 443, RootPageID: second.ID}); err != nil {
+	if err := alone.DB().Create(&page.Site{Hostname: "blog.test", Port: 443, RootPageID: second.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if link := alone.types(second.ID, nil); !strings.HasPrefix(link, "/preview?content_type=") || policy(alone) != "" {
@@ -409,7 +409,7 @@ func TestPreviewURLIsAPathOfTheSite(t *testing.T) {
 		t.Fatal(err)
 	}
 	blog := p.publish(root, "blog", &dispatch{})
-	if err := p.Pages().CreateSite(ctx, &page.Site{Hostname: "blog.test", Port: 443, RootPageID: blog.ID}); err != nil {
+	if err := p.DB().Create(&page.Site{Hostname: "blog.test", Port: 443, RootPageID: blog.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
 	entry, outside := p.publish(blog, "entry", &dispatch{}), p.publish(root, "outside", &dispatch{})

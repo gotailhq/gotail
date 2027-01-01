@@ -133,9 +133,9 @@ func TestURLFollowsSiteChange(t *testing.T) {
 	if err := store.Publish(ctx, child); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.CreateSite(ctx, &page.Site{
+	if err := store.DB().Create(&page.Site{
 		Hostname: "example.com", RootPageID: home.GetBasePage().ID, IsDefaultSite: true,
-	}); err != nil {
+	}).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -153,7 +153,7 @@ func TestURLFollowsSiteChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	site.RootPageID = child.GetBasePage().ID
-	if err := store.UpdateSite(ctx, *site); err != nil {
+	if err := store.DB().Save(site).Error; err != nil {
 		t.Fatal(err)
 	}
 

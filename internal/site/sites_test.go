@@ -45,7 +45,7 @@ func addSecondSite(t *testing.T, db *gorm.DB) (shopSite page.Site, cart *page.Ba
 	shop := publish(top, "Shop", "shop")
 	cart = publish(shop, "Cart", "cart")
 	shopSite = page.Site{Hostname: "shop.example", RootPageID: shop.ID, SiteName: "Shop"}
-	if err := pages.CreateSite(ctx, &shopSite); err != nil {
+	if err := pages.DB().Create(&shopSite).Error; err != nil {
 		t.Fatal(err)
 	}
 	return shopSite, cart

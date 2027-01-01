@@ -275,7 +275,7 @@ func TestSitesWithTheSameFrontPageShareTheirRedirects(t *testing.T) {
 	about := mkPage(t, pages, home, "about")
 	www, other := page.Site{Hostname: "www.example.com", RootPageID: home.ID}, page.Site{Hostname: "about.example.com", RootPageID: about.ID}
 	for _, site := range []*page.Site{&www, &other} {
-		if err := pages.CreateSite(t.Context(), site); err != nil {
+		if err := pages.DB().Create(site).Error; err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -260,7 +260,7 @@ func TestASearchBackendOfAProjectKnowsTheSiteOfAPage(t *testing.T) {
 	project.publish(sea, "tide", &section{})
 	project.publish(project.home, "field", &section{})
 	site := page.Site{Hostname: "sea.example", RootPageID: sea.ID}
-	if err := project.Pages().CreateSite(ctx, &site); err != nil {
+	if err := project.DB().Create(&site).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := project.Search().AddressesChanged(ctx, root); err != nil {

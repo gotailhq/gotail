@@ -16,7 +16,7 @@ func TestURLsWithSeveralSites(t *testing.T) {
 	home, shop := mustCreate(t, s, root, "home"), mustCreate(t, s, root, "shop")
 	about, cart := mustCreate(t, s, home.GetBasePage(), "about"), mustCreate(t, s, shop.GetBasePage(), "cart")
 	stray := mustCreate(t, s, root, "stray")
-	if err := s.CreateSite(ctx, &page.Site{Hostname: "main.example", RootPageID: home.ID, IsDefaultSite: true}); err != nil {
+	if err := s.DB().Create(&page.Site{Hostname: "main.example", RootPageID: home.ID, IsDefaultSite: true}).Error; err != nil {
 		t.Fatal(err)
 	}
 	check := func(p *page.BasePage, url, absolute string) {
@@ -36,7 +36,7 @@ func TestURLsWithSeveralSites(t *testing.T) {
 	check(cart.GetBasePage(), "", "")
 
 	second := page.Site{Hostname: "shop.example", RootPageID: shop.ID}
-	if err := s.CreateSite(ctx, &second); err != nil {
+	if err := s.DB().Create(&second).Error; err != nil {
 		t.Fatal(err)
 	}
 	// A path would lead to the wrong site from a page of the other one.
@@ -47,13 +47,13 @@ func TestURLsWithSeveralSites(t *testing.T) {
 	check(stray.GetBasePage(), "", "")
 
 	second.Port = 8443
-	if err := s.UpdateSite(ctx, second); err != nil {
+	if err := s.DB().Save(&second).Error; err != nil {
 		t.Fatal(err)
 	}
 	check(cart.GetBasePage(), "http://shop.example:8443/cart", "http://shop.example:8443/cart")
 
 	second.Port, second.IsDefaultSite = 0, true
-	if err := s.UpdateSite(ctx, second); err != nil {
+	if err := s.DB().Save(&second).Error; err != nil {
 		t.Fatal(err)
 	}
 	check(about.GetBasePage(), "https://main.example/about", "https://main.example/about")
@@ -80,7 +80,7 @@ func TestSitesShareThePort(t *testing.T) {
 		"safe.localhost": {mustCreate(t, s, root, "safe").ID, 443, "https://safe.localhost/"},
 		"own.localhost":  {mustCreate(t, s, root, "own").ID, 9090, "http://own.localhost:9090/"},
 	} {
-		if err := s.CreateSite(ctx, &page.Site{Hostname: host, RootPageID: want.root, Port: want.port}); err != nil {
+		if err := s.DB().Create(&page.Site{Hostname: host, RootPageID: want.root, Port: want.port}).Error; err != nil {
 			t.Fatal(err)
 		}
 		defer func() {
@@ -104,7 +104,7 @@ func TestSiteForHost(t *testing.T) {
 		{Hostname: "2001:db8::1", RootPageID: shop.ID},
 		{Hostname: "shop.example", RootPageID: shop.ID},
 	} {
-		if err := s.CreateSite(ctx, &site); err != nil {
+		if err := s.DB().Create(&site).Error; err != nil {
 			t.Fatal(err)
 		}
 	}

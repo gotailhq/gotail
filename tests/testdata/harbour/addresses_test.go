@@ -48,7 +48,7 @@ func TestOldAddressesLeadOn(t *testing.T) {
 	leadsTo("/news/ferries/timetable", "/ferries/timetable")
 
 	other := &page.Site{Hostname: "sea.example", RootPageID: sea.ID}
-	if err := errors.Join(app.Pages().CreateSite(ctx, other), app.Pages().MovePage(ctx, ferries, sea)); err != nil {
+	if err := errors.Join(app.DB().Create(other).Error, app.Pages().MovePage(ctx, ferries, sea)); err != nil {
 		t.Fatal(err)
 	}
 	leadsTo("http://sea.example/ferries", "/ferries", "/news/ferries")
@@ -60,7 +60,7 @@ func TestOldAddressesLeadOn(t *testing.T) {
 	if err := app.Pages().MovePage(ctx, quay, top); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.Pages().CreateSite(ctx, &page.Site{Hostname: "quay.example", RootPageID: quay.ID}); err != nil {
+	if err := app.DB().Create(&page.Site{Hostname: "quay.example", RootPageID: quay.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
 	leadsTo("http://quay.example/", "/quay")

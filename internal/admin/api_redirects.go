@@ -39,7 +39,7 @@ type redirectRow struct {
 
 func (s *Server) apiRedirectsList(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	sites, err := s.Pages.ListSites(ctx)
+	sites, err := s.sites(ctx)
 	if err != nil {
 		s.fail(w, r, "listing sites", err)
 		return
@@ -151,7 +151,7 @@ func redirectDestinationFields(rd *redirect.Redirect) []FieldView {
 func (s *Server) apiRedirectNewForm(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	fields := redirectDestinationFields(nil)
-	sites, err := s.Pages.ListSites(ctx)
+	sites, err := s.sites(ctx)
 	if err != nil {
 		s.fail(w, r, "listing sites", err)
 		return

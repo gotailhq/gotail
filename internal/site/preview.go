@@ -130,8 +130,8 @@ func (h *Handler) servePreview(w http.ResponseWriter, r *http.Request, contentTy
 // isOnline reports whether visitors find a page at the path of a preview. With several sites
 // it could be the page of another one: a preview is where its editor is signed in.
 func (h *Handler) isOnline(r *http.Request) bool {
-	sites, err := h.Pages.ListSites(r.Context())
-	if err != nil || len(sites) != 1 {
+	var sites int64
+	if err := h.DB.WithContext(r.Context()).Model(&page.Site{}).Count(&sites).Error; err != nil || sites != 1 {
 		return false
 	}
 	site, err := h.site(r)

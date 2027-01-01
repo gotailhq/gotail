@@ -98,7 +98,7 @@ func TestChangesToADeletedPage(t *testing.T) {
 	ctx := context.Background()
 	gone, there := mustCreate(t, s, root, "gone"), mustCreate(t, s, root, "there")
 	site := page.Site{Hostname: "there.example", RootPageID: there.ID}
-	if err := errors.Join(s.CreateSite(ctx, &site), s.DeletePage(ctx, gone.GetBasePage(), false)); err != nil {
+	if err := errors.Join(s.DB().Create(&site).Error, s.DeletePage(ctx, gone.GetBasePage(), false)); err != nil {
 		t.Fatal(err)
 	}
 	site.RootPageID = gone.ID
@@ -106,7 +106,7 @@ func TestChangesToADeletedPage(t *testing.T) {
 		"save": s.SavePage(ctx, gone), "publish": s.Publish(ctx, gone), "unpublish": s.Unpublish(ctx, gone),
 		"move": s.MovePage(ctx, gone.GetBasePage(), there.GetBasePage()), "move below": s.MovePage(ctx, there.GetBasePage(), gone.GetBasePage()),
 		"reorder": s.ReorderPage(ctx, gone.GetBasePage(), 0), "delete": s.DeletePage(ctx, gone.GetBasePage(), false),
-		"start a site there": s.CreateSite(ctx, &page.Site{Hostname: "gone.example", RootPageID: gone.ID}), "move a site there": s.UpdateSite(ctx, site),
+		"start a site there": s.DB().Create(&page.Site{Hostname: "gone.example", RootPageID: gone.ID}).Error, "move a site there": s.DB().Save(&site).Error,
 	} {
 		if !errors.Is(err, page.ErrNotFound) {
 			t.Errorf("%s: %v", name, err)
@@ -119,7 +119,7 @@ func TestThePageASiteStartsAtStays(t *testing.T) {
 	ctx := context.Background()
 	above := mustCreate(t, s, root, "above")
 	home := mustCreate(t, s, above.GetBasePage(), "home")
-	if err := s.CreateSite(ctx, &page.Site{Hostname: "a.example", RootPageID: home.ID}); err != nil {
+	if err := s.DB().Create(&page.Site{Hostname: "a.example", RootPageID: home.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range []*SectionPage{home, above} {

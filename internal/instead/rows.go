@@ -15,33 +15,51 @@ import (
 // Rows does what a statement of GORM wants with a table of GoTail's own, one row at a time and with the checks that belong to it. The type of
 // a field in T gives its clauses to GORM. Nothing is stored when one of the rows is refused.
 type Rows[T any] struct {
+	// In runs fn in the transaction of a statement. It is for a table where one row depends on others, and may be nil.
+	In     func(db *gorm.DB, fn func(tx *gorm.DB) error) error
 	Add    func(db *gorm.DB, end *End, row *T) error
 	Change func(db *gorm.DB, end *End, row, before *T) error
 	Remove func(db *gorm.DB, end *End, row *T) error
 }
 
-func (r Rows[T]) Creates() []clause.Interface { return []clause.Interface{rowClause[T]{do: r.create}} }
-func (r Rows[T]) Updates() []clause.Interface { return []clause.Interface{rowClause[T]{do: r.update}} }
-func (r Rows[T]) Deletes() []clause.Interface { return []clause.Interface{rowClause[T]{do: r.delete}} }
+func (r Rows[T]) Creates() []clause.Interface { return r.clause(r.create) }
+func (r Rows[T]) Updates() []clause.Interface { return r.clause(r.update) }
+func (r Rows[T]) Deletes() []clause.Interface { return r.clause(r.delete) }
+
+func (r Rows[T]) clause(do func(stmt *gorm.Statement, db *gorm.DB, end *End) (int64, error)) []clause.Interface {
+	return []clause.Interface{rowClause[T]{in: r.In, do: do}}
+}
 
 type rowClause[T any] struct {
 	Clause
+	in func(db *gorm.DB, fn func(tx *gorm.DB) error) error
 	do func(stmt *gorm.Statement, db *gorm.DB, end *End) (int64, error)
 }
 
-const isOwn = "gotail:own" // a setting of the statements with which Rows stores what it has checked
+const isOwn = "gotail:own"
+
+// Own is a handle for the statements of GoTail itself, which store rows as they are.
+func Own(db *gorm.DB) *gorm.DB { return db.Set(isOwn, true).Session(&gorm.Session{}) }
 
 func (c rowClause[T]) ModifyStatement(stmt *gorm.Statement) {
 	if _, is := stmt.DB.Get(isOwn); is || stmt.DB.Error != nil || stmt.DB.DryRun || stmt.SQL.Len() > 0 || stmt.Table != stmt.Schema.Table || stmt.Schema.ModelType != reflect.TypeFor[T]() {
 		return
 	}
 	Do(stmt, func(db *gorm.DB, end *End) (n int64, err error) {
-		err = db.Set(isOwn, true).Session(&gorm.Session{}).Transaction(func(tx *gorm.DB) error {
-			if tx.Dialector.Name() == "sqlite" { // refuses a transaction that reads first, when another has saved since
-				if err := tx.Exec("UPDATE ? SET id = id WHERE 1 = 0", clause.Table{Name: stmt.Table}).Error; err != nil {
-					return err
-				}
+		in := c.in
+		if in == nil {
+			in = func(db *gorm.DB, fn func(tx *gorm.DB) error) error {
+				return db.Transaction(func(tx *gorm.DB) error {
+					if tx.Dialector.Name() == "sqlite" { // refuses a transaction that reads first, when another has saved since
+						if err := tx.Exec("UPDATE ? SET id = id WHERE 1 = 0", clause.Table{Name: stmt.Table}).Error; err != nil {
+							return err
+						}
+					}
+					return fn(tx)
+				})
 			}
+		}
+		err = in(Own(db), func(tx *gorm.DB) error {
 			n, err = c.do(stmt, tx, end)
 			return err
 		})
@@ -156,5 +174,9 @@ func (r Rows[T]) about(stmt *gorm.Statement, db *gorm.DB) (rows []T, err error) 
 	if err != nil {
 		return nil, err
 	}
-	return rows, about(db).Order("id").Find(&rows).Error
+	q := about(db).Order("id")
+	if db.Dialector.Name() == "postgres" { // or what somebody else changes at this moment would get lost
+		q = q.Clauses(clause.Locking{Strength: "NO KEY UPDATE"})
+	}
+	return rows, q.Find(&rows).Error
 }

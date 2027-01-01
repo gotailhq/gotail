@@ -355,7 +355,7 @@ func TestSigningInBehindAProxy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := env.app.Pages().CreateSite(t.Context(), &page.Site{Hostname: "sea.test", Port: 8081, RootPageID: first.RootPageID}); err != nil {
+	if err := env.app.DB().Create(&page.Site{Hostname: "sea.test", Port: 8081, RootPageID: first.RootPageID}).Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {

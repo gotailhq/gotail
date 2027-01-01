@@ -61,7 +61,7 @@ func newErrorEnv(t *testing.T) *errorEnv {
 		t.Fatal(err)
 	}
 	defaultSite.SiteName = "Example"
-	if err := pages.UpdateSite(ctx, *defaultSite); err != nil {
+	if err := pages.DB().Save(defaultSite).Error; err != nil {
 		t.Fatal(err)
 	}
 	// Error templates are found relative to the working directory.

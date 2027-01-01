@@ -164,7 +164,7 @@ func TestAFrontPageLeavesTheAddressesOfGoTailFree(t *testing.T) {
 			}
 		}
 		site := &page.Site{Hostname: c.slug + ".test", RootPageID: front.ID}
-		if err := s.CreateSite(ctx, site); err == nil || !strings.Contains(err.Error(), "The page "+c.slug+" would be at /media, where GoTail itself is.") {
+		if err := s.DB().Create(site).Error; err == nil || !strings.Contains(err.Error(), "The page "+c.slug+" would be at /media, where GoTail itself is.") {
 			t.Errorf("a site with a page at %+v below its front page: %v", c, err)
 		}
 	}

@@ -734,7 +734,7 @@ func TestAPageCannotHideBehindGoTail(t *testing.T) {
 	}
 	for what, save := range map[string]func() error{
 		"a new site": func() error {
-			return store.CreateSite(ctx, &page.Site{Hostname: "news.example.com", RootPageID: news.ID})
+			return store.DB().Create(&page.Site{Hostname: "news.example.com", RootPageID: news.ID}).Error
 		},
 		"the default site": func() error {
 			site, err := store.FindDefaultSite(ctx)
@@ -742,7 +742,7 @@ func TestAPageCannotHideBehindGoTail(t *testing.T) {
 				return err
 			}
 			site.RootPageID = news.ID
-			return store.UpdateSite(ctx, *site)
+			return store.DB().Save(site).Error
 		},
 	} {
 		if err := save(); err == nil || !strings.Contains(err.Error(), "The page media would be at /media") {

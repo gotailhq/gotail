@@ -7,6 +7,7 @@ What is new in each version of GoTail, and what you have to change in your code 
 New for developers:
 
 - Redirects work with GORM: `db.Create(&redirect.Redirect{SiteID: site.ID, OldPath: "/about-us", PageID: &team.ID})`. So do `Save`, `Update` and `Delete`. GoTail checks each one as the admin does, and says in the error what is wrong.
+- Sites work with GORM in the same way: `db.Create(&page.Site{Hostname: "sea.example.com", RootPageID: sea.ID})`. A new or changed site is known to the running program at once, and there is always exactly one default site.
 
 Fixes:
 
@@ -31,6 +32,7 @@ What to change in your code:
   func init() { gotail.Embed(files) }
   ```
 - `app.Redirects()` is gone. Use `db.Create`, `db.Save` and `db.Delete` in place of its `Create`, `Update` and `Delete`.
+- `app.Pages()` has no `CreateSite`, `UpdateSite`, `DeleteSite`, `GetSite` and `ListSites` any more. Sites are rows like any other: `db.Create`, `db.Save`, `db.Delete`, `db.First` and `db.Find`.
 
 ## v0.1.4
 

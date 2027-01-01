@@ -147,6 +147,6 @@ func (s *Server) isOurHost(r *http.Request, u *url.URL) bool {
 	if base, err := url.Parse(s.Pages.BaseURL()); u.Host == r.Host || err == nil && u.Host == base.Host {
 		return true
 	}
-	sites, err := s.Pages.ListSites(r.Context())
+	sites, err := s.sites(r.Context())
 	return err == nil && slices.ContainsFunc(sites, func(site page.Site) bool { return strings.EqualFold(site.Hostname, u.Hostname()) })
 }

@@ -74,7 +74,7 @@ func TestPageURLReflectsSiteChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	site.RootPageID = other.ID
-	if err := store.UpdateSite(ctx, *site); err != nil {
+	if err := store.DB().Save(site).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -111,7 +111,7 @@ func TestServingReflectsSiteChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	site.RootPageID = section.ID
-	if err := store.UpdateSite(ctx, *site); err != nil {
+	if err := store.DB().Save(site).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -154,7 +154,7 @@ func TestSiteChangeReachesAnotherInstance(t *testing.T) {
 	other := mkPage(t, store, home, "Other", "other")
 	moved := *site
 	moved.RootPageID = other.ID
-	if err := store.UpdateSite(ctx, moved); err != nil {
+	if err := store.DB().Save(&moved).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -292,7 +292,7 @@ func TestAPageWithTheOldNameOfTheSiteIsNotKept(t *testing.T) {
 			return // the site is read first
 		}
 		renamed, site.SiteName = true, "Harbour"
-		if err := p.Pages().UpdateSite(t.Context(), *site); err != nil {
+		if err := p.DB().Save(site).Error; err != nil {
 			t.Error(err)
 		}
 	})

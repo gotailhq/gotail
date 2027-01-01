@@ -3,9 +3,7 @@ package admin
 import (
 	"context"
 	"fmt"
-	"net"
 	"net/http"
-	"regexp"
 	"strings"
 
 	"gotail.org/core/page"
@@ -21,10 +19,14 @@ type siteRow struct {
 	RootPageTitle string `json:"root_page_title,omitempty"`
 }
 
+func (s *Server) sites(ctx context.Context) (all []page.Site, err error) {
+	return all, s.DB.WithContext(ctx).Order("id").Find(&all).Error
+}
+
 // apiSitesList returns all sites with their root page titles.
 func (s *Server) apiSitesList(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	sites, err := s.Pages.ListSites(ctx)
+	sites, err := s.sites(ctx)
 	if err != nil {
 		s.fail(w, r, "listing sites", err)
 		return
@@ -83,7 +85,11 @@ func (s *Server) apiSiteNewForm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) loadSite(w http.ResponseWriter, r *http.Request) (*page.Site, bool) {
-	return load(s, w, r, "site", s.Pages.GetSite, func(site *page.Site) string { return site.Hostname })
+	find := func(ctx context.Context, id uint) (*page.Site, error) {
+		var found page.Site
+		return &found, lookup.First(s.DB.WithContext(ctx), &found, id)
+	}
+	return load(s, w, r, "site", find, func(site *page.Site) string { return site.Hostname })
 }
 
 func (s *Server) apiSiteGet(w http.ResponseWriter, r *http.Request) {
@@ -105,10 +111,8 @@ func (s *Server) apiSiteNew(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var site page.Site
-	if !s.setSite(w, r, &site, in) {
-		return
-	}
-	sites, err := s.Pages.ListSites(r.Context())
+	setSite(&site, in)
+	sites, err := s.sites(r.Context())
 	if err != nil {
 		s.fail(w, r, "reading the sites", err)
 		return
@@ -117,7 +121,7 @@ func (s *Server) apiSiteNew(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "The project has to set BaseURL in its gotail.Config first. With several sites, links need the address of the main one.")
 		return
 	}
-	if err := s.Pages.CreateSite(r.Context(), &site); err != nil {
+	if err := s.DB.WithContext(r.Context()).Create(&site).Error; err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -132,10 +136,11 @@ func (s *Server) apiSiteUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	site, ok := s.loadSite(w, r) // after the form, which can take long to arrive
-	if !ok || !s.setSite(w, r, site, in) {
+	if !ok {
 		return
 	}
-	if err := s.Pages.UpdateSite(r.Context(), *site); err != nil {
+	setSite(site, in)
+	if err := s.DB.WithContext(r.Context()).Save(site).Error; err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -148,7 +153,7 @@ func (s *Server) apiSiteDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.Pages.DeleteSite(r.Context(), site.ID); err != nil {
+	if err := s.DB.WithContext(r.Context()).Delete(site).Error; err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -156,16 +161,10 @@ func (s *Server) apiSiteDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-var hostname = regexp.MustCompile(`(?i)^[a-z0-9]([a-z0-9_.-]{0,251}[a-z0-9])?$`)
-
-// setSite puts what was sent into a site, or answers with an error. The rest stays as it is.
-func (s *Server) setSite(w http.ResponseWriter, r *http.Request, site *page.Site, in map[string]string) bool {
-	refuse := func(field, reason string) bool {
-		apiFieldError(w, http.StatusBadRequest, reason, field)
-		return false
-	}
+// setSite puts what was sent into a site. The rest stays as it is.
+func setSite(site *page.Site, in map[string]string) {
 	if text, sent := in["hostname"]; sent {
-		site.Hostname = strings.TrimSpace(text)
+		site.Hostname = text
 	}
 	if text, sent := in["site_name"]; sent {
 		site.SiteName = strings.TrimSpace(text)
@@ -176,18 +175,4 @@ func (s *Server) setSite(w http.ResponseWriter, r *http.Request, site *page.Site
 	if box, sent := in["is_default_site"]; sent {
 		site.IsDefaultSite = ticked(box)
 	}
-	if !hostname.MatchString(site.Hostname) && net.ParseIP(site.Hostname) == nil {
-		return refuse("hostname", "Hostname must be a name such as example.com, without https:// or a path.")
-	}
-	if site.RootPageID == 0 {
-		return refuse("root_page", "Root page is required.")
-	}
-	var root page.BasePage
-	if err := lookup.First(s.DB.WithContext(r.Context()), &root, site.RootPageID); err != nil {
-		return refuse("root_page", "Unknown root page.")
-	}
-	if page.IsRoot(&root) {
-		return refuse("root_page", "The root page cannot be a site root.")
-	}
-	return true
 }

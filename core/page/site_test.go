@@ -3,6 +3,9 @@ package page_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,6 +17,7 @@ import (
 	"gotail.org/internal/testutil"
 )
 
+// newSiteStore returns a store with one page at the top level.
 func newSiteStore(t *testing.T) (*page.Store, *page.BasePage) {
 	t.Helper()
 	registerTestTypes(t)
@@ -26,7 +30,7 @@ func newSiteStore(t *testing.T) (*page.Store, *page.BasePage) {
 	if err != nil {
 		t.Fatalf("EnsureAbstractRoot: %v", err)
 	}
-	return s, root
+	return s, mustCreate(t, s, root, "home").GetBasePage()
 }
 
 func TestEnsureDefaultSite(t *testing.T) {
@@ -77,7 +81,7 @@ func TestSiteOfARequest(t *testing.T) {
 	}
 
 	// Exact hostname match wins over the default; port is stripped.
-	if err := s.CreateSite(ctx, &page.Site{Hostname: "exact.example", Port: 443, RootPageID: root.ID}); err != nil {
+	if err := s.DB().Create(&page.Site{Hostname: "exact.example", Port: 443, RootPageID: root.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
 	site, err = s.SiteForHost(ctx, "EXACT.example:443")
@@ -89,7 +93,7 @@ func TestSiteOfARequest(t *testing.T) {
 	}
 
 	// Every loopback name finds the localhost site, with or without a port.
-	if err := s.CreateSite(ctx, &page.Site{Hostname: "localhost", Port: 8081, RootPageID: root.ID}); err != nil {
+	if err := s.DB().Create(&page.Site{Hostname: "localhost", Port: 8081, RootPageID: root.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, host := range []string{"localhost", "LOCALHOST:8081", "127.0.0.1", "127.0.0.1:8081", "::1", "[::1]:8081"} {
@@ -104,7 +108,7 @@ func TestSiteOfARequest(t *testing.T) {
 
 	// A separate store, so no earlier site can match first.
 	ipStore, ipRoot := newSiteStore(t)
-	if err := ipStore.CreateSite(ctx, &page.Site{Hostname: "127.0.0.1", Port: 8081, RootPageID: ipRoot.ID}); err != nil {
+	if err := ipStore.DB().Create(&page.Site{Hostname: "127.0.0.1", Port: 8081, RootPageID: ipRoot.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if got, err := ipStore.SiteForHost(ctx, "localhost:8081"); err != nil || got.Hostname != "127.0.0.1" {
@@ -112,63 +116,106 @@ func TestSiteOfARequest(t *testing.T) {
 	}
 }
 
-func TestSiteCRUD(t *testing.T) {
-	s, root := newSiteStore(t)
-	ctx := context.Background()
-
-	if err := s.CreateSite(ctx, &page.Site{Hostname: "a.example", SiteName: "A", RootPageID: root.ID}); err != nil {
+func TestSitesWithGORM(t *testing.T) {
+	s, home := newSiteStore(t)
+	db := s.DB()
+	root, err := s.EnsureAbstractRoot(t.Context())
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CreateSite(ctx, &page.Site{Hostname: "a.example", RootPageID: root.ID}); err == nil {
-		t.Error("duplicate hostname accepted")
+	first := page.Site{Hostname: " A.Example ", SiteName: "A", RootPageID: home.ID}
+	if err := db.Create(&first).Error; err != nil || first.ID == 0 || first.Hostname != "a.example" || first.Port != 80 || !first.IsDefaultSite {
+		t.Fatalf("the first site: %v, %+v", err, first)
 	}
-	if err := s.CreateSite(ctx, &page.Site{RootPageID: root.ID}); err == nil {
-		t.Error("empty hostname accepted")
+	second := page.Site{Hostname: "b.example", RootPageID: home.ID}
+	if err := db.Create(&second).Error; err != nil || second.IsDefaultSite {
+		t.Fatalf("the second site: %v, %+v", err, second)
+	}
+	all := func() string {
+		t.Helper()
+		var found []page.Site
+		if err := db.Order("id").Find(&found).Error; err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprint(found)
+	}
+	before := all()
+	save := func(site page.Site, change func(site *page.Site)) error {
+		change(&site)
+		return db.Save(&site).Error
+	}
+	for what, c := range map[string]struct {
+		err  error
+		says string
+	}{
+		"no name":                  {db.Create(&page.Site{RootPageID: home.ID}).Error, "Hostname must be a name"},
+		"a whole address":          {db.Create(&page.Site{Hostname: "https://c.example", RootPageID: home.ID}).Error, "Hostname must be a name"},
+		"a taken name":             {db.Create(&page.Site{Hostname: "B.example", RootPageID: home.ID}).Error, "already uses the hostname b.example"},
+		"no front page":            {db.Create(&page.Site{Hostname: "c.example"}).Error, "Root page is required."},
+		"a front page that is not": {db.Create(&page.Site{Hostname: "c.example", RootPageID: 999}).Error, "Unknown root page."},
+		"the root of all pages":    {db.Create(&page.Site{Hostname: "c.example", RootPageID: root.ID}).Error, "cannot be a site root"},
+		"Save with a taken name":   {save(second, func(site *page.Site) { site.Hostname = "a.example" }), "already uses"},
+		"Save without a default":   {save(first, func(site *page.Site) { site.IsDefaultSite = false }), "One site has to be the default."},
+		"Update":                   {db.Model(&second).Update("hostname", "c.example/news").Error, "Hostname must be a name"},
+		"Update with a condition":  {db.Model(&page.Site{}).Where("is_default_site").Update("is_default_site", false).Error, "One site has to be the default."},
+		"UpdateColumn":             {db.Model(&second).UpdateColumn("root_page_id", 999).Error, "Unknown root page."},
+		"Delete the default":       {db.Delete(&first).Error, "a.example is the default site."},
+		"Delete all":               {db.Where("id > 0").Delete(&page.Site{}).Error, "a.example is the default site."},
+		"Delete by ID":             {db.Delete(&page.Site{}, first.ID).Error, "a.example is the default site."},
+	} {
+		if c.err == nil || !strings.Contains(c.err.Error(), c.says) {
+			t.Errorf("%s: %v, want %q", what, c.err, c.says)
+		}
+	}
+	if now := all(); now != before {
+		t.Errorf("what was refused is stored:\n%s\nand before it was\n%s", now, before)
 	}
 
-	sites, err := s.ListSites(ctx)
-	if err != nil || len(sites) != 1 {
-		t.Fatalf("list = %d sites, err=%v", len(sites), err)
+	// The running program knows a change at once.
+	at := func(host string) string {
+		t.Helper()
+		site, err := s.SiteForHost(t.Context(), host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return site.Hostname + " " + site.SiteName
 	}
-	got, err := s.GetSite(ctx, sites[0].ID)
-	if err != nil || got.Hostname != "a.example" {
-		t.Fatalf("get = %+v, err=%v", got, err)
+	if got := at("b.example"); got != "b.example " {
+		t.Errorf("the second site is %q", got)
 	}
-
-	got.SiteName = "A2"
-	if err := s.UpdateSite(ctx, *got); err != nil {
-		t.Fatal(err)
+	if err := db.Model(&second).Updates(map[string]any{"hostname": "SEA.example", "site_name": "Sea"}).Error; err != nil || second.Hostname != "sea.example" || at("sea.example") != "sea.example Sea" || at("b.example") != "a.example A" {
+		t.Errorf("Updates: %v, %+v, at its name is %q and at the old one %q", err, second, at("sea.example"), at("b.example"))
 	}
-	fresh, err := s.GetSite(ctx, got.ID)
-	if err != nil || fresh.SiteName != "A2" || !fresh.IsDefaultSite {
-		t.Errorf("after update = %+v, err=%v", fresh, err)
+	if err := db.Model(&second).Update("is_default_site", true).Error; err != nil || at("nobody.example") != "sea.example Sea" {
+		t.Errorf("another default: %v, and %q answers for the others", err, at("nobody.example"))
 	}
-	fresh.IsDefaultSite = false
-	if err := s.UpdateSite(ctx, *fresh); err == nil {
-		t.Error("the last default site can stop being one")
-	}
-	if err := s.DeleteSite(ctx, got.ID); err == nil {
-		t.Error("the default site can be deleted")
-	}
-
-	second := page.Site{Hostname: "b.example", RootPageID: root.ID, IsDefaultSite: true}
-	if err := s.CreateSite(ctx, &second); err != nil {
-		t.Fatal(err)
-	}
-	if d, err := s.FindDefaultSite(ctx); err != nil || d.ID != second.ID {
+	if d, err := s.FindDefaultSite(t.Context()); err != nil || d.ID != second.ID {
 		t.Errorf("the default is %+v, %v", d, err)
 	}
-	if first, err := s.GetSite(ctx, got.ID); err != nil || first.IsDefaultSite {
-		t.Errorf("there are two default sites: %+v, %v", first, err)
+	var defaults int64
+	if err := db.Model(&page.Site{}).Where("is_default_site").Count(&defaults).Error; err != nil || defaults != 1 {
+		t.Errorf("there are %d default sites (%v)", defaults, err)
 	}
-	if err := s.UpdateSite(ctx, page.Site{ID: 99, Hostname: "c.example"}); !errors.Is(err, page.ErrNotFound) {
-		t.Errorf("updating a site that is gone: %v", err)
+	if done := db.Delete(&first); done.Error != nil || done.RowsAffected != 1 || at("a.example") != "sea.example Sea" {
+		t.Errorf("Delete: %v, %d rows, and %q answers at its name", done.Error, done.RowsAffected, at("a.example"))
 	}
-	if err := s.DeleteSite(ctx, got.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.GetSite(ctx, got.ID); !errors.Is(err, page.ErrNotFound) {
-		t.Errorf("after delete error = %v, want ErrNotFound", err)
+}
+
+// A statement that fails leaves the transaction of a project as it was, and the rest of that can be stored.
+func TestASiteThatIsRefusedInATransaction(t *testing.T) {
+	s, home := newSiteStore(t)
+	err := s.DB().Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&page.Site{Hostname: "a.example", RootPageID: home.ID}).Error; err != nil {
+			return err
+		}
+		if err := tx.Create([]page.Site{{Hostname: "b.example", RootPageID: home.ID}, {Hostname: "not a name", RootPageID: home.ID}}).Error; err == nil {
+			t.Error("a wrong name is stored")
+		}
+		return nil
+	})
+	var names []string
+	if err := errors.Join(err, s.DB().Model(&page.Site{}).Pluck("hostname", &names).Error); err != nil || !slices.Equal(names, []string{"a.example"}) {
+		t.Errorf("%v, and the sites are %q", err, names)
 	}
 }
 
@@ -176,23 +223,22 @@ func TestASiteIsNotDeletedInTheMomentWhenItBecomesTheDefaultOne(t *testing.T) {
 	s, root := newSiteStore(t)
 	ctx := context.Background()
 	second := page.Site{Hostname: "b.example", RootPageID: root.ID}
-	if err := errors.Join(s.CreateSite(ctx, &page.Site{Hostname: "a.example", RootPageID: root.ID}), s.CreateSite(ctx, &second)); err != nil {
+	if err := errors.Join(s.DB().Create(&page.Site{Hostname: "a.example", RootPageID: root.ID}).Error, s.DB().Create(&second).Error); err != nil {
 		t.Fatal(err)
 	}
-	second.IsDefaultSite = true
 	var isRead atomic.Bool
-	chosen := make(chan error, 1)
+	chosen := make(chan *gorm.DB, 1)
 	if err := s.DB().Callback().Query().After("gorm:query").Register("test:meanwhile", func(db *gorm.DB) {
 		if db.Statement.Table == "gotail_sites" && isRead.CompareAndSwap(false, true) {
-			go func() { chosen <- s.UpdateSite(ctx, second) }()
+			go func() { chosen <- s.DB().Model(&second).Update("is_default_site", true) }()
 			time.Sleep(50 * time.Millisecond) // it is stored now, or waits
 		}
 	}); err != nil {
 		t.Fatal(err)
 	}
-	deleted := s.DeleteSite(ctx, second.ID)
-	if chosen := <-chosen; (deleted == nil) == (chosen == nil) {
-		t.Errorf("deleting it says %v, and choosing it %v", deleted, chosen)
+	deleted := s.DB().Delete(&page.Site{}, second.ID)
+	if chosen := <-chosen; (deleted.RowsAffected == 1) == (chosen.RowsAffected == 1) {
+		t.Errorf("deleting it says %v (%d rows), and choosing it %v (%d rows)", deleted.Error, deleted.RowsAffected, chosen.Error, chosen.RowsAffected)
 	}
 	if _, err := s.FindDefaultSite(ctx); err != nil {
 		t.Errorf("the default site: %v", err)
