@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -97,6 +98,10 @@ func (s *Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 			label := strings.TrimPrefix(hit.TypeLabel, "Snippet: ")
 			rows = append(rows, searchResult{Title: cmp.Or(hit.Title, label), TypeLabel: label, URL: resultRoute(hit), Snippet: hit.Snippet, id: hit.ID})
 		}
+		if err := s.nameSnippets(r.Context(), rows); err != nil {
+			s.fail(w, r, "reading the names of the results", err)
+			return
+		}
 		if section.Results, err = s.lookUp(r.Context(), rows); err != nil {
 			s.fail(w, r, "reading the results", err)
 			return
@@ -158,6 +163,32 @@ func (s *Server) onScreen(r *http.Request, at string) (searchResult, error) {
 		return row, nil
 	}
 	return row, gorm.ErrRecordNotFound
+}
+
+// nameSnippets is for snippets without a field for their name, which the index has under that of their type: they get the one from their list.
+func (s *Server) nameSnippets(ctx context.Context, rows []searchResult) error {
+	unnamed := map[string][]uint{}
+	for _, row := range rows {
+		if dir, table := path.Split(path.Dir(row.URL)); dir == "/snippets/" && row.Title == row.TypeLabel {
+			unnamed[table] = append(unnamed[table], row.id)
+		}
+	}
+	for table, ids := range unnamed {
+		reg, ok := snippet.LookupSnippet(table)
+		if !ok {
+			continue
+		}
+		found := reflect.New(reflect.SliceOf(reflect.TypeOf(reg.New()).Elem()))
+		if err := s.DB.WithContext(ctx).Where(ids).Find(found.Interface()).Error; err != nil {
+			return err
+		}
+		for i := range found.Elem().Len() {
+			inst := found.Elem().Index(i).Addr().Interface()
+			at := slices.IndexFunc(rows, func(row searchResult) bool { return row.URL == fmt.Sprintf("/snippets/%s/%d", table, reg.ID(inst)) })
+			rows[at].Title = cmp.Or(snippetTitle(reg, inst), rows[at].Title)
+		}
+	}
+	return nil
 }
 
 // lookUp adds what a list says about a page or an image, and leaves out those that are gone by now.

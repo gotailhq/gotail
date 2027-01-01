@@ -3,6 +3,7 @@ package admin_test
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -76,17 +77,25 @@ func TestAListOfSnippetsFindsEveryText(t *testing.T) {
 	}
 }
 
-// An entry without a name of its own is called after its type, but nobody finds all of them by a part of that.
-func TestTheNameOfATypeFindsNoEntries(t *testing.T) {
+// An entry without a field for its name is called in the search of the admin as in its list, and the name of its type finds none of them.
+func TestTheNameOfAnEntryInTheSearch(t *testing.T) {
 	env := newEnv(t)
-	if err := env.db.Create(&poster{Text: "Lighthouse"}).Error; err != nil {
+	sea, none := "By the sea", "Without a text, by the sea"
+	if err := env.db.Create(&[]poster{{Text: "Lighthouse", Note: &sea}, {Text: "Harbour", Note: &sea}, {Note: &none}}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if n := searchTotal(t, env, "snippets/test_posters?", "poster"); n != 0 {
 		t.Errorf("the name of the type finds %d of its entries", n)
 	}
-	_, out := doJSON(t, env, "GET", "/admin/api/search?q=lighthouse", env.admin, nil)
-	if got := fmt.Sprint(out["sections"]); !strings.Contains(got, "title:Posters") {
+	_, out := doJSON(t, env, "GET", "/admin/api/search?q=sea", env.admin, nil)
+	var titles []string
+	for _, section := range out["sections"].([]any) {
+		for _, result := range section.(map[string]any)["results"].([]any) {
+			titles = append(titles, fmt.Sprint(result.(map[string]any)["title"]))
+		}
+	}
+	slices.Sort(titles)
+	if got := strings.Join(titles, ", "); got != "Harbour, Lighthouse, Posters" {
 		t.Errorf("the search of the admin has %s", got)
 	}
 }
