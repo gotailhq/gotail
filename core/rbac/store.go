@@ -131,7 +131,21 @@ func (s *Store) Reload() error {
 // Roles returns every group, ordered by name, with its permissions attached.
 func (s *Store) Roles() ([]Role, error) {
 	var roles []Role
-	return roles, s.db.Order("name").Find(&roles).Error
+	var perms []RolePermission
+	err := errors.Join(
+		s.db.Session(&gorm.Session{SkipHooks: true}).Order("name").Find(&roles).Error, // or each would ask for its permissions
+		s.db.Order("permission").Find(&perms).Error,
+	)
+	for i := range roles {
+		var keys []string
+		for _, p := range perms {
+			if p.RoleName == roles[i].Name {
+				keys = append(keys, p.Permission)
+			}
+		}
+		roles[i].Permissions = Perms(keys)
+	}
+	return roles, err
 }
 
 // Role returns one group with its permissions, or gorm.ErrRecordNotFound.

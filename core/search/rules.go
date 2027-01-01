@@ -14,30 +14,38 @@ import (
 	"gotail.org/internal/formfield"
 )
 
-// rulesOfProject is another number when other fields have the tag nosearch than before, or other snippets a String method, and 0 when there
-// is none of both. By that the index notices that it was made of something else.
-func rulesOfProject() int64 {
+// rulesOfProject has a number for each type, which is another one when other fields of it have the tag nosearch than before, or it has a
+// String method now, and 0 without both. By that the index notices that it was made of something else. "" is about all types together.
+func rulesOfProject() map[string]int64 {
+	rules := map[string]int64{}
 	var all []string
-	note := func(model any) {
+	note := func(key string, model any, more ...string) {
 		t := reflect.Indirect(reflect.ValueOf(model)).Type()
-		all = append(all, hiddenIn(t, t.String(), nil)...)
+		own := append(hiddenIn(t, t.String(), nil), more...)
+		rules[key], all = sumOf(own), append(all, own...)
 	}
 	for _, name := range page.AllPageTypes() {
 		if p, ok := page.LookupPageType(name); ok {
-			note(p)
+			note(name, p)
 		}
 	}
 	for _, reg := range snippet.AllSnippets() {
-		note(reg.New())
+		var more []string
 		if reg.HasName() {
-			all = append(all, reg.Proto.TableName()+" has names")
+			more = append(more, reg.Proto.TableName()+" has names")
 		}
+		note(SnippetKey(reg.Proto.TableName()), reg.New(), more...)
 	}
 	for _, reg := range setting.AllSettings() {
-		note(reg.New())
+		note(SettingKey(reg.Proto.TableName()), reg.New())
 	}
-	note(media.NewImage())
-	note(media.NewDocument())
+	note(MediaImageKey, media.NewImage())
+	note(MediaDocumentKey, media.NewDocument())
+	rules[""] = sumOf(all)
+	return rules
+}
+
+func sumOf(all []string) int64 {
 	if len(all) == 0 {
 		return 0
 	}

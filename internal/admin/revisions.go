@@ -212,8 +212,10 @@ func (s *Server) watchStep(ctx context.Context, db *gorm.DB, step []*page.BasePa
 			byID[p.ID] = p
 		}
 		var known []uint
-		err := db.Model(&versioning.Revision{}).Where("content_type = ? AND object_id IN ?", some[0].ContentType, slices.Collect(maps.Keys(byID))).
-			Distinct("object_id").Order("object_id").Pluck("object_id", &known).Error
+		// One that was published last in the admin is right already.
+		newest := db.Model(&versioning.Revision{}).Where("content_type = ? AND object_id IN ?", some[0].ContentType, slices.Collect(maps.Keys(byID))).
+			Select("object_id, status, ROW_NUMBER() OVER (PARTITION BY object_id ORDER BY created_at DESC, id DESC) AS place")
+		err := db.Table("(?) AS newest", newest).Where("place = 1 AND status <> ?", "published").Order("object_id").Pluck("object_id", &known).Error
 		failed = append(failed, err)
 		for _, id := range known {
 			failed = append(failed, online(sectionctx.With(ctx, nil), byID[id]))

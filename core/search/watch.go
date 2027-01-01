@@ -56,10 +56,22 @@ func (x *Indexer) Watch(ctx context.Context) {
 
 	// Both read the row again. One that is deleted is not there any more, so it leaves the index.
 	image := func(ctx context.Context, img *media.Image) error {
-		return do("indexing an image for search", func() error { return x.IndexImage(ctx, img.ID) })
+		return do("indexing an image for search", func() error {
+			var ids []uint
+			for _, img := range sectionctx.Step(ctx, img) {
+				ids = append(ids, img.ID)
+			}
+			return x.indexRows(ctx, images(), ids...)
+		})
 	}
 	document := func(ctx context.Context, doc *media.Document) error {
-		return do("indexing a document for search", func() error { return x.IndexDocument(ctx, doc.ID) })
+		return do("indexing a document for search", func() error {
+			var ids []uint
+			for _, doc := range sectionctx.Step(ctx, doc) {
+				ids = append(ids, doc.ID)
+			}
+			return x.indexRows(ctx, documents(), ids...)
+		})
 	}
 	hooks.AfterSave(image)
 	hooks.AfterDelete(image)
@@ -86,5 +98,5 @@ func (x *Indexer) Fill(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return err
 	}
-	return errors.Join(err, x.db.WithContext(ctx).Model(&ContentIndex{}).Where("content_type = ?", builtKey).UpdateColumn("state", x.rules()).Error)
+	return errors.Join(err, x.db.WithContext(ctx).Model(&ContentIndex{}).Where("content_type = ?", builtKey).UpdateColumn("state", x.rules()[""]).Error)
 }
