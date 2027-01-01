@@ -11,10 +11,10 @@ import (
 	"gorm.io/gorm"
 
 	"gotail.org/core/hooks"
-	"gotail.org/core/search"
 	"gotail.org/core/snippet"
 	"gotail.org/internal/formfield"
 	"gotail.org/internal/lookup"
+	"gotail.org/internal/registered"
 	"gotail.org/internal/rowlock"
 	"gotail.org/internal/usage"
 )
@@ -171,8 +171,8 @@ func (s *Server) saveSnippet(r *http.Request, reg *snippet.Registration, inst an
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, inst); err != nil {
 		return err
 	}
-	db, id := s.DB.WithContext(ctx), reg.ID(inst)
-	err := rowlock.ByID(db, reg.New(), id, func(tx *gorm.DB) error {
+	db, id := registered.Asked(s.DB.WithContext(ctx)), reg.ID(inst)
+	return rowlock.ByID(db, reg.New(), id, func(tx *gorm.DB) error {
 		if id > 0 {
 			stored := reg.New()
 			if err := lookup.First(tx, stored, id); err != nil {
@@ -189,12 +189,6 @@ func (s *Server) saveSnippet(r *http.Request, reg *snippet.Registration, inst an
 		}
 		return s.recordSnippetRevision(ctx, tx, reg, reg.ID(inst), comment)
 	})
-	if err != nil {
-		return err
-	}
-	s.searchSnippet(ctx, reg.Proto.TableName(), reg.ID(inst))
-	hooks.Fire(ctx, hooks.HookAfterSave, inst)
-	return nil
 }
 
 // leaveNumbers gives a new entry another number than SQLite would, when code has deleted the last one: its history is still there. It happens
@@ -260,8 +254,6 @@ func (s *Server) apiSnippetDelete(w http.ResponseWriter, r *http.Request) {
 		s.saveError(w, r, err)
 		return
 	}
-	hooks.Fire(r.Context(), hooks.HookAfterDelete, inst)
-	s.searchRemoved(r.Context(), search.SnippetKey(reg.Proto.TableName()), reg.ID(inst))
 	s.answerDeleted(w, r, snippetContentType(reg.Proto.TableName()), reg.ID(inst))
 }
 

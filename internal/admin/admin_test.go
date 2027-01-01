@@ -33,6 +33,8 @@ import (
 	"gotail.org/core/streamfield/blocks"
 	"gotail.org/core/versioning"
 	"gotail.org/internal/admin"
+	"gotail.org/internal/cleancommit"
+	"gotail.org/internal/registered"
 	"gotail.org/internal/testutil"
 	"gotail.org/internal/trash"
 )
@@ -227,6 +229,7 @@ func newEnv(t *testing.T) *testEnv {
 	t.Helper()
 	t.Parallel()
 	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &search.ContentIndex{}, &redirect.Redirect{}, &trash.Entry{}, &author{}, &testDirectSnippet{}, &testProduct{}, &testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{}, &fieldSettings{}, &clubSettings{}, &shelf{}, &book{}, &event{}, &letter{}, &poster{}, &loan{}, &receipt{})
+	cleancommit.Use(db)
 	if err := errors.Join(page.MigrateExtras(db), page.CreateViews(db), page.ReadTypes(db), audit.Migrate(db), auth.Migrate(db)); err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +241,7 @@ func newEnv(t *testing.T) *testEnv {
 	ms := media.NewStore(db, media.NewLocalBackend(t.TempDir()))
 
 	srv := admin.NewServer(admin.Options{DB: db, Sessions: sessions, Enforcer: enforcer, Pages: pages, Media: ms, SiteName: "Test Site",
-		Search: search.NewIndexer(page.NewStore(db), search.NewSimpleBackend(db)), Redirects: true})
+		Search: searchOf(t, db), Redirects: true})
 
 	ctx := context.Background()
 	if _, err := pages.EnsureAbstractRoot(ctx); err != nil {
@@ -292,7 +295,21 @@ func (e *testEnv) restart(t *testing.T) {
 	t.Helper()
 	e.sessions = auth.NewStore(e.db, testutil.SecretKey, 0)
 	e.server = admin.NewServer(admin.Options{DB: e.db, Sessions: e.sessions, Enforcer: e.enforcer, Pages: page.NewStore(e.db), Media: e.media, SiteName: "Test Site",
-		Search: search.NewIndexer(page.NewStore(e.db), search.NewSimpleBackend(e.db)), Redirects: true})
+		Search: searchOf(t, e.db), Redirects: true})
+}
+
+// searchOf is the search of an app, which hears of snippets and settings when they are saved.
+func searchOf(t *testing.T, db *gorm.DB) *search.Indexer {
+	t.Helper()
+	x := search.NewIndexer(page.NewStore(db), search.NewSimpleBackend(db))
+	if err := registered.Use(db, func(ctx context.Context, table string, ids []uint) {
+		if err := x.RowsChanged(ctx, table, ids); err != nil {
+			t.Error(err)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return x
 }
 
 // doJSON sends a request with an optional JSON body and returns the parsed response.

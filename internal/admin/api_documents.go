@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strings"
 
-	"gotail.org/core/hooks"
 	"gotail.org/core/media"
 	"gotail.org/internal/refusal"
 	"gotail.org/internal/trash"
@@ -123,7 +122,6 @@ func (s *Server) apiDocumentUpdate(w http.ResponseWriter, r *http.Request) {
 		s.saveError(w, r, err)
 		return
 	}
-	hooks.Fire(r.Context(), hooks.HookAfterSave, m)
 	s.apiDocumentGet(w, r)
 }
 

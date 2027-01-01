@@ -72,6 +72,7 @@ func (c rowClause[T]) ModifyStatement(stmt *gorm.Statement) {
 	if _, isOurs := reflect.New(stmt.Schema.ModelType).Interface().(T); !isOurs {
 		return
 	}
+	Plain(stmt)
 	giveBack := remember(stmt)
 	var isAsked bool
 	var err error
@@ -131,7 +132,7 @@ func remember(stmt *gorm.Statement) (giveBack func()) {
 		if k := rows.Kind(); k != reflect.Struct && k != reflect.Slice && k != reflect.Array {
 			return
 		}
-		for row := range rowsIn(rows) {
+		for row := range RowsIn(rows) {
 			if row.Kind() == reflect.Struct && row.CanSet() {
 				before := reflect.New(row.Type()).Elem()
 				before.Set(row)

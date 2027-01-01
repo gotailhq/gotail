@@ -48,7 +48,7 @@ func TestTheNextVisitorSeesTheNewCrop(t *testing.T) {
 	if err := p.DB().Model(&media.Image{}).Where("id = ?", picture.ID).Update("alt_text", "Unseen").Error; err != nil {
 		t.Fatal(err)
 	}
-	sees(`alt=""`) // the page is kept
+	sees(`alt="Unseen"`) // whoever changes a picture, visitors see it
 
 	editor := &previewed{p, signIn(t, p.App, "ada@test.dev", "a-long-password")}
 	if w := editor.ask("PUT", fmt.Sprint("/admin/api/media/", picture.ID), map[string]string{"focal_point": "70,10"}); w.Code != http.StatusOK {

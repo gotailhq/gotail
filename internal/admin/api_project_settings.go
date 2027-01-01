@@ -7,7 +7,6 @@ import (
 
 	"gorm.io/gorm"
 
-	"gotail.org/core/hooks"
 	"gotail.org/core/page"
 	"gotail.org/core/rbac"
 	"gotail.org/core/setting"
@@ -133,7 +132,5 @@ func (s *Server) apiSettingSave(w http.ResponseWriter, r *http.Request) {
 		s.saveError(w, r, err)
 		return
 	}
-	s.searchSetting(ctx, reg.Proto.TableName())
-	hooks.Fire(ctx, hooks.HookAfterSave, inst)
 	s.apiSettingGet(w, r)
 }

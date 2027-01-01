@@ -120,13 +120,13 @@ func TestIndexerIndexesEveryKind(t *testing.T) {
 	if err := db.Create(&idxAuthor{Name: "Ada", Bio: &bio}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := indexer.IndexSnippet(ctx, "idx_authors", 1); err != nil {
+	if err := indexer.RowsChanged(ctx, "idx_authors", []uint{1}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Create(&idxSettings{ContactEmail: "hello@example.com", Footer: "Built with GoTail"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := indexer.IndexSetting(ctx, "idx_settings"); err != nil {
+	if err := indexer.RowsChanged(ctx, "idx_settings", []uint{1}); err != nil {
 		t.Fatal(err)
 	}
 

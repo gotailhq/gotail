@@ -55,6 +55,8 @@ type handler struct {
 	call func(ctx context.Context, model any, more []any) error
 	// takes reports whether the handler gets the model as it is, and not only its base page.
 	takes func(model any) bool
+	// hears reports whether it gets the model or its base.
+	hears func(model any) bool
 }
 
 var (
@@ -119,6 +121,13 @@ func Wants(hookType HookType, model any) bool {
 	mu.RLock()
 	defer mu.RUnlock()
 	return slices.ContainsFunc(registry[hookType], func(h *handler) bool { return h.takes(model) })
+}
+
+// Hears reports whether there is a handler of hookType for a model like this one.
+func Hears(hookType HookType, model any) bool {
+	mu.RLock()
+	defer mu.RUnlock()
+	return slices.ContainsFunc(registry[hookType], func(h *handler) bool { return h.hears(model) })
 }
 
 // run makes an error of a panic: the write has happened, and the other handlers have to hear of it.

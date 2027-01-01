@@ -11,7 +11,7 @@ thing: bell
 things: [disk, paper, stamp, cog, braces]
 ---
 
-A signal runs your own code when something happens to your content: a page goes online, an author is saved, a picture is uploaded. How it tells a chat or another program is in the guide [Webhooks](../guides/webhooks.md).
+A signal runs your own code when something happens to your content: a page goes online, an author is saved, a picture is uploaded. It doesn't matter whether an editor has done it, or your code with GORM. How it tells a chat or another program is in the guide [Webhooks](../guides/webhooks.md).
 
 ## When something is saved
 

@@ -13,6 +13,7 @@ New for developers:
 - Reviews work with GORM: `db.Create(&page.Review{PageID: story.ID, SubmittedBy: ada.ID})` asks for one. Set its `Status` to `page.ReviewApproved` and save it, and the page goes online.
 - Accounts work with GORM: `db.Create(&auth.User{Email: "ada@example.com", Password: "…", Role: "editor", IsActive: true})`. GoTail stores only the hash of the password, checks the account as the admin does, and calls your signals.
 - Groups work with GORM, together with their permissions: `db.Create(&rbac.Role{Name: "press", Permissions: []rbac.Perm{rbac.PermAdminAccess, rbac.PermPageView}})`. A change counts at once.
+- Snippets and settings that your code saves with GORM count like those from the admin: your signals are called, and the search and your visitors see the change at once. The same goes for the title or the alternative text of a picture.
 - `Open` gives you the file of an image or a document: `file, err := ferry.Open()`.
 - A `page.BasePage`, such as the one that a signal gets, can be changed, moved, taken offline and deleted with GORM like a page of its own type.
 
@@ -53,6 +54,7 @@ What to change in your code:
 - A signal that begins with `After` comes after your transaction now, and no longer in the middle of it. If the rest of the transaction needs what it does, call that function yourself.
 - With PostgreSQL, `tx.Statement.ConnPool` is no longer a `*sql.Tx` inside of a transaction. For a library that needs one, write `tx.Statement.ConnPool.(interface{ SQLTx() *sql.Tx }).SQLTx()`.
 - `app.CreateSuperuser` is gone. Create an `auth.User` with `IsSuperuser: true` and `IsActive: true`.
+- `BeforeSave`, `AfterSave` and `AfterDelete` are now also called for snippets and settings that your own code saves or deletes. If you call your function yourself there, take that out. With `UpdateColumn`, or `SkipHooks` in the session, GORM leaves them out for these tables.
 - Your code can no longer store an account without a password, with an address that isn't one, or in a group that doesn't exist. It can't delete a group that accounts still use, or the last superuser.
 
 ## v0.1.4

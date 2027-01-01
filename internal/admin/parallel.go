@@ -20,6 +20,7 @@ import (
 	"gotail.org/core/page"
 	"gotail.org/core/versioning"
 	"gotail.org/internal/lookup"
+	"gotail.org/internal/registered"
 	"gotail.org/internal/rowlock"
 )
 
@@ -67,6 +68,7 @@ func (s *Server) saveRow(ctx context.Context, item any, what string, isSetting b
 	if err != nil {
 		return err
 	}
+	db := registered.Asked(s.DB.WithContext(ctx))
 	stored := reflect.New(reflect.TypeOf(item).Elem()).Interface()
 	save := func(tx *gorm.DB) error {
 		err := lookup.First(tx, stored, key.Get(item))
@@ -81,9 +83,9 @@ func (s *Server) saveRow(ctx context.Context, item any, what string, isSetting b
 		return saveForm(tx, item, what, false)
 	}
 	if isSetting {
-		return rowlock.Table(s.DB.WithContext(ctx), stored, save)
+		return rowlock.Table(db, stored, save)
 	}
-	return rowlock.ByID(s.DB.WithContext(ctx), stored, key.Get(item), save)
+	return rowlock.ByID(db, stored, key.Get(item), save)
 }
 
 // columnValues has something else for a column of item whenever that is changed.

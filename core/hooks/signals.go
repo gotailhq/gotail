@@ -93,5 +93,9 @@ func on[T any](name string, event HookType, models []Model, call func(ctx contex
 			_, isWhole := model.(T)
 			return isWhole && wanted(model)
 		},
+		hears: func(model any) bool {
+			_, ok := subjectArgument[T](model)
+			return ok && wanted(model)
+		},
 	})
 }

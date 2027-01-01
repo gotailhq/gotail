@@ -236,7 +236,10 @@ func (s *Store) siteHasChanged(ctx context.Context) {
 }
 
 // ReloadSites is for a change by other means: of a site, or of what a rendered page shows.
-func (s *Store) ReloadSites(ctx context.Context) { s.siteChanged(ctx) }
+func (s *Store) ReloadSites(ctx context.Context) {
+	s.siteChanged(ctx)
+	s.SiteStamp(ctx) // now, or the next one in the middle of a list would forget that
+}
 
 // ErrNoSite is returned when no site matches the host and there is no default site.
 var ErrNoSite = errors.New("page: no site for host")

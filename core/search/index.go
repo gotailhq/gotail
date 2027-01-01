@@ -12,8 +12,6 @@ import (
 	"gorm.io/gorm"
 
 	"gotail.org/core/page"
-	"gotail.org/core/setting"
-	"gotail.org/core/snippet"
 	"gotail.org/internal/changes"
 	"gotail.org/internal/logs"
 	"gotail.org/internal/txctx"
@@ -64,6 +62,18 @@ func (x *Indexer) Search(ctx context.Context, query string, opts SearchOptions) 
 		p, isThere := pages[r.ID]
 		return r.Page && (!isThere || opts.Live && !p.Live)
 	}), nil
+}
+
+// RowsChanged hears of rows of a snippet, a setting, an image or a document that are stored or gone.
+func (x *Indexer) RowsChanged(ctx context.Context, tableName string, ids []uint) error {
+	t, ok := tableOf(tableName)
+	if !ok {
+		return nil
+	}
+	if t.isSetting {
+		ids = []uint{settingID}
+	}
+	return x.indexRows(ctx, t, ids...)
 }
 
 // noticeOthers brings the index in step when pages have changed. For what this program changes the signals have done that already, but
@@ -249,24 +259,6 @@ func (x *Indexer) builtIn() *SimpleBackend {
 		return &b.SimpleBackend
 	}
 	return nil
-}
-
-// IndexSnippet indexes one snippet row of a registered type.
-func (x *Indexer) IndexSnippet(ctx context.Context, table string, id uint) error {
-	reg, ok := snippet.LookupSnippet(table)
-	if !ok || id == 0 {
-		return nil
-	}
-	return x.indexRows(ctx, snippets(reg), id)
-}
-
-// IndexSetting indexes the one row of a registered setting type.
-func (x *Indexer) IndexSetting(ctx context.Context, table string) error {
-	reg, ok := setting.LookupSetting(table)
-	if !ok {
-		return nil
-	}
-	return x.indexRows(ctx, settings(reg), settingID)
 }
 
 func (x *Indexer) IndexImage(ctx context.Context, id uint) error {

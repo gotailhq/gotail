@@ -35,6 +35,7 @@ import (
 	"gotail.org/internal/formfield"
 	"gotail.org/internal/logs"
 	"gotail.org/internal/migrate"
+	"gotail.org/internal/registered"
 	"gotail.org/internal/spa"
 	"gotail.org/internal/tables"
 	"gotail.org/internal/terminal"
@@ -195,6 +196,9 @@ func New(cfg Config) (*App, error) {
 		app.logger = logs.WarningsOnly(logs.Default())
 	}
 	app.open, app.close = context.WithCancel(context.Background())
+	if err := registered.Use(own, app.rowsChanged); err != nil {
+		return nil, fmt.Errorf("gotail: %w", err)
+	}
 	app.stopJobs = func() {}
 	react.Frames = app.previewOrigins
 	app.warnSecretKey(cfg.SecretKey)
@@ -242,6 +246,17 @@ func logForPeople() *slog.Logger {
 	return slog.New(out.Log())
 }
 
+// rowsChanged hears of the snippets and settings that somebody has stored or deleted, in the admin or in the code of the project.
+func (a *App) rowsChanged(ctx context.Context, table string, ids []uint) {
+	if a.open.Err() != nil {
+		return
+	}
+	a.pages.ReloadSites(ctx)
+	if err := a.search.RowsChanged(ctx, table, ids); err != nil {
+		a.logger.Error("gotail: indexing for the search", "table", table, "error", err)
+	}
+}
+
 // Close stops background jobs and closes the database, unless the project passed it in.
 func (a *App) Close() error {
 	a.stopJobs()
@@ -271,6 +286,6 @@ func (a *App) Mux() *http.ServeMux { return a.mux }
 // HasPublicSite reports whether a page type has a template, so that Setup mounted the site.
 func (a *App) HasPublicSite() bool { return a.publicSite.Load() }
 
-// ReloadSite shows visitors at once what code has changed in the database: a site, a snippet,
-// a setting. Without it that takes up to a minute.
+// ReloadSite shows visitors at once what you have changed in a table of your own that isn't registered, or with SQL of your own. Without it
+// that takes up to a minute. For pages, snippets, settings and the library GoTail does it itself.
 func (a *App) ReloadSite() { a.pages.ReloadSites(context.Background()) }

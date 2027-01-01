@@ -79,6 +79,7 @@ func (of part) ModifyStatement(stmt *gorm.Statement) {
 		_ = db.AddError(fmt.Errorf("page: %s is not registered: call app.RegisterPageType", contentType))
 		return
 	}
+	instead.Plain(stmt)
 	instead.Do(stmt, func(db *gorm.DB, end *instead.End) (int64, error) { return storeFor(stmt, db, end).do(of, stmt) })
 }
 

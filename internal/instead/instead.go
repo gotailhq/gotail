@@ -41,10 +41,7 @@ func Do(stmt *gorm.Statement, do func(db *gorm.DB, end *End) (rows int64, err er
 	stmt.SQL.WriteString(isDone)
 	own := Handle(stmt)
 	isGORMs := IsGORMs(stmt)
-	behind := stmt.ConnPool // of a statement inside of another, such as in the method AfterCreate of a model
-	for outer, isInside := behind.(*answered); isInside; outer, isInside = behind.(*answered) {
-		behind = outer.ConnPool
-	}
+	behind := Behind(stmt.ConnPool)
 	if _, inTx := behind.(gorm.TxCommitter); inTx && !isGORMs {
 		if end.IsLater = cleancommit.Knows(behind); !end.IsLater {
 			end.In = own
@@ -73,9 +70,25 @@ func Do(stmt *gorm.Statement, do func(db *gorm.DB, end *End) (rows int64, err er
 	stmt.ConnPool = done
 }
 
+const isInside = "gotail:instead"
+
+// IsGoTails reports whether a statement is a part of what GoTail does itself, and not one of the project.
+func IsGoTails(db *gorm.DB) bool {
+	inside, _ := db.Get(isInside)
+	return inside == true || IsOwn(db)
+}
+
+// Behind is the connection of a statement, which may be inside of another that GoTail does, such as in the method AfterCreate of a model.
+func Behind(pool gorm.ConnPool) gorm.ConnPool {
+	for outer, isInside := pool.(*answered); isInside; outer, isInside = pool.(*answered) {
+		pool = outer.ConnPool
+	}
+	return pool
+}
+
 // Handle is a new handle on the connection of stmt, with its context.
 func Handle(stmt *gorm.Statement) *gorm.DB {
-	fresh := stmt.DB.Session(&gorm.Session{NewDB: true}).Set("gotail:instead", true) // Set forgets the table of stmt
+	fresh := stmt.DB.Session(&gorm.Session{NewDB: true}).Set(isInside, true) // Set forgets the table of stmt
 	fresh = fresh.Session(&gorm.Session{Context: stmt.Context})
 	fresh.DisableNestedTransaction = false // what fails in the middle has to leave no traces
 	return fresh
@@ -236,6 +249,16 @@ func ReturnIDs(stmt *gorm.Statement, ids []uint) {
 	}
 }
 
+// Plain takes the pointers away that db.Save(&story) has too many when story is one already. GORM does not mind them.
+func Plain(stmt *gorm.Statement) {
+	for v := reflect.ValueOf(stmt.Dest); v.Kind() == reflect.Pointer && v.Elem().Kind() == reflect.Pointer && !v.Elem().IsNil(); v = v.Elem() {
+		isModel := reflect.TypeOf(stmt.Model) == v.Type() && stmt.Model == stmt.Dest
+		if stmt.Dest = v.Elem().Interface(); isModel {
+			stmt.Model = stmt.Dest
+		}
+	}
+}
+
 // IsNothing reports whether v is NULL for the database, such as an empty gorm.DeletedAt.
 func IsNothing(v any) bool {
 	if given := reflect.ValueOf(v); !given.IsValid() || given.Kind() == reflect.Pointer && given.IsNil() {
@@ -250,9 +273,10 @@ func IsNothing(v any) bool {
 }
 
 // RowsOf are the structs that a statement has: that of Create(&photo), or each one of a list.
-func RowsOf(stmt *gorm.Statement) iter.Seq[reflect.Value] { return rowsIn(stmt.ReflectValue) }
+func RowsOf(stmt *gorm.Statement) iter.Seq[reflect.Value] { return RowsIn(stmt.ReflectValue) }
 
-func rowsIn(rows reflect.Value) iter.Seq[reflect.Value] {
+// RowsIn are those of a struct or a list.
+func RowsIn(rows reflect.Value) iter.Seq[reflect.Value] {
 	return func(yield func(reflect.Value) bool) {
 		if k := rows.Kind(); k != reflect.Slice && k != reflect.Array {
 			yield(rows)
@@ -313,7 +337,7 @@ func idsIn(stmt *gorm.Statement, v reflect.Value) (ids []any) {
 	if k := v.Kind(); k != reflect.Struct && k != reflect.Slice && k != reflect.Array {
 		return nil
 	}
-	for row := range rowsIn(v) {
+	for row := range RowsIn(v) {
 		if id, isZero := stmt.Schema.PrioritizedPrimaryField.ValueOf(stmt.Context, row); !isZero {
 			ids = append(ids, id)
 		}

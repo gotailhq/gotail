@@ -227,4 +227,4 @@ Three things about the models that you have:
 
 [Permissions](../../guides/permissions.md) work as on any site, except that there is nothing about pages in the form of a group. Those for snippets count for all your types: who may edit products may edit orders.
 
-For more than editing, such as sending an invoice, give the admin a [button of your own](../../guides/extend/index.md) and a permission to go with it. A [signal](../../reference/signals.md) runs your code when somebody saves an entry in the admin.
+For more than editing, such as sending an invoice, give the admin a [button of your own](../../guides/extend/index.md) and a permission to go with it. A [signal](../../reference/signals.md) runs your code when an entry is saved, in the admin or by your own code.

@@ -118,6 +118,7 @@ func (of storing) ModifyStatement(stmt *gorm.Statement) {
 	if !takesPart(stmt) {
 		return
 	}
+	instead.Plain(stmt)
 	find, do := newFiles, (*Store).create
 	if !of.isNew {
 		find, do = newFile, (*Store).update
@@ -621,7 +622,7 @@ func (s *Store) exchange(ctx context.Context, c *change, used *FormerFile) (form
 		}
 		*p.updated = tx.NowFunc()
 		isAsked := c.model == reflect.TypeOf(c.record).Elem()
-		saved := tx.Session(&gorm.Session{SkipHooks: isAsked}).Model(c.record).Select("*").Omit(clause.Associations).Updates(c.record)
+		saved := instead.Own(tx).Session(&gorm.Session{SkipHooks: isAsked}).Model(c.record).Select("*").Omit(clause.Associations).Updates(c.record)
 		if saved.Error != nil {
 			return fmt.Errorf("media: saving %s: %w", sh.kind, cleancommit.ErrorOf(saved))
 		}

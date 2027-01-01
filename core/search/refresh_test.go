@@ -301,7 +301,7 @@ func TestWhatIsInTheIndexIsNotWrittenAgain(t *testing.T) {
 	fog.Title = "Storm"
 	u.must(u.Publish(t.Context(), fog), u.indexer.IndexPage(t.Context(), &fog.BasePage))
 	for _, table := range []string{"idx_authors", "idx_books", "idx_ships", "idx_ropes"} {
-		u.must(u.db.Exec("UPDATE "+table+" SET id = id").Error, u.indexer.IndexSnippet(t.Context(), table, 1))
+		u.must(u.db.Exec("UPDATE "+table+" SET id = id").Error, u.indexer.RowsChanged(t.Context(), table, []uint{1}))
 	}
 	for range 5 { // a map has another order now and then
 		for _, sql := range u.statementsOf(func() error { return u.indexer.Refresh(t.Context()) }) {

@@ -40,6 +40,8 @@ type Comment struct {
 }
 ```
 
+If a page shows what is in such a table, call `app.ReloadSite()` after a change. Otherwise it may take a minute until visitors see it.
+
 ## Keep one of a kind
 
 Opening hours, a phone number, the line at the bottom of every page: there is only one of each, so it is neither a page nor a snippet. It is a setting, a model with a single row and a form of its own under **Settings**:
@@ -371,7 +373,7 @@ Pictures and documents work the same way, with their files. Snippets do when the
 
 ## Notice a change
 
-A [signal](../reference/signals.md) runs a function of yours when a page goes online or somebody saves an author. Pages from your own code count as well, and so do pictures and documents when they get a file or are deleted. What else you save with GORM doesn't: call your function yourself there.
+A [signal](../reference/signals.md) runs a function of yours when a page goes online or somebody saves an author. It doesn't matter who has done it, an editor in the admin or your own code with GORM.
 
 ## Test it
 

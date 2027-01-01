@@ -49,6 +49,23 @@ func settings(reg *setting.Registration) table {
 	}}
 }
 
+// tableOf is that of a registered snippet or setting, or of the library.
+func tableOf(name string) (t table, ok bool) {
+	if reg, ok := snippet.LookupSnippet(name); ok {
+		return snippets(reg), true
+	}
+	if reg, ok := setting.LookupSetting(name); ok {
+		return settings(reg), true
+	}
+	switch name {
+	case media.ImageTable():
+		return images(), true
+	case media.DocumentTable():
+		return documents(), true
+	}
+	return table{}, false
+}
+
 func tables() (all []table) {
 	for _, reg := range snippet.AllSnippets() {
 		all = append(all, snippets(reg))

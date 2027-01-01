@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"gotail.org/core/auth"
-	"gotail.org/core/hooks"
 	"gotail.org/core/media"
 	"gotail.org/internal/formfield"
 	"gotail.org/internal/refusal"
@@ -233,7 +232,6 @@ func (s *Server) apiMediaUpdate(w http.ResponseWriter, r *http.Request) {
 		s.saveError(w, r, err)
 		return
 	}
-	hooks.Fire(r.Context(), hooks.HookAfterSave, m)
 	s.apiMediaGet(w, r)
 }
 

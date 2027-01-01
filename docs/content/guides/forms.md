@@ -125,7 +125,7 @@ func uploaded(request *gotail.Request, field string) (media.ImageRef, error) {
 <input type="file" name="picture" accept="image/*">
 ```
 
-What is no picture is refused with an error. If your page shows what readers have sent, call `gotail.GetApp().ReloadSite()` after saving it. Otherwise it may take a minute until they see it.
+What is no picture is refused with an error.
 
 ## Only for members
 

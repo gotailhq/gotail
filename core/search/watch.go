@@ -10,9 +10,8 @@ import (
 	"gotail.org/internal/sectionctx"
 )
 
-// Watch indexes pages, images and documents through their hooks until ctx ends, whichever code changes them.
-// GORM tells nobody about snippets and settings, so the admin's handlers index those themselves. What has no hook,
-// such as an image to which code only gives another title, waits for Refresh.
+// Watch indexes pages, images and documents through their hooks until ctx ends, whichever code changes them. For snippets and settings there
+// is RowsChanged. Raw SQL waits for Refresh.
 func (x *Indexer) Watch(ctx context.Context) {
 	do := func(what string, work func() error) error {
 		if ctx.Err() != nil {

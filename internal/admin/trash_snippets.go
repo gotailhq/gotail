@@ -94,7 +94,6 @@ func (s *Server) restoreTrashedSnippet(ctx context.Context, reg *snippet.Registr
 	if err != nil {
 		return err
 	}
-	s.searchSnippet(ctx, reg.Proto.TableName(), e.ObjectID)
 	hooks.Fire(ctx, hooks.HookAfterSave, inst)
 	return nil
 }
