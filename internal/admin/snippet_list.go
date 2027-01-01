@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -37,7 +38,10 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	}
 	listed, searched := reg.ListFields(), reg.SearchFields()
 	if len(searched) == 0 {
-		searched = listed
+		searched = slices.DeleteFunc(slices.Clone(listed), func(name string) bool {
+			f, _ := formfield.FindAny(t, name)
+			return !formfield.IsInSearch(f)
+		})
 	}
 	order := clause.OrderBy{Columns: []clause.OrderByColumn{{Column: clause.PrimaryColumn}}}
 	if by, ok := formfield.Find(t, r.URL.Query().Get("by")); ok && formfield.Base(by.Type).Kind() == reflect.String {

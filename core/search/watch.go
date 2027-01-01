@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"errors"
 
 	"gotail.org/core/hooks"
 	"gotail.org/core/media"
@@ -72,5 +73,18 @@ func (x *Indexer) Fill(ctx context.Context) error {
 	if err != nil || built {
 		return err
 	}
-	return x.Rebuild(ctx)
+	var n int64
+	mark := x.mark()
+	err = x.db.WithContext(ctx).Model(&mark).Where("content_type = ? AND type_label = ?", mark.ContentType, mark.TypeLabel).Count(&n).Error
+	if err != nil {
+		return err
+	}
+	if n == 0 || x.builtIn() == nil {
+		return x.Rebuild(ctx)
+	}
+	err = x.Refresh(ctx) // a field has got the tag nosearch, or has lost it, and visitors can search meanwhile
+	if ctx.Err() != nil {
+		return err
+	}
+	return errors.Join(err, x.db.WithContext(ctx).Model(&ContentIndex{}).Where("content_type = ?", builtKey).UpdateColumn("state", x.hidden()).Error)
 }

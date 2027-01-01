@@ -23,6 +23,7 @@ type Indexer struct {
 	backend   SearchBackend
 	pageStore *page.Store
 	isBeside  bool // the index is in the database of the content
+	hidden    func() int64
 
 	catching sync.Mutex
 	caughtUp int64 // the number of changes that the index knows of
@@ -31,7 +32,7 @@ type Indexer struct {
 // NewIndexer builds an indexer that reads the pages of store, and all else from the same
 // database, and feeds backend.
 func NewIndexer(store *page.Store, backend SearchBackend) *Indexer {
-	x := &Indexer{db: store.DB(), backend: backend, pageStore: store}
+	x := &Indexer{db: store.DB(), backend: backend, pageStore: store, hidden: sync.OnceValue(hiddenFields)}
 	if own := x.builtIn(); own != nil {
 		content, err := x.db.DB()
 		index, failed := own.db.DB()
@@ -121,6 +122,9 @@ func (x *Indexer) Index(ctx context.Context, entries ...Entry) error {
 		}
 	}
 	entries = slices.DeleteFunc(slices.Clone(entries), Entry.isEmpty)
+	for i := range entries {
+		entries[i].state += x.hidden() // so that Refresh reads again what has hidden words, or misses some
+	}
 	err := x.backend.Index(ctx, entries...)
 	if err != nil && len(entries) > 1 && ctx.Err() == nil {
 		err = nil
@@ -139,14 +143,14 @@ func (x *Indexer) Remove(ctx context.Context, contentType string, ids ...uint) e
 const builtKey = "gotail:built"
 
 func (x *Indexer) mark() ContentIndex {
-	return ContentIndex{ContentType: builtKey, ObjectID: 1, TypeLabel: fmt.Sprintf("%T", x.backend)}
+	return ContentIndex{ContentType: builtKey, ObjectID: 1, TypeLabel: fmt.Sprintf("%T", x.backend), State: x.hidden()}
 }
 
-// Built reports whether Rebuild has finished once with this backend.
+// Built reports whether Rebuild has finished once with this backend, and with the same fields in the search as now.
 func (x *Indexer) Built(ctx context.Context) (bool, error) {
 	var n int64
 	mark := x.mark()
-	err := x.db.WithContext(ctx).Model(&mark).Where("content_type = ? AND type_label = ?", mark.ContentType, mark.TypeLabel).Count(&n).Error
+	err := x.db.WithContext(ctx).Model(&mark).Where("content_type = ? AND type_label = ? AND COALESCE(state, 0) = ?", mark.ContentType, mark.TypeLabel, mark.State).Count(&n).Error
 	return n > 0, err
 }
 
@@ -222,7 +226,7 @@ func (x *Indexer) indexBack(ctx context.Context, ids []uint) error {
 		turned := map[bool][]uint{} // online before and not any more, or the other way round
 		for _, p := range stored {
 			switch e := entries[p.ObjectID]; {
-			case e.ContentType != p.ContentType || e.State != p.State:
+			case e.ContentType != p.ContentType || e.State != p.State+x.hidden():
 				others = append(others, p.ObjectID)
 			case e.Live != p.Live:
 				turned[p.Live] = append(turned[p.Live], p.ObjectID)

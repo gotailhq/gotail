@@ -44,7 +44,7 @@ func (x *Indexer) catchUp(ctx context.Context, entries []ContentIndex) error {
 	changed := func(stored []ContentIndex) (ids []uint) {
 		for _, now := range stored {
 			at := object{now.ContentType, now.ObjectID}
-			if e, ok := left[at]; !ok || e.State != now.State || e.Live != now.Live {
+			if e, ok := left[at]; !ok || e.State != now.State+x.hidden() || e.Live != now.Live {
 				ids = append(ids, now.ObjectID)
 			}
 			delete(left, at)

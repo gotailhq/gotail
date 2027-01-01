@@ -611,7 +611,7 @@ func (o *form) describe(b Block) BlockView {
 		if inner == nil {
 			continue
 		}
-		in := BlockField{Name: f.name, Label: formfield.Label(f.StructField), Help: f.Tag.Get("help"), Block: DescribeBlock(inner)}
+		in := BlockField{Name: f.name, Label: formfield.Label(f.StructField), Help: f.Tag.Get("help"), Block: DescribeBlock(inner), NoSearch: !formfield.IsInSearch(f.StructField)}
 		in.Required, in.Optional = f.isMissing(inner, nil), f.isIn && f.isOptional()
 		if start := reflect.Indirect(at.FieldByIndex(f.Index)); start.IsValid() && !start.IsZero() {
 			in.Default, _ = f.write(start)

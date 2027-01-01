@@ -25,6 +25,8 @@ type BlockField struct {
 	Optional bool `json:"optional,omitempty"`
 	// Default pre-fills this field when a new block is added.
 	Default any `json:"default,omitempty"`
+	// NoSearch keeps the field out of the search, as the tag gotail:"nosearch" does.
+	NoSearch bool `json:"-"`
 }
 
 // BlockView describes one block type for the admin UI. Kind selects the editor:

@@ -142,6 +142,9 @@ func TestCheckFields(t *testing.T) {
 			Until time.Time `gotail:"date,min=1"`
 		}{}, `does not know "min=1"`},
 		{struct {
+			Notes string `gotail:"nosearch=yes"`
+		}{}, `does not know "nosearch=yes"`},
+		{struct {
 			Teaser string `gotail:"was="`
 		}{}, `does not know "was="`},
 		{struct {

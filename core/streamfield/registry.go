@@ -101,6 +101,9 @@ func checkInside(b Block, above []reflect.Type) {
 	}
 	own := formOf(b)
 	if own == nil {
+		if name := hiddenIn(t, nil); name != "" && t.PkgPath() != ours {
+			panic(fmt.Sprintf("gotail: %s: the field %s has the tag gotail:\"nosearch\", which does nothing in a block without a form of GoTail", t, name))
+		}
 		return
 	}
 	if slices.Contains(above, t) {
@@ -167,4 +170,24 @@ func ResetBlocks() {
 	regMu.Lock()
 	defer regMu.Unlock()
 	blockReg = map[string]Block{}
+}
+
+// hiddenIn names a field with the tag nosearch in t, or in a struct inside of it.
+func hiddenIn(t reflect.Type, above []reflect.Type) string {
+	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Struct || slices.Contains(above, t) {
+		return ""
+	}
+	for i := range t.NumField() {
+		f := t.Field(i)
+		if !formfield.IsInSearch(f) {
+			return f.Name
+		}
+		if inner := hiddenIn(f.Type, append(slices.Clip(above), t)); inner != "" {
+			return f.Name + "." + inner
+		}
+	}
+	return ""
 }

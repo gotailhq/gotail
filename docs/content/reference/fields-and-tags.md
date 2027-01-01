@@ -285,6 +285,12 @@ What the editor of a rich text offers: only these, or with `gotail:"without=tabl
 
 Which files an editor can choose for an image or a document. Without it, an image can be a PNG, a JPEG, a GIF or a WebP. An SVG is [neither cropped nor converted](../tutorial/pictures/index.md#ask-for-a-size), so you have to ask for it.
 
+### nosearch
+
+`gotail:"nosearch"`
+
+Keeps a field out of the search, both in the admin and on a [search page](../guides/code.md#let-visitors-search) of yours. Without it, people find a page by every word in it, also by notes that only editors see. It works in [blocks](../guides/blocks.md), snippets and settings as well.
+
 ### was
 
 `gotail:"was=summary"`

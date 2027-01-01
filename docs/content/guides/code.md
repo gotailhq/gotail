@@ -153,6 +153,8 @@ func (s SearchPage) GetContext(request *gotail.Request) (any, error) {
 	app.RegisterPageType(&models.SearchPage{})
 ```
 
+Visitors find a story by every field that it has, also by one that your page doesn't show, such as notes for the editors. Give such a field the tag [`gotail:"nosearch"`](../reference/fields-and-tags.md#nosearch).
+
 Everything else is GORM, such as another condition, an order of your own or the next twenty. Snippets, pictures and documents can be found in the same way, and with `[]page.BasePage` pages of every type:
 
 ```go

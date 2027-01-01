@@ -75,6 +75,12 @@ func Option(tag reflect.StructTag, name string) (value string, has bool) {
 	return "", false
 }
 
+// IsInSearch is false for a field with the tag gotail:"nosearch".
+func IsInSearch(f reflect.StructField) bool {
+	_, isHidden := Option(f.Tag, "nosearch")
+	return !isHidden
+}
+
 // names reads the list of an option: "bold|link".
 func names(tag reflect.StructTag, option string) (list []string, has bool) {
 	value, has := Option(tag, option)
@@ -193,7 +199,7 @@ func CheckField(t reflect.Type, f reflect.StructField) {
 	}
 	if option, wrong := ignored(f.Tag.Get("gotail")); wrong {
 		panic(fmt.Sprintf("gotail: %s: the field %s has the tag gotail:%q, and GoTail does not know %q: "+
-			"a tag is date or time, or has min=, max=, step=, features=, without=, formats=, tagby=, or was= with one name, with commas in between", t, f.Name, f.Tag.Get("gotail"), option))
+			"a tag is date or time, or has min=, max=, step=, features=, without=, formats=, tagby=, nosearch, or was= with one name, with commas in between", t, f.Name, f.Tag.Get("gotail"), option))
 	}
 	var seen []string
 	for option := range strings.SplitSeq(f.Tag.Get("gotail"), ",") {
@@ -261,6 +267,8 @@ func ignored(tag string) (option string, wrong bool) {
 		case "formats":
 			wrong = isTime || strings.Trim(value, "| ") == ""
 		case "tagby": // see checkTagBy
+		case "nosearch":
+			wrong = hasValue
 		case "was":
 			wrong = len(strings.Fields(value)) != 1 || strings.Contains(value, "|")
 		default:

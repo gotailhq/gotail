@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"gotail.org/internal/formfield"
 	"gotail.org/internal/tidy"
 )
 
@@ -50,7 +51,7 @@ func walkText(v reflect.Value, parts *[]string, depth int) {
 		t := v.Type()
 		for i := 0; i < t.NumField(); i++ {
 			f := t.Field(i)
-			if !f.IsExported() || isBookkeeping(f) {
+			if !f.IsExported() || isBookkeeping(f) || !formfield.IsInSearch(f) {
 				continue
 			}
 			walkText(v.Field(i), parts, depth+1)
@@ -119,7 +120,7 @@ func titleField(rv reflect.Value) string {
 	t := rv.Type()
 	for _, want := range []string{"Title", "Name", "DisplayName"} {
 		f, ok := t.FieldByName(want)
-		if !ok || !f.IsExported() || f.Type.Kind() != reflect.String {
+		if !ok || !f.IsExported() || f.Type.Kind() != reflect.String || !formfield.IsInSearch(f) {
 			continue
 		}
 		if s := tidy.Text(rv.FieldByIndex(f.Index).String()); s != "" {

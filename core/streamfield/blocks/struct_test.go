@@ -712,6 +712,24 @@ type longQuote struct {
 
 func (longQuote) Type() string { return "long_quote" }
 
+// The admin shows the JSON of ferryLines, and the form of ownForm is its own.
+type (
+	ferryLines struct{ Lines []ferryLine }
+	ferryLine  struct {
+		From, To string
+		Captain  string `gotail:"nosearch"`
+	}
+	ownForm struct {
+		Text string `gotail:"nosearch"`
+	}
+)
+
+func (ferryLines) Type() string { return "ferry_lines" }
+func (ownForm) Type() string    { return "own_form" }
+func (ownForm) Describe() streamfield.BlockView {
+	return streamfield.BlockView{Kind: "struct", Fields: []streamfield.BlockField{{Name: "text", Label: "Text", Kind: "text"}}}
+}
+
 func TestAStructThatCannotWork(t *testing.T) {
 	type twice struct {
 		boxed
@@ -755,6 +773,8 @@ func TestAStructThatCannotWork(t *testing.T) {
 		`the method Meta has to be func() streamfield.BlockMeta`:                                                      {wrongMeta{}},
 		`the form of blocks_test.longQuote is that of "block_quote", which is an`:                                     {longQuote{}},
 		`the field Photo is a blocks.ImageChooserBlock, which a template cannot show there: make it a media.ImageRef`: {withBlock{}},
+		`the field Lines.Captain has the tag gotail:"nosearch", which does nothing`:                                   {ferryLines{}},
+		`the field Text has the tag gotail:"nosearch", which does nothing`:                                            {ownForm{}},
 		`has nil in it`: {nil},
 	} {
 		t.Run(want, func(t *testing.T) {

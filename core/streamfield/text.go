@@ -45,7 +45,9 @@ func writeWords(b *tidy.Builder, view BlockView, v any) {
 	case view.Kind == "choice" || view.Kind == "multi_choice":
 	case view.Kind == "struct" && isStruct:
 		for _, f := range view.Fields {
-			writeWords(b, f.Block, fields[f.Name])
+			if !f.NoSearch {
+				writeWords(b, f.Block, fields[f.Name])
+			}
 		}
 	default:
 		writeValueText(b, view, v)
