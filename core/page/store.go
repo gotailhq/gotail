@@ -154,7 +154,7 @@ func (s *Store) hookContext(ctx context.Context) context.Context {
 	case s.end != nil:
 		ctx = s.end.Context(ctx)
 	}
-	return sectionctx.With(ctx, nil) // ctx may come from a hook that changes another page
+	return hooks.Many(sectionctx.With(ctx, nil)) // ctx may come from a hook that changes another page
 }
 
 func (s *Store) fire(ctx context.Context, hook hooks.HookType, p any, more ...any) {

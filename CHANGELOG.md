@@ -22,6 +22,7 @@ Fixes:
 - `db.Model(&page.BasePage{}).Where(…).Update("published_at", nil)` takes a page offline. Before, it changed only the date, and the page stayed online.
 - A `BeforeSave` signal may save something itself when your code creates or changes a page with GORM. Before, SQLite answered "database is locked" after five seconds, and with PostgreSQL the program waited forever if that was another page.
 - When your code saves something in a transaction, the signals come after it, and only for what is really stored. Before, `AfterPublish` could tell of a page that never went online, and on SQLite a signal couldn't save anything there.
+- A signal may save the thing that it was called for, and isn't called for that again. Before, it called itself a thousand times, or for ever without `WithContext(ctx)`.
 
 What to change in your code:
 

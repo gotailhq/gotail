@@ -59,10 +59,11 @@ type handler struct {
 
 var (
 	mu       sync.RWMutex
-	registry = map[HookType][]handler{}
+	registry = map[HookType][]*handler{}
 )
 
-// deepest is how often a handler may save something whose handlers save something, and so on: a page may do so with the one above it.
+// deepest is how often a handler may save something whose handlers save something, and so on: a page may do so with the one above it. Only
+// one that makes something new every time would never end, see working.go.
 const deepest = 1000
 
 type inside struct{} // the key of how deep it is
@@ -80,22 +81,28 @@ func Fire(ctx context.Context, hookType HookType, model any, more ...any) error 
 			ctx = limited
 		}
 	}
-	depth, _ := ctx.Value(inside{}).(int)
-	if depth == deepest {
+	goroutine, of := goroutineOf(ctx), thingOf(model)
+	deep, _ := ctx.Value(inside{}).(int)
+	if deep = max(deep, depth(goroutine)); deep >= deepest {
 		err := fmt.Errorf("the handlers of %s save %T, which calls them again, and so on. "+
-			"They are left out after %d times: change the content in BeforeSave, where nobody has to save it", hookType, model, deepest)
+			"They are left out after %d times", hookType, model, deepest)
 		if hookType == HookBeforeSave {
 			return err
 		}
 		logs.Default().Error("gotail hooks: " + err.Error())
 		return nil
 	}
-	ctx = context.WithValue(ctx, inside{}, depth+1)
+	ctx = context.WithValue(ctx, inside{}, deep+1)
 	mu.RLock()
 	handlers := slices.Clone(registry[hookType])
 	mu.RUnlock()
 	for _, handle := range handlers {
+		end, isNew := handle.begin(goroutine, of)
+		if !isNew {
+			continue
+		}
 		err := handle.run(ctx, hookType, model, more)
+		end()
 		if err != nil && hookType == HookBeforeSave {
 			return err
 		}
@@ -111,12 +118,12 @@ func Fire(ctx context.Context, hookType HookType, model any, more ...any) error 
 func Wants(hookType HookType, model any) bool {
 	mu.RLock()
 	defer mu.RUnlock()
-	return slices.ContainsFunc(registry[hookType], func(h handler) bool { return h.takes(model) })
+	return slices.ContainsFunc(registry[hookType], func(h *handler) bool { return h.takes(model) })
 }
 
 // run makes an error of a panic: the write has happened, and the other handlers have to hear of it.
 // A broken BeforeSave refuses the save, but has no text for the editor.
-func (handle handler) run(ctx context.Context, hookType HookType, model any, more []any) (err error) {
+func (handle *handler) run(ctx context.Context, hookType HookType, model any, more []any) (err error) {
 	defer func() {
 		if v := recover(); v != nil {
 			err = fmt.Errorf("panic: %v\n%s", v, debug.Stack())
@@ -133,5 +140,5 @@ func (handle handler) run(ctx context.Context, hookType HookType, model any, mor
 func Reset() {
 	mu.Lock()
 	defer mu.Unlock()
-	registry = map[HookType][]handler{}
+	registry = map[HookType][]*handler{}
 }

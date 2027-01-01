@@ -82,7 +82,7 @@ func on[T any](name string, event HookType, models []Model, call func(ctx contex
 	wanted := narrow(name, arg, models)
 	mu.Lock()
 	defer mu.Unlock()
-	registry[event] = append(registry[event], handler{
+	registry[event] = append(registry[event], &handler{
 		call: func(ctx context.Context, model any, more []any) error {
 			if m, ok := subjectArgument[T](model); ok && wanted(model) {
 				return call(ctx, m, more)

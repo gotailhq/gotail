@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -181,6 +183,60 @@ func signalsInTransactions(t *testing.T, prepare bool) {
 	})
 	must(db.Transaction(func(tx *gorm.DB) error { return tx.Create(&gallery{BasePage: page.BasePage{Title: "First"}}).Error }))
 	heard("from a signal", "saved First", "saved From a signal")
+}
+
+// A signal may save the very thing that it was called for. It is called once, and everybody else hears of what it has done.
+func TestASignalSavesWhatItWasCalledFor(t *testing.T) {
+	p := newProject(t, gotail.Config{}, map[string]string{"gallery.html": `{{.Title}}`}, &gallery{})
+	defer hooks.Reset()
+	db := p.DB()
+	calls := map[string]int{}
+	again := func(what string, own any, column, value string) error {
+		if calls[what]++; calls[what] > 20 {
+			return errors.New("this never ends")
+		}
+		return db.Model(own).Update(column, value).Error
+	}
+	hooks.AfterSave(func(_ context.Context, g *gallery) error { return again("draft", g, "title", g.Title+" saved") })
+	hooks.AfterPublish(func(_ context.Context, b *page.BasePage) error { return again("online", b, "title", b.Title+" online") })
+	hooks.AfterUpdate(func(_ context.Context, g *gallery) error { return again("changed", g, "og_title", "For others") })
+	hooks.AfterSave(func(_ context.Context, u *auth.User) error {
+		return again("account", u, "first_name", u.FirstName+" saved")
+	})
+	hooks.AfterSave(func(_ context.Context, d *media.Document) error {
+		if calls["document"]++; calls["document"] > 20 {
+			return errors.New("this never ends")
+		}
+		d.Upload = strings.NewReader("Soup")
+		return db.Save(d).Error
+	})
+
+	draft, live := gallery{BasePage: page.BasePage{Title: "Quay"}}, gallery{BasePage: page.BasePage{Title: "Pier", PublishedAt: new(time.Now())}}
+	ada := auth.User{Email: "ada@example.com", Password: "a long password", FirstName: "Ada"}
+	menu := media.Document{Title: "Menu", DownloadFilename: "menu.txt", Upload: strings.NewReader("Fish")}
+	if err := errors.Join(db.Create(&draft).Error, db.Create(&live).Error, db.Create(&ada).Error, db.Create(&menu).Error); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(db.First(&draft, draft.ID).Error, db.First(&live, live.ID).Error, db.First(&ada, ada.ID).Error, db.First(&menu, menu.ID).Error); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]int{"draft": 1, "online": 1, "changed": 1, "account": 1, "document": 1}; !maps.Equal(calls, want) {
+		t.Errorf("the calls are %v, want %v", calls, want)
+	}
+	if draft.Title != "Quay saved" || live.Title != "Pier online" || live.OGTitle != "For others" || ada.FirstName != "Ada saved" {
+		t.Errorf("stored are %q, %q for others %q, and %q", draft.Title, live.Title, live.OGTitle, ada.FirstName)
+	}
+	if file, err := menu.Open(); err != nil {
+		t.Error(err)
+	} else if content, _ := io.ReadAll(file); string(content) != "Soup" || file.Close() != nil {
+		t.Errorf("the document has %q", content)
+	}
+	if _, body := p.visit("/pier"); body != "Pier online" {
+		t.Errorf("visitors see %q", body)
+	}
+	if found, err := p.Search().Search(t.Context(), "online", search.SearchOptions{}); err != nil || len(found) != 1 {
+		t.Errorf("the search finds %+v, %v", found, err)
+	}
 }
 
 // volume is a page that leads to other rows and structs, and some of them lead back to it.

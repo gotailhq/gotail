@@ -154,4 +154,6 @@ When your code saves several things in a transaction, the signals wait until tha
 
 A signal may save something itself, such as another page. Use `app.DB()` for it. There is one exception: inside a transaction of your own, SQLite lets nobody else write, so `BeforeSave` can't save anything there.
 
+It may also save the very thing that it was called for. GoTail doesn't call it again for that, so nothing goes round in circles, and all other signals hear of the change. GoTail can't see what a goroutine does that your signal starts, so don't save the same thing in one.
+
 `auth.SessionFrom(ctx)`, from `gotail.org/core/auth`, says who has done it, with `UserID` and `Email`. It is `nil` when your own code has.

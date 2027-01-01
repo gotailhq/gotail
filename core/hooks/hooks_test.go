@@ -6,8 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"gotail.org/core/hooks"
 	"gotail.org/core/media"
@@ -120,26 +124,119 @@ func TestAHandlerThatPanicsStopsNoOther(t *testing.T) {
 	}
 }
 
-// A handler that saves its own page calls itself with that. Without an end the program would grow until it stops.
-func TestAHandlerThatCallsItselfIsLeftOutAtSomeTime(t *testing.T) {
+// A handler may save the very page that it was called for, with any handle and any context.
+func TestAHandlerIsNotCalledAgainForWhatItIsWorkingOn(t *testing.T) {
+	defer hooks.Reset()
+	var calls []string
+	save := func(p *articlePage) error { return hooks.Fire(context.Background(), hooks.HookAfterSave, p) }
+	again := func(p *articlePage) *articlePage { // as GORM reads it, or as a copy
+		q := *p
+		return &q
+	}
+	one, two := &articlePage{}, &articlePage{}
+	one.ID, two.ID = 1, 2
+	hooks.AfterSave(func(_ context.Context, p *articlePage) error {
+		calls = append(calls, fmt.Sprint("first ", p.ID))
+		return save(again(p))
+	})
+	hooks.AfterSave(func(_ context.Context, p *articlePage) error {
+		calls = append(calls, fmt.Sprint("second ", p.ID))
+		return nil
+	})
+	if err := save(one); err != nil || !slices.Equal(calls, []string{"first 1", "second 1", "second 1"}) { // the other one hears of both
+		t.Errorf("%v, and the calls are %q", err, calls)
+	}
+
+	// Two pages that save each other.
+	calls = nil
+	hooks.Reset()
+	hooks.AfterSave(func(_ context.Context, p *articlePage) error {
+		calls = append(calls, fmt.Sprint(p.ID))
+		if p.ID == 1 {
+			return save(again(two))
+		}
+		return save(again(one))
+	})
+	if err := save(one); err != nil || !slices.Equal(calls, []string{"1", "2"}) {
+		t.Errorf("%v, and the calls are for %q", err, calls)
+	}
+
+	// The next save is another one.
+	calls = nil
+	hooks.Reset()
+	hooks.AfterSave(func(_ context.Context, p *articlePage) error { calls = append(calls, "called"); return save(p) })
+	for _, p := range []*articlePage{one, one, {}} {
+		if err := save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(calls) != 3 {
+		t.Errorf("three saves have called it %d times", len(calls))
+	}
+}
+
+// What somebody else does at the same moment is no part of it.
+func TestAHandlerHearsOfWhatOthersDoMeanwhile(t *testing.T) {
+	defer hooks.Reset()
+	var calls atomic.Int64
+	both := make(chan struct{})
+	hooks.AfterSave(func(context.Context, *articlePage) error {
+		if calls.Add(1) == 2 {
+			close(both)
+		}
+		select {
+		case <-both:
+			return nil
+		case <-time.After(5 * time.Second):
+			return errors.New("nobody else came")
+		}
+	})
+	page := articlePage{}
+	page.ID = 7
+	var all sync.WaitGroup
+	for range 2 {
+		all.Go(func() { _ = hooks.Fire(context.Background(), hooks.HookAfterSave, &page) })
+	}
+	all.Wait()
+	if calls.Load() != 2 {
+		t.Errorf("two saves at once have called it %d times", calls.Load())
+	}
+}
+
+// A handler that makes something new every time would never end, and the program would grow until it stops.
+func TestAHandlerThatNeverEndsIsLeftOutAtSomeTime(t *testing.T) {
 	defer hooks.Reset()
 	defer logs.UseDefault(nil)
 	var log bytes.Buffer
 	logs.UseDefault(slog.New(slog.NewTextHandler(&log, nil)))
 	calls := 0
-	hooks.AfterSave(func(ctx context.Context, p *articlePage) error {
+	hooks.AfterSave(func(context.Context, *articlePage) error {
 		calls++
-		return hooks.Fire(ctx, hooks.HookAfterSave, p)
+		next := &articlePage{}
+		next.ID = uint(calls)
+		return hooks.Fire(context.Background(), hooks.HookAfterSave, next)
 	})
 	if err := hooks.Fire(context.Background(), hooks.HookAfterSave, &articlePage{}); err != nil || calls != 1000 {
 		t.Errorf("%d calls, %v", calls, err)
 	}
-	if got := log.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "change the content in BeforeSave") || !strings.Contains(got, "*hooks_test.articlePage") {
+	if got := log.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "left out after 1000 times") || !strings.Contains(got, "*hooks_test.articlePage") {
 		t.Errorf("the log says %q", got)
 	}
-	hooks.BeforeSave(func(ctx context.Context, p *articlePage) error { return hooks.Fire(ctx, hooks.HookBeforeSave, p) })
+	hooks.BeforeSave(func(context.Context, *articlePage) error {
+		return hooks.Fire(context.Background(), hooks.HookBeforeSave, &articlePage{})
+	})
 	if err := hooks.Fire(context.Background(), hooks.HookBeforeSave, &articlePage{}); err == nil {
 		t.Error("a BeforeSave without an end lets everything pass")
+	}
+}
+
+func BenchmarkFire(b *testing.B) {
+	defer hooks.Reset()
+	hooks.AfterSave(func(context.Context, *articlePage) error { return nil })
+	page := &articlePage{}
+	page.ID = 7
+	for b.Loop() {
+		_ = hooks.Fire(context.Background(), hooks.HookAfterSave, page)
 	}
 }
 

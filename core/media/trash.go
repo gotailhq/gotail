@@ -160,7 +160,7 @@ func (s *Store) remove(stmt *gorm.Statement, sh *shelf, library *Store, end *ins
 		if end.In == nil && library != nil {
 			library.follow(context.WithoutCancel(ctx), sh, ids, isForGood)
 		}
-		ctx = end.Context(ctx)
+		ctx = hooks.Many(end.Context(ctx))
 		for _, row := range gone {
 			hooks.Fire(ctx, hooks.HookAfterDelete, row)
 		}
@@ -318,7 +318,7 @@ func (s *Store) restore(stmt *gorm.Statement, sh *shelf, library *Store, end *in
 		if end.In == nil && library != nil {
 			library.follow(context.WithoutCancel(ctx), sh, ids, false)
 		}
-		ctx = end.Context(ctx)
+		ctx = hooks.Many(end.Context(ctx))
 		for _, row := range back {
 			hooks.Fire(ctx, hooks.HookAfterSave, row)
 		}
