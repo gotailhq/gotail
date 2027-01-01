@@ -129,11 +129,11 @@ func TestTheNewestRevisionWithGORM(t *testing.T) {
 	}
 
 	// An editor asks for a review, and code publishes that draft.
-	if err := p.Pages().Submit(ctx, &draft, 1, ""); err != nil {
+	if err := pagesOf(p).Submit(ctx, &draft, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	must(db.Save(&draft))
-	if open, err := p.Pages().OpenReviews(ctx, []uint{v.ID}); err != nil || len(open) != 0 {
+	if open, err := pagesOf(p).OpenReviews(ctx, []uint{v.ID}); err != nil || len(open) != 0 {
 		t.Errorf("a review of nothing is open: %v, %v", open, err)
 	}
 	next := &voyage{BasePage: page.BasePage{Title: "East", PublishedAt: new(time.Now())}}

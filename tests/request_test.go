@@ -181,7 +181,7 @@ func TestABlockOnTwoSites(t *testing.T) {
 		}
 		return p
 	}
-	root, err := project.Pages().GetPageByPath(context.Background(), page.RootPath)
+	root, err := pagesOf(project).GetPageByPath(context.Background(), page.RootPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +350,7 @@ func TestTheBlocksOfTheFrontPageAreOnEveryPage(t *testing.T) {
 		"blocks/page_chooser.self.html": `[{{.Title}}{{.Home.Body.HTML}}{{.Body.HTML}}]`,
 	}, &longread{}, &section{})
 	ctx := context.Background()
-	root, err := project.Pages().GetPageByPath(ctx, page.RootPath)
+	root, err := pagesOf(project).GetPageByPath(ctx, page.RootPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,7 +365,7 @@ func TestTheBlocksOfTheFrontPageAreOnEveryPage(t *testing.T) {
 		if err := json.Unmarshal([]byte(items), &p.Body); err != nil {
 			t.Fatal(err)
 		}
-		if err := project.Pages().Publish(ctx, p); err != nil {
+		if err := pagesOf(project).Publish(ctx, p); err != nil {
 			t.Fatal(err)
 		}
 	}

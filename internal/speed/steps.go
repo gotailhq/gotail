@@ -90,7 +90,7 @@ func (s *site) steps() []step {
 				uploaded = append(uploaded, s.upload(large))
 			}
 		}, func(i int) {
-			image, err := s.app.Media().GetImage(context.Background(), uploaded[i])
+			image, err := media.LibraryOf(s.app.DB()).GetImage(context.Background(), uploaded[i])
 			must(err)
 			_, err = image.Renditions(context.Background(), "width-400|format-webp", "width-800|format-webp", "width-1600|format-webp", "fill-1200x630")
 			must(err)

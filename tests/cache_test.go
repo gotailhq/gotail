@@ -140,12 +140,12 @@ func TestSiteChangeReachesAnotherInstance(t *testing.T) {
 	}
 	first, second := newApp(), newApp()
 
-	site, home, err := first.SiteRoot(ctx)
+	site, home, err := frontOf(ctx, first)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The second app now has its own cached answer.
-	if _, root, err := second.SiteRoot(ctx); err != nil || root.ID != home.ID {
+	if _, root, err := frontOf(ctx, second); err != nil || root.ID != home.ID {
 		t.Fatalf("second instance root err=%v, want page %d", err, home.ID)
 	}
 
@@ -158,7 +158,7 @@ func TestSiteChangeReachesAnotherInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, root, err := second.SiteRoot(ctx); err != nil || root.ID != other.ID {
+	if _, root, err := frontOf(ctx, second); err != nil || root.ID != other.ID {
 		t.Errorf("second instance root err=%v, want page %d: the shared counter did not reach it", err, other.ID)
 	}
 }
@@ -184,7 +184,7 @@ func TestRenderedPageIsCachedAcrossInstances(t *testing.T) {
 	first, second := newApp(), newApp()
 
 	store := page.NewStore(db).UseCache(shared)
-	_, home, err := first.SiteRoot(ctx)
+	_, home, err := frontOf(ctx, first)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestAPageWithTheOldNameOfTheSiteIsNotKept(t *testing.T) {
 	p := newProject(t, gotail.Config{}, map[string]string{"bearings.html": `{{.}}`}, &bearings{})
 	p.visit("/")
 	p.ReloadSite()
-	site, _, err := p.SiteRoot(t.Context())
+	site, _, err := frontOf(t.Context(), p)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -436,14 +436,14 @@ func TestAListThatAProjectStoresItself(t *testing.T) {
 		t.Fatal(err)
 	}
 	one.Areas = inWords{sport}
-	if err := first.Pages().SavePage(ctx, one); err != nil {
+	if err := pagesOf(first).SavePage(ctx, one); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
 		now, _ := versionOf(t, db, &worded{}, &wordedSnippet{})
 		var online worded
 		var entry wordedSnippet
-		draft, err := now.Pages().GetDraft(ctx, one.ID)
+		draft, err := pagesOf(now).GetDraft(ctx, one.ID)
 		if err := errors.Join(err, db.First(&online, one.ID).Error, db.First(&entry, `areas = 'News' AND others = 'News Sport'`).Error); err != nil {
 			t.Fatal(err)
 		}

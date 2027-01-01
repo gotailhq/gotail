@@ -512,7 +512,7 @@ func TestALoggerOfYourOwnGetsEverything(t *testing.T) {
 	}
 	project.StartJobs()
 	doc := testutil.Stored(t, project.DB(), media.Document{Title: "a", Upload: strings.NewReader("a")})
-	if err := project.Media().DeleteDocument(t.Context(), doc.ID); err != nil {
+	if err := mediaOf(project).DeleteDocument(t.Context(), doc.ID); err != nil {
 		t.Fatal(err)
 	}
 	var body streamfield.Schema[noBlocks]

@@ -153,10 +153,10 @@ func (p *post) send(cards int) {
 		p.t.Fatal(err)
 	}
 	card.Text = richtext.RichText(text.String())
-	if err := p.Pages().SavePage(context.Background(), card); err != nil {
+	if err := pagesOf(p).SavePage(context.Background(), card); err != nil {
 		p.t.Fatal(err)
 	}
-	if err := p.Pages().Publish(context.Background(), card); err != nil {
+	if err := pagesOf(p).Publish(context.Background(), card); err != nil {
 		p.t.Fatal(err)
 	}
 }
@@ -165,7 +165,7 @@ func (p *post) send(cards int) {
 func (p *post) count(path string) (body string, queries int) {
 	p.t.Helper()
 	for range 2 {
-		p.Media().Wait() // the pictures that the visit before has begun to make ahead
+		mediaOf(p).Wait() // the pictures that the visit before has begun to make ahead
 		p.ReloadSite()
 		p.queries.Store(0)
 		var code int
@@ -247,12 +247,12 @@ func TestAParentIsReadAgainAfterAChange(t *testing.T) {
 			return p.DB().Table(page.ExtrasTableName("news.Album")).Where("base_id = ?", p.album.ID).Update("subtitle", text).Error
 		},
 		func(text string) error {
-			full, err := p.Pages().GetMaterialized(context.Background(), p.album.ID)
+			full, err := pagesOf(p).GetMaterialized(context.Background(), p.album.ID)
 			if err != nil {
 				return err
 			}
 			full.(*album).Subtitle = text
-			return errors.Join(p.Pages().SavePage(context.Background(), full), p.Pages().Publish(context.Background(), full))
+			return errors.Join(pagesOf(p).SavePage(context.Background(), full), pagesOf(p).Publish(context.Background(), full))
 		},
 	} {
 		if _, err := cards[0].Parent(); err != nil {

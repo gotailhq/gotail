@@ -133,7 +133,7 @@ func (usedCar) AllowedChildTypes() []string  { return nil }
 
 func TestTheFirstPageIsOfATypeThatFitsThere(t *testing.T) {
 	app := start(t, testutil.NewTestDB(t), &usedCar{}, &carDealer{})
-	if _, home, err := app.SiteRoot(context.Background()); err != nil || home.ContentType != "cars.Dealer" {
+	if _, home, err := frontOf(context.Background(), app); err != nil || home.ContentType != "cars.Dealer" {
 		t.Errorf("the site starts at %+v, %v", home, err)
 	}
 	defer func() {
@@ -154,14 +154,14 @@ func TestAFirstStartThatWasBrokenOffIsFinishedByTheNext(t *testing.T) {
 		}
 	}
 	app := start(t, db, &oldCar{})
-	if _, home, err := app.SiteRoot(context.Background()); err != nil || !home.Live {
+	if _, home, err := frontOf(context.Background(), app); err != nil || !home.Live {
 		t.Errorf("the front page is %+v, %v", home, err)
 	}
 	if err := db.Exec("UPDATE gotail_pages SET live = false WHERE slug = 'home'").Error; err != nil { // on purpose
 		t.Fatal(err)
 	}
 	app = start(t, db, &oldCar{})
-	if _, home, err := app.SiteRoot(context.Background()); err == nil && home.Live {
+	if _, home, err := frontOf(context.Background(), app); err == nil && home.Live {
 		t.Error("a start has published a page that somebody has taken offline")
 	}
 }
@@ -567,20 +567,20 @@ func TestATextThatBecomesBlocksIsTheFirstOne(t *testing.T) {
 	db := testutil.NewTestDB(t)
 	app := start(t, db, &textStory{})
 	ctx := context.Background()
-	_, home, err := app.SiteRoot(ctx)
+	_, home, err := frontOf(ctx, app)
 	if err != nil {
 		t.Fatal(err)
 	}
 	old := &textStory{Body: "<p>One &amp; two</p>", Note: `a "note"`}
 	old.Title, old.Slug = "Old", "old"
-	if err := app.Pages().CreatePage(ctx, home, old); err != nil {
+	if err := pagesOf(app).CreatePage(ctx, home, old); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.Pages().Publish(ctx, old); err != nil {
+	if err := pagesOf(app).Publish(ctx, old); err != nil {
 		t.Fatal(err)
 	}
 	old.Body = "<p>Three</p>"
-	if err := app.Pages().SavePage(ctx, old); err != nil {
+	if err := pagesOf(app).SavePage(ctx, old); err != nil {
 		t.Fatal(err)
 	}
 
@@ -596,7 +596,7 @@ func TestATextThatBecomesBlocksIsTheFirstOne(t *testing.T) {
 		if got := live.Body.HTML() + "|" + live.Note.HTML(); got != "<p>One &amp; two</p>|a &#34;note&#34;" {
 			t.Errorf("%s it reads %s online", way, got)
 		}
-		draft, err := app.Pages().GetDraft(ctx, old.ID)
+		draft, err := pagesOf(app).GetDraft(ctx, old.ID)
 		if err != nil {
 			t.Fatal(err)
 		}

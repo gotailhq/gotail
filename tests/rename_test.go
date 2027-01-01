@@ -118,16 +118,16 @@ func TestARenamedFieldKeepsItsContent(t *testing.T) {
 		before.publish(before.home, slug, p)
 	}
 	for p, summary := range map[*reportBefore]string{rain: "Storm", gone: `A "summary" of hail`} {
-		draft, err := before.Pages().GetDraft(ctx, p.ID)
+		draft, err := pagesOf(before).GetDraft(ctx, p.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		draft.(*reportBefore).Summary = summary
-		if err := before.Pages().SavePage(ctx, draft); err != nil {
+		if err := pagesOf(before).SavePage(ctx, draft); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := before.Pages().DeletePage(ctx, &gone.BasePage, false); err != nil {
+	if err := pagesOf(before).DeletePage(ctx, &gone.BasePage, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, summary := range []string{"Mist", "Fog"} {
@@ -155,7 +155,7 @@ func TestARenamedFieldKeepsItsContent(t *testing.T) {
 		if len(pages) != 2 || pages[0].Teaser != "Fog" || pages[0].Length != 3 || pages[1].Teaser != "Rain" {
 			t.Errorf("visitors get %+v", pages)
 		}
-		draft, err := now.Pages().GetDraft(ctx, rain.ID)
+		draft, err := pagesOf(now).GetDraft(ctx, rain.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -195,7 +195,7 @@ func TestARenamedFieldKeepsItsContent(t *testing.T) {
 	if err := db.Take(&e).Error; err != nil {
 		t.Fatal(err)
 	}
-	back, err := now.Pages().RestorePage(ctx, e.ID, nil, true)
+	back, err := pagesOf(now).RestorePage(ctx, e.ID, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestARenamedFieldKeepsItsContent(t *testing.T) {
 	if err := db.First(&restored, back.Page.ID).Error; err != nil || restored.Teaser != "Hail" || restored.Length != 7 {
 		t.Errorf("from the trash comes %q with %d words, %v", restored.Teaser, restored.Length, err)
 	}
-	if draft, err := now.Pages().GetDraft(ctx, back.Page.ID); err != nil || draft.(*reportNow).Teaser != `A "summary" of hail` {
+	if draft, err := pagesOf(now).GetDraft(ctx, back.Page.ID); err != nil || draft.(*reportNow).Teaser != `A "summary" of hail` {
 		t.Errorf("its draft is %+v, %v", draft, err)
 	}
 
@@ -291,7 +291,7 @@ func TestARenamedFieldKeepsItsContentInALargeSection(t *testing.T) {
 	first := &reportBefore{Summary: "Hail"}
 	before.publish(before.home, "first", first)
 	first.Summary = "Storm"
-	if err := before.Pages().SavePage(ctx, first); err != nil {
+	if err := pagesOf(before).SavePage(ctx, first); err != nil {
 		t.Fatal(err)
 	}
 	copies := " FROM gotail_pages p WHERE p.slug LIKE 'copy%'"
@@ -305,7 +305,7 @@ func TestARenamedFieldKeepsItsContentInALargeSection(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := before.Pages().DeletePage(ctx, &first.BasePage, true); err != nil {
+	if err := pagesOf(before).DeletePage(ctx, &first.BasePage, true); err != nil {
 		t.Fatal(err)
 	}
 	var e trash.Entry
@@ -314,7 +314,7 @@ func TestARenamedFieldKeepsItsContentInALargeSection(t *testing.T) {
 	}
 
 	now, _ := versionOf(t, db, &reportNow{}, nil)
-	if _, err := now.Pages().RestorePage(ctx, e.ID, nil, true); err != nil {
+	if _, err := pagesOf(now).RestorePage(ctx, e.ID, nil, true); err != nil {
 		t.Fatal(err)
 	}
 	var pages, drafts int64
@@ -338,7 +338,7 @@ func TestAnOldNameThatIsUsedAgain(t *testing.T) {
 			t.Fatalf("at start %d the page has %q and %q, %v", start, p.Teaser, p.Summary, err)
 		}
 		p.Summary = "Another text"
-		if err := now.Pages().Publish(ctx, &p); err != nil {
+		if err := pagesOf(now).Publish(ctx, &p); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -358,7 +358,7 @@ func TestAnOldNameThatComesLate(t *testing.T) {
 			continue
 		}
 		p.Summary = slug + " draft"
-		if err := before.Pages().SavePage(ctx, p); err != nil {
+		if err := pagesOf(before).SavePage(ctx, p); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -366,7 +366,7 @@ func TestAnOldNameThatComesLate(t *testing.T) {
 	then, _ := versionOf(t, db, &reportForgetful{}, nil)
 	drafts := map[string]*reportForgetful{}
 	for slug, id := range pages {
-		p, err := then.Pages().GetDraft(ctx, id)
+		p, err := pagesOf(then).GetDraft(ctx, id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -375,11 +375,11 @@ func TestAnOldNameThatComesLate(t *testing.T) {
 	}
 	drafts["anew"].Teaser = "written anew"
 	if err := errors.Join(
-		then.Pages().SavePage(ctx, drafts["saved"]),
-		then.Pages().SavePage(ctx, drafts["corrected"]),
-		then.Pages().Publish(ctx, drafts["published"]),
-		then.Pages().DeletePage(ctx, &drafts["deleted"].BasePage, false),
-		then.Pages().SavePage(ctx, drafts["anew"]),
+		pagesOf(then).SavePage(ctx, drafts["saved"]),
+		pagesOf(then).SavePage(ctx, drafts["corrected"]),
+		pagesOf(then).Publish(ctx, drafts["published"]),
+		pagesOf(then).DeletePage(ctx, &drafts["deleted"].BasePage, false),
+		pagesOf(then).SavePage(ctx, drafts["anew"]),
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +389,7 @@ func TestAnOldNameThatComesLate(t *testing.T) {
 	if err := db.Take(&e).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := now.Pages().RestorePage(ctx, e.ID, nil, true); err != nil {
+	if _, err := pagesOf(now).RestorePage(ctx, e.ID, nil, true); err != nil {
 		t.Fatal(err)
 	}
 	for slug, want := range map[string][2]string{
@@ -401,7 +401,7 @@ func TestAnOldNameThatComesLate(t *testing.T) {
 		"left-alone": {"left-alone online", "left-alone draft"},
 	} {
 		var online reportNow
-		draft, err := now.Pages().GetDraft(ctx, pages[slug])
+		draft, err := pagesOf(now).GetDraft(ctx, pages[slug])
 		if err := errors.Join(err, db.First(&online, pages[slug]).Error); err != nil {
 			t.Fatal(err)
 		}
@@ -745,7 +745,7 @@ func TestARenamedFieldOfAnImage(t *testing.T) {
 		}
 		ids = append(ids, uploaded.ID)
 	}
-	if err := before.Media().Delete(ctx, ids[1]); err != nil {
+	if err := mediaOf(before).Delete(ctx, ids[1]); err != nil {
 		t.Fatal(err)
 	}
 	now := start(&photoNow{})
@@ -753,7 +753,7 @@ func TestARenamedFieldOfAnImage(t *testing.T) {
 	if err := db.Take(&e).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := now.Media().Restore(ctx, e.ID); err != nil {
+	if err := mediaOf(now).Restore(ctx, e.ID); err != nil {
 		t.Fatal(err)
 	}
 	var photos []photoNow

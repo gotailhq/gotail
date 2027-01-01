@@ -47,7 +47,7 @@ func TestARestoredPageIsOnTheSiteAgain(t *testing.T) {
 		}
 	}
 	shows("at first", true)
-	if err := project.Pages().DeletePage(ctx, news, true); err != nil {
+	if err := pagesOf(project).DeletePage(ctx, news, true); err != nil {
 		t.Fatal(err)
 	}
 	shows("after it was deleted", false)
@@ -55,7 +55,7 @@ func TestARestoredPageIsOnTheSiteAgain(t *testing.T) {
 	if err := project.DB().Take(&e).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := project.Pages().RestorePage(ctx, e.ID, nil, true); err != nil {
+	if _, err := pagesOf(project).RestorePage(ctx, e.ID, nil, true); err != nil {
 		t.Fatal(err)
 	}
 	shows("after it was restored", true)
@@ -67,14 +67,14 @@ func TestNobodySeesAFileInTheTrash(t *testing.T) {
 	if code, body := project.visit(doc.URL()); code != http.StatusOK || body != "Fish" {
 		t.Fatalf("the file answers %d %q", code, body)
 	}
-	if err := project.Media().DeleteDocument(t.Context(), doc.ID); err != nil {
+	if err := mediaOf(project).DeleteDocument(t.Context(), doc.ID); err != nil {
 		t.Fatal(err)
 	}
 	var f media.FormerFile
 	if err := project.DB().Take(&f).Error; err != nil {
 		t.Fatal(err)
 	}
-	if there, err := project.Media().Storage().Exists(t.Context(), f.Kept); !there || err != nil {
+	if there, err := mediaOf(project).Storage().Exists(t.Context(), f.Kept); !there || err != nil {
 		t.Fatalf("the trash has no file %q, %v", f.Kept, err)
 	}
 	for _, path := range []string{doc.URL(), "/media/" + f.Kept, "/media/" + strings.ToUpper(f.Kept), "/media/" + strings.Replace(f.Kept, "/", "%5C", 1)} {
@@ -130,7 +130,7 @@ func (s *farStorage) Exists(ctx context.Context, path string) (bool, error) {
 func TestNobodySeesWhatACrashHasLeftOfTheThingsInTheTrash(t *testing.T) {
 	storage := &farStorage{StorageBackend: media.NewLocalBackend(t.TempDir())}
 	project := newProject(t, gotail.Config{Storage: storage}, map[string]string{"section.html": ``}, &section{})
-	library, ctx := project.Media(), t.Context()
+	library, ctx := mediaOf(project), t.Context()
 	doc := testutil.Stored(t, project.DB(), media.Document{Title: "Menu", DownloadFilename: "menu.txt", Upload: strings.NewReader("Fish")})
 	var picture bytes.Buffer
 	if err := png.Encode(&picture, image.NewGray(image.Rect(0, 0, 40, 40))); err != nil {
@@ -194,7 +194,7 @@ func TestAStorageThatPanicsDoesNotEndTheProgram(t *testing.T) {
 	defer logs.UseDefault(nil)
 	ctx := t.Context()
 	doc := testutil.Stored(t, project.DB(), media.Document{Title: "Menu", DownloadFilename: "menu.txt", Upload: strings.NewReader("Fish")})
-	if err := project.Media().DeleteDocument(ctx, doc.ID); err != nil {
+	if err := mediaOf(project).DeleteDocument(ctx, doc.ID); err != nil {
 		t.Errorf("the document is not in the trash bin because its file is still there: %v", err)
 	}
 	ended := map[string]any{"token_hash": "ended", "user_id": 1, "expires_at": time.Now().UTC().Add(-time.Hour)}
@@ -272,7 +272,7 @@ func TestTheTrashIsEmptiedWhenTheTimeIsOver(t *testing.T) {
 			}
 			defer app.Close()
 			app.Setup()
-			storage := app.Media().Storage()
+			storage := mediaOf(app).Storage()
 			trash.UseDefault(true) // somebody has just switched it off
 			for title, days := range map[string]int{"a day": 1, "29 days": 29, "31 days": 31} {
 				doc := testutil.Stored(t, app.DB(), media.Document{Title: title, Upload: strings.NewReader(title)})
@@ -335,7 +335,7 @@ func TestWithoutATrashThingsAreGoneRightAway(t *testing.T) {
 		app.DB().Table("gotail_revisions").Where("object_id = ?", about).Count(&revisions).Error); err != nil || trashed+revisions+authors != 0 {
 		t.Errorf("%d things in the trash, %d revisions and %d authors, %v", trashed, revisions, authors, err)
 	}
-	if there, _ := app.Media().Storage().Exists(t.Context(), doc.File); there {
+	if there, _ := mediaOf(app).Storage().Exists(t.Context(), doc.File); there {
 		t.Error("the file is still there")
 	}
 	if w, out := env.do(t, "GET", "/admin/api/trash", ""); w.Code != http.StatusNotFound || out["error"] != "The trash bin is switched off." {

@@ -36,7 +36,7 @@ import (
 // Drives a draft through the admin's API and watches what a visitor gets.
 func TestDraftStaysOffThePublicSite(t *testing.T) {
 	env := newEnv(t)
-	_, root, err := env.app.SiteRoot(context.Background())
+	_, root, err := frontOf(context.Background(), env.app)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestSavedBlocksReachThePublicPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := newEnv(t, &blocksPage{})
-	_, home, err := env.app.SiteRoot(context.Background())
+	_, home, err := frontOf(context.Background(), env.app)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,7 +453,7 @@ func TestTheHistoryKnowsWhatCodeHasPublished(t *testing.T) {
 	}
 
 	save("One")
-	if err := publish(app.Pages()); err != nil {
+	if err := publish(pagesOf(app)); err != nil {
 		t.Fatal(err)
 	}
 	check("published by a job", "online")
@@ -463,20 +463,20 @@ func TestTheHistoryKnowsWhatCodeHasPublished(t *testing.T) {
 	}
 	check("published in a transaction of the project", "online", "published")
 	env.must(t, "POST", "pages/2/unpublish", "")
-	if err := publish(app.Pages()); err != nil {
+	if err := publish(pagesOf(app)); err != nil {
 		t.Fatal(err)
 	}
 	check("published again", "online", "unpublished", "published", "published")
-	hooks.AfterSave(func(ctx context.Context, p *e2ePage) error { return app.Pages().Publish(ctx, p) })
+	hooks.AfterSave(func(ctx context.Context, p *e2ePage) error { return pagesOf(app).Publish(ctx, p) })
 	save("Three")
 	check("published by a handler", "online", "published", "unpublished", "published", "published")
 
-	p, err := app.Pages().GetDraft(ctx, 2)
+	p, err := pagesOf(app).GetDraft(ctx, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
 	p.(*e2ePage).Body = "By code"
-	if err := app.Pages().Publish(ctx, p); err != nil {
+	if err := pagesOf(app).Publish(ctx, p); err != nil {
 		t.Fatal(err)
 	}
 	check("published with a text that nobody has saved", "online", "published", "unpublished", "published", "published")
@@ -717,7 +717,7 @@ func TestRowsThatReferToPages(t *testing.T) {
 
 func TestAPageCannotHideBehindGoTail(t *testing.T) {
 	project := newProject(t, gotail.Config{}, map[string]string{"section.html": `{{.Title}}`}, &section{})
-	ctx, store := context.Background(), project.Pages()
+	ctx, store := context.Background(), pagesOf(project)
 	below := func(parent *page.BasePage, slug string) error {
 		p := &section{}
 		p.Title, p.Slug = slug, slug

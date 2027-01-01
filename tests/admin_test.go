@@ -830,7 +830,7 @@ func TestAProjectHasATrashBinWhenItHasAUseForIt(t *testing.T) {
 				t.Errorf("%d files are kept, %v", kept, err)
 			}
 			for _, img := range []*media.Image{one, two} {
-				if there, err := app.Media().Storage().Exists(t.Context(), img.File); there || err != nil {
+				if there, err := mediaOf(app).Storage().Exists(t.Context(), img.File); there || err != nil {
 					t.Errorf("the file of %s is still online, %v", img.Title, err)
 				}
 			}

@@ -80,7 +80,7 @@ func startProject(t *testing.T, cfg gotail.Config, templates map[string]string, 
 		auth.RegisterUserModel(nil)
 	})
 	app.Setup()
-	_, home, err := app.SiteRoot(context.Background())
+	_, home, err := frontOf(context.Background(), app)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func startProject(t *testing.T, cfg gotail.Config, templates map[string]string, 
 
 func (s *project) publish(parent *page.BasePage, slug string, p page.PageInterface) *page.BasePage {
 	s.t.Helper()
-	base, store := p.GetBasePage(), s.Pages()
+	base, store := p.GetBasePage(), pagesOf(s)
 	base.Title, base.Slug = strings.ToUpper(slug), slug
 	if err := store.CreatePage(context.Background(), parent, p); err != nil {
 		s.t.Fatal(err)
@@ -382,7 +382,7 @@ func TestTemplateListsOtherPages(t *testing.T) {
 	project.publish(port, "deep", &section{})
 	draft := &section{}
 	draft.Title, draft.Slug = "Draft", "draft"
-	if err := project.Pages().CreatePage(context.Background(), news, draft); err != nil {
+	if err := pagesOf(project).CreatePage(context.Background(), news, draft); err != nil {
 		t.Fatal(err)
 	}
 	for path, want := range map[string]string{
@@ -394,13 +394,13 @@ func TestTemplateListsOtherPages(t *testing.T) {
 			t.Errorf("%s gives %d\n%s, want\n%s", path, code, body, want)
 		}
 	}
-	if err := project.Pages().Unpublish(context.Background(), &section{BasePage: *port}); err != nil {
+	if err := pagesOf(project).Unpublish(context.Background(), &section{BasePage: *port}); err != nil {
 		t.Fatal(err)
 	}
 	if _, body := project.visit("/news/port/deep"); html.UnescapeString(body) != `Home > NEWS > DEEP:; up to ; menu NEWS ABOUT` {
 		t.Errorf("below a page that is not online: %s", body)
 	}
-	if err := project.Pages().Publish(context.Background(), draft); err != nil {
+	if err := pagesOf(project).Publish(context.Background(), draft); err != nil {
 		t.Fatal(err)
 	}
 	if _, body := project.visit("/news"); !strings.Contains(body, "DRAFT") && !strings.Contains(body, "Draft /news/draft") {
@@ -447,7 +447,7 @@ func TestAPageThatIsNotOnlinePrintsNothing(t *testing.T) {
 		{port, "DEEP in  ; ; ; Home:; 0"},
 		{project.home, "DEEP in  ; ; ; :; 0"},
 	} {
-		if err := project.Pages().Unpublish(context.Background(), &section{BasePage: *step.offline}); err != nil {
+		if err := pagesOf(project).Unpublish(context.Background(), &section{BasePage: *step.offline}); err != nil {
 			t.Fatal(err)
 		}
 		check(step.want)
@@ -722,7 +722,7 @@ func TestABlockThatFailsLeavesThePageWhole(t *testing.T) {
 	if !strings.Contains(log.String(), "Txet") {
 		t.Errorf("the log does not name the wrong field:\n%s", &log)
 	}
-	if err := project.Pages().Unpublish(context.Background(), other); err != nil {
+	if err := pagesOf(project).Unpublish(context.Background(), other); err != nil {
 		t.Fatal(err)
 	}
 	want = `<main><p>A</p><p>B <a href="">more</a></p><i></i><div>D E</div></main>`
@@ -736,7 +736,7 @@ func TestALinkToAPageOutsideOfTheSiteIsLeftOut(t *testing.T) {
 	defer streamfield.ResetBlocks()
 	longreadBlocks = []streamfield.Block{blocks.CharBlock{}, blocks.PageChooserBlock{}}
 	project := newProject(t, gotail.Config{}, map[string]string{"longread.html": `{{.Body.HTML}}`}, &longread{}, &section{})
-	root, err := project.Pages().EnsureAbstractRoot(context.Background())
+	root, err := pagesOf(project).EnsureAbstractRoot(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -798,7 +798,7 @@ func TestWhatShowsItselfComesToAnEnd(t *testing.T) {
 		if err := json.Unmarshal([]byte(body), &p.Body); err != nil {
 			t.Fatal(err)
 		}
-		if err := project.Pages().Publish(context.Background(), p); err != nil {
+		if err := pagesOf(project).Publish(context.Background(), p); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -941,7 +941,7 @@ func TestTheLogNamesThePageThatLacksABlock(t *testing.T) {
 	}, &longread{}, &section{})
 	other := project.publish(project.home, "other", &section{})
 	draft, broken := &longread{BasePage: page.BasePage{Title: "Draft", Slug: "draft"}}, &longread{}
-	if err := project.Pages().CreatePage(context.Background(), project.home, draft); err != nil {
+	if err := pagesOf(project).CreatePage(context.Background(), project.home, draft); err != nil {
 		t.Fatal(err)
 	}
 	teased := &teaser{Body: streamfield.Schema[longreadBody]{Items: []streamfield.TypedBlock{{Type: "gone", Value: []byte("1")}}}}

@@ -20,16 +20,16 @@ import (
 // schedulePage makes a page that goes online after a while.
 func schedulePage(t *testing.T, app *gotail.App, slug string, in time.Duration) {
 	t.Helper()
-	_, home, err := app.SiteRoot(t.Context())
+	_, home, err := frontOf(t.Context(), app)
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := &e2ePage{Body: "Text of " + slug}
 	p.Title, p.Slug = strings.ToUpper(slug), slug
-	if err := app.Pages().CreatePage(t.Context(), home, p); err != nil {
+	if err := pagesOf(app).CreatePage(t.Context(), home, p); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.Pages().SchedulePublish(t.Context(), p, time.Now().Add(in), 0); err != nil {
+	if err := pagesOf(app).SchedulePublish(t.Context(), p, time.Now().Add(in), 0); err != nil {
 		t.Fatal(err)
 	}
 }

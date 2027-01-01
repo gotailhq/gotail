@@ -351,7 +351,7 @@ func TestAdminWritesRefuseAnotherOrigin(t *testing.T) {
 // to https addresses alone, so only the addresses of the project tell where a request comes from.
 func TestSigningInBehindAProxy(t *testing.T) {
 	env := newEnv(t)
-	first, err := env.app.Pages().FindDefaultSite(t.Context())
+	first, err := pagesOf(env.app).FindDefaultSite(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

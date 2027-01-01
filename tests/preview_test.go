@@ -168,7 +168,7 @@ func TestPreviewOfAPageThatNobodySees(t *testing.T) {
 	p := newPreviewed(t, gotail.Config{}, &report{})
 	draft := &report{Summary: "soon"}
 	draft.Title, draft.Slug = "Draft", "draft"
-	if err := p.Pages().CreatePage(context.Background(), p.home, draft); err != nil {
+	if err := pagesOf(p).CreatePage(context.Background(), p.home, draft); err != nil {
 		t.Fatal(err)
 	}
 	link := p.types(draft.ID, nil)
@@ -208,7 +208,7 @@ func TestPreviewOfAPageThatNobodySees(t *testing.T) {
 func TestPreviewOfAPageOnAnotherSite(t *testing.T) {
 	p := newPreviewed(t, gotail.Config{BaseURL: "https://main.test"}, &report{})
 	ctx := context.Background()
-	root, err := p.Pages().EnsureAbstractRoot(ctx)
+	root, err := pagesOf(p).EnsureAbstractRoot(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,13 +244,13 @@ func TestPreviewOfAPageThatShowsItself(t *testing.T) {
 		t.Errorf("during the preview visitors get %d %s", w.Code, w.Body)
 	}
 
-	root, err := p.Pages().EnsureAbstractRoot(context.Background())
+	root, err := pagesOf(p).EnsureAbstractRoot(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	blog := &section{Intro: "Printed at sea"}
 	blog.Title, blog.Slug = "Blog", "blog"
-	if err := p.Pages().CreatePage(context.Background(), root, blog); err != nil {
+	if err := pagesOf(p).CreatePage(context.Background(), root, blog); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.DB().Create(&page.Site{Hostname: "blog.test", RootPageID: blog.ID}).Error; err != nil {
@@ -336,7 +336,7 @@ func TestPreviewForAFrontEnd(t *testing.T) {
 
 	api("?content_type=news.Report&token="+link[strings.Index(link, "token=")+6:], "ended")
 	api("?", "ended")
-	if err := p.Pages().Publish(context.Background(), &dispatch{BasePage: *news}); err != nil {
+	if err := pagesOf(p).Publish(context.Background(), &dispatch{BasePage: *news}); err != nil {
 		t.Fatal(err)
 	}
 	api(link, "ended")
@@ -384,7 +384,7 @@ func TestPreviewURLIsAPathOfTheSite(t *testing.T) {
 		t.Errorf("without a base URL the link is %s, and the admin shows frames from %q", link, policy(alone))
 	}
 
-	root, err := alone.Pages().EnsureAbstractRoot(context.Background())
+	root, err := pagesOf(alone).EnsureAbstractRoot(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +405,7 @@ func TestPreviewURLIsAPathOfTheSite(t *testing.T) {
 		t.Errorf("the admin shows frames from %s", got)
 	}
 	ctx := context.Background()
-	if root, err = p.Pages().EnsureAbstractRoot(ctx); err != nil {
+	if root, err = pagesOf(p).EnsureAbstractRoot(ctx); err != nil {
 		t.Fatal(err)
 	}
 	blog := p.publish(root, "blog", &dispatch{})

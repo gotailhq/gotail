@@ -252,8 +252,26 @@ Visitors still see the old summary. In the admin, your change is already in the 
 
 `page.Revision` can also read such a change, or an older state of a page: [here is how](https://pkg.go.dev/gotail.org/core/page#Revision).
 
-> [!TIP]
-> Reviews and previews have no words in GORM. For those there is `app.Pages()`: [everything it can do](https://pkg.go.dev/gotail.org/core/page#Store).
+To ask for a review, as an editor does in the admin, create one. It belongs to the page, and to the account that asks for it:
+
+```go
+review := page.Review{
+	PageID:      story.ID,
+	SubmittedBy: ada.ID,
+	Note:        "Please check the numbers.",
+}
+err := app.DB().Create(&review).Error
+```
+
+Its status decides it. When it is approved, the page goes online:
+
+```go
+review.Status = page.ReviewApproved
+review.DecidedBy = ben.ID
+err := app.DB().Save(&review).Error
+```
+
+With `page.ReviewRejected` it goes back to its author, and `Comment` says what has to change.
 
 ## Store a picture
 
@@ -277,6 +295,12 @@ In the same way you give a picture another file. Every page shows the new one, a
 ```go
 ferry.Upload = newFile
 err := app.DB().Save(&ferry).Error
+```
+
+`Open` gives you the file again, to attach it to an e-mail or to read it. Close it when you are done:
+
+```go
+file, err := ferry.Open()
 ```
 
 A document is a `media.Document`, and works just like that. A download has no name, so say what the document is called, or nobody can open it: `DownloadFilename: "menu.pdf"`. For what visitors send with a form, there is [a function in the guide about forms](forms.md#take-a-picture).

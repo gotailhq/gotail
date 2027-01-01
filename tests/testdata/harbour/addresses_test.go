@@ -1,9 +1,9 @@
 package main
 
 import (
-	"errors"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"gotail.org/core/page"
 
@@ -12,24 +12,30 @@ import (
 
 // This runs in the project that the docs have made, see TestTheCodeInTheDocsWorks.
 func TestOldAddressesLeadOn(t *testing.T) {
-	app, ctx := newApp(t), t.Context()
+	app := newApp(t)
+	db := app.DB()
 	keepAddresses(app)
-	publish := func(under *page.BasePage, slug string) *page.BasePage {
+	must := func(err error) {
 		t.Helper()
-		p := &models.HomePage{}
-		p.Title, p.Slug = slug, slug
-		if err := errors.Join(app.Pages().CreatePage(ctx, under, p), app.Pages().Publish(ctx, p)); err != nil {
+		if err != nil {
 			t.Fatal(err)
 		}
-		return p.GetBasePage()
 	}
-	_, home, errHome := app.SiteRoot(ctx)
-	top, errTop := app.Pages().GetPageByPath(ctx, page.RootPath)
-	if err := errors.Join(errHome, errTop); err != nil {
-		t.Fatal(err)
+	publish := func(under uint, slug string) *models.HomePage {
+		t.Helper()
+		p := &models.HomePage{BasePage: page.BasePage{Title: slug, Slug: slug, ParentID: under, PublishedAt: new(time.Now())}}
+		must(db.Create(p).Error)
+		return p
 	}
+	move := func(p *models.HomePage, under uint) {
+		t.Helper()
+		must(db.Model(p).Update("parent_id", under).Error)
+	}
+	var front models.HomePage
+	must(db.Where("slug = ?", "home").First(&front).Error)
+	home, top := front.ID, front.ParentID
 	ferries, news, sea := publish(home, "ferries"), publish(home, "news"), publish(top, "sea")
-	publish(ferries, "timetable")
+	publish(ferries.ID, "timetable")
 	leadsTo := func(want string, old ...string) {
 		t.Helper()
 		for _, path := range old {
@@ -41,35 +47,25 @@ func TestOldAddressesLeadOn(t *testing.T) {
 		}
 	}
 
-	if err := app.Pages().MovePage(ctx, ferries, news); err != nil {
-		t.Fatal(err)
-	}
+	move(ferries, news.ID)
 	leadsTo("/news/ferries", "/ferries")
 	leadsTo("/news/ferries/timetable", "/ferries/timetable")
 
-	other := &page.Site{Hostname: "sea.example", RootPageID: sea.ID}
-	if err := errors.Join(app.DB().Create(other).Error, app.Pages().MovePage(ctx, ferries, sea)); err != nil {
-		t.Fatal(err)
-	}
+	must(db.Create(&page.Site{Hostname: "sea.example", RootPageID: sea.ID}).Error)
+	move(ferries, sea.ID)
 	leadsTo("http://sea.example/ferries", "/ferries", "/news/ferries")
 	leadsTo("http://sea.example/ferries/timetable", "/ferries/timetable", "/news/ferries/timetable")
 
 	// To become a site, a section moves to the top level first, where it has no address.
 	quay := publish(home, "quay")
-	publish(quay, "cranes")
-	if err := app.Pages().MovePage(ctx, quay, top); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.DB().Create(&page.Site{Hostname: "quay.example", RootPageID: quay.ID}).Error; err != nil {
-		t.Fatal(err)
-	}
+	publish(quay.ID, "cranes")
+	move(quay, top)
+	must(db.Create(&page.Site{Hostname: "quay.example", RootPageID: quay.ID}).Error)
 	leadsTo("http://quay.example/", "/quay")
 	leadsTo("http://quay.example/cranes", "/quay/cranes")
 
 	attic := publish(top, "attic")
-	publish(attic, "box")
-	if err := app.Pages().MovePage(ctx, attic, home); err != nil {
-		t.Fatal(err)
-	}
+	publish(attic.ID, "box")
+	move(attic, home)
 	leadsTo("", "/box") // which has never been an address
 }

@@ -11,6 +11,7 @@ New for developers:
 - `db.Select("Children").Delete(&story)` deletes a page with everything below it.
 - `Below` finds the pages below another one, at any depth: `db.Scopes(news.Below).Find(&stories)`.
 - Reviews work with GORM: `db.Create(&page.Review{PageID: story.ID, SubmittedBy: ada.ID})` asks for one. Set its `Status` to `page.ReviewApproved` and save it, and the page goes online.
+- `Open` gives you the file of an image or a document: `file, err := ferry.Open()`.
 - A `page.BasePage`, such as the one that a signal gets, can be changed, moved, taken offline and deleted with GORM like a page of its own type.
 
 Fixes:
@@ -36,8 +37,13 @@ What to change in your code:
 
   func init() { gotail.Embed(files) }
   ```
-- `app.Redirects()` is gone. Use `db.Create`, `db.Save` and `db.Delete` in place of its `Create`, `Update` and `Delete`.
-- `app.Pages()` has no `CreateSite`, `UpdateSite`, `DeleteSite`, `GetSite` and `ListSites` any more. Sites are rows like any other: `db.Create`, `db.Save`, `db.Delete`, `db.First` and `db.Find`.
+- `app.Pages()`, `app.Redirects()`, `app.Media()`, `app.SiteRoot()` and `request.Pages()` are gone, because GORM does all of it now, with `app.DB()` or `request.DB()`:
+  - Pages, redirects and sites are created, changed and deleted with `db.Create`, `db.Save`, `db.Update` and `db.Delete`.
+  - `DeletePage(ctx, &news.BasePage, true)` is `db.Select("Children").Delete(&news)`.
+  - `GetDescendants(ctx, &news.BasePage)` is `db.Scopes(news.Below).Find(&stories)`.
+  - `SiteForHost(ctx, host)` is `db.Where("hostname = ? OR is_default_site", host).Order("is_default_site").First(&site)`.
+  - `Submit`, `Approve` and `SendBack` are `db.Create(&review)`, and `db.Save(&review)` with another `Status`.
+  - `app.Media().Storage().Get(ctx, ferry.File)` is `ferry.Open()`.
 
 ## v0.1.4
 

@@ -82,8 +82,8 @@ func (s *Store) know() {
 	k.library.Store(s)
 }
 
-// libraryOf returns nil in a program without gotail.New.
-func libraryOf(db *gorm.DB) *Store {
+// LibraryOf is for GoTail itself: the library that belongs to a handle, or nil in a program without gotail.New.
+func LibraryOf(db *gorm.DB) *Store {
 	if k, ok := db.Plugins[(*known)(nil).Name()].(*known); ok {
 		return k.library.Load()
 	}
@@ -102,7 +102,7 @@ func takesPart(stmt *gorm.Statement) bool {
 // a model of the project that is not the one of the library.
 func shelfFor(stmt *gorm.Statement) (library *Store, sh *shelf, isOurs bool) {
 	model := reflect.New(stmt.Schema.ModelType).Interface().(filed)
-	if library = libraryOf(stmt.DB); library != nil {
+	if library = LibraryOf(stmt.DB); library != nil {
 		return library, model.shelf(), isPlain(model) || reflect.TypeOf(model) == reflect.TypeOf(model.shelf().blank())
 	}
 	own := *model.shelf()

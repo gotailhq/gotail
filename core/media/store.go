@@ -52,7 +52,8 @@ func humanBytes(n int64) string {
 	return fmt.Sprintf("%.1f MB", float64(n)/unit)
 }
 
-// Store is the library. A statement of GORM has one of its own, on its connection, see gorm.go.
+// Store is the library that GoTail and its admin work with. Your own code uses GORM, and the methods of an Image and a Document.
+// A statement of GORM has a Store of its own, on its connection, see gorm.go.
 type Store struct {
 	db *gorm.DB
 	*shared

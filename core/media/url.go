@@ -2,6 +2,8 @@ package media
 
 import (
 	"context"
+	"errors"
+	"io"
 	"path"
 	"path/filepath"
 	"strings"
@@ -102,4 +104,21 @@ func withoutExt(filename string) string {
 // safeExt reports whether an extension is short and holds only ASCII letters and digits.
 func safeExt(ext string) bool {
 	return len(ext) >= 2 && len(ext) <= 10 && slugs.Of(ext[1:]) == strings.ToLower(ext[1:])
+}
+
+// Open is the file of the image, as it was uploaded. Close it when you are done.
+func (i Image) Open() (io.ReadCloser, error) { return open(i.File) }
+
+// Open is the file of the document. Close it when you are done.
+func (d Document) Open() (io.ReadCloser, error) { return open(d.File) }
+
+func open(file string) (io.ReadCloser, error) {
+	s := defaultStore.Load()
+	switch {
+	case s == nil || s.storage == nil:
+		return nil, errors.New("media: only the program with gotail.New can open a file, because it knows where the files are")
+	case file == "":
+		return nil, errors.New("media: there is no file, because this was not read from the database")
+	}
+	return s.storage.Get(context.Background(), file)
 }

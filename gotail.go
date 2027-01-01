@@ -254,12 +254,6 @@ func (a *App) Close() error {
 
 func (a *App) DB() *gorm.DB { return a.db }
 
-// Pages creates, changes and publishes pages from your own code, as the admin does.
-func (a *App) Pages() *page.Store { return a.pages }
-
-// Media is the library of images and documents.
-func (a *App) Media() *media.Store { return a.mediaStore }
-
 // Search finds content, for a search page of your own. Everything saved in the admin is indexed already, and
 // every page, image and document that your own code stores or deletes; index what else it saves with its Index.
 func (a *App) Search() *search.Indexer { return a.search }
@@ -268,20 +262,6 @@ func (a *App) Search() *search.Indexer { return a.search }
 //
 //	app.Mux().HandleFunc("GET /api/articles/{id}", getArticle)
 func (a *App) Mux() *http.ServeMux { return a.mux }
-
-// SiteRoot returns the default site and the page that serves "/" for it. A project with
-// several sites uses page.Store.SiteForHost instead.
-func (a *App) SiteRoot(ctx context.Context) (*page.Site, *page.BasePage, error) {
-	site, err := a.pages.FindDefaultSite(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	root, err := a.pages.GetPage(ctx, site.RootPageID)
-	if err != nil {
-		return nil, nil, err
-	}
-	return site, root, nil
-}
 
 // HasPublicSite reports whether a page type has a template, so that Setup mounted the site.
 func (a *App) HasPublicSite() bool { return a.publicSite.Load() }

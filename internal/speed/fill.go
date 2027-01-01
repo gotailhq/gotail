@@ -65,7 +65,7 @@ func (s *site) fill(scale float64) {
 			s.session = cookie
 		}
 	}
-	home, err := app.Pages().GetPage(ctx, 2)
+	home, err := page.NewStore(app.DB()).GetPage(ctx, 2)
 	must(err)
 	now := time.Now().UTC().Truncate(time.Second)
 
@@ -73,7 +73,7 @@ func (s *site) fill(scale float64) {
 		picture := bytes.NewReader(photo(uint64(i), 2400, 1600))
 		must(db.Create(&media.Image{Title: w.some(3), AltText: w.some(8), OriginalFilename: "photo.jpg", Upload: picture}).Error)
 		for _, spec := range []string{"fill-640x420|format-webp", "fill-1600x700|format-webp", "fill-128x128", "width-1200|format-webp"} {
-			_, err := app.Media().MakeRendition(ctx, uint(i+1), spec)
+			_, err := media.LibraryOf(app.DB()).MakeRendition(ctx, uint(i+1), spec)
 			must(err)
 		}
 	}

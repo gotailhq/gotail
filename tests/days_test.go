@@ -139,16 +139,16 @@ func TestADayThatGetsATimeStaysTheSameDay(t *testing.T) {
 				before.publish(before.home, slug, p)
 			}
 			for p, n := range map[*feastBefore]int{feast: 3, gone: 6} {
-				draft, err := before.Pages().GetDraft(ctx, p.ID)
+				draft, err := pagesOf(before).GetDraft(ctx, p.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
 				draft.(*feastBefore).Starts = day(n)
-				if err := before.Pages().SavePage(ctx, draft); err != nil {
+				if err := pagesOf(before).SavePage(ctx, draft); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if err := before.Pages().DeletePage(ctx, &gone.BasePage, false); err != nil {
+			if err := pagesOf(before).DeletePage(ctx, &gone.BasePage, false); err != nil {
 				t.Fatal(err)
 			}
 
@@ -161,7 +161,7 @@ func TestADayThatGetsATimeStaysTheSameDay(t *testing.T) {
 			}
 			same("the page starts", p.Starts, at(1, 0, 0))
 			same("the page ends", *p.Ends, at(2, 0, 0))
-			draft, err := now.Pages().GetDraft(ctx, feast.ID)
+			draft, err := pagesOf(now).GetDraft(ctx, feast.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -170,7 +170,7 @@ func TestADayThatGetsATimeStaysTheSameDay(t *testing.T) {
 			if err := db.Take(&e).Error; err != nil {
 				t.Fatal(err)
 			}
-			back, err := now.Pages().RestorePage(ctx, e.ID, nil, true)
+			back, err := pagesOf(now).RestorePage(ctx, e.ID, nil, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -179,7 +179,7 @@ func TestADayThatGetsATimeStaysTheSameDay(t *testing.T) {
 				t.Fatal(err)
 			}
 			same("from the trash bin", fromTrash.Starts, at(5, 0, 0))
-			if draft, err = now.Pages().GetDraft(ctx, back.Page.ID); err != nil {
+			if draft, err = pagesOf(now).GetDraft(ctx, back.Page.ID); err != nil {
 				t.Fatal(err)
 			}
 			same("its draft", draft.(*feastNow).Starts, at(6, 0, 0))
@@ -240,12 +240,12 @@ func TestATimeOfDayKeepsItsHours(t *testing.T) {
 			market, gone := &opensAt{Opens: at(8, 30)}, &opensAt{Opens: at(10, 15)}
 			before.publish(before.home, "market", market)
 			before.publish(before.home, "gone", gone)
-			draft, err := before.Pages().GetDraft(ctx, market.ID)
+			draft, err := pagesOf(before).GetDraft(ctx, market.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
 			draft.(*opensAt).Opens = at(9, 45)
-			if err := errors.Join(before.Pages().SavePage(ctx, draft), before.Pages().DeletePage(ctx, &gone.BasePage, false)); err != nil {
+			if err := errors.Join(pagesOf(before).SavePage(ctx, draft), pagesOf(before).DeletePage(ctx, &gone.BasePage, false)); err != nil {
 				t.Fatal(err)
 			}
 			same := func(what string, got *time.Time, want string) {
@@ -262,7 +262,7 @@ func TestATimeOfDayKeepsItsHours(t *testing.T) {
 				t.Fatal(err)
 			}
 			same("the page opens", daily.Opens, "08:30")
-			if draft, err = now.Pages().GetDraft(ctx, market.ID); err != nil {
+			if draft, err = pagesOf(now).GetDraft(ctx, market.ID); err != nil {
 				t.Fatal(err)
 			}
 			same("its draft", draft.(*opensDaily).Opens, "09:45")
@@ -270,7 +270,7 @@ func TestATimeOfDayKeepsItsHours(t *testing.T) {
 			if err := db.Take(&e).Error; err != nil {
 				t.Fatal(err)
 			}
-			back, err := now.Pages().RestorePage(ctx, e.ID, nil, true)
+			back, err := pagesOf(now).RestorePage(ctx, e.ID, nil, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -287,7 +287,7 @@ func TestATimeOfDayKeepsItsHours(t *testing.T) {
 			}
 
 			// The same with nothing but times of day.
-			if err := errors.Join(before.Pages().DeletePage(ctx, &again.BasePage, false), before.Pages().DeletePage(ctx, back.Page, false), db.Exec("DELETE FROM gotail_trash").Error); err != nil {
+			if err := errors.Join(pagesOf(before).DeletePage(ctx, &again.BasePage, false), pagesOf(before).DeletePage(ctx, back.Page, false), db.Exec("DELETE FROM gotail_trash").Error); err != nil {
 				t.Fatal(err)
 			}
 			now = version(&opensDaily{})
@@ -484,19 +484,19 @@ func TestADraftKeepsItsHoursWhenAVersionIsTakenBack(t *testing.T) {
 			market, gone := &opensAt{}, &opensAt{Opens: at(10, 15)}
 			v1.publish(v1.home, "market", market)
 			v1.publish(v1.home, "gone", gone)
-			draft, err := v1.Pages().GetDraft(ctx, market.ID)
+			draft, err := pagesOf(v1).GetDraft(ctx, market.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
 			draft.(*opensAt).Opens = at(9, 45)
-			if err := errors.Join(v1.Pages().SavePage(ctx, draft), v1.Pages().DeletePage(ctx, &gone.BasePage, false)); err != nil {
+			if err := errors.Join(pagesOf(v1).SavePage(ctx, draft), pagesOf(v1).DeletePage(ctx, &gone.BasePage, false)); err != nil {
 				t.Fatal(err)
 			}
 			db = reopen(t, first)
 			versionOf(t, db, &opensDaily{}, nil)
 			db = reopen(t, first)
 			v1, _ = versionOf(t, db, &opensAt{}, nil)
-			if draft, err = v1.Pages().GetDraft(ctx, market.ID); err != nil {
+			if draft, err = pagesOf(v1).GetDraft(ctx, market.ID); err != nil {
 				t.Fatal(err)
 			}
 			if got := draft.(*opensAt).Opens; got == nil || !got.Equal(*at(9, 45)) {
@@ -506,7 +506,7 @@ func TestADraftKeepsItsHoursWhenAVersionIsTakenBack(t *testing.T) {
 			if err := db.Raw("SELECT id FROM gotail_trash").Scan(&id).Error; err != nil {
 				t.Fatal(err)
 			}
-			back, err := v1.Pages().RestorePage(ctx, id, nil, true)
+			back, err := pagesOf(v1).RestorePage(ctx, id, nil, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -530,17 +530,17 @@ func TestADraftWithTheTimeFromTheDatabase(t *testing.T) {
 	v1, _ := versionOf(t, db, &opensDaily{}, nil)
 	market := &opensDaily{Opens: new(time.Date(2000, 1, 1, 7, 45, 0, 0, time.UTC))}
 	v1.publish(v1.home, "market", market)
-	draft, err := v1.Pages().GetDraft(ctx, market.ID)
+	draft, err := pagesOf(v1).GetDraft(ctx, market.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	draft.GetBasePage().Title = "The market"
-	if err := v1.Pages().SavePage(ctx, draft); err != nil {
+	if err := pagesOf(v1).SavePage(ctx, draft); err != nil {
 		t.Fatal(err)
 	}
 	db = reopen(t, first)
 	v2, _ := versionOf(t, db, &opensAt{}, nil)
-	if draft, err = v2.Pages().GetDraft(ctx, market.ID); err != nil {
+	if draft, err = pagesOf(v2).GetDraft(ctx, market.ID); err != nil {
 		t.Fatal(err)
 	}
 	if got := draft.(*opensAt).Opens; got == nil || got.Local().Format("15:04") != "07:45" {

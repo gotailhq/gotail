@@ -104,7 +104,7 @@ func TestEverySignalMaySaveSomething(t *testing.T) {
 	if err := app.DB().Save(picture).Error; err != nil {
 		t.Error(err)
 	}
-	if former, err := app.Media().FormerFiles(ctx, "image", picture.ID); err != nil || len(former) != 1 || app.Media().UseAgain(ctx, former[0].ID) != nil {
+	if former, err := mediaOf(app).FormerFiles(ctx, "image", picture.ID); err != nil || len(former) != 1 || mediaOf(app).UseAgain(ctx, former[0].ID) != nil {
 		t.Errorf("the former files are %+v, %v", former, err)
 	}
 	deleteAndUndo(fmt.Sprint("/media/", picture.ID))
@@ -115,7 +115,7 @@ func TestEverySignalMaySaveSomething(t *testing.T) {
 	yann := ask("POST", "/users", map[string]string{"email": "yann@test.dev", "password": "pw-yann-123"})
 	ask("DELETE", fmt.Sprint("/users/", yann["id"]), nil)
 
-	_, home, err := app.SiteRoot(ctx)
+	_, home, err := frontOf(ctx, app)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestEverySignalMaySaveSomething(t *testing.T) {
 	if err := app.DB().First(&base, "slug = 'quay'").Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := app.Pages().Submit(ctx, &section{BasePage: base}, ada.ID+1, ""); err != nil { // nobody approves a page of their own
+	if err := pagesOf(app).Submit(ctx, &section{BasePage: base}, ada.ID+1, ""); err != nil { // nobody approves a page of their own
 		t.Fatal(err)
 	}
 	ask("POST", fmt.Sprint(quay, "/approve?version=", ask("GET", quay, nil)["version"]), nil)
@@ -141,11 +141,11 @@ func TestEverySignalMaySaveSomething(t *testing.T) {
 	ask("POST", quay+"/publish", nil)
 	edit("Sun")
 	ask("POST", quay+"/discard", nil)
-	below, err := app.Pages().GetPage(ctx, uint(news["id"].(float64)))
+	below, err := pagesOf(app).GetPage(ctx, uint(news["id"].(float64)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := app.Pages().MovePage(ctx, &base, below); err != nil {
+	if err := pagesOf(app).MovePage(ctx, &base, below); err != nil {
 		t.Fatal(err)
 	}
 	deleteAndUndo(quay)

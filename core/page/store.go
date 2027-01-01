@@ -21,7 +21,7 @@ import (
 // ErrNotFound is returned when a page or site does not exist.
 var ErrNotFound = errors.New("page: not found")
 
-// Store performs page tree operations against a GORM database.
+// Store is what GoTail and its admin work with. Your own code uses GORM: db.Create(&story), db.Save, db.Delete.
 type Store struct {
 	db *gorm.DB
 	// baseURL is the public base URL. Empty means URLs stay relative.

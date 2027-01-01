@@ -252,7 +252,7 @@ func TestASearchBackendOfAProjectKnowsTheSiteOfAPage(t *testing.T) {
 	fake := newFakeSearch()
 	project := newProject(t, gotail.Config{BaseURL: "https://land.example", Search: fake}, map[string]string{"section.html": `{{.Title}}`}, &section{})
 	ctx := context.Background()
-	root, err := project.Pages().GetPageByPath(ctx, page.RootPath)
+	root, err := pagesOf(project).GetPageByPath(ctx, page.RootPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +347,7 @@ func TestTheSearchFindsWhatItHasMissed(t *testing.T) {
 				t.Errorf("%s the search finds %q, want %q", when, got, want)
 			}
 		}
-		_, home, err := app.SiteRoot(ctx)
+		_, home, err := frontOf(ctx, app)
 		must(err)
 		store := page.NewStore(db)
 		boats, trains := mkPage(t, store, home, "Harbour boats", "boats"), mkPage(t, store, home, "Harbour trains", "trains")

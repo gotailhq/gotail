@@ -67,7 +67,7 @@ func TestFilesGoAndComeBackWhileOthersAreWriting(t *testing.T) {
 		return errors.Join(p.DB().Create(&diary{Text: fmt.Sprint(n)}).Error, p.DB().Create(&section{BasePage: page.BasePage{Title: fmt.Sprint("News ", n)}}).Error)
 	})
 	meanwhile(func(int) error {
-		_ = p.Media().Settle(t.Context()) // Windows deletes no file that a visitor has open, and the next one does it
+		_ = mediaOf(p).Settle(t.Context()) // Windows deletes no file that a visitor has open, and the next one does it
 		return nil
 	})
 	meanwhile(func(n int) error {
@@ -87,7 +87,7 @@ func TestFilesGoAndComeBackWhileOthersAreWriting(t *testing.T) {
 		}
 	}
 	var former, entries int64
-	if err := errors.Join(p.Media().Settle(t.Context()), p.DB().Model(&media.FormerFile{}).Count(&former).Error, p.DB().Table("gotail_trash").Count(&entries).Error); err != nil || former+entries != 0 {
+	if err := errors.Join(mediaOf(p).Settle(t.Context()), p.DB().Model(&media.FormerFile{}).Count(&former).Error, p.DB().Table("gotail_trash").Count(&entries).Error); err != nil || former+entries != 0 {
 		t.Errorf("%d former files and %d entries of the trash bin are left, %v", former, entries, err)
 	}
 }
@@ -155,7 +155,7 @@ func TestFilesAreReplacedWhileOthersAreWriting(t *testing.T) {
 	all.Wait()
 	close(over)
 	others.Wait()
-	if err := p.Media().Settle(t.Context()); err != nil {
+	if err := mediaOf(p).Settle(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	for i, img := range pictures {
@@ -163,7 +163,7 @@ func TestFilesAreReplacedWhileOthersAreWriting(t *testing.T) {
 		if err := p.DB().First(&stored, img.ID).Error; err != nil || stored.Width != 60+rounds-1 || stored.File != img.File {
 			t.Errorf("the image is %+v, %v, want %+v", stored, err, img)
 		}
-		if former, err := p.Media().FormerFiles(t.Context(), "image", img.ID); err != nil || len(former) != rounds {
+		if former, err := mediaOf(p).FormerFiles(t.Context(), "image", img.ID); err != nil || len(former) != rounds {
 			t.Errorf("%s has %d former files, %v", img.Title, len(former), err)
 		}
 		_, now := p.visit(img.URL())

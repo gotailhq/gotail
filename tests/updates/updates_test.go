@@ -436,7 +436,7 @@ func (s *site) emptyTrash() {
 // nothingIsLeft says that the versions and the files of what was in the trash bin are gone with it.
 func (s *site) nothingIsLeft() {
 	s.Helper()
-	s.must(s.app.Media().FinishDeleting(s.Context())) // the first job of the program may be at it still
+	s.must(media.LibraryOf(s.app.DB()).FinishDeleting(s.Context())) // the first job of the program may be at it still
 	files, err := filepath.Glob(filepath.Join(s.dir, "media", "trash", "*"))
 	s.must(err)
 	var versions []versioning.Revision
