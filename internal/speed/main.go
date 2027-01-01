@@ -96,9 +96,10 @@ func open(dir, database string) *site {
 		find, err = search.NewPostgresFTSBackend(db, "english")
 		must(err)
 	}
+	gotail.Embed(files)
 	app, err := gotail.New(gotail.Config{
 		DB: db, Search: find, SiteName: "The Harbour Post", SecretKey: strings.Repeat("the key of a site for measuring ", 2), MediaDir: filepath.Join(dir, "media"),
-		Embed: files, AuditRetentionDays: -1, DisableUpdateCheck: true, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		AuditRetentionDays: -1, DisableUpdateCheck: true, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	must(err)
 	app.RegisterPageType(&HomePage{})

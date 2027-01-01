@@ -358,7 +358,7 @@ func (a *App) mountPublicSite() {
 		Pages:     a.pages,
 		Media:     a.mediaStore,
 		StaticDir: a.cfg.StaticDir,
-		Embed:     a.cfg.Embed,
+		Embed:     embedded,
 		Funcs:     a.cfg.TemplateFuncs,
 		Favicon:   spa.Favicon(),
 		Redirects: a.Redirects(),

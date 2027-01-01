@@ -6,8 +6,10 @@ import (
 	"go/token"
 	"html/template"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -369,6 +371,7 @@ func TestInitWritesTheSite(t *testing.T) {
 	for _, want := range []string{
 		"go.mod",
 		"main.go",
+		"embed.go",
 		filepath.Join("models", "page.go"),
 		filepath.Join("templates", "base.html"),
 		filepath.Join("templates", "home_page.html"),
@@ -401,6 +404,26 @@ func TestInitWritesTheSite(t *testing.T) {
 	}
 	if !strings.Contains(scaffoldFile(t, "models/page.go.tmpl"), `"templates/home_page.html"`) {
 		t.Error("the scaffolded page type points at a template the scaffold does not write")
+	}
+}
+
+// go:embed alone leaves out the files whose names begin with _ or a dot, and they would be missing only on the server.
+func TestEveryTemplateAndStyleOfANewProjectIsPacked(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "mysite")
+	if err := runInit([]string{dir}); err != nil {
+		t.Fatalf("runInit: %v", err)
+	}
+	want := []string{"static/.hidden.css", "static/welcome.css", "static/welcome.svg", "templates/_card.html", "templates/base.html", "templates/home_page.html"}
+	for _, own := range []string{want[0], want[3]} {
+		if err := os.WriteFile(filepath.Join(dir, own), []byte("mine"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := exec.Command("go", "list", "-e", "-find", "-f", `{{join .EmbedFiles "\n"}}`, ".")
+	list.Dir = dir
+	out, err := list.CombinedOutput()
+	if got := strings.Fields(string(out)); err != nil || !slices.Equal(got, want) {
+		t.Errorf("the program has %q, want %q (%v)", got, want, err)
 	}
 }
 

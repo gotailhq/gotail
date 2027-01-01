@@ -2,6 +2,31 @@
 
 What is new in each version of GoTail, and what you have to change in your code for it.
 
+## v0.1.5
+
+Fixes:
+
+- Templates and static files whose names begin with `_` or a dot, such as `templates/_card.html`, are in the program now. Before, you saw them on your own computer, and they were missing on the server.
+
+What to change in your code:
+
+- `Embed` is gone from `gotail.Config`, and `main.go` no longer has anything to do with packing. Take out three things there: the line `Embed: files`, the import `"embed"`, and `var files embed.FS` with the line above it. Then put this into a new file, `embed.go`:
+
+  ```go
+  package main
+
+  import (
+  	"embed"
+
+  	"gotail.org"
+  )
+
+  //go:embed all:templates all:static
+  var files embed.FS
+
+  func init() { gotail.Embed(files) }
+  ```
+
 ## v0.1.4
 
 This version lets editors duplicate pages and replace files, makes blocks as easy to write as pages, and improves stability.

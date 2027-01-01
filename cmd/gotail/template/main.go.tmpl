@@ -1,7 +1,6 @@
 package main
 
 import (
-	"embed"
 	"log"
 
 	"github.com/glebarez/sqlite"
@@ -11,12 +10,6 @@ import (
 
 	"[[Project]]/models"
 )
-
-// The program carries these folders, so it is all there is to deploy. On the disk they go
-// first, so that an edit shows at once.
-//
-//go:embed templates static
-var files embed.FS
 
 func main() {
 	db, err := gorm.Open(sqlite.Open("gotail.db"), &gorm.Config{})
@@ -31,7 +24,6 @@ func main() {
 		SecretKey: [[SecretKeyQuoted]],
 		MediaDir:  "media",
 		StaticDir: "static",
-		Embed:     files,
 		BaseURL:   "",
 	})
 	if err != nil {

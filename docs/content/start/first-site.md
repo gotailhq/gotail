@@ -45,6 +45,7 @@ Your site already has a home page. Look at it at [localhost:8080](http://localho
 | File | What it is for |
 |---|---|
 | `main.go` | Starts the site, and says what belongs to it. |
+| `embed.go` | Tells Go to pack your templates and static files into the program, so that you can deploy your site as a single file. |
 | `models/page.go` | The kinds of pages you have. There is one so far. |
 | `templates/` | The HTML of your pages, plain files. |
 | `static/` | Your styles, scripts and pictures, served at `/static/`. |

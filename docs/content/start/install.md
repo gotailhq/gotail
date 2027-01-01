@@ -77,3 +77,20 @@ func main() {
 The secret key has to be random, so do not invent one: `gotail secret` or `openssl rand -base64 48` makes it for you.
 
 That is the admin with a database in `gotail.db`. It has no pages yet, because you haven't said what a page is. Maybe you don't even need any: see [The admin without pages](../guides/without-pages/index.md).
+
+Once you have the folders `templates` and `static`, add this file. It tells Go to pack them into the program, so that you can deploy your site as a single file:
+
+```go {file="embed.go"}
+package main
+
+import (
+	"embed"
+
+	"gotail.org"
+)
+
+//go:embed all:templates all:static
+var files embed.FS
+
+func init() { gotail.Embed(files) }
+```

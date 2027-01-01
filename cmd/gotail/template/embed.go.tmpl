@@ -1,0 +1,15 @@
+// This file tells Go to pack your templates and static files into the program,
+// so that you can deploy your site as a single file. Without it, GoTail reads
+// them from the disk.
+package main
+
+import (
+	"embed"
+
+	"[[Module]]"
+)
+
+//go:embed all:templates all:static
+var files embed.FS
+
+func init() { gotail.Embed(files) }

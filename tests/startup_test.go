@@ -489,17 +489,35 @@ func (packedPage) AllowedChildTypes() []string { return nil }
 
 func (packedPage) TemplatePath() string { return "templates/page.html" }
 
+var packedFiles = fstest.MapFS{
+	"templates/page.html":  {Data: []byte(`{{define "content"}}{{.Title}}{{end}}{{template "base.html" .}}`)},
+	"templates/base.html":  {Data: []byte(`<h1>{{block "content" .}}{{end}}</h1>`)},
+	"templates/404.html":   {Data: []byte(`nothing at {{.Path}}`)},
+	"static/css/style.css": {Data: []byte("body{}")},
+}
+
 func TestTheProgramAloneIsEnough(t *testing.T) {
-	db := testutil.NewMemoryDB(t)
 	t.Chdir(t.TempDir())
+	gotail.Embed(packedFiles)
+	t.Cleanup(func() { gotail.Embed(nil) })
+	visitPackedSite(t)
+}
+
+func TestWithoutEmbedTheFilesAreReadFromTheDisk(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, packedFiles); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	visitPackedSite(t)
+}
+
+func visitPackedSite(t *testing.T) {
+	t.Helper()
+	db := testutil.NewMemoryDB(t)
 	page.ResetPageTypes()
 	page.RegisterPageType(&packedPage{})
-	app, err := gotail.New(gotail.Config{DB: db, SecretKey: testutil.SecretKey, Embed: fstest.MapFS{
-		"templates/page.html":  {Data: []byte(`{{define "content"}}{{.Title}}{{end}}{{template "base.html" .}}`)},
-		"templates/base.html":  {Data: []byte(`<h1>{{block "content" .}}{{end}}</h1>`)},
-		"templates/404.html":   {Data: []byte(`nothing at {{.Path}}`)},
-		"static/css/style.css": {Data: []byte("body{}")},
-	}})
+	app, err := gotail.New(gotail.Config{DB: db, SecretKey: testutil.SecretKey})
 	if err != nil {
 		t.Fatal(err)
 	}

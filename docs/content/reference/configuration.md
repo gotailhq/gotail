@@ -23,7 +23,6 @@ config:
   - { name: DisableUpdateCheck, value: "true" }
   - { name: MediaDir, value: '"media"' }
   - { name: StaticDir, value: '"static"' }
-  - { name: Embed, value: files }
   - { name: TemplateFuncs, value: funcs }
   - { name: Custom, value: tools }
   - { name: MaxUploadSize, value: 64 << 20 }
@@ -127,14 +126,6 @@ Default: `"media"`
 Your own files, served at `/static/`.
 
 Default: `"static"`
-
-### Embed
-
-`fs.FS`
-
-Your templates and your static folder, packed into the binary with `go:embed`. If a folder is on the disk as well when the program starts, its files go first, so an edit shows at once. On a server you need only the binary, and GoTail does not look at the disk for them.
-
-Default: read from the disk
 
 ### TemplateFuncs
 

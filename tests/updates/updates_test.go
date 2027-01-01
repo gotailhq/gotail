@@ -206,9 +206,9 @@ func open(t *testing.T, kind, dir string) *site {
 		t.Cleanup(s.close)
 		s.db = db
 	}
+	gotail.Embed(fstest.MapFS{"templates/story.html": {Data: []byte(storyHTML)}})
 	app, err := gotail.New(gotail.Config{
 		DB: s.db, SecretKey: testutil.SecretKey, SiteName: "The Harbour Post", BaseURL: "https://harbour.example", MediaDir: filepath.Join(dir, "media"),
-		Embed:  fstest.MapFS{"templates/story.html": {Data: []byte(storyHTML)}},
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		// Nothing goes because it is old.
 		AuditRetentionDays: -1, TrashRetentionDays: -1, DisableUpdateCheck: true,

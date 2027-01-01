@@ -253,8 +253,8 @@ func main() {
 	if *restless {
 		articleTemplate = "templates/restless.html"
 	}
+	gotail.Embed(fstest.MapFS{"templates/article.html": {Data: []byte(articleHTML)}, "templates/restless.html": {Data: []byte(restlessHTML)}})
 	app, err := gotail.New(gotail.Config{
-		Embed:        fstest.MapFS{"templates/article.html": {Data: []byte(articleHTML)}, "templates/restless.html": {Data: []byte(restlessHTML)}},
 		BaseURL:      *baseURL,
 		PreviewURL:   *previewURL,
 		AdminName:    name,

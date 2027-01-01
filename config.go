@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
-	"io/fs"
 	"log/slog"
 	"net/url"
 	"strings"
@@ -57,9 +56,6 @@ type Config struct {
 	DisableLoginRateLimit bool
 	// StaticDir is the directory served at /static/; defaults to "static".
 	StaticDir string
-	// Embed holds the project's templates and its StaticDir, packed into the program with
-	// go:embed. A folder that is on the disk as well when the program starts goes first, so that an edit shows at once.
-	Embed fs.FS
 	// TemplateFuncs are functions for every template: {{upper .Title}}.
 	TemplateFuncs template.FuncMap
 	// Custom is for things of your own, such as a mail client. A Request has them.
