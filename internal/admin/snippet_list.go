@@ -64,6 +64,11 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 		listFields[i], _ = formfield.FindAny(t, name) // checked at registration
 	}
 	query := s.DB.WithContext(ctx).Model(reg.Proto)
+	filters, err := s.narrowed(r, reg, stmt.Schema, &query)
+	if err != nil {
+		apiError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	switch {
 	case len(p.IDs) > 0:
 		query = query.Where(clause.Eq{Column: clause.PrimaryColumn, Value: p.IDs})
@@ -126,6 +131,7 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 		"type_name":   reg.DisplayName,
 		"description": reg.Meta.Description,
 		"headers":     headers,
+		"filters":     filters,
 		"rows":        rows,
 		"total":       int(total),
 		"page":        p.Page,
@@ -240,13 +246,18 @@ func (s *Server) searchIn(reg *snippet.Registration, names []string, text string
 			found = found.Or(lookup.Contains(text, col.DBName))
 			for _, c := range formfield.ChoicesOf(formfield.One(f.Type)) { // the list shows their labels
 				if strings.Contains(strings.ToLower(c.Label), strings.ToLower(text)) {
-					inJSON, _ := json.Marshal(c.Value) // "Sea \u0026 sun"
-					found = found.Or(listed+" LIKE ?", clause.Column{Name: col.DBName}, "%,"+c.Value+",%").Or(lookup.Contains(string(inJSON), col.DBName))
+					found = found.Or(s.hasValue(col.DBName, c.Value))
 				}
 			}
 		}
 	}
 	return found
+}
+
+// hasValue finds a value in a column with a list of them, or with this one alone.
+func (s *Server) hasValue(column, value string) *gorm.DB {
+	inJSON, _ := json.Marshal(value) // "Sea \u0026 sun"
+	return s.DB.Where(listed+" LIKE ?", clause.Column{Name: column}, "%,"+value+",%").Or(lookup.Contains(string(inJSON), column))
 }
 
 // timeSpan is the month, day or minute that text names the way a list writes it.

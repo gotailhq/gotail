@@ -128,13 +128,34 @@ type boat struct {
 	Name   string
 	Tags   []snippet.Ref[tag] `gorm:"json" gotail:"tagby=Title"`
 	Length *int
+	Kind   *boatKind
+	Home   *harbour
+	Owner  *snippet.Ref[author]
+	Built  *time.Time `gotail:"date"`
+	IsOut  bool
+}
+
+type boatKind string
+
+func (boatKind) Choices() []boatKind { return []boatKind{"Ferry", "Tug", "Yacht"} }
+
+// harbour has so many choices that they are a list with a search.
+type harbour string
+
+func (harbour) Choices() []harbour {
+	return []harbour{"Bergen", "Bremen", "Cork", "Dover", "Gdansk", "Genoa", "Hamburg", "Hull", "Lisbon", "Odesa", "Oslo", "Porto", "Rotterdam", "Varna"}
 }
 
 func (boat) TableName() string    { return "boats" }
 func (boat) DisplayName() string  { return "Boats" }
 func (boat) ListFields() []string { return []string{"Name"} }
 func (boat) EditFields() []snippet.FieldGroup {
-	return []snippet.FieldGroup{{Title: "What it is", Fields: []string{"Name", "Tags"}}, {Title: "Size", Fields: []string{"Length"}}}
+	return []snippet.FieldGroup{{Title: "What it is", Fields: []string{"Name", "Tags"}}, {Title: "Size", Fields: []string{"Length", "Kind", "Home", "Owner", "Built", "IsOut"}}}
+}
+func (boat) Filters() []snippet.Filter {
+	return []snippet.Filter{{Field: "Kind"}, {Field: "Home", Name: "Home port"}, {Field: "Owner"}, {Field: "Built"}, {Field: "IsOut", Name: "At sea"}, {Name: "Long", Where: func(db *gorm.DB) *gorm.DB {
+		return db.Where("length >= ?", 20)
+	}}}
 }
 
 type column string

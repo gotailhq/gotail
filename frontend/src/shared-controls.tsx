@@ -401,9 +401,11 @@ export function DateControl({
 export function DateRangeControl({
   value,
   onChange,
+  isWide,
 }: {
   value: DayRange;
   onChange: (range: DayRange) => void;
+  isWide?: boolean; // as wide as what it is in
 }) {
   const selection = matchesPreset(value) ?? (value.start || value.end ? "custom" : null);
   // The calendar's last day is inclusive, the range's end is not.
@@ -416,7 +418,7 @@ export function DateRangeControl({
   };
   return (
     <Popover isOpen={open} onOpenChange={setOpen}>
-      <Button size="sm" variant="outline">
+      <Button size="sm" variant="outline" fullWidth={isWide} className={isWide ? "justify-start" : undefined}>
         <CalendarIcon className="size-4" />
         {dayRangeLabel(value)}
       </Button>

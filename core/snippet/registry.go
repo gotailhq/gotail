@@ -27,6 +27,7 @@ func checkFields(table string, t reflect.Type, reg *Registration) {
 			panic(fmt.Sprintf("snippet: table %q lists unknown field %q", table, name))
 		}
 	}
+	checkFilters(table, t, reg.Filters())
 	groups, defaults := reg.EditFields(), reg.Defaults()
 	shown := map[string]bool{}
 	for _, g := range groups {
@@ -80,6 +81,7 @@ type Optional interface {
 	// the entry, because lists and choosers ask every one of theirs.
 	String() string
 	ListFields() []string     // Fields shown in the list; by default the name
+	Filters() []Filter        // What the list can be narrowed by
 	EditFields() []FieldGroup // Grouped fields for the edit form; by default all fields
 	Meta() SnippetMeta
 	// Defaults pre-fills the form of a new snippet, keyed by Go field name or json tag.

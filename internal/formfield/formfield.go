@@ -333,6 +333,13 @@ func isNumber(k reflect.Kind) bool {
 	return k >= reflect.Int && k <= reflect.Uint64 || k == reflect.Float32 || k == reflect.Float64
 }
 
+// CanFilter reports whether the values of f are ones to choose from, so that a list can be narrowed by it.
+func CanFilter(f reflect.StructField) bool {
+	t := Base(f.Type)
+	isDay := t == reflect.TypeFor[time.Time]() && DateMode(f.Tag) != "time"
+	return hasColumn(f) && (HasChoices(One(t)) || IsRef(One(t)) || t.Kind() == reflect.Bool || isDay)
+}
+
 // Name is the field's name in a form: its json name, or else its Go name.
 func Name(f reflect.StructField) string {
 	if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); name != "" && name != "-" {

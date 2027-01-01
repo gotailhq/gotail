@@ -112,7 +112,7 @@ export function EditLink({ to, name, perm }: { to: string; name: string; perm: s
 }
 
 // filters are sent along with the search.
-export function useSearchList<D extends { total: number }>(path: string, what: string, opts: { filters?: Record<string, string>; staleTime?: number } = {}) {
+export function useSearchList<D extends { total: number }>(path: string, what: string, opts: { filters?: Record<string, string> | string[][]; staleTime?: number } = {}) {
   const search = useListSearch();
   const { data, error, refetch, isPlaceholderData } = useApiQuery<D>(`${path}?${listParams(search.q, search.page, opts.filters)}`, {
     placeholderData: keepPreviousData,
@@ -128,10 +128,10 @@ type SearchList = ReturnType<typeof useListSearch> & { total?: number; isFromBef
 
 const pagesOf = ({ total = 0 }: SearchList) => Math.ceil(total / CHOOSER_PER_PAGE);
 
-// children are filters, and action is a button behind the number of rows.
-export function ListSearch({ list, placeholder, noun, nouns, children, action }: { list: SearchList; placeholder: string; noun: string; nouns?: string; children?: ReactNode; action?: ReactNode }) {
+// children are filters, which may have to stay in the line of the search, and action is a button behind the number of rows.
+export function ListSearch({ list, placeholder, noun, nouns, children, isOneLine, action }: { list: SearchList; placeholder: string; noun: string; nouns?: string; children?: ReactNode; isOneLine?: boolean; action?: ReactNode }) {
   return (
-    <div className={`mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 ${action ? "md:flex-nowrap" : ""}`}>
+    <div className={`mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 ${action ? "md:flex-nowrap" : isOneLine ? "sm:flex-nowrap" : ""}`}>
       <div className={`w-full min-w-0 ${children ? "sm:max-w-xs" : "sm:max-w-md"}`}>
         <SearchInput value={list.query} onChange={list.setQuery} placeholder={placeholder} />
       </div>

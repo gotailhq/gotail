@@ -5,22 +5,27 @@ import { useSnippetTypes, type SnippetRow } from "../blocks/chooserdata";
 import { RowActions } from "../action-buttons";
 import { useDocumentTitle } from "../hooks";
 import { PlusIcon, SnippetIcon } from "../icons";
+import { FilterBar, useFilterParams, useFilters } from "../filters";
+import { count } from "../format";
 import { EditLink, ListPager, ListSearch, ListTable, useSearchList } from "../list";
 import { invalidateApi } from "../query";
 import { ButtonLink, TextLink } from "../buttons";
 import { DeleteAction } from "../confirm";
 import { deletionOf, questionOf, toastDeleted, TrashLink, type Trashed } from "../trash";
 import { EmptyState, FailureBanner, PageHeader } from "../ui";
+import type { FieldView } from "../types";
 import { kindOfEntry } from "../uses";
 
-type ListData = { type_name: string; description?: string; headers: string[]; rows: SnippetRow[]; total: number };
+type ListData = { type_name: string; description?: string; filters?: FieldView[]; headers: string[]; rows: SnippetRow[]; total: number };
 
 export function SnippetsListPage() {
   const { table = "" } = useParams();
   const { hasPages } = useAuth();
   const path = `/snippets/${table}`;
-  const list = useSearchList<ListData>(path, "the entries");
+  const list = useSearchList<ListData>(path, "the entries", { filters: useFilterParams() });
   const { data, failure, q, total } = list;
+  const filters = useFilters(data?.filters);
+  const isFiltered = filters.inUse.length > 0;
   const type = useSnippetTypes().find((t) => t.table === table);
   const isOnPages = hasPages && type?.pickable;
   const name = data?.type_name ?? type?.display_name ?? "Snippets";
@@ -51,7 +56,7 @@ export function SnippetsListPage() {
         {newEntry}
       </PageHeader>
       <FailureBanner failure={failure} retry={list.refetch} />
-      {data && total === 0 && !q ? (
+      {data && total === 0 && !q && !isFiltered ? (
         <EmptyState
           icon={<SnippetIcon className="size-5" />}
           title={`No ${name.toLowerCase()} yet`}
@@ -60,14 +65,16 @@ export function SnippetsListPage() {
         />
       ) : (
         <>
-          <ListSearch list={list} placeholder={`Search ${name.toLowerCase()}`} noun="entry" nouns="entries" />
+          <ListSearch list={list} placeholder={`Search ${name.toLowerCase()}`} noun="entry" nouns="entries" isOneLine>
+            {filters.all.length > 0 && <FilterBar filters={filters} found={count(total ?? 0, "entry", "entries")} />}
+          </ListSearch>
           <ListTable
             key={table}
             label={name}
             rows={data?.rows}
             error={list.error}
             id={(r) => r.id}
-            nothing={q ? `No match for “${q}”.` : undefined}
+            nothing={q ? `No match for “${q}”.` : isFiltered ? "Nothing matches these filters." : undefined}
             columns={(data?.headers.length ? data.headers : ["Name"]).map((title, i) => ({
               title,
               className: i ? "text-muted" : undefined,

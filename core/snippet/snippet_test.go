@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"gorm.io/gorm"
+
 	"gotail.org/core/snippet"
 )
 
@@ -185,6 +187,36 @@ func TestUnknownListFieldsAreRefused(t *testing.T) {
 			snippet.RegisterSnippet(model)
 		}()
 	}
+}
+
+type filtered struct {
+	Author
+	filters []snippet.Filter
+}
+
+func (f filtered) Filters() []snippet.Filter { return f.filters }
+
+func TestFiltersThatCannotWorkAreRefused(t *testing.T) {
+	where := func(db *gorm.DB) *gorm.DB { return db }
+	for want, filters := range map[string][]snippet.Filter{
+		`a filter for the unknown field "Nmae"`:                   {{Field: "Nmae"}},
+		`a filter for the field Bio, a string`:                    {{Field: "Bio"}},
+		`the filter "" needs a Field, or else a Name and a Where`: {{}},
+		`the filter "Late" needs a Field`:                         {{Name: "Late"}},
+		`the filter "IsActive" needs a Field`:                     {{Field: "IsActive", Where: where}},
+		`has the filter "isactive" twice`:                         {{Field: "IsActive"}, {Name: "Is active", Where: where}, {Name: "isactive", Where: where}},
+	} {
+		func() {
+			snippet.ResetSnippets()
+			defer func() {
+				if said := fmt.Sprint(recover()); !strings.Contains(said, want) {
+					t.Errorf("%v: %s, want %s", filters, said, want)
+				}
+			}()
+			snippet.RegisterSnippet(filtered{filters: filters})
+		}()
+	}
+	snippet.ResetSnippets()
 }
 
 type countryCode struct {

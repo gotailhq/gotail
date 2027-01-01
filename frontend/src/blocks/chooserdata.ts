@@ -32,8 +32,10 @@ export const CHOOSER_PER_PAGE = 20;
 
 // listParams builds the search and paging parameters without a leading "?", because some
 // paths already have one.
-export function listParams(q: string, page: number, extra?: Record<string, string>): string {
-  const p = new URLSearchParams({ q, page: String(page), per_page: String(CHOOSER_PER_PAGE), ...extra });
+export function listParams(q: string, page: number, extra: Record<string, string> | string[][] = {}): string {
+  const many = Array.isArray(extra); // where a name can be there twice
+  const p = new URLSearchParams({ q, page: String(page), per_page: String(CHOOSER_PER_PAGE), ...(!many && extra) });
+  if (many) extra.forEach(([name, value]) => p.append(name, value));
   return p.toString();
 }
 

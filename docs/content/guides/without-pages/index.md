@@ -133,6 +133,7 @@ These methods are optional as well:
 |---|---|
 | `ListFields() []string` | The columns of the list |
 | `String() string` | What an entry is called everywhere in the admin. By default, that is what is in the first column. |
+| `Filters() []snippet.Filter` | What editors can narrow the list by |
 | `EditFields() []snippet.FieldGroup` | Groups of fields in the form, each with a title |
 | `Defaults() map[string]any` | What a new entry starts with |
 
@@ -143,6 +144,24 @@ func (o Order) String() string { return o.Number + ", " + o.Customer }
 ```
 
 Use only fields of the order itself there, because lists and choosers call `String` for every entry.
+
+A filter for a field offers what fits its type: the [choices](../../reference/fields-and-tags.md#a-type-with-choices), yes or no, a range of days, or a chooser for a reference. A filter with a condition of your own is a switch:
+
+```go
+func (Order) Filters() []snippet.Filter {
+	return []snippet.Filter{
+		{Field: "Status"},
+		{Field: "Customer"},
+		{Name: "Overdue", Where: overdue},
+	}
+}
+
+func overdue(db *gorm.DB) *gorm.DB {
+	return db.Where("paid = ? AND due < ?", false, time.Now())
+}
+```
+
+`overdue` is a scope of GORM, so your own code can use it as well: `db.Scopes(overdue).Find(&orders)`. The address of the list has what is chosen, so editors can bookmark it or send it to each other.
 
 The search above the list looks in its columns and in all other texts of an entry, except in fields with the tag [`nosearch`](../../reference/fields-and-tags.md#nosearch). Entries with the word in their name come first.
 

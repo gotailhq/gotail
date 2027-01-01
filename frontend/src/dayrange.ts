@@ -61,6 +61,22 @@ export function endDay(range: DayRange): string | undefined {
   return Number.isNaN(d.getTime()) ? undefined : addDays(dayOf(d), -1);
 }
 
+// In an address, "7-days" are the last seven whenever that is opened, and "2026-12-01..2026-12-31" are always the same.
+const IN_ADDRESS: Record<string, DateRangeDays> = { today: 1, "7-days": 7, "30-days": 30 };
+
+export function rangeText(range: DayRange): string {
+  const preset = matchesPreset(range);
+  if (preset) return Object.keys(IN_ADDRESS).find((name) => IN_ADDRESS[name] === preset)!;
+  const [first, last] = [startDay(range) ?? "", endDay(range) ?? ""];
+  return first || last ? `${first}..${last}` : "";
+}
+
+export function rangeOf(text: string): DayRange {
+  if (IN_ADDRESS[text]) return dayRange(IN_ADDRESS[text]);
+  const [start, end] = text.split("..");
+  return { ...(start && { start }), ...(end && { end }) };
+}
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 // monthDay turns "2026-09-19" into "19 Sep".
