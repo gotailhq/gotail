@@ -68,12 +68,6 @@ The database, SQLite or PostgreSQL. If it has tables of your own already, [make 
 
 GoTail creates a new SQLite database in WAL mode. Saving takes half the time with it, and nobody waits while somebody else saves. SQLite keeps two more files beside `gotail.db` while your program runs, so [make your backups](../tutorial/online/index.md#keep-it-safe) with `sqlite3`, or stop the program first.
 
-If your database is older than v0.1.3, put this line below `gorm.Open` to switch it. SQLite remembers it, so once is enough:
-
-```go
-db.Exec("PRAGMA journal_mode = WAL")
-```
-
 Default: SQLite in `gotail.db`
 
 ### SiteName
