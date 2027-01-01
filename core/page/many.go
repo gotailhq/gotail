@@ -237,6 +237,11 @@ func (s *Store) saveMany(ctx context.Context, pages []PageInterface, change func
 		was := reflect.New(reflect.TypeOf(p).Elem())
 		was.Elem().Set(reflect.ValueOf(p).Elem())
 		before[i] = was.Interface().(PageInterface)
+		model, err := instead.SchemaOf(s.db, p)
+		if err != nil {
+			return err
+		}
+		instead.Separate(model, was.Elem()) // GORM writes a new value behind a pointer that is there
 		if err := change(p); err != nil {
 			return err
 		}

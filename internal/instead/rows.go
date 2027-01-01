@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/callbacks"
@@ -31,8 +32,8 @@ type Rows[T any] struct {
 	Change func(db *gorm.DB, end *End, row, before T) error
 	Remove func(db *gorm.DB, end *End, row T) error
 	// Besides gives row what an Update has for Field, which has no column: dest is the map or a pointer to the struct that it got. With
-	// isAll, which is a Save, what is empty there is meant to be.
-	Besides func(dest any, isAll bool, row T) error
+	// isAll, which is a Save, what is empty there is meant to be. isGiven says that the Update has something for it.
+	Besides func(dest any, isAll bool, row T) (isGiven bool, err error)
 	Field   string
 }
 
@@ -145,49 +146,179 @@ func remember(stmt *gorm.Statement) (giveBack func()) {
 	return func() { run(all) }
 }
 
-func (r Rows[T]) create(stmt *gorm.Statement, db *gorm.DB, end *End) (n int64, err error) {
+func conflictOf(stmt *gorm.Statement) clause.OnConflict {
 	conflict, _ := stmt.Clauses["ON CONFLICT"].Expression.(clause.OnConflict)
-	if len(conflict.DoUpdates) > 0 || conflict.UpdateAll && len(conflict.Columns) > 0 {
-		return 0, fmt.Errorf("gotail: a Create cannot change the %s that it is in conflict with: read that, change it and save it", stmt.Schema.Name)
+	return conflict
+}
+
+// MayBeThere reports whether a row of a Create may be stored already and stay as it is, or get only some columns. GORM saves like that what
+// another row refers to, such as the account that a story belongs to. The project sees such a row when it is clear what happens to it.
+func MayBeThere(stmt *gorm.Statement, row reflect.Value) bool {
+	conflict := conflictOf(stmt)
+	_, isNew := stmt.Schema.PrioritizedPrimaryField.ValueOf(stmt.Context, row)
+	return !isNew && (conflict.DoNothing || len(conflict.DoUpdates) > 0)
+}
+
+// stored finds the row that a Create with ON CONFLICT is about. It may be nil.
+func (r Rows[T]) stored(stmt *gorm.Statement, db *gorm.DB, row reflect.Value) (found []T, err error) {
+	conflict, key := conflictOf(stmt), stmt.Schema.PrioritizedPrimaryField
+	id, isNew := key.ValueOf(stmt.Context, row)
+	if isNew || !conflict.DoNothing && !conflict.UpdateAll && len(conflict.DoUpdates) == 0 {
+		return nil, nil
 	}
-	key := stmt.Schema.PrioritizedPrimaryField
+	return r.locked(stmt, db.Where(clause.Eq{Column: key.DBName, Value: id}))
+}
+
+func (r Rows[T]) create(stmt *gorm.Statement, db *gorm.DB, end *End) (n int64, err error) {
+	conflict, model, ctx := conflictOf(stmt), stmt.Schema, stmt.Context
+	key := model.PrioritizedPrimaryField
+	isOther := func(c clause.Column) bool { return model.LookUpField(c.Name) != key }
+	if (conflict.UpdateAll || len(conflict.DoUpdates) > 0) && (slices.ContainsFunc(conflict.Columns, isOther) || conflict.OnConstraint != "" || len(conflict.Where.Exprs) > 0) {
+		return 0, fmt.Errorf("gotail: a Create cannot change the %s that it is in conflict with: read that, change it and save it", model.Name)
+	}
 	var ids []uint
+	isAsked := end.IsAsked
 	for v := range RowsOf(stmt) {
 		if v.Kind() != reflect.Struct || !v.CanAddr() {
-			return 0, fmt.Errorf("gotail: Create needs a pointer to a %s, or a list of them", stmt.Schema.Name)
+			return 0, fmt.Errorf("gotail: Create needs a pointer to a %s, or a list of them", model.Name)
 		}
+		end.IsAsked = isAsked && !MayBeThere(stmt, v)
 		before := reflect.New(v.Type()).Elem()
 		before.Set(v)
-		own, giveBack := end.Keep(stmt.Schema, v)
-		row := own.Addr().Interface().(T)
-		var stored []T
-		if id, isNew := key.ValueOf(stmt.Context, v); conflict.UpdateAll && !isNew { // Save with a list, or with an ID that is not there
-			if stored, err = r.find(stmt, db.Where(clause.Eq{Column: key.DBName, Value: id})); err != nil {
-				return 0, err
-			}
-		}
-		if len(stored) > 0 {
-			err = r.Change(db, end, row, stored[0])
-		} else {
-			err = r.Add(db, end, row)
-		}
-		var refused *refusal.Error
-		isThere := conflict.DoNothing && errors.As(err, &refused) && refused.Taken
-		if err != nil && !isThere {
+		stored, err := r.stored(stmt, db, v)
+		if err != nil {
 			return 0, err
 		}
-		if isThere {
-			v.Set(before)
-		} else {
-			giveBack()
+		isThere := len(stored) > 0
+		switch {
+		case isThere && conflict.DoNothing:
+		case isThere && len(conflict.DoUpdates) > 0:
+			if err := r.changeSome(stmt, db, end, v, stored[0]); err != nil {
+				return 0, err
+			}
 			n++
+		default:
+			own, giveBack := end.Keep(model, v)
+			row := own.Addr().Interface().(T)
+			if isThere {
+				was := reflect.ValueOf(stored[0]).Elem()
+				for _, f := range model.Fields { // as GORM does it
+					_, isZero := f.ValueOf(ctx, own)
+					switch {
+					case f.DBName == "":
+					case f.AutoUpdateTime > 0:
+						err = f.Set(ctx, own, stmt.DB.NowFunc())
+					case f.AutoCreateTime > 0 && isZero:
+						f.ReflectValueOf(ctx, own).Set(f.ReflectValueOf(ctx, was))
+					}
+					if err != nil {
+						return 0, err
+					}
+				}
+				err = r.Change(db, end, row, stored[0])
+			} else {
+				err = r.Add(db, end, row)
+			}
+			var refused *refusal.Error
+			if conflict.DoNothing && errors.As(err, &refused) && refused.Taken {
+				v.Set(before)
+			} else if err != nil {
+				return 0, err
+			} else {
+				giveBack()
+				n++
+			}
 		}
-		if id, _ := key.ValueOf(stmt.Context, v); key.FieldType.Kind() == reflect.Uint {
+		if id, _ := key.ValueOf(ctx, v); key.FieldType.Kind() == reflect.Uint {
 			ids = append(ids, id.(uint))
 		}
 	}
 	ReturnIDs(stmt, ids)
 	return n, nil
+}
+
+// changeSome is for a row that is there and gets only some columns: GORM puts accounts like that into the list of a team, say.
+func (r Rows[T]) changeSome(stmt *gorm.Statement, db *gorm.DB, end *End, v reflect.Value, before T) error {
+	model, ctx := stmt.Schema, stmt.Context
+	into, was := reflect.New(model.ModelType), reflect.ValueOf(before).Elem()
+	into.Elem().Set(was)
+	Separate(model, into.Elem())
+	id, _ := model.PrioritizedPrimaryField.ValueOf(ctx, was)
+	isSame := true
+	for _, a := range conflictOf(stmt).DoUpdates {
+		f := model.LookUpField(a.Column.Name)
+		if f == nil || f.DBName == "" {
+			return fmt.Errorf("gotail: %s has no field %q", model.Name, a.Column.Name)
+		}
+		value := a.Value
+		if from, isColumn := value.(clause.Column); isColumn && from.Table == "excluded" { // what the Create has
+			given := model.LookUpField(from.Name)
+			if given == nil {
+				return fmt.Errorf("gotail: %s has no field %q", model.Name, from.Name)
+			}
+			value, _ = given.ValueOf(ctx, v)
+		}
+		if err := set(stmt, db, f, into.Elem(), id, value); err != nil {
+			return err
+		}
+		isSame = isSame && (f.AutoUpdateTime > 0 || Same(f.ReflectValueOf(ctx, was).Interface(), f.ReflectValueOf(ctx, into.Elem()).Interface()))
+	}
+	if !isSame {
+		if err := r.Change(db, end, into.Interface().(T), before); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// set gives a field of row, which has this id, a value. The database may have to calculate it first, as for gorm.Expr("visits + 1").
+func set(stmt *gorm.Statement, db *gorm.DB, f *schema.Field, row reflect.Value, id, value any) error {
+	isCalculated := false
+	switch given := value.(type) {
+	case clause.Expression:
+		isCalculated = true
+	case *gorm.DB:
+		value, isCalculated = []any{given}, true // GORM puts a list into brackets, and passes on a query like that itself
+	case []any:
+		if len(given) == 1 {
+			_, isCalculated = given[0].(*gorm.DB)
+		}
+	}
+	if !isCalculated {
+		return f.Set(stmt.Context, row, value)
+	}
+	into := reflect.New(stmt.Schema.ModelType)
+	found := db.Session(&gorm.Session{SkipHooks: true}).Unscoped().Model(into.Interface()).
+		Select("? AS ?", value, clause.Column{Name: f.DBName}).
+		Where(clause.Eq{Column: stmt.Schema.PrioritizedPrimaryField.DBName, Value: id})
+	if f.IndirectFieldType == reflect.TypeFor[time.Time]() { // SQLite gives back a text, because what it has calculated has no type
+		var at any
+		if err := found.Row().Scan(&at); err != nil {
+			return err
+		}
+		if text, isText := at.(string); isText {
+			var err error
+			if at, err = timeOf(text); err != nil {
+				return err
+			}
+		}
+		return f.Set(stmt.Context, row, at)
+	}
+	if err := found.Take(into.Interface()).Error; err != nil {
+		return err
+	}
+	f.ReflectValueOf(stmt.Context, row).Set(f.ReflectValueOf(stmt.Context, into.Elem()))
+	return nil
+}
+
+// timeOf reads a time as SQLite writes it. Without a time zone it is in UTC.
+func timeOf(text string) (at time.Time, err error) {
+	for _, layout := range []string{"2006-01-02 15:04:05.999999999-07:00", "2006-01-02T15:04:05.999999999Z07:00", "2006-01-02 15:04:05.999999999", "2006-01-02 15:04", time.DateOnly} {
+		if at, err = time.Parse(layout, text); err == nil {
+			return at, nil
+		}
+	}
+	return at, fmt.Errorf("gotail: “%s” is no time", text)
 }
 
 // updateOf is an Update, Updates or Save.
@@ -231,7 +362,7 @@ func (r Rows[T]) look(u *updateOf[T], end *End) error {
 		return err
 	}
 	for _, before := range rows {
-		row, _, err := r.changed(u, before)
+		row, _, err := r.changed(u, db, before)
 		if err == nil {
 			_, err = u.seen.Look(u.stmt.Context, u.stmt.Schema, reflect.ValueOf(row).Elem(), func() error { return r.Ask(db, end, row) })
 		}
@@ -242,11 +373,13 @@ func (r Rows[T]) look(u *updateOf[T], end *End) error {
 	return nil
 }
 
-// changed is a row with everything that the statement has for it.
-func (r Rows[T]) changed(u *updateOf[T], before T) (row T, fields []*schema.Field, err error) {
+// changed is a row with everything that the statement has for it, in these fields.
+func (r Rows[T]) changed(u *updateOf[T], db *gorm.DB, before T) (row T, fields []*schema.Field, err error) {
 	into := reflect.New(u.stmt.Schema.ModelType)
 	into.Elem().Set(reflect.ValueOf(before).Elem())
+	Separate(u.stmt.Schema, into.Elem()) // GORM writes a new value behind a pointer that is there
 	row = into.Interface().(T)
+	id, _ := u.stmt.Schema.PrioritizedPrimaryField.ValueOf(u.stmt.Context, into.Elem())
 	for _, a := range u.set {
 		f := u.stmt.Schema.LookUpField(a.Column.Name)
 		if f == nil || f.DBName == "" {
@@ -255,17 +388,19 @@ func (r Rows[T]) changed(u *updateOf[T], before T) (row T, fields []*schema.Fiel
 			}
 			return row, nil, fmt.Errorf("gotail: %s has no field %q", u.stmt.Schema.Name, a.Column.Name)
 		}
-		switch a.Value.(type) {
-		case clause.Expression, *gorm.DB:
-			return row, nil, fmt.Errorf("gotail: %q needs a value, and not one that the database calculates", a.Column.Name)
-		}
-		if err := f.Set(u.stmt.Context, into.Elem(), a.Value); err != nil {
+		if err := set(u.stmt, db, f, into.Elem(), id, a.Value); err != nil {
 			return row, nil, err
 		}
 		fields = append(fields, f)
 	}
-	if r.Besides != nil {
-		err = r.Besides(u.dest, u.isSave, row)
+	if r.Besides == nil {
+		return row, fields, nil
+	}
+	isGiven, err := r.Besides(u.dest, u.isSave, row)
+	for _, f := range u.stmt.Schema.Fields {
+		if isGiven && strings.EqualFold(f.Name, r.Field) {
+			fields = append(fields, f)
+		}
 	}
 	return row, fields, err
 }
@@ -281,7 +416,7 @@ func (r Rows[T]) update(u *updateOf[T], db *gorm.DB, end *End) (int64, error) {
 	}
 	isAsked := end.IsAsked
 	for _, before := range rows {
-		row, fields, err := r.changed(u, before)
+		row, fields, err := r.changed(u, db, before)
 		if err != nil {
 			return 0, err
 		}
@@ -298,7 +433,7 @@ func (r Rows[T]) update(u *updateOf[T], db *gorm.DB, end *End) (int64, error) {
 		}
 		if v, isHeld := u.held[was]; isHeld {
 			for _, f := range fields {
-				if f.DBName != "" {
+				if f.DBName != "" || r.Besides != nil && strings.EqualFold(f.Name, r.Field) {
 					f.ReflectValueOf(ctx, v).Set(f.ReflectValueOf(ctx, into))
 				}
 			}

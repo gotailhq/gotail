@@ -19,6 +19,7 @@ import (
 	"gorm.io/gorm/schema"
 
 	"gotail.org/internal/cleancommit"
+	"gotail.org/internal/sectionctx"
 	"gotail.org/internal/together"
 	"gotail.org/internal/txctx"
 )
@@ -58,6 +59,7 @@ func Do(stmt *gorm.Statement, do func(db *gorm.DB, end *End) (rows int64, err er
 		run(end.undone)
 		return
 	}
+	cleancommit.Count(db, rows)
 	done := &answered{ConnPool: stmt.ConnPool, stmt: stmt, rows: rows}
 	switch {
 	case isGORMs:
@@ -122,6 +124,7 @@ func (e *End) Undone(fn func()) { e.undone = append(e.undone, fn) }
 // Context is ctx for the signals of a statement. They see what an unknown transaction has written so far. After one of the project, the time
 // that somebody has given the statement may be over, and does not count for them.
 func (e *End) Context(ctx context.Context) context.Context {
+	ctx = sectionctx.With(ctx, nil) // it may come from a signal about something else
 	switch {
 	case e.In != nil:
 		return txctx.With(ctx, e.In)
@@ -213,6 +216,9 @@ func (a *answered) ExecContext(ctx context.Context, query string, args ...any) (
 }
 
 func (a *answered) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if query == a.stmt.SQL.String() { // the row is stored, also when the visitor has left during its signal
+		ctx = context.WithoutCancel(ctx)
+	}
 	a.giveBack(query)
 	if query == isDone { // the IDs are in the rows already
 		query, args = "SELECT 1 AS id WHERE 1 = 0", nil

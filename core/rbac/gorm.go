@@ -51,10 +51,10 @@ func (r *Role) AfterFind(tx *gorm.DB) error {
 }
 
 // takePermissions is for Save and Updates.
-func takePermissions(dest any, isAll bool, r *Role) error {
+func takePermissions(dest any, isAll bool, r *Role) (isGiven bool, err error) {
 	switch given := dest.(type) {
 	case *Role:
-		if isAll || given.Permissions != nil {
+		if isGiven = isAll || given.Permissions != nil; isGiven {
 			r.Permissions = given.Permissions
 		}
 	case map[string]any:
@@ -64,12 +64,12 @@ func takePermissions(dest any, isAll bool, r *Role) error {
 			}
 			perms, ok := value.([]Perm)
 			if !ok {
-				return fmt.Errorf("rbac: the permissions of a group are a []rbac.Perm, and not a %T", value)
+				return false, fmt.Errorf("rbac: the permissions of a group are a []rbac.Perm, and not a %T", value)
 			}
-			r.Permissions = perms
+			r.Permissions, isGiven = perms, true
 		}
 	}
-	return nil
+	return isGiven, nil
 }
 
 // tidy brings a group into the form that is stored, or says what is wrong with it.

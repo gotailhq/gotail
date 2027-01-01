@@ -41,14 +41,16 @@ var GroupTable string
 // alone lets one statement at a time change accounts or groups. The groups are locked before the accounts, as in package rbac, or two
 // statements could wait for each other.
 func alone(db *gorm.DB, fn func(tx *gorm.DB) error) error {
-	if !hasGroups(db) {
-		stmt := &gorm.Statement{DB: db}
-		if err := stmt.Parse(NewUser()); err != nil {
-			return err
-		}
-		return instead.Writing(db, stmt.Schema, fn)
+	model, err := instead.SchemaOf(db, NewUser())
+	if err != nil {
+		return err
 	}
-	return rowlock.Transaction(db, func(tx *gorm.DB) *gorm.DB { return tx.Table(GroupTable).Where("1 = 1").Order("name") }, "name", fn)
+	return instead.Writing(db, model, func(tx *gorm.DB) error { // also before it looks for the table of the groups
+		if !hasGroups(tx) {
+			return fn(tx)
+		}
+		return rowlock.Transaction(tx, func(tx *gorm.DB) *gorm.DB { return tx.Table(GroupTable).Where("1 = 1").Order("name") }, "name", fn)
+	})
 }
 
 func hasGroups(db *gorm.DB) bool { return GroupTable != "" && db.Migrator().HasTable(GroupTable) }
@@ -67,7 +69,9 @@ func prepare(stmt *gorm.Statement, isNew bool) (isAsked bool, err error) {
 				return false, nil // GORM needs a pointer, as the error says
 			}
 			u := row.Addr().Interface().(UserModel)
-			u.Base().tidy()
+			if u.Base().tidy(); isNew && instead.MayBeThere(stmt, row) {
+				continue
+			}
 			if err := hooks.Fire(ctx, hooks.HookBeforeSave, u); err != nil {
 				return false, err
 			}

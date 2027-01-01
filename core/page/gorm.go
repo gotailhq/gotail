@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -46,6 +47,10 @@ func (of part) ModifyStatement(stmt *gorm.Statement) {
 	contentType, ok := pageTypeOf(stmt.Schema)
 	isBase := of != reads && stmt.Schema != nil && stmt.Schema.ModelType == reflect.TypeFor[BasePage]() && !instead.IsOwn(db)
 	if isBase && of == creates {
+		if conflict, _ := stmt.Clauses["ON CONFLICT"].Expression.(clause.OnConflict); conflict.DoNothing && allStored(stmt) {
+			instead.Do(stmt, func(*gorm.DB, *instead.End) (int64, error) { return 0, nil }) // as in createRows
+			return
+		}
 		_ = db.AddError(errNoType)
 	}
 	if !ok && !isBase || stmt.Table != stmt.Schema.Table || db.Error != nil {
@@ -121,11 +126,18 @@ func (s *Store) createRows(stmt *gorm.Statement) (int64, error) {
 	if conflict.DoNothing && allStored(stmt) {
 		return 0, nil // a page that another model refers to, which GORM wants to be there
 	}
+	along, err := s.along(stmt, conflict)
+	if err != nil {
+		return 0, err
+	}
 	var pages []PageInterface
 	var giveBack []func()
 	for row := range instead.RowsOf(stmt) {
 		if row.Kind() != reflect.Struct || !row.CanAddr() {
 			return 0, fmt.Errorf("page: Create needs a pointer to a %s, or a list of them", stmt.Schema.Name)
+		}
+		if _, isThere := along[row.Addr().Interface().(based).GetBasePage().ID]; isThere {
+			continue
 		}
 		own, give := s.end.Keep(stmt.Schema, row)
 		pages, giveBack = append(pages, own.Addr().Interface().(PageInterface)), append(giveBack, give)
@@ -134,9 +146,18 @@ func (s *Store) createRows(stmt *gorm.Statement) (int64, error) {
 	for i, p := range pages {
 		before[i] = *p.GetBasePage()
 	}
-	err := s.showAll(stmt, pages, func(p *BasePage) bool { return p.ID == 0 || !isUpsert || conflict.DoNothing })
-	if err == nil {
-		err = s.createAll(stmt.Context, pages, conflict.DoNothing, isUpsert)
+	n := 0
+	if err = s.showAll(stmt, pages, func(p *BasePage) bool { return p.ID == 0 || !isUpsert || conflict.DoNothing }); err == nil {
+		err = s.inOne(stmt.Context, func(s *Store) (err error) {
+			if len(pages) > 0 {
+				n, err = s.createAll(stmt.Context, pages, conflict.DoNothing, isUpsert)
+			}
+			if err == nil && len(along) > 0 && !conflict.DoNothing {
+				n += len(along)
+				err = s.giveSome(stmt, along, conflict.DoUpdates)
+			}
+			return err
+		})
 	}
 	if err != nil {
 		for i, p := range pages { // or the next try would look like a page that is there
@@ -144,19 +165,98 @@ func (s *Store) createRows(stmt *gorm.Statement) (int64, error) {
 		}
 		return 0, err
 	}
-	ids := make([]uint, len(pages))
-	for i, p := range pages {
-		giveBack[i]()
-		ids[i] = p.GetBasePage().ID
+	for _, give := range giveBack {
+		give()
+	}
+	var ids []uint
+	for row := range instead.RowsOf(stmt) {
+		ids = append(ids, row.Addr().Interface().(based).GetBasePage().ID)
 	}
 	instead.ReturnIDs(stmt, ids)
-	return int64(len(pages)), nil
+	return int64(n), nil
 }
 
-func (s *Store) createAll(ctx context.Context, pages []PageInterface, onlyFree, isUpsert bool) error {
-	return s.inOne(ctx, func(s *Store) error {
+// along finds the rows of a Create that are stored already and that GORM only saves because another row leads to them, such as the stories
+// of a writer. They are not stored as a whole: an editor may have changed them since somebody has read them.
+func (s *Store) along(stmt *gorm.Statement, conflict clause.OnConflict) (map[uint]reflect.Value, error) {
+	if !conflict.DoNothing && len(conflict.DoUpdates) == 0 {
+		return nil, nil
+	}
+	given := map[uint]reflect.Value{}
+	for row := range instead.RowsOf(stmt) {
+		if row.Kind() == reflect.Struct && row.CanAddr() {
+			given[row.Addr().Interface().(based).GetBasePage().ID] = row
+		}
+	}
+	delete(given, 0)
+	there := map[uint]reflect.Value{}
+	for some := range slices.Chunk(slices.Collect(maps.Keys(given)), 1000) {
+		var ids []uint
+		if err := s.db.WithContext(stmt.Context).Unscoped().Model(&BasePage{}).Where("id IN ?", some).Pluck("id", &ids).Error; err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			there[id] = given[id]
+		}
+	}
+	return there, nil
+}
+
+// giveSome gives stored pages the columns that a Create has for them, such as writer_id. given has its rows.
+func (s *Store) giveSome(stmt *gorm.Statement, given map[uint]reflect.Value, updates clause.Set) error {
+	give := func(p PageInterface) (isOther bool, err error) {
+		into := reflect.ValueOf(p).Elem()
+		for _, a := range updates {
+			f, value := stmt.Schema.LookUpField(a.Column.Name), a.Value
+			if from, isColumn := value.(clause.Column); isColumn && from.Table == "excluded" { // what the Create has
+				if f = stmt.Schema.LookUpField(from.Name); f != nil {
+					value, _ = f.ValueOf(stmt.Context, given[p.GetBasePage().ID])
+				}
+			}
+			isOurs := true
+			if f != nil && f.DBName != "" {
+				_, isOurs = notByHand[f.DBName]
+			}
+			if isOurs {
+				return false, fmt.Errorf("page: a Create cannot change %q of a %s that is there: read that, change it and save it", a.Column.Name, stmt.Schema.Name)
+			}
+			was := f.ReflectValueOf(stmt.Context, into).Interface()
+			if err := f.Set(stmt.Context, into, value); err != nil {
+				return false, err
+			}
+			isOther = isOther || !instead.Same(was, f.ReflectValueOf(stmt.Context, into).Interface())
+		}
+		return isOther, nil
+	}
+	about := func(db *gorm.DB) *gorm.DB {
+		return db.Model(reflect.New(stmt.Schema.ModelType).Interface()).Where("id IN ?", slices.Collect(maps.Keys(given)))
+	}
+	_, err := s.read(stmt, about, "id", false, func([]uint) error { return nil }, func(pages []PageInterface) error {
+		var others []PageInterface
+		for _, p := range pages {
+			copied := reflect.New(reflect.TypeOf(p).Elem())
+			copied.Elem().Set(reflect.ValueOf(p).Elem())
+			instead.Separate(stmt.Schema, copied.Elem())
+			if isOther, err := give(copied.Interface().(PageInterface)); err != nil {
+				return err
+			} else if isOther {
+				others = append(others, p)
+			}
+		}
+		if len(others) == 0 {
+			return nil
+		}
+		return s.saveMany(stmt.Context, others, func(p PageInterface) error { _, err := give(p); return err })
+	})
+	return err
+}
+
+func (s *Store) createAll(ctx context.Context, pages []PageInterface, onlyFree, isUpsert bool) (n int, err error) {
+	n = len(pages)
+	err = s.inOne(ctx, func(s *Store) (err error) {
 		if onlyFree {
-			return s.addFree(ctx, pages)
+			n, err = s.addFree(ctx, pages)
+			return err
 		}
 		if isDone, err := s.addMany(ctx, pages); isDone || err != nil {
 			return err
@@ -171,33 +271,48 @@ func (s *Store) createAll(ctx context.Context, pages []PageInterface, onlyFree, 
 		}
 		return nil
 	})
+	return n, err
 }
 
 // addFree is add for OnConflict{DoNothing: true}: it leaves out pages whose address is taken, and they get no ID.
-func (s *Store) addFree(ctx context.Context, pages []PageInterface) error {
+func (s *Store) addFree(ctx context.Context, pages []PageInterface) (n int, err error) {
 	for _, p := range pages {
 		before := *p.GetBasePage()
 		if err := s.add(ctx, p); errors.Is(err, ErrSlugTaken) {
 			*p.GetBasePage() = before
 		} else if err != nil {
-			return err
+			return 0, err
+		} else {
+			n++
 		}
 	}
-	return nil
+	return n, nil
 }
 
 func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
 	p, isPage := stmt.Dest.(PageInterface)
 	if isPage && slices.Equal(stmt.Selects, []string{"*"}) && len(stmt.Omits) == 0 && p.GetBasePage().ID != 0 { // Save
-		if _, hasWhere := stmt.Clauses["WHERE"]; !hasWhere { // GORM only looks whether there is one
-			stmt.AddClause(clause.Where{Exprs: []clause.Expression{clause.Eq{Column: "id", Value: p.GetBasePage().ID}}})
+		_, hasWhere := stmt.Clauses["WHERE"]
+		about, err := instead.About(stmt)
+		if err != nil {
+			return 0, err
 		}
+		n := int64(1)
 		own, giveBack := s.end.Keep(stmt.Schema, reflect.ValueOf(p).Elem())
 		p = own.Addr().Interface().(PageInterface)
 		before := *p.GetBasePage()
-		err := s.showAll(stmt, []PageInterface{p}, func(*BasePage) bool { return false })
+		err = s.showAll(stmt, []PageInterface{p}, func(*BasePage) bool { return false })
 		if err == nil {
 			err = s.inOne(stmt.Context, func(s *Store) error {
+				if hasWhere { // Select("*").Where("version = ?", 3).Updates(&story)
+					db := s.db.WithContext(stmt.Context)
+					if stmt.Unscoped {
+						db = db.Unscoped().Session(&gorm.Session{})
+					}
+					if err := about(db).Count(&n).Error; err != nil || n == 0 {
+						return err
+					}
+				}
 				if stmt.Unscoped {
 					if err := s.bringBack(stmt.Context, p); err != nil {
 						return err
@@ -212,10 +327,10 @@ func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
 		if errors.Is(err, ErrNotFound) {
 			err = gorm.ErrRecordNotFound // and nobody gets a page back that an editor has deleted
 		}
-		if err == nil {
+		if err == nil && n > 0 {
 			giveBack()
 		}
-		return 1, err
+		return n, err
 	}
 	values, read, err := assignments(stmt)
 	if err != nil {
@@ -249,9 +364,20 @@ func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
 			return 0, err
 		}
 	}
-	var last PageInterface
+	held, changed := map[uint]reflect.Value{}, map[uint]*BasePage{}
+	for row := range instead.RowsOf(stmt) { // db.Model(&story).Update, or db.Model(&stories).Update
+		if row.Kind() == reflect.Struct && row.CanAddr() {
+			held[row.Addr().Interface().(based).GetBasePage().ID] = row
+		}
+	}
+	delete(held, 0)
 	n, err := s.each(stmt, about, "id", values, func(s *Store, pages []PageInterface) error {
-		if last = pages[len(pages)-1]; len(values) == 0 {
+		for _, p := range pages {
+			if base := p.GetBasePage(); held[base.ID].IsValid() {
+				changed[base.ID] = base
+			}
+		}
+		if len(values) == 0 {
 			return nil
 		}
 		for _, base := range basesOf(pages) {
@@ -287,11 +413,15 @@ func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
 		}
 		return nil
 	})
-	if model, ok := stmt.Model.(based); ok && err == nil && last != nil && model.GetBasePage().ID == last.GetBasePage().ID {
-		for f, v := range values { // db.Model(&story).Update
-			_ = f.Set(stmt.Context, reflect.ValueOf(model).Elem(), v)
+	for id, stored := range changed {
+		if err != nil {
+			break
 		}
-		base, stored := model.GetBasePage(), last.GetBasePage()
+		row := held[id]
+		base := row.Addr().Interface().(based).GetBasePage()
+		for f, v := range values {
+			_ = f.Set(stmt.Context, row, v)
+		}
 		base.takePlace(stored)
 		if base.DeletedAt.Valid && !stored.DeletedAt.Valid {
 			base.DeletedAt, base.Slug = stored.DeletedAt, stored.Slug

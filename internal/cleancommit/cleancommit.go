@@ -18,12 +18,14 @@ package cleancommit
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
 	"gotail.org/core/hooks"
+	"gotail.org/internal/refusal"
 )
 
 // Use changes db itself, because the transactions of the project need this as well.
@@ -112,7 +114,14 @@ func ErrorOf(done *gorm.DB) error {
 	return done.Error
 }
 
-const refused = "gotail:refused"
+const (
+	refused = "gotail:refused"
+	counted = "gotail:counted"
+)
+
+// Count says how many rows a Create has stored. GORM counts what it gets back, and in a list with OnConflict{DoNothing: true} also those
+// that were there already.
+func Count(save *gorm.DB, rows int64) { save.InstanceSet(counted, rows) }
 
 type guard struct{}
 
@@ -151,6 +160,15 @@ func (guard) Initialize(db *gorm.DB) error {
 				}()
 				step(save)
 				isOver = true
+				var no *refusal.Error
+				if errors.As(save.Error, &no) {
+					save.Statement.SQL.Reset() // or GORM logs it like an error of the database, when an editor has only typed something wrong
+				}
+				if rows, ok := save.InstanceGet(counted); ok && name == "create" && save.Error == nil {
+					if save.RowsAffected = rows.(int64); save.Statement.Result != nil {
+						save.Statement.Result.RowsAffected = save.RowsAffected
+					}
+				}
 				if isMethod && before == nil && save.Error != nil {
 					save.InstanceSet(refused, true)
 				}

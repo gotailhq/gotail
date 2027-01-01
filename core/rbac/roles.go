@@ -38,7 +38,7 @@ type Role struct {
 	IsBuiltIn   bool      `gorm:"not null;default:false" json:"is_built_in"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
-	Permissions []Perm    `gorm:"-" json:"permissions"` // in a table of their own, see RolePermission
+	Permissions []Perm    `gorm:"-" json:"permissions"` // in a table of their own, see RolePermission. GORM passes over them in Attrs and Assign.
 
 	Hook roleHook `gorm:"-" json:"-"` // lets GoTail store the permissions, and check them
 }

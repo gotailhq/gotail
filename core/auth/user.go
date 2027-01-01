@@ -35,7 +35,7 @@ type User struct {
 	UpdatedAt   time.Time  `json:"updated_at"`
 
 	// Password is a new password. Create and Save store only its hash, and it is empty again then. An account from another program may
-	// come with its PasswordHash instead, if that is one of bcrypt.
+	// come with its PasswordHash instead, if that is one of bcrypt. It has no column, so GORM passes over it in Attrs and Assign.
 	Password string   `gorm:"-" json:"-"`
 	Hook     userHook `gorm:"-" json:"-"` // lets GoTail check what GORM is going to store
 }

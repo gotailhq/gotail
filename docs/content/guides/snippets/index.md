@@ -2,7 +2,7 @@
 title: Snippets
 description: "Everything that is no page: authors, categories, orders."
 meta:
-  title: "Snippets: lists, filters and forms for your models"
+  title: "Snippets: lists, filters and forms in Go"
   description: "A snippet is a Go struct that editors look after in the admin. Show it on pages, and give its list columns, names, filters and an icon."
 weight: 2
 also: snippet registersnippet author category tag product order reusable relation reference list columns listfields filter filters list_filter name title string __str__ search sidebar icon direct meta form panels editfields defaults templatepath trash bin history

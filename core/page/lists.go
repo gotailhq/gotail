@@ -19,7 +19,12 @@ import (
 // giveColumns makes a column with JSON for each such field that has no serializer: ["News","Sport"], and ["7","12"] for references. Tags such as
 // column: and type: count as for any other field.
 func giveColumns(s *schema.Schema) {
+	_, isPage := reflect.New(s.ModelType).Interface().(PageInterface)
 	for _, f := range s.Fields {
+		if isList := f.IndirectFieldType.Kind() == reflect.Slice; f.DataType == "" && (isPage || isList) && f.TagSettings["CONSTRAINT"] == "" {
+			// A story has a list of comments: AutoMigrate for the comments would make a constraint for that, and with it a table for the story.
+			f.TagSettings["CONSTRAINT"] = "-"
+		}
 		if f.Serializer != nil || !f.Creatable && !f.Updatable && !f.Readable || !formfield.NeedsColumn(f.FieldType) {
 			continue
 		}

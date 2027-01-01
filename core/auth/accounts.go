@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"gotail.org/internal/cleancommit"
 	"gotail.org/internal/instead"
@@ -76,7 +77,7 @@ func (s *UserStore) Create(ctx context.Context, u UserModel) error {
 	if err := unique.Check(s.db.WithContext(ctx), u, "account"); err != nil {
 		return err
 	}
-	if err := cleancommit.ErrorOf(instead.Own(s.db.WithContext(ctx)).Create(u)); err != nil {
+	if err := cleancommit.ErrorOf(instead.Own(s.db.WithContext(ctx)).Omit(clause.Associations).Create(u)); err != nil {
 		return fmt.Errorf("auth: creating account: %w", err)
 	}
 	return nil

@@ -42,7 +42,7 @@ func (s *Store) restoreRows(stmt *gorm.Statement, ids []uint, values map[*schema
 		into := reflect.New(stmt.Schema.ModelType)
 		err := parent.Set(stmt.Context, into.Elem(), to)
 		if err == nil {
-			under, err = s.above(stmt.Context, into.Interface().(PageInterface).GetBasePage().ParentID)
+			under, err = s.above(stmt.Context, into.Interface().(based).GetBasePage().ParentID)
 		}
 		if err != nil {
 			return err

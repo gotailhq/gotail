@@ -4,6 +4,8 @@ package refusal
 import (
 	"fmt"
 	"strings"
+
+	"gorm.io/gorm"
 )
 
 // Error says in whole sentences why something was refused.
@@ -14,6 +16,9 @@ type Error struct {
 }
 
 func (e *Error) Error() string { return e.text }
+
+// Is lets code ask for gorm.ErrDuplicatedKey, as for a unique column of any other table.
+func (e *Error) Is(target error) bool { return e.Taken && target == gorm.ErrDuplicatedKey }
 
 func New(format string, args ...any) error { return &Error{text: fmt.Sprintf(format, args...)} }
 
