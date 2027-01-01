@@ -226,7 +226,11 @@ func (s *Server) watchStep(ctx context.Context, db *gorm.DB, step []*page.BasePa
 // what is online now. What only code has written stays out, or a job would push the texts of the editors out of the history.
 func (s *Server) recordPublished(ctx context.Context, tx *gorm.DB, p page.PageInterface, byCode bool) error {
 	base := p.GetBasePage()
-	latest, err := latestWith(ctx, tx, base.ContentType, base.ID, p, contentSnapshot(pageFormFields(p)))
+	content := contentSnapshot(pageFormFields(p))
+	latest, err := latestWith(ctx, tx, base.ContentType, base.ID, p, content)
+	if err == nil && latest == nil && byCode {
+		latest, err = earlierWith(ctx, tx, base, p, content)
+	}
 	switch {
 	case err != nil || latest == nil && byCode:
 		return err
@@ -236,6 +240,22 @@ func (s *Server) recordPublished(ctx context.Context, tx *gorm.DB, p page.PageIn
 		return nil
 	}
 	return versioning.NewStore(tx).MarkPublished(ctx, latest.ID)
+}
+
+// earlierWith looks for the draft that went online behind newer ones: code may have begun the next one in the same transaction. Nothing
+// before the last time that the page went online can be it.
+func earlierWith(ctx context.Context, tx *gorm.DB, base *page.BasePage, model any, data map[string]any) (*versioning.Revision, error) {
+	var some []versioning.Revision
+	err := tx.WithContext(ctx).Where("content_type = ? AND object_id = ?", base.ContentType, base.ID).Order("id DESC").Limit(10).Find(&some).Error
+	for _, rev := range some {
+		if rev.Status == "published" || rev.Status == "unpublished" {
+			break
+		}
+		if holds(&rev, model, data) {
+			return &rev, err
+		}
+	}
+	return nil, err
 }
 
 // latestWith returns the newest revision if it holds this content already, or else nil.

@@ -26,7 +26,6 @@ import (
 	"gotail.org/internal/instead"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/rowlock"
-	"gotail.org/internal/txctx"
 )
 
 // GORM asks the type of every field whether it takes part in a statement, see internal/instead. This one does it for Upload and DeletedAt: a
@@ -382,17 +381,17 @@ func (s *Store) create(stmt *gorm.Statement, rows []filed, library *Store, end *
 		s.undo(ctx, all...)
 		return 0, err
 	}
-	ids := make([]uint, len(all))
+	ids, done := make([]uint, len(all)), []*change(nil)
 	for i, c := range all {
 		if !c.isDone { // there was one already
 			s.undo(ctx, c)
 			continue
 		}
 		n++
-		ids[i] = *c.row.parts().id
+		ids[i], done = *c.row.parts().id, append(done, c)
 		library.finish(ctx, c, end)
 	}
-	end.Undone(func() { library.undo(ctx, all...) })
+	end.Undone(func() { library.undo(ctx, done...) })
 	instead.ReturnIDs(stmt, ids)
 	return n, nil
 }
@@ -658,20 +657,25 @@ func keepOthers(db *gorm.DB, c *change, stored filed) error {
 	return nil
 }
 
-// finish does what comes when the change is stored. In a transaction of the project nobody knows when that is over, or whether it stays: the
-// old file is put away later then, see Settle.
+// finish does what comes when the change is stored. When nobody knows the end of the transaction that it is a part of, the old file is put
+// away later, see Settle.
 func (s *Store) finish(ctx context.Context, c *change, end *instead.End) {
 	if c.in == nil {
 		return
 	}
 	c.in.release()
+	if end.IsLater { // the project goes on with its struct, and may be done with the file
+		if model, err := instead.SchemaOf(s.db, c.record); err == nil {
+			kept, _ := end.Keep(model, reflect.ValueOf(c.record).Elem())
+			c.record = kept.Addr().Interface().(filed)
+		}
+		c.row, c.was, c.file, c.in.src = c.record, func() {}, nil, strings.NewReader("")
+	}
 	end.Stored(func() {
-		if end.In != nil {
-			ctx = txctx.With(ctx, end.In)
-		} else {
+		if end.In == nil {
 			s.tidy(context.WithoutCancel(ctx), c)
 		}
-		hooks.Fire(ctx, hooks.HookAfterSave, c.record)
+		hooks.Fire(end.Context(ctx), hooks.HookAfterSave, c.record)
 	})
 }
 

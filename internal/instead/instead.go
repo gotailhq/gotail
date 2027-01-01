@@ -16,6 +16,11 @@ import (
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"gorm.io/gorm/schema"
+
+	"gotail.org/internal/cleancommit"
+	"gotail.org/internal/together"
+	"gotail.org/internal/txctx"
 )
 
 // Clause is the part of a clause that has no SQL. What it is for is in the ModifyStatement of the type that embeds it.
@@ -36,8 +41,14 @@ func Do(stmt *gorm.Statement, do func(db *gorm.DB, end *End) (rows int64, err er
 	stmt.SQL.WriteString(isDone)
 	own := Handle(stmt)
 	isGORMs := IsGORMs(stmt)
-	if _, inTx := stmt.ConnPool.(gorm.TxCommitter); inTx && !isGORMs {
-		end.In = own
+	behind := stmt.ConnPool // of a statement inside of another, such as in the method AfterCreate of a model
+	for outer, isInside := behind.(*answered); isInside; outer, isInside = behind.(*answered) {
+		behind = outer.ConnPool
+	}
+	if _, inTx := behind.(gorm.TxCommitter); inTx && !isGORMs {
+		if end.IsLater = cleancommit.Knows(behind); !end.IsLater {
+			end.In = own
+		}
 	}
 	var rows int64
 	var err error
@@ -51,10 +62,13 @@ func Do(stmt *gorm.Statement, do func(db *gorm.DB, end *End) (rows int64, err er
 		return
 	}
 	done := &answered{ConnPool: stmt.ConnPool, stmt: stmt, rows: rows}
-	if isGORMs {
+	switch {
+	case isGORMs:
 		done.end = end
-	} else {
-		run(end.stored) // in a transaction of the project, or without any
+	case end.IsLater:
+		cleancommit.Later(behind, func() { run(end.stored) }, func() { run(end.undone) })
+	default: // without a transaction, or in one of which nobody knows the end
+		run(end.stored)
 	}
 	stmt.ConnPool = done
 }
@@ -75,18 +89,68 @@ func IsGORMs(stmt *gorm.Statement) bool {
 
 // End is when the change of a statement is stored, or is not.
 type End struct {
-	In *gorm.DB // the transaction of the project that the statement is a part of, or nil. Nobody knows when that ends.
+	// In is the transaction that the statement is a part of when nobody knows when that ends, as in a program without gotail.New, or nil.
+	In *gorm.DB
+
+	// IsLater says that the end is that of a transaction of the project. That goes on with its structs until then, see Keep.
+	IsLater bool
 
 	IsAsked bool // the project has seen the rows already, see Rows.Before
 
 	stored, undone []func()
 }
 
-// Stored runs fn when the change is stored. In a transaction of the project that is when the statement is over.
+// Stored runs fn when the change is stored: after the statement, or after the transaction of the project that it is a part of.
 func (e *End) Stored(fn func()) { e.stored = append(e.stored, fn) }
 
 // Undone runs fn when the change has failed, or its COMMIT.
 func (e *End) Undone(fn func()) { e.undone = append(e.undone, fn) }
+
+// Context is ctx for the signals of a statement. They see what an unknown transaction has written so far. After one of the project, the time
+// that somebody has given the statement may be over, and does not count for them.
+func (e *End) Context(ctx context.Context) context.Context {
+	switch {
+	case e.In != nil:
+		return txctx.With(ctx, e.In)
+	case e.IsLater:
+		return context.WithoutCancel(ctx)
+	}
+	return ctx
+}
+
+// Keep returns what the signals get for a struct of the project: that itself, or a copy when they come later. giveBack brings the struct
+// up to date with what was stored.
+func (e *End) Keep(model *schema.Schema, row reflect.Value) (kept reflect.Value, giveBack func()) {
+	if !e.IsLater {
+		return row, func() {}
+	}
+	kept = reflect.New(row.Type()).Elem()
+	kept.Set(row)
+	Separate(model, kept)
+	return kept, func() {
+		row.Set(kept)
+		Separate(model, row)
+	}
+}
+
+// Separate gives a row its own slices, maps and pointers in everything that is stored in it. Other rows that it leads to stay the ones of
+// the project: GORM stores them as well, and they may lead back to it.
+func Separate(model *schema.Schema, row reflect.Value) {
+	for _, f := range model.Fields {
+		isOfTexts := f.FieldType.Kind() == reflect.Slice && f.FieldType.Elem().Kind() == reflect.String // such as the permissions of a group
+		if f.DBName != "" && together.CanCopy(f.FieldType) || f.DBName == "" && isOfTexts {
+			v := f.ReflectValueOf(context.Background(), row)
+			together.Copy(v, v)
+		}
+	}
+}
+
+// SchemaOf is how GORM stores a model.
+func SchemaOf(db *gorm.DB, model any) (*schema.Schema, error) {
+	stmt := &gorm.Statement{DB: db}
+	err := stmt.Parse(model)
+	return stmt.Schema, err
+}
 
 func run(all []func()) {
 	for _, fn := range all {

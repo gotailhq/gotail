@@ -27,7 +27,6 @@ import (
 	"gotail.org/internal/refusal"
 	"gotail.org/internal/rowlock"
 	"gotail.org/internal/trash"
-	"gotail.org/internal/txctx"
 	"gotail.org/internal/unique"
 )
 
@@ -158,11 +157,10 @@ func (s *Store) remove(stmt *gorm.Statement, sh *shelf, library *Store, end *ins
 		}
 	}
 	end.Stored(func() {
-		if end.In != nil {
-			ctx = txctx.With(ctx, end.In)
-		} else if library != nil {
+		if end.In == nil && library != nil {
 			library.follow(context.WithoutCancel(ctx), sh, ids, isForGood)
 		}
+		ctx = end.Context(ctx)
 		for _, row := range gone {
 			hooks.Fire(ctx, hooks.HookAfterDelete, row)
 		}
@@ -317,11 +315,10 @@ func (s *Store) restore(stmt *gorm.Statement, sh *shelf, library *Store, end *in
 		return 0, err
 	}
 	end.Stored(func() {
-		if end.In != nil {
-			ctx = txctx.With(ctx, end.In)
-		} else if library != nil {
+		if end.In == nil && library != nil {
 			library.follow(context.WithoutCancel(ctx), sh, ids, false)
 		}
+		ctx = end.Context(ctx)
 		for _, row := range back {
 			hooks.Fire(ctx, hooks.HookAfterSave, row)
 		}

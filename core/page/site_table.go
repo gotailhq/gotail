@@ -230,7 +230,7 @@ func (s *Store) siteChanged(ctx context.Context) {
 
 func (s *Store) siteHasChanged(ctx context.Context) {
 	localSiteVersion.Add(1)
-	if err := s.gens.Bump(ctx, cache.ScopeSites); err != nil {
+	if err := s.gens.Bump(context.WithoutCancel(ctx), cache.ScopeSites); err != nil {
 		logs.Default().Error("gotail page: bumping the sites counter", "error", err)
 	}
 }

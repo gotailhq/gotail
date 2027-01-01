@@ -127,7 +127,7 @@ func keepAddresses(app *gotail.App) {
 		if err != nil {
 			return err
 		}
-		db := app.DB().WithContext(ctx)
+		db := app.DB()
 		var site page.Site
 		err = db.Where("hostname = ? OR is_default_site", old.Hostname()).
 			Order("is_default_site").First(&site).Error

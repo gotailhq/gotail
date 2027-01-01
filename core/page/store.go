@@ -151,8 +151,8 @@ func (s *Store) hookContext(ctx context.Context) context.Context {
 	switch _, inTx := s.db.Statement.ConnPool.(gorm.TxCommitter); {
 	case s.end == nil && inTx:
 		ctx = txctx.With(ctx, s.db)
-	case s.end != nil && s.end.In != nil:
-		ctx = txctx.With(ctx, s.end.In)
+	case s.end != nil:
+		ctx = s.end.Context(ctx)
 	}
 	return sectionctx.With(ctx, nil) // ctx may come from a hook that changes another page
 }

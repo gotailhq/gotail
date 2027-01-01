@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/schema"
 
 	"gotail.org/core/hooks"
 	"gotail.org/internal/instead"
@@ -94,7 +93,7 @@ func (s *Store) showChanged(stmt *gorm.Statement, about func(db *gorm.DB) *gorm.
 			if err := change(p); err != nil {
 				return err
 			}
-			model, err := schemaOf(early.db, p)
+			model, err := instead.SchemaOf(early.db, p)
 			if err == nil {
 				_, err = seen.Look(ctx, model, reflect.ValueOf(p).Elem(), func() error { return hooks.Fire(ctx, hooks.HookBeforeSave, p) })
 			}
@@ -115,10 +114,4 @@ func prototypes() (all []PageInterface) {
 		}
 	}
 	return all
-}
-
-func schemaOf(db *gorm.DB, p PageInterface) (*schema.Schema, error) {
-	stmt := &gorm.Statement{DB: db}
-	err := stmt.Parse(p)
-	return stmt.Schema, err
 }

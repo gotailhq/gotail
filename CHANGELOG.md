@@ -21,6 +21,7 @@ Fixes:
 - Templates and static files whose names begin with `_` or a dot, such as `templates/_card.html`, are in the program now. Before, you saw them on your own computer, and they were missing on the server.
 - `db.Model(&page.BasePage{}).Where(…).Update("published_at", nil)` takes a page offline. Before, it changed only the date, and the page stayed online.
 - A `BeforeSave` signal may save something itself when your code creates or changes a page with GORM. Before, SQLite answered "database is locked" after five seconds, and with PostgreSQL the program waited forever if that was another page.
+- When your code saves something in a transaction, the signals come after it, and only for what is really stored. Before, `AfterPublish` could tell of a page that never went online, and on SQLite a signal couldn't save anything there.
 
 What to change in your code:
 
@@ -48,6 +49,8 @@ What to change in your code:
   - `SiteForHost(ctx, host)` is `db.Where("hostname = ? OR is_default_site", host).Order("is_default_site").First(&site)`.
   - `Submit`, `Approve` and `SendBack` are `db.Create(&review)`, and `db.Save(&review)` with another `Status`.
   - `app.Media().Storage().Get(ctx, ferry.File)` is `ferry.Open()`.
+- A signal that begins with `After` comes after your transaction now, and no longer in the middle of it. If the rest of the transaction needs what it does, call that function yourself.
+- With PostgreSQL, `tx.Statement.ConnPool` is no longer a `*sql.Tx` inside of a transaction. For a library that needs one, write `tx.Statement.ConnPool.(interface{ SQLTx() *sql.Tx }).SQLTx()`.
 - `app.CreateSuperuser` is gone. Create an `auth.User` with `IsSuperuser: true` and `IsActive: true`.
 - Your code can no longer store an account without a password, with an address that isn't one, or in a group that doesn't exist. It can't delete a group that accounts still use, or the last superuser.
 

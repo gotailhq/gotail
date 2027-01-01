@@ -121,11 +121,13 @@ func (s *Store) createRows(stmt *gorm.Statement) (int64, error) {
 		return 0, nil // a page that another model refers to, which GORM wants to be there
 	}
 	var pages []PageInterface
+	var giveBack []func()
 	for row := range instead.RowsOf(stmt) {
 		if row.Kind() != reflect.Struct || !row.CanAddr() {
 			return 0, fmt.Errorf("page: Create needs a pointer to a %s, or a list of them", stmt.Schema.Name)
 		}
-		pages = append(pages, row.Addr().Interface().(PageInterface))
+		own, give := s.end.Keep(stmt.Schema, row)
+		pages, giveBack = append(pages, own.Addr().Interface().(PageInterface)), append(giveBack, give)
 	}
 	before := make([]BasePage, len(pages))
 	for i, p := range pages {
@@ -143,6 +145,7 @@ func (s *Store) createRows(stmt *gorm.Statement) (int64, error) {
 	}
 	ids := make([]uint, len(pages))
 	for i, p := range pages {
+		giveBack[i]()
 		ids[i] = p.GetBasePage().ID
 	}
 	instead.ReturnIDs(stmt, ids)
@@ -188,6 +191,8 @@ func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
 		if _, hasWhere := stmt.Clauses["WHERE"]; !hasWhere { // GORM only looks whether there is one
 			stmt.AddClause(clause.Where{Exprs: []clause.Expression{clause.Eq{Column: "id", Value: p.GetBasePage().ID}}})
 		}
+		own, giveBack := s.end.Keep(stmt.Schema, reflect.ValueOf(p).Elem())
+		p = own.Addr().Interface().(PageInterface)
 		before := *p.GetBasePage()
 		err := s.showAll(stmt, []PageInterface{p}, func(*BasePage) bool { return false })
 		if err == nil {
@@ -205,6 +210,9 @@ func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
 		}
 		if errors.Is(err, ErrNotFound) {
 			err = gorm.ErrRecordNotFound // and nobody gets a page back that an editor has deleted
+		}
+		if err == nil {
+			giveBack()
 		}
 		return 1, err
 	}
@@ -226,6 +234,9 @@ func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
 			if err := f.Set(stmt.Context, into, v); err != nil {
 				return err
 			}
+		}
+		if s.end.IsLater { // the project may use its values for something else until then
+			instead.Separate(stmt.Schema, into)
 		}
 		if base := p.GetBasePage(); read != nil && read.ID == base.ID {
 			base.Path, base.Live = read.Path, read.Live
@@ -251,7 +262,7 @@ func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
 			if err := change(p); err != nil || len(s.seen) == 0 {
 				return err
 			}
-			model, err := schemaOf(s.db, p)
+			model, err := instead.SchemaOf(s.db, p)
 			if err == nil {
 				s.seen.Give(stmt.Context, model, reflect.ValueOf(p).Elem())
 			}

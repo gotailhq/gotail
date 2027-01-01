@@ -11,6 +11,8 @@
 //
 // GORM puts a transaction around every save, and leaves it open when a method of the model panics inside of it. The panic is an answer
 // like any other for GoTail, but that lock of SQLite, or that connection to PostgreSQL, would never come back.
+//
+// And it notices when a transaction of the project is over, because the signals of what was saved in it have to wait for that.
 package cleancommit
 
 import (
@@ -27,20 +29,21 @@ import (
 // Use changes db itself, because the transactions of the project need this as well.
 func Use(db *gorm.DB) {
 	_ = db.Use(guard{}) // the only error is that it was there already
-	if db.Dialector.Name() != "sqlite" {
-		return
-	}
+	isSQLite := db.Dialector.Name() == "sqlite"
 	switch open := db.ConnPool.(type) {
 	case *sql.DB:
-		db.ConnPool = pool{open}
+		db.ConnPool = pool{open, isSQLite}
 		db.Statement.ConnPool = db.ConnPool
 	case *gorm.PreparedStmtDB:
 		inside, ok := open.ConnPool.(*sql.DB)
 		if !ok {
 			return
 		}
-		open.ConnPool = pool{inside}
+		open.ConnPool = pool{inside, isSQLite}
 	default:
+		return
+	}
+	if !isSQLite {
 		return
 	}
 	mark := func(save *gorm.DB) {
@@ -53,14 +56,36 @@ func Use(db *gorm.DB) {
 	_ = on.Delete().Before(begin).Register(name, mark)
 }
 
+// WithoutPrepared is a handle for what comes after a save. With PrepareStmt, GORM prepares a statement once, and everybody else who has the
+// same one waits for that. When it needs a connection for it, and those who wait have them all, nobody goes on any more.
+func WithoutPrepared(db *gorm.DB) *gorm.DB {
+	prepared, ok := db.ConnPool.(*gorm.PreparedStmtDB)
+	if !ok {
+		return db
+	}
+	own := db.Session(&gorm.Session{NewDB: true, Context: context.Background()})
+	own.Statement.ConnPool, own.Config.ConnPool, own.Config.PrepareStmt = prepared.ConnPool, prepared.ConnPool, false
+	return own
+}
+
 // singleSave is in the context of a transaction that GORM has begun by itself.
 type singleSave struct{}
 
-type pool struct{ *sql.DB }
+type pool struct {
+	*sql.DB
+	isSQLite bool
+}
 
 func (p pool) GetDBConn() (*sql.DB, error) { return p.DB, nil }
 
 func (p pool) BeginTx(ctx context.Context, opts *sql.TxOptions) (gorm.ConnPool, error) {
+	if !p.isSQLite {
+		tx, err := p.DB.BeginTx(ctx, opts)
+		if err != nil {
+			return nil, err
+		}
+		return &transaction{Tx: tx, db: p.DB}, nil
+	}
 	conn, err := p.Conn(ctx)
 	if err != nil {
 		return nil, err
@@ -75,26 +100,7 @@ func (p pool) BeginTx(ctx context.Context, opts *sql.TxOptions) (gorm.ConnPool, 
 		_ = conn.Close()
 		return nil, err
 	}
-	return &transaction{tx, conn}, nil
-}
-
-type transaction struct {
-	*sql.Tx
-	conn *sql.Conn // the same that Tx has
-}
-
-func (t *transaction) Commit() error {
-	defer t.conn.Close()
-	err := t.Tx.Commit()
-	if err != nil {
-		_, _ = t.conn.ExecContext(context.Background(), "ROLLBACK") // which fails when SQLite has done it by itself
-	}
-	return err
-}
-
-func (t *transaction) Rollback() error {
-	defer t.conn.Close()
-	return t.Tx.Rollback()
+	return &transaction{Tx: tx, db: p.DB, conn: conn}, nil
 }
 
 // ErrorOf returns the error of a save or a deletion that is over. When a method of the model has refused it, such as BeforeSave, that is a

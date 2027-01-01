@@ -155,8 +155,10 @@ func (r Rows[T]) create(stmt *gorm.Statement, db *gorm.DB, end *End) (n int64, e
 		if v.Kind() != reflect.Struct || !v.CanAddr() {
 			return 0, fmt.Errorf("gotail: Create needs a pointer to a %s, or a list of them", stmt.Schema.Name)
 		}
-		row, before := v.Addr().Interface().(T), reflect.New(v.Type()).Elem()
+		before := reflect.New(v.Type()).Elem()
 		before.Set(v)
+		own, giveBack := end.Keep(stmt.Schema, v)
+		row := own.Addr().Interface().(T)
 		var stored []T
 		if id, isNew := key.ValueOf(stmt.Context, v); conflict.UpdateAll && !isNew { // Save with a list, or with an ID that is not there
 			if stored, err = r.find(stmt, db.Where(clause.Eq{Column: key.DBName, Value: id})); err != nil {
@@ -170,11 +172,13 @@ func (r Rows[T]) create(stmt *gorm.Statement, db *gorm.DB, end *End) (n int64, e
 		}
 		var refused *refusal.Error
 		isThere := conflict.DoNothing && errors.As(err, &refused) && refused.Taken
+		if err != nil && !isThere {
+			return 0, err
+		}
 		if isThere {
 			v.Set(before)
-		} else if err != nil {
-			return 0, err
 		} else {
+			giveBack()
 			n++
 		}
 		if id, _ := key.ValueOf(stmt.Context, v); key.FieldType.Kind() == reflect.Uint {
@@ -283,9 +287,11 @@ func (r Rows[T]) update(u *updateOf[T], db *gorm.DB, end *End) (int64, error) {
 		into := reflect.ValueOf(row).Elem()
 		end.IsAsked = u.seen.Give(ctx, model, into) || isAsked
 		was, _ := model.PrioritizedPrimaryField.ValueOf(ctx, reflect.ValueOf(before).Elem())
-		if err := r.Change(db, end, row, before); err != nil {
+		own, giveBack := end.Keep(model, into)
+		if err := r.Change(db, end, own.Addr().Interface().(T), before); err != nil {
 			return 0, err
 		}
+		giveBack()
 		if u.isSave { // what a signal or a method of the project has changed as well
 			fields = model.Fields
 		}

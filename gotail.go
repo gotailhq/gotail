@@ -130,6 +130,7 @@ func New(cfg Config) (*App, error) {
 		return nil, fmt.Errorf("gotail: %w", err)
 	}
 
+	own := cleancommit.WithoutPrepared(db)
 	sessions := auth.NewStore(db, cfg.SecretKey, 0)
 	appCache := cfg.Cache
 	if appCache == nil {
@@ -151,13 +152,17 @@ func New(cfg Config) (*App, error) {
 	if storage == nil {
 		storage = media.NewLocalBackend(cfg.MediaDir)
 	}
-	mediaStore := media.NewStore(db, storage)
+	mediaStore := media.NewStore(own, storage)
 	mediaStore.SetMaxUploadSize(cfg.MaxUploadSize)
 	media.UseDefaultStore(mediaStore)
 
+	indexed := pages
+	if own != db {
+		indexed = page.NewStore(own).UseCache(appCache)
+	}
 	searchBackend := cfg.Search
 	if searchBackend == nil {
-		searchBackend = search.NewSimpleBackend(db)
+		searchBackend = search.NewSimpleBackend(own)
 	}
 
 	react := spa.New(spa.Brand{Site: cfg.SiteName, Name: cfg.AdminName, Logo: cfg.AdminLogo}, cfg.Debug)
@@ -178,7 +183,7 @@ func New(cfg Config) (*App, error) {
 		enforcer:   rbac.NewEnforcer(),
 		pages:      pages,
 		mediaStore: mediaStore,
-		search:     search.NewIndexer(pages, searchBackend),
+		search:     search.NewIndexer(indexed, searchBackend),
 		appCache:   appCache,
 		react:      react,
 		previewAt:  previewAt,

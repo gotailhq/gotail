@@ -150,6 +150,8 @@ func announce(ctx context.Context, s *models.Story) error {
 
 Signals run one after the other, in the order you registered them. An error or a panic of any but `BeforeSave` is only written to the log, because the thing has already happened.
 
-A signal may save something itself, such as another page. Only inside a transaction of your own, SQLite lets nobody else write until that is over.
+When your code saves several things in a transaction, the signals wait until that is over, and come only for what is really stored. `BeforeSave` can't wait, because it may still refuse something.
+
+A signal may save something itself, such as another page. Use `app.DB()` for it. There is one exception: inside a transaction of your own, SQLite lets nobody else write, so `BeforeSave` can't save anything there.
 
 `auth.SessionFrom(ctx)`, from `gotail.org/core/auth`, says who has done it, with `UserID` and `Email`. It is `nil` when your own code has.

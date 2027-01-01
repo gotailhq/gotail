@@ -29,7 +29,9 @@ func (userHook) DeleteClauses(*schema.Field) []clause.Interface { return account
 
 var accounts = instead.Rows[UserModel]{
 	Table: UserTable, Before: prepare, In: alone,
-	Ask: func(db *gorm.DB, end *instead.End, u UserModel) error { return ask(signals(db, end), end, u) },
+	Ask: func(db *gorm.DB, end *instead.End, u UserModel) error {
+		return ask(end.Context(db.Statement.Context), end, u)
+	},
 	Add: addAccount, Change: changeAccount, Remove: removeAccount,
 }
 
@@ -221,14 +223,6 @@ func stored(tx *gorm.DB) *UserStore {
 	return NewUserStore(tx.Session(&gorm.Session{SkipHooks: true}))
 }
 
-// signals is the context for those of a statement, which see what a transaction of the project has written so far.
-func signals(tx *gorm.DB, end *instead.End) context.Context {
-	if end.In != nil {
-		return txctx.With(tx.Statement.Context, end.In)
-	}
-	return tx.Statement.Context
-}
-
 // ask lets the project look at an account, unless prepare has done that.
 func ask(ctx context.Context, end *instead.End, u UserModel) error {
 	u.Base().tidy()
@@ -241,7 +235,7 @@ func ask(ctx context.Context, end *instead.End, u UserModel) error {
 }
 
 func addAccount(tx *gorm.DB, end *instead.End, u UserModel) error {
-	ctx := signals(tx, end)
+	ctx := end.Context(tx.Statement.Context)
 	if err := ask(ctx, end, u); err != nil {
 		return err
 	}
@@ -256,7 +250,7 @@ func addAccount(tx *gorm.DB, end *instead.End, u UserModel) error {
 }
 
 func changeAccount(tx *gorm.DB, end *instead.End, u, before UserModel) error {
-	ctx := signals(tx, end)
+	ctx := end.Context(tx.Statement.Context)
 	if err := ask(ctx, end, u); err != nil {
 		return err
 	}
@@ -277,7 +271,7 @@ func removeAccount(tx *gorm.DB, end *instead.End, u UserModel) error {
 	if err := stored(tx).Delete(tx.Statement.Context, u.Base().ID); err != nil {
 		return err
 	}
-	ctx := signals(tx, end)
+	ctx := end.Context(tx.Statement.Context)
 	end.Stored(func() { _ = hooks.Fire(ctx, hooks.HookAfterDelete, u) })
 	return nil
 }
