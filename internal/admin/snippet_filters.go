@@ -76,18 +76,11 @@ func (s *Server) hasOneOf(f reflect.StructField, column string, values []string)
 		if err != nil {
 			return nil, err
 		}
-		var in []clause.Expression
-		if !from.IsZero() {
-			in = append(in, clause.Gte{Column: named, Value: from})
-		}
-		if !to.IsZero() {
-			in = append(in, clause.Lt{Column: named, Value: to})
-		}
-		return clause.And(in...), nil
+		return s.between(f, named, from, to), nil
 	case kindChoices, kindList:
 		found := s.DB.Where("1 = 0")
 		for _, value := range values {
-			found = found.Or(s.hasValue(column, value))
+			found = found.Or(s.hasValue(f, column, value))
 		}
 		return found, nil
 	}
@@ -101,6 +94,22 @@ func (s *Server) hasOneOf(f reflect.StructField, column string, values []string)
 		all = append(all, one.Interface())
 	}
 	return clause.IN{Column: named, Values: all}, nil
+}
+
+// between finds the times of a field from one moment to another, and that no more. Each of them may be empty.
+func (s *Server) between(f reflect.StructField, column clause.Column, from, to time.Time) clause.Expression {
+	at := "?"
+	if mode := formfield.DateMode(f.Tag); s.DB.Dialector.Name() == "sqlite" && mode != "date" && mode != "time" {
+		at = "julianday(?)" // SQLite has a text there, in the time zone that code has given it. A day without a time has none.
+	}
+	var in []clause.Expression
+	if !from.IsZero() {
+		in = append(in, clause.Expr{SQL: at + " >= " + at, Vars: []any{column, from}})
+	}
+	if !to.IsZero() {
+		in = append(in, clause.Expr{SQL: at + " < " + at, Vars: []any{column, to}})
+	}
+	return clause.And(in...)
 }
 
 // daysOf reads "today", "7-days", which are the last seven with today, or "2026-12-01..2026-12-31", where one side may be missing. to is the

@@ -13,6 +13,7 @@ import { useSnippetsToChoose } from "./blocks/snippet-chooser";
 import { dayRangeLabel, rangeOf, rangeText } from "./dayrange";
 import { useMedia } from "./hooks";
 import { ChevronDownIcon, CloseIcon, FilterIcon } from "./icons";
+import { useChangeAddress } from "./list-address";
 import { DateRangeControl } from "./lazy-controls";
 import { useApiQuery } from "./query";
 import type { FieldView } from "./types";
@@ -34,28 +35,28 @@ export function useFilterParams(): string[][] {
   return [...useSearchParams()[0]].filter(([name, value]) => value && !IN_ADDRESS.includes(name));
 }
 
+// Change makes the new values of a filter out of those that it has at that moment.
+type Change = (now: string[]) => string[];
+
 export function useFilters(all: FieldView[] = []) {
-  const [params, setParams] = useSearchParams();
-  const change = (values: Record<string, string[]>) =>
-    setParams(
-      (now) => {
-        const next = new URLSearchParams(now);
-        next.delete("page");
-        for (const [name, chosen] of Object.entries(values)) {
-          next.delete(name);
-          chosen.filter(Boolean).forEach((value) => next.append(name, value));
-        }
-        return next;
-      },
-      { replace: true, preventScrollReset: true }
-    );
+  const [params] = useSearchParams();
+  const changeAddress = useChangeAddress();
+  const change = (those: FieldView[], to: Change) =>
+    changeAddress((address) => {
+      address.delete("page");
+      for (const { name } of those) {
+        const chosen = to(address.getAll(name).filter(Boolean)).filter(Boolean);
+        address.delete(name);
+        chosen.forEach((value) => address.append(name, value));
+      }
+    });
   const valuesOf = (f: FieldView) => params.getAll(f.name).filter(Boolean);
   return {
     all,
     valuesOf,
     inUse: all.filter((f) => valuesOf(f).length > 0),
-    set: (f: FieldView, values: string[]) => change({ [f.name]: values }),
-    clear: () => change(Object.fromEntries(all.map((f) => [f.name, []]))),
+    change: (f: FieldView, to: Change) => change([f], to),
+    clear: () => change(all, () => []),
   };
 }
 
@@ -77,7 +78,7 @@ function useTextOf(f: FieldView, values: string[]): string {
 }
 
 export function FilterBar({ filters, found }: { filters: Filters; found: string }) {
-  const isNarrow = useMedia("(width < 40rem)");
+  const isNarrow = useMedia("(width < 48rem)");
   const [isOpen, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const n = filters.inUse.length;
@@ -164,7 +165,7 @@ function InUse({ filters, onCleared }: { filters: Filters; onCleared: () => void
           values={filters.valuesOf(f)}
           isHidden={i >= fits.n}
           onClear={() => {
-            filters.set(f, []);
+            filters.change(f, () => []);
             onCleared(); // or the keyboard would be nowhere
           }}
         />
@@ -201,20 +202,20 @@ function Controls({ filters, isWide }: { filters: Filters; isWide?: boolean }) {
   return (
     <div className={`grid gap-x-6 gap-y-5 ${isWide ? "grid-cols-2" : ""}`}>
       {filters.all.map((f) => (
-        <Control key={f.name} of={f} values={filters.valuesOf(f)} onChange={(values) => filters.set(f, values)} />
+        <Control key={f.name} of={f} values={filters.valuesOf(f)} onChange={(to) => filters.change(f, to)} />
       ))}
     </div>
   );
 }
 
-type ControlProps = { of: FieldView; values: string[]; onChange: (values: string[]) => void };
+type ControlProps = { of: FieldView; values: string[]; onChange: (to: Change) => void };
 
 function Control(props: ControlProps) {
   const { of, values, onChange } = props;
   const label = useId();
   if (of.kind === "own")
     return (
-      <Switch className="w-full self-end py-1.5" isSelected={values.length > 0} onChange={(isOn) => onChange(isOn ? ["1"] : [])}>
+      <Switch className="w-full self-end py-1.5" isSelected={values.length > 0} onChange={(isOn) => onChange(() => (isOn ? ["1"] : []))}>
         <Switch.Content className="w-full justify-between text-sm font-medium">
           {of.label}
           <Switch.Control>
@@ -229,7 +230,7 @@ function Control(props: ControlProps) {
         {of.label}
       </div>
       {of.kind === "datetime" ? (
-        <DateRangeControl isWide value={rangeOf(values[0] ?? "")} onChange={(range) => onChange([rangeText(range)])} />
+        <DateRangeControl isWide value={rangeOf(values[0] ?? "")} onChange={(range) => onChange(() => [rangeText(range)])} />
       ) : of.kind === "snippet" ? (
         <SnippetControl {...props} />
       ) : of.kind === "page" ? (
@@ -251,10 +252,10 @@ function FewOptions({ of, values, onChange }: ControlProps) {
     <div className="flex flex-wrap gap-2">
       {optionsOf(of).map(({ value, label }) => {
         const isOn = values.includes(value);
-        const others = isOne ? [] : values.filter((v) => v !== value);
+        const toggled: Change = (now) => (now.includes(value) ? now.filter((v) => v !== value) : [...(isOne ? [] : now), value]);
         return (
-          <Button key={value} size="sm" variant={isOn ? "primary" : "outline"} aria-pressed={isOn} onPress={() => onChange(isOn ? others : [...others, value])}>
-            {label}
+          <Button key={value} size="sm" variant={isOn ? "primary" : "outline"} className="max-w-full" aria-pressed={isOn} onPress={() => onChange(toggled)}>
+            <span className="truncate">{label}</span>
           </Button>
         );
       })}
@@ -264,6 +265,7 @@ function FewOptions({ of, values, onChange }: ControlProps) {
 
 function ManyOptions({ of, values, onChange }: ControlProps) {
   const options = optionsOf(of);
+  const choose = (chosen: string[]) => onChange((now) => [...now.filter((v) => chosen.includes(v) || !values.includes(v)), ...chosen.filter((v) => !values.includes(v) && !now.includes(v))]);
   const list = (
     <ListBox className="max-h-64 overflow-y-auto" items={options.map((o) => ({ ...o, id: o.value }))} renderEmptyState={() => <MutedText className="block p-3">Nothing like that is in the list.</MutedText>}>
       {({ id, label }) => (
@@ -275,7 +277,7 @@ function ManyOptions({ of, values, onChange }: ControlProps) {
     </ListBox>
   );
   return (
-    <Autocomplete className="w-full" aria-label={of.label} selectionMode="multiple" placeholder="Any" value={values} onChange={(chosen) => onChange([...chosen].map(String))}>
+    <Autocomplete className="w-full" aria-label={of.label} selectionMode="multiple" placeholder="Any" value={values} onChange={(chosen) => choose([...chosen].map(String))}>
       <Autocomplete.Trigger className="flex h-9 min-h-9 items-center rounded-full py-0 md:h-8 md:min-h-8">
         <Autocomplete.Value className="mr-4 min-w-0">{() => (values.length > 0 ? <span className="block truncate">{values.map((v) => options.find((o) => o.value === v)?.label ?? v).join(", ")}</span> : <MutedText>Any</MutedText>)}</Autocomplete.Value>
         <Autocomplete.Indicator />
@@ -315,12 +317,17 @@ function RefControl({ of, values, onChange, choices }: ControlProps & { choices:
   const mayView = useCan()(permFor(of.kind));
   const text = useTextOf(of, values);
   return (
-    <>
-      <Button fullWidth variant="outline" size="sm" className="justify-between" isDisabled={!mayView} onPress={() => setOpen(true)}>
+    <div className="flex gap-1">
+      <Button variant="outline" size="sm" className="min-w-0 flex-1 justify-between" isDisabled={!mayView} onPress={() => setOpen(true)}>
         <span className="min-w-0 truncate">{text || <MutedText>Any</MutedText>}</span>
         <ChevronDownIcon className="size-4 shrink-0" />
       </Button>
-      <ChooseModal {...choices} create={undefined} inlineCreate={undefined} open={isOpen} onOpenChange={setOpen} initialId={Number(values[0]) || 0} onPick={(id) => onChange([String(id)])} />
-    </>
+      {values.length > 0 && (
+        <Button isIconOnly variant="ghost" size="sm" aria-label={`Clear ${of.label}`} onPress={() => onChange(() => [])}>
+          <CloseIcon className="size-4" />
+        </Button>
+      )}
+      <ChooseModal {...choices} create={undefined} inlineCreate={undefined} open={isOpen} onOpenChange={setOpen} initialId={Number(values[0]) || 0} onPick={(id) => onChange(() => [String(id)])} />
+    </div>
   );
 }

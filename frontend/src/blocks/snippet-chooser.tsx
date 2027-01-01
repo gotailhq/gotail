@@ -98,8 +98,8 @@ export function useSnippetsToChoose(type: string): Choices {
   };
 }
 
-// inSentence writes "Authors" as "authors", and "FAQs" as it is.
-export const inSentence = (name: string) => (/^\p{Lu}\P{Lu}/u.test(name) ? name[0].toLowerCase() + name.slice(1) : name);
+// inSentence writes "Blog Posts" as "blog posts", and "FAQs" as it is.
+export const inSentence = (name: string) => name.replace(/(?<!\p{L})\p{Lu}\p{Ll}*(?!\p{L})/gu, (word) => word.toLowerCase());
 
 // start has values that are known already, by the names of the fields. searched is for the first one that takes a text. onEdit also hears
 // of what nobody types: a text that is pasted, or a picture that is chosen.

@@ -2,6 +2,7 @@ import { useParams } from "react-router-dom";
 import { Allowed, PERM, useAuth } from "../auth";
 import { api } from "../api";
 import { useSnippetTypes, type SnippetRow } from "../blocks/chooserdata";
+import { inSentence } from "../blocks/snippet-chooser";
 import { RowActions } from "../action-buttons";
 import { useDocumentTitle } from "../hooks";
 import { PlusIcon, SnippetIcon } from "../icons";
@@ -59,13 +60,13 @@ export function SnippetsListPage() {
       {data && total === 0 && !q && !isFiltered ? (
         <EmptyState
           icon={<SnippetIcon className="size-5" />}
-          title={`No ${name.toLowerCase()} yet`}
+          title={`No ${inSentence(name)} yet`}
           description={isOnPages ? "An entry is written once and can be picked on every page." : "The entries are listed here."}
           action={newEntry}
         />
       ) : (
         <>
-          <ListSearch list={list} placeholder={`Search ${name.toLowerCase()}`} noun="entry" nouns="entries" isOneLine>
+          <ListSearch list={list} placeholder={`Search ${inSentence(name)}`} noun="entry" nouns="entries" isOneLine>
             {filters.all.length > 0 && <FilterBar filters={filters} found={count(total ?? 0, "entry", "entries")} />}
           </ListSearch>
           <ListTable

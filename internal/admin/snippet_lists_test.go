@@ -106,7 +106,7 @@ func TestAListNamesWhatItRefersTo(t *testing.T) {
 		_, out := doJSON(t, env, "GET", "/admin/api/snippets/test_loans"+query, session, nil)
 		return fmt.Sprint(out["rows"])
 	}
-	if got, want := ask("", env.admin), "[map[cells:[Yann Harbour Terms] id:1] map[cells:[Ada  ] id:2] map[cells:[9  ] id:3]]"; got != want {
+	if got, want := ask("", env.admin), "[map[cells:[Yann Harbour Terms] id:1] map[cells:[Ada  ] id:2] map[cells:[#9  ] id:3]]"; got != want {
 		t.Errorf("the list shows %s\nwant %s", got, want)
 	}
 	for text, want := range map[string]string{"yann": "[map[cells:[Yann Harbour Terms] id:1]]", "harb": "[map[cells:[Yann Harbour Terms] id:1]]", "ada": "[map[cells:[Ada  ] id:2]]", "nobody": "[]"} {

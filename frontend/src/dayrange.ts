@@ -85,14 +85,19 @@ function monthDay(day: string): string {
   return `${date} ${MONTHS[month - 1]}`;
 }
 
-// dayRangeLabel is the text on the filter's button.
+// dayRangeLabel is the text on the filter's button. It has a year unless everything is in this one: "1 Jan – 31 Dec 2025".
 export function dayRangeLabel(range: DayRange, now: Date = new Date()): string {
   const preset = matchesPreset(range, now);
   if (preset) return DAY_RANGE_LABELS[preset];
   const first = startDay(range);
   const last = endDay(range);
-  if (first && last) return first === last ? monthDay(first) : `${monthDay(first)} – ${monthDay(last)}`;
-  if (first) return `From ${monthDay(first)}`;
-  if (last) return `Until ${monthDay(last)}`;
+  const yearOf = (day: string) => day.slice(0, 4);
+  const withYear = (day: string, other = day) => (yearOf(day) === yearOf(dayOf(now)) && yearOf(other) === yearOf(day) ? monthDay(day) : `${monthDay(day)} ${yearOf(day)}`);
+  if (first && last) {
+    if (first === last) return withYear(first);
+    return `${yearOf(first) === yearOf(last) ? monthDay(first) : withYear(first, last)} – ${withYear(last, first)}`;
+  }
+  if (first) return `From ${withYear(first)}`;
+  if (last) return `Until ${withYear(last)}`;
   return "Any dates";
 }

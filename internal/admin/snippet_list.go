@@ -118,6 +118,8 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 				for at, id := range parts {
 					if name, found := names[i][parseID(id)]; found {
 						parts[at] = name
+					} else { // it is in the trash bin, or not for this reader
+						parts[at] = "#" + id
 					}
 				}
 				text = strings.Join(parts, ", ")
@@ -240,13 +242,13 @@ func (s *Server) searchIn(reg *snippet.Registration, names []string, text string
 		switch kind, mode := controlOf(f), formfield.DateMode(f.Tag); {
 		case kind == kindTime && mode != "date":
 			if from, to, ok := timeSpan(mode, text); ok {
-				found = found.Or(clause.And(clause.Gte{Column: col.DBName, Value: from}, clause.Lt{Column: col.DBName, Value: to}))
+				found = found.Or(s.between(f, clause.Column{Name: col.DBName}, from, to))
 			}
 		case kind != kindCheckbox:
 			found = found.Or(lookup.Contains(text, col.DBName))
 			for _, c := range formfield.ChoicesOf(formfield.One(f.Type)) { // the list shows their labels
 				if strings.Contains(strings.ToLower(c.Label), strings.ToLower(text)) {
-					found = found.Or(s.hasValue(col.DBName, c.Value))
+					found = found.Or(s.hasValue(f, col.DBName, c.Value))
 				}
 			}
 		}
@@ -254,10 +256,20 @@ func (s *Server) searchIn(reg *snippet.Registration, names []string, text string
 	return found
 }
 
-// hasValue finds a value in a column with a list of them, or with this one alone.
-func (s *Server) hasValue(column, value string) *gorm.DB {
-	inJSON, _ := json.Marshal(value) // "Sea \u0026 sun"
-	return s.DB.Where(listed+" LIKE ?", clause.Column{Name: column}, "%,"+value+",%").Or(lookup.Contains(string(inJSON), column))
+// hasValue finds a value in the column of a field with a list of them, or with this one alone.
+func (s *Server) hasValue(f reflect.StructField, column, value string) *gorm.DB {
+	at := clause.Column{Name: column}
+	between := s.DB.Where(listed+" LIKE ?", at, "%,"+value+",%")
+	if formfield.One(f.Type).Kind() != reflect.String {
+		return between
+	}
+	found := s.DB.Where("CAST(? AS TEXT) = ?", at, value)
+	if formfield.IsList(f.Type) && !formfield.NeedsColumn(f.Type) { // the project stores it itself, such as News,Sport
+		found = between
+	}
+	escaped, _ := json.Marshal(value) // "Sea \u0026 sun"
+	plain := strings.Trim(formfield.ListText(reflect.ValueOf([]string{value})), "[]")
+	return found.Or(lookup.Contains(string(escaped), column)).Or(lookup.Contains(plain, column))
 }
 
 // timeSpan is the month, day or minute that text names the way a list writes it.

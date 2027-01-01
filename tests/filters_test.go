@@ -1,7 +1,9 @@
 package tests
 
 import (
+	"database/sql/driver"
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -118,5 +120,130 @@ func TestFiltersAboveAList(t *testing.T) {
 	}
 	if out := env.must(t, "GET", "snippets/parcels?first-or-last=1", ""); out["total"] != 1.0 {
 		t.Errorf("a filter finds what is in the trash bin: %v", out)
+	}
+}
+
+type talkTopic string
+
+func (talkTopic) Choices() []talkTopic {
+	return []talkTopic{"Kyiv", "Kyiv, region", "5%", "50%", "on_hold", "on-hold", "Sea", "Sea & sun"}
+}
+
+// plainTopics are stored by the project itself, such as Kyiv,Sea.
+type plainTopics []talkTopic
+
+func (all plainTopics) Value() (driver.Value, error) {
+	var texts []string
+	for _, topic := range all {
+		texts = append(texts, string(topic))
+	}
+	return strings.Join(texts, ","), nil
+}
+
+func (all *plainTopics) Scan(stored any) error {
+	*all = nil
+	for text := range strings.SplitSeq(fmt.Sprint(stored), ",") {
+		*all = append(*all, talkTopic(text))
+	}
+	return nil
+}
+
+type talk struct {
+	ID       uint
+	Name     string                `json:"name"`
+	Topic    *talkTopic            `json:"topic"`
+	Topics   []talkTopic           `json:"topics" gorm:"json"`
+	InJSONB  []talkTopic           `json:"in_jsonb" gorm:"serializer:json;type:jsonb"`
+	Own      plainTopics           `json:"own" gorm:"type:text"`
+	Speaker  *snippet.Ref[*buyer]  `json:"speaker"`
+	Speakers []snippet.Ref[*buyer] `json:"speakers" gorm:"json"`
+	At       time.Time             `json:"at"`
+	Day      time.Time             `json:"day" gotail:"date"`
+}
+
+func (talk) TableName() string    { return "talks" }
+func (talk) DisplayName() string  { return "Talks" }
+func (talk) ListFields() []string { return []string{"Name", "Speaker", "Speakers", "At"} }
+func (talk) Filters() []snippet.Filter {
+	return []snippet.Filter{{Field: "Topic"}, {Field: "Topics"}, {Field: "InJSONB"}, {Field: "Own"}, {Field: "At"}, {Field: "Day"}}
+}
+
+func talksEnv(t *testing.T) (db *gorm.DB, list func(query string) [][]any) {
+	t.Helper()
+	t.Chdir(t.TempDir())
+	snippet.ResetSnippets()
+	t.Cleanup(snippet.ResetSnippets)
+	snippet.RegisterSnippet(&buyer{})
+	snippet.RegisterSnippet(&talk{})
+	p := startProject(t, gotail.Config{DB: testutil.NewTestDB(t), SecretKey: testutil.SecretKey}, map[string]string{"gallery.html": `{{.Title}}`}, &chronicle{})
+	if _, err := newSuperuser(p, "admin@test.dev", "pw-admin", "Ed", "Itor"); err != nil {
+		t.Fatal(err)
+	}
+	env := &testEnv{app: p.App, cookie: signIn(t, p.App, "admin@test.dev", "pw-admin")}
+	return p.DB(), func(query string) (cells [][]any) {
+		t.Helper()
+		rows, _ := env.must(t, "GET", "snippets/talks?"+query, "")["rows"].([]any)
+		for _, row := range rows {
+			cells = append(cells, row.(map[string]any)["cells"].([]any))
+		}
+		return cells
+	}
+}
+
+func TestAFilterTellsChoicesApartThatLookAlike(t *testing.T) {
+	db, list := talksEnv(t)
+	for _, topic := range talkTopic("").Choices() {
+		testutil.Stored(t, db, talk{Name: string(topic), Topic: &topic, Topics: []talkTopic{topic}, InJSONB: []talkTopic{topic}})
+	}
+	for _, field := range []string{"topic", "topics", "injsonb"} {
+		for _, topic := range talkTopic("").Choices() {
+			if found := list(url.Values{field: {string(topic)}}.Encode()); len(found) != 1 || found[0][0] != string(topic) {
+				t.Errorf("%s=%s finds %v", field, topic, found)
+			}
+		}
+	}
+}
+
+func TestAFilterFindsWhatTheProjectStoresItself(t *testing.T) {
+	db, list := talksEnv(t)
+	testutil.Stored(t, db, talk{Name: "Both", Own: plainTopics{"Kyiv", "Sea"}})
+	for topic, want := range map[string]int{"Kyiv": 1, "Sea": 1, "on_hold": 0} {
+		if found := list("own=" + topic); len(found) != want {
+			t.Errorf("own=%s finds %v, want %d", topic, found, want)
+		}
+	}
+}
+
+// Code may store a time in any time zone, such as an order from the JSON of a shop. It is found at the day that the list shows.
+func TestAFilterFindsATimeOfAnyZone(t *testing.T) {
+	db, list := talksEnv(t)
+	at := time.Date(2026, 11, 30, 1, 0, 0, 0, time.Local)
+	for name, stored := range map[string]time.Time{"here": at, "UTC": at.UTC(), "Tokyo": at.Add(20 * time.Hour).In(time.FixedZone("", 9*3600)), "New York": at.In(time.FixedZone("", -5*3600))} {
+		testutil.Stored(t, db, talk{Name: name, At: stored, Day: time.Date(2026, 12, 1, 0, 0, 0, 0, time.Local)})
+	}
+	for days, want := range map[string]int{
+		"2026-11-29..2026-11-29": 0, "2026-11-30..2026-11-30": 4, "2026-12-01..2026-12-01": 0, "..2026-11-29": 0, "..2026-11-30": 4, "2026-11-30..": 4, "2026-12-01..": 0,
+	} {
+		if found := list("at=" + days); len(found) != want {
+			t.Errorf("%s finds %v, want %d", days, found, want)
+		}
+	}
+	for text, want := range map[string]int{"2026-11-29": 0, "2026-11-30": 4, "2026-11-30 01:00": 3} {
+		if found := list("q=" + url.QueryEscape(text)); len(found) != want {
+			t.Errorf("the search for %q finds %v, want %d", text, found, want)
+		}
+	}
+}
+
+func TestAListDoesNotShowABareID(t *testing.T) {
+	db, list := talksEnv(t)
+	ada, bo := testutil.Stored(t, db, buyer{First: "Ada"}), testutil.Stored(t, db, buyer{First: "Bo"})
+	to, other := snippet.Ref[*buyer](ada.ID), snippet.Ref[*buyer](bo.ID)
+	testutil.Stored(t, db, talk{Name: "Ropes", Speaker: &to, Speakers: []snippet.Ref[*buyer]{to, other}})
+	testutil.Stored(t, db, talk{Name: "Nobody"})
+	ok(t, db.Delete(&buyer{}, ada.ID).Error)
+	gone := fmt.Sprint("#", ada.ID)
+	if got, want := fmt.Sprintf("%q", list("")), fmt.Sprintf("%q", [][]any{{"Ropes", gone, gone + ", Bo", ""}, {"Nobody", "", "", ""}}); got != want {
+		t.Errorf("the list shows %s, want %s", got, want)
 	}
 }

@@ -31,7 +31,7 @@ test("filters narrow a list, and it is still like that after an entry and after 
   await chooser.getByRole("option", { name: "Ada" }).click();
   await chooser.getByRole("button", { name: "Select entry" }).click();
   await expect(chooser).toHaveCount(0);
-  await expect(control(page, "Owner").getByRole("button")).toHaveText("Ada"); // the box is still open
+  await expect(control(page, "Owner").getByRole("button").first()).toHaveText("Ada"); // the box is still open
   await page.keyboard.press("Escape");
   await expect(box(page)).toHaveCount(0);
   const inUse = [page.getByRole("button", { name: "Filters (3)" }), page.getByRole("button", { name: "Clear Kind: Ferry" })];
@@ -67,7 +67,7 @@ test("filters by a day, a switch and a condition of the project", async ({ page 
 test("what is in use stays in one line, whatever the width", async ({ page }) => {
   await page.goto("./snippets/boats?kind=Ferry&kind=Tug&home=Hamburg&home=Odesa&owner=1&isout=no&long=1");
   const [search, more] = [page.getByRole("searchbox", { name: "Search boats" }), page.getByText(/^\+\d$/)];
-  for (const width of [1280, 1000, 700]) {
+  for (const width of [1280, 1000, 768]) {
     await page.setViewportSize({ width, height: 800 });
     await expect(page.getByRole("button", { name: "Filters (5)" })).toBeVisible();
     const shown = page.getByRole("button", { name: /^Clear / });
@@ -94,4 +94,61 @@ test("on a phone there is one button, and its dialog says how many entries are l
     await expect(page.getByText("Marie")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
+});
+
+test("a filter says the year of other years", async ({ page }) => {
+  await page.goto("./snippets/boats?built=2019-01-01..2019-12-31");
+  await expect(page.getByRole("button", { name: "Clear Built: 1 Jan – 31 Dec 2019" })).toBeVisible();
+});
+
+test("on a phone, one filter can go and the others stay", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("./snippets/boats?kind=Ferry&owner=1");
+  await page.getByRole("button", { name: "Filters (2)" }).click();
+  await expect(control(page, "Owner").getByRole("button", { name: "Ada" })).toBeVisible();
+  await control(page, "Owner").getByRole("button", { name: "Clear Owner" }).click();
+  await expect(control(page, "Owner").getByRole("button")).toHaveText("Any");
+  expect(new URL(page.url()).search).toBe("?kind=Ferry");
+});
+
+test("two quick choices both count on a slow computer", async ({ page }) => {
+  await page.goto("./snippets/boats");
+  await page.getByRole("button", { name: "Filters" }).click();
+  const middle = async (name: string) => {
+    const at = (await control(page, "Kind").getByRole("button", { name }).boundingBox())!;
+    return [at.x + at.width / 2, at.y + at.height / 2] as const;
+  };
+  await expect(async () => expect(await middle("Ferry")).toEqual(await middle("Ferry"))).toPass(); // the box has come to rest
+  const [ferry, tug] = [await middle("Ferry"), await middle("Tug")];
+  await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: 4 });
+  await page.mouse.click(...ferry);
+  await page.waitForTimeout(200);
+  await page.mouse.click(...tug);
+  await expect.poll(() => new URL(page.url()).search).toBe("?kind=Ferry&kind=Tug");
+});
+
+test("a filter that goes while somebody types a search stays away", async ({ page }) => {
+  await page.goto("./snippets/boats?kind=Ferry&isout=no");
+  await page.getByRole("searchbox", { name: "Search boats" }).fill("o");
+  await page.getByRole("button", { name: "Clear At sea: No" }).click();
+  await expect.poll(() => new URL(page.url()).search).toBe("?kind=Ferry&q=o");
+});
+
+test("a long choice stays in its column", async ({ page }) => {
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto("./snippets/boats");
+    await page.getByRole("button", { name: "Filters" }).click();
+    const endOf = async (at: ReturnType<typeof control>) => at.boundingBox().then((b) => Math.round(b!.x + b!.width));
+    await expect.poll(async () => (await endOf(control(page, "Kind"))) - (await endOf(control(page, "Kind").getByRole("button", { name: "Museum ship" })))).toBeGreaterThanOrEqual(0);
+  }
+});
+
+test("a phone that lies on its side has the dialog as well", async ({ page }) => {
+  await page.setViewportSize({ width: 667, height: 375 });
+  await page.goto("./snippets/boats?kind=Ferry&isout=no");
+  await expect(page.getByRole("button", { name: "Filters (2)" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Clear/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Filters (2)" }).click();
+  await expect(box(page).getByRole("button", { name: "Clear all" })).toBeInViewport();
 });

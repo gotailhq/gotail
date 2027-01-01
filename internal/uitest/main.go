@@ -137,7 +137,9 @@ type boat struct {
 
 type boatKind string
 
-func (boatKind) Choices() []boatKind { return []boatKind{"Ferry", "Tug", "Yacht"} }
+func (boatKind) Choices() []boatKind {
+	return []boatKind{"Ferry", "Tug", "Yacht", "Museum ship that never leaves the harbour"}
+}
 
 // harbour has so many choices that they are a list with a search.
 type harbour string

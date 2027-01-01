@@ -51,6 +51,12 @@ describe("dayRangeLabel", () => {
     ["5 Sep", () => boundsOf("2026-09-05", "2026-09-05")],
     ["From 5 Sep", () => ({ start: day(9, 5).toISOString() })],
     ["Until 5 Sep", () => ({ end: "2026-09-05" })],
+    ["1 Jan – 31 Dec 2025", () => ({ start: "2025-01-01", end: "2025-12-31" })],
+    ["20 Dec 2025 – 5 Jan 2026", () => ({ start: "2025-12-20", end: "2026-01-05" })],
+    ["1 May 2019 – 1 May 2020", () => ({ start: "2019-05-01", end: "2020-05-01" })],
+    ["5 Sep 2025", () => boundsOf("2025-09-05", "2025-09-05")],
+    ["From 5 Sep 2025", () => ({ start: "2025-09-05" })],
+    ["Until 5 Jan 2027", () => ({ end: "2027-01-05" })],
   ])("says %s", (label, range) => {
     expect(dayRangeLabel(range())).toBe(label);
   });
