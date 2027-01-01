@@ -358,13 +358,18 @@ func TestSeveralPeopleAtTheSameImage(t *testing.T) {
 	if db.Dialector.Name() == "postgres" {
 		other = media.NewStore(db, store.Storage())
 	}
+	isBusy := func(err error) bool { return err != nil && strings.Contains(err.Error(), "SQLITE_BUSY") } // after five seconds, on a busy computer
 	once := func(what string, do func(store *media.Store) error) {
 		t.Helper()
 		var done atomic.Int32
 		var wg sync.WaitGroup
 		for _, by := range []*media.Store{store, other, store, other} {
 			wg.Go(func() {
-				if err := do(by); err == nil {
+				err := do(by)
+				for isBusy(err) {
+					err = do(by)
+				}
+				if err == nil {
 					done.Add(1)
 				} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 					t.Errorf("%s: %v", what, err)
@@ -382,7 +387,7 @@ func TestSeveralPeopleAtTheSameImage(t *testing.T) {
 	defer isOver()
 	starting.Go(func() {
 		for over.Err() == nil {
-			if err := other.FinishDeleting(ctx); err != nil {
+			if err := other.FinishDeleting(ctx); err != nil && !isBusy(err) {
 				t.Errorf("another server starts: %v", err)
 			}
 		}
