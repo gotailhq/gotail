@@ -65,7 +65,7 @@ func newVoyages(t *testing.T) *previewed {
 	snippet.RegisterSnippet(&captain{})
 	t.Cleanup(snippet.ResetSnippets)
 	p := newProject(t, gotail.Config{}, map[string]string{"voyage.html": "{{.Title}} from {{.Harbour}}"}, &voyage{})
-	if _, err := p.CreateSuperuser("ada@test.dev", "a-long-password", "Ada", ""); err != nil {
+	if _, err := newSuperuser(p, "ada@test.dev", "a-long-password", "Ada", ""); err != nil {
 		t.Fatal(err)
 	}
 	return &previewed{p, signIn(t, p.App, "ada@test.dev", "a-long-password")}

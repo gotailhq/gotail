@@ -15,15 +15,15 @@ func TestPermissionChangeReachesAnotherInstance(t *testing.T) {
 	ctx := context.Background()
 
 	enA, enB := NewEnforcer(), NewEnforcer()
-	a := NewStore(db, enA).UseCache(shared)
 	b := NewStore(db, enB).UseCache(shared)
+	a := NewStore(db, enA).UseCache(shared) // the last one belongs to the handle
 	for _, s := range []*Store{a, b} {
 		if err := s.EnsureStorage(true); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	if err := a.CreateRole(Role{Name: "instance", DisplayName: "Instance"}, []Perm{PermPageCreate}); err != nil {
+	if err := db.Create(&Role{Name: "instance", DisplayName: "Instance", Permissions: []Perm{PermPageCreate}}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if !enA.HasPerm("instance", PermPageCreate) {
@@ -34,7 +34,7 @@ func TestPermissionChangeReachesAnotherInstance(t *testing.T) {
 		t.Error("the other instance did not pick the permission up")
 	}
 
-	if err := a.UpdateRole("instance", Role{Name: "instance", DisplayName: "Instance"}, nil); err != nil {
+	if err := db.Save(&Role{Name: "instance", DisplayName: "Instance"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	b.WatchPolicies(ctx)

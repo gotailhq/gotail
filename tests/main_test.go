@@ -101,7 +101,7 @@ func newEnv(t *testing.T, more ...page.PageInterface) *testEnv {
 	t.Cleanup(func() { _ = app.Close() })
 	app.Setup()
 
-	if _, err := app.CreateSuperuser("admin@test.dev", "pw-admin", "Admin", "User"); err != nil {
+	if _, err := newSuperuser(app, "admin@test.dev", "pw-admin", "Admin", "User"); err != nil {
 		t.Fatal(err)
 	}
 	login := httptest.NewRecorder()

@@ -385,8 +385,9 @@ func (a *App) mountPublicSite() {
 			}
 			return nil
 		}
-		hooks.AfterSave(changed, media.ImagePrototype(), media.DocumentPrototype())
-		hooks.AfterDelete(changed, media.ImagePrototype(), media.DocumentPrototype())
+		shown := []any{media.ImagePrototype(), media.DocumentPrototype(), auth.UserPrototype()}
+		hooks.AfterSave(changed, shown...)
+		hooks.AfterDelete(changed, shown...)
 	} else {
 		h.RegisterAssets(a.mux)
 	}

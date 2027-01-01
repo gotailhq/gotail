@@ -110,7 +110,7 @@ func TestChangingAGroupTakesEffectAtOnce(t *testing.T) {
 func setGroup(t *testing.T, env *testEnv, email string, perms ...rbac.Perm) {
 	t.Helper()
 	name := "group-" + strings.ToLower(rand.Text())
-	if err := rbac.NewStore(env.db, env.enforcer).CreateRole(rbac.Role{Name: name}, perms); err != nil {
+	if err := env.db.Create(&rbac.Role{Name: name, Permissions: perms}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := env.db.Model(&auth.User{}).Where("email = ?", email).Update("role", name).Error; err != nil {

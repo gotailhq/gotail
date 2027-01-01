@@ -11,6 +11,8 @@ New for developers:
 - `db.Select("Children").Delete(&story)` deletes a page with everything below it.
 - `Below` finds the pages below another one, at any depth: `db.Scopes(news.Below).Find(&stories)`.
 - Reviews work with GORM: `db.Create(&page.Review{PageID: story.ID, SubmittedBy: ada.ID})` asks for one. Set its `Status` to `page.ReviewApproved` and save it, and the page goes online.
+- Accounts work with GORM: `db.Create(&auth.User{Email: "ada@example.com", Password: "…", Role: "editor", IsActive: true})`. GoTail stores only the hash of the password, checks the account as the admin does, and calls your signals.
+- Groups work with GORM, together with their permissions: `db.Create(&rbac.Role{Name: "press", Permissions: []rbac.Perm{rbac.PermAdminAccess, rbac.PermPageView}})`. A change counts at once.
 - `Open` gives you the file of an image or a document: `file, err := ferry.Open()`.
 - A `page.BasePage`, such as the one that a signal gets, can be changed, moved, taken offline and deleted with GORM like a page of its own type.
 
@@ -45,6 +47,8 @@ What to change in your code:
   - `SiteForHost(ctx, host)` is `db.Where("hostname = ? OR is_default_site", host).Order("is_default_site").First(&site)`.
   - `Submit`, `Approve` and `SendBack` are `db.Create(&review)`, and `db.Save(&review)` with another `Status`.
   - `app.Media().Storage().Get(ctx, ferry.File)` is `ferry.Open()`.
+- `app.CreateSuperuser` is gone. Create an `auth.User` with `IsSuperuser: true` and `IsActive: true`.
+- Your code can no longer store an account without a password, with an address that isn't one, or in a group that doesn't exist. It can't delete a group that accounts still use, or the last superuser.
 
 ## v0.1.4
 

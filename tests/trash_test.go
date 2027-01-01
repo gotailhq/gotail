@@ -318,7 +318,7 @@ func TestWithoutATrashThingsAreGoneRightAway(t *testing.T) {
 	}
 	defer app.Close()
 	app.Setup()
-	if _, err := app.CreateSuperuser("admin@test.dev", "pw-admin", "Admin", "User"); err != nil {
+	if _, err := newSuperuser(app, "admin@test.dev", "pw-admin", "Admin", "User"); err != nil {
 		t.Fatal(err)
 	}
 	env := &testEnv{app: app, cookie: signIn(t, app, "admin@test.dev", "pw-admin")}
@@ -352,7 +352,7 @@ func TestWithoutATrashThingsAreGoneRightAway(t *testing.T) {
 func trashEnv(t *testing.T, cfg gotail.Config, types ...page.PageInterface) (*project, *testEnv) {
 	t.Helper()
 	p := newProject(t, cfg, map[string]string{"section.html": `{{.Title}}`}, types...)
-	if _, err := p.CreateSuperuser("admin@test.dev", "pw-admin", "Admin", "User"); err != nil {
+	if _, err := newSuperuser(p, "admin@test.dev", "pw-admin", "Admin", "User"); err != nil {
 		t.Fatal(err)
 	}
 	return p, &testEnv{app: p.App, cookie: signIn(t, p.App, "admin@test.dev", "pw-admin")}

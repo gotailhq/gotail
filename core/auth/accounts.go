@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 
 	"gotail.org/internal/cleancommit"
+	"gotail.org/internal/instead"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/unique"
 )
@@ -75,7 +76,7 @@ func (s *UserStore) Create(ctx context.Context, u UserModel) error {
 	if err := unique.Check(s.db.WithContext(ctx), u, "account"); err != nil {
 		return err
 	}
-	if err := cleancommit.ErrorOf(s.db.WithContext(ctx).Create(u)); err != nil {
+	if err := cleancommit.ErrorOf(instead.Own(s.db.WithContext(ctx)).Create(u)); err != nil {
 		return fmt.Errorf("auth: creating account: %w", err)
 	}
 	return nil
@@ -86,7 +87,7 @@ func (s *UserStore) Save(ctx context.Context, u UserModel) error {
 	if err := unique.Check(s.db.WithContext(ctx), u, "account"); err != nil {
 		return err
 	}
-	if err := lookup.Save(s.db.WithContext(ctx), u); err != nil {
+	if err := lookup.Save(instead.Own(s.db.WithContext(ctx)), u); err != nil {
 		return fmt.Errorf("auth: saving account: %w", err)
 	}
 	return nil
@@ -94,7 +95,7 @@ func (s *UserStore) Save(ctx context.Context, u UserModel) error {
 
 // Delete removes an account.
 func (s *UserStore) Delete(ctx context.Context, id uint) error {
-	return s.db.WithContext(ctx).Delete(NewUser(), id).Error
+	return instead.Own(s.db.WithContext(ctx)).Delete(NewUser(), id).Error
 }
 
 // Count counts accounts matching a condition ("" counts them all).
@@ -112,7 +113,7 @@ func (s *UserStore) Count(ctx context.Context, where string, args ...any) (int64
 
 // TouchLastLogin records a successful sign-in.
 func (s *UserStore) TouchLastLogin(ctx context.Context, id uint, at time.Time) error {
-	return s.db.WithContext(ctx).Model(NewUser()).Where("id = ?", id).
+	return instead.Own(s.db.WithContext(ctx)).Model(NewUser()).Where("id = ?", id).
 		Update("last_login_at", at).Error
 }
 

@@ -12,7 +12,7 @@ func TestPermAllows(t *testing.T) {
 	rbac.SetDefault(env.en) // what admin.NewServer does at startup
 	t.Cleanup(func() { rbac.SetDefault(nil) })
 
-	if err := env.sto.CreateRole(rbac.Role{Name: "reporters", DisplayName: "Reporters"}, []rbac.Perm{rbac.PermAuditView}); err != nil {
+	if err := env.create(rbac.Role{Name: "reporters", DisplayName: "Reporters"}, []rbac.Perm{rbac.PermAuditView}); err != nil {
 		t.Fatal(err)
 	}
 	member := &auth.User{Email: "member@test.dev", PasswordHash: "x", IsActive: true, Role: "reporters"}
@@ -43,7 +43,7 @@ func TestPermAllows(t *testing.T) {
 		}
 	}
 
-	if err := env.sto.UpdateRole("reporters", rbac.Role{Name: "reporters", DisplayName: "Reporters"}, nil); err != nil {
+	if err := env.update("reporters", rbac.Role{Name: "reporters", DisplayName: "Reporters"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if rbac.PermAuditView.Allows(member) {

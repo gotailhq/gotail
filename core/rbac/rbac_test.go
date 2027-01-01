@@ -33,6 +33,24 @@ func setup(t *testing.T) *storeEnv {
 	return &storeEnv{db: db, en: en, sto: sto}
 }
 
+func (e *storeEnv) create(role rbac.Role, perms []rbac.Perm) error {
+	role.Permissions = perms
+	return e.db.Create(&role).Error
+}
+
+func (e *storeEnv) update(name string, role rbac.Role, perms []rbac.Perm) error {
+	done := e.db.Model(&rbac.Role{}).Where("name = ?", name).
+		Updates(map[string]any{"name": role.Name, "display_name": role.DisplayName, "description": role.Description, "permissions": perms})
+	if done.Error == nil && done.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return done.Error
+}
+
+func (e *storeEnv) remove(name string) error {
+	return e.db.Where("name = ?", name).Delete(&rbac.Role{}).Error
+}
+
 func TestSplitPerm(t *testing.T) {
 	obj, act := rbac.SplitPerm(rbac.PermPageCreate.Key())
 	if obj != "page" || act != "create" {
@@ -144,7 +162,7 @@ func TestNoRoleNoAccess(t *testing.T) {
 
 func TestCustomGroup(t *testing.T) {
 	env := setup(t)
-	if err := env.sto.CreateRole(rbac.Role{
+	if err := env.create(rbac.Role{
 		Name:        "publisher",
 		DisplayName: "Publisher",
 		Description: "Publishes what editors write.",
@@ -171,7 +189,7 @@ func TestGroupPermissionUpdateIsImmediate(t *testing.T) {
 	if env.en.HasPerm(rbac.RoleEditor, rbac.PermPageApprove) {
 		t.Fatal("editor should not approve content yet")
 	}
-	if err := env.sto.UpdateRole(rbac.RoleEditor, rbac.Role{
+	if err := env.update(rbac.RoleEditor, rbac.Role{
 		Name:        rbac.RoleEditor,
 		DisplayName: "Editor",
 		Description: "Editors, now with deletion.",
@@ -195,7 +213,7 @@ func TestGroupPermissionUpdateIsImmediate(t *testing.T) {
 func TestGroupGuards(t *testing.T) {
 	env := setup(t)
 
-	if err := env.sto.DeleteRole(rbac.RoleViewer); err == nil {
+	if err := env.remove(rbac.RoleViewer); err == nil {
 		if _, err := env.sto.Role(rbac.RoleViewer); !errors.Is(err, gorm.ErrRecordNotFound) {
 			t.Errorf("deleted group still present: %v", err)
 		}
@@ -203,40 +221,43 @@ func TestGroupGuards(t *testing.T) {
 		t.Errorf("an unused group could not be deleted: %v", err)
 	}
 
-	if err := env.sto.CreateRole(rbac.Role{Name: "author"}, []rbac.Perm{rbac.PermPageCreate}); err != nil {
+	if err := env.create(rbac.Role{Name: "author"}, []rbac.Perm{rbac.PermPageCreate}); err != nil {
 		t.Fatal(err)
 	}
 	if err := env.db.Create(&auth.User{Email: "a@test.dev", PasswordHash: "x", IsActive: true, Role: "author"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := env.sto.DeleteRole("author"); err == nil {
+	if err := env.remove("author"); err == nil {
 		t.Error("group in use was deleted")
 	}
 	if err := env.db.Create(&auth.User{Email: "v@test.dev", PasswordHash: "x", IsActive: true, Role: rbac.RoleEditor}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := env.sto.DeleteRole(rbac.RoleEditor); err == nil {
+	if err := env.remove(rbac.RoleEditor); err == nil {
 		t.Error("seeded group in use was deleted")
 	}
 	if err := env.db.Where("email = ?", "a@test.dev").Delete(&auth.User{}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := env.sto.DeleteRole("author"); err != nil {
+	if err := env.remove("author"); err != nil {
 		t.Fatalf("unused group not deleted: %v", err)
 	}
 	if _, err := env.sto.Role("author"); !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Errorf("group still present after delete: %v", err)
 	}
 
-	if err := env.sto.CreateRole(rbac.Role{Name: rbac.RoleAdmin}, nil); !errors.Is(err, rbac.ErrRoleExists) {
+	if err := env.create(rbac.Role{Name: rbac.RoleAdmin}, nil); !errors.Is(err, rbac.ErrRoleExists) {
 		t.Errorf("duplicate name accepted: %v", err)
 	}
 	for _, bad := range []string{"", "with space", "-leading", "1digit", "under_score!"} {
-		if err := env.sto.CreateRole(rbac.Role{Name: bad}, nil); err == nil {
+		if err := env.create(rbac.Role{Name: bad}, nil); err == nil {
 			t.Errorf("invalid name %q accepted", bad)
 		}
 	}
-	if err := env.sto.CreateRole(rbac.Role{Name: "auditor"}, []rbac.Perm{rbac.PermAuditView, "wizard:cast"}); err != nil {
+	if err := env.create(rbac.Role{Name: "auditor"}, []rbac.Perm{rbac.PermAuditView, "wizard:cast"}); err == nil {
+		t.Error("a permission that nobody has registered was accepted")
+	}
+	if err := env.create(rbac.Role{Name: "auditor"}, []rbac.Perm{rbac.PermAuditView}); err != nil {
 		t.Fatal(err)
 	}
 	aud, err := env.sto.Role("auditor")
@@ -259,7 +280,7 @@ func TestSeededGroupCanBeDeletedAndStaysDeleted(t *testing.T) {
 		t.Error("a seeded group is not marked as a default")
 	}
 
-	if err := env.sto.DeleteRole(rbac.RoleViewer); err != nil {
+	if err := env.remove(rbac.RoleViewer); err != nil {
 		t.Fatalf("seeded group not deleted: %v", err)
 	}
 	if _, err := env.sto.Role(rbac.RoleViewer); !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -284,7 +305,7 @@ func TestSeededGroupCanBeDeletedAndStaysDeleted(t *testing.T) {
 		t.Error("policies were lost while reopening the store")
 	}
 
-	if err := env.sto.CreateRole(rbac.Role{Name: rbac.RoleViewer, DisplayName: "Read only"}, []rbac.Perm{rbac.PermPageView}); err != nil {
+	if err := env.create(rbac.Role{Name: rbac.RoleViewer, DisplayName: "Read only"}, []rbac.Perm{rbac.PermPageView}); err != nil {
 		t.Fatalf("deleted name cannot be reused: %v", err)
 	}
 	again, err := env.sto.Role(rbac.RoleViewer)
@@ -324,7 +345,7 @@ func TestModeratorsComeWithThePages(t *testing.T) {
 
 func TestSeededGroupCanBeRenamed(t *testing.T) {
 	env := setup(t)
-	if err := env.sto.UpdateRole(rbac.RoleViewer, rbac.Role{
+	if err := env.update(rbac.RoleViewer, rbac.Role{
 		Name:        "read_only",
 		DisplayName: "Read only",
 		Description: "Looks but does not touch.",
@@ -345,14 +366,14 @@ func TestSeededGroupCanBeRenamed(t *testing.T) {
 
 func TestGroupRenameMovesAccounts(t *testing.T) {
 	env := setup(t)
-	if err := env.sto.CreateRole(rbac.Role{Name: "author", DisplayName: "Author"}, []rbac.Perm{rbac.PermPageCreate}); err != nil {
+	if err := env.create(rbac.Role{Name: "author", DisplayName: "Author"}, []rbac.Perm{rbac.PermPageCreate}); err != nil {
 		t.Fatal(err)
 	}
 	u := &auth.User{Email: "a@test.dev", PasswordHash: "x", IsActive: true, Role: "author"}
 	if err := env.db.Create(u).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := env.sto.UpdateRole("author", rbac.Role{Name: "writers", DisplayName: "Writers"}, []rbac.Perm{rbac.PermPageCreate}); err != nil {
+	if err := env.update("author", rbac.Role{Name: "writers", DisplayName: "Writers"}, []rbac.Perm{rbac.PermPageCreate}); err != nil {
 		t.Fatal(err)
 	}
 	var stored auth.User
@@ -368,7 +389,7 @@ func TestGroupRenameMovesAccounts(t *testing.T) {
 	if _, err := env.sto.Role("author"); err == nil {
 		t.Error("old group name still resolves")
 	}
-	if err := env.sto.CreateRole(rbac.Role{Name: "author"}, nil); err != nil {
+	if err := env.create(rbac.Role{Name: "author"}, nil); err != nil {
 		t.Errorf("old name cannot be reused: %v", err)
 	}
 }
@@ -422,7 +443,7 @@ func TestDeletedAccountsDoNotCount(t *testing.T) {
 	if counts, err := sto.UserCounts(); err != nil || len(counts) != 0 {
 		t.Errorf("the groups have %v accounts (%v), want none", counts, err)
 	}
-	if err := sto.DeleteRole(rbac.RoleModerator); err != nil {
+	if err := db.Delete(&rbac.Role{Name: rbac.RoleModerator}).Error; err != nil {
 		t.Errorf("deleting the group of a deleted account: %v", err)
 	}
 }
@@ -514,7 +535,7 @@ func TestRegisterGroupsSection(t *testing.T) {
 	}
 
 	env := setup(t)
-	if err := env.sto.CreateRole(rbac.Role{Name: "product_manager"}, []rbac.Perm{view, publish}); err != nil {
+	if err := env.create(rbac.Role{Name: "product_manager"}, []rbac.Perm{view, publish}); err != nil {
 		t.Fatal(err)
 	}
 	stored, err := env.sto.Role("product_manager")
@@ -585,15 +606,15 @@ func TestRoleNameValidation(t *testing.T) {
 func TestAGroupIsRenamedWhileSomebodySavesIt(t *testing.T) {
 	env := setup(t)
 	perms := rbac.AllPermissions()
-	if err := env.sto.CreateRole(rbac.Role{Name: "team0"}, perms); err != nil {
+	if err := env.create(rbac.Role{Name: "team0"}, perms); err != nil {
 		t.Fatal(err)
 	}
 	for i := range 20 {
 		name, next := fmt.Sprint("team", i), fmt.Sprint("team", i+1)
 		var renamed, saved error
 		var both sync.WaitGroup
-		both.Go(func() { renamed = env.sto.UpdateRole(name, rbac.Role{Name: next}, perms) })
-		both.Go(func() { saved = env.sto.UpdateRole(name, rbac.Role{Name: name, DisplayName: "Team"}, perms) })
+		both.Go(func() { renamed = env.update(name, rbac.Role{Name: next}, perms) })
+		both.Go(func() { saved = env.update(name, rbac.Role{Name: name, DisplayName: "Team"}, perms) })
 		both.Wait()
 		if renamed != nil || saved != nil && !errors.Is(saved, gorm.ErrRecordNotFound) {
 			t.Fatalf("round %d: renaming: %v, saving: %v", i, renamed, saved)
@@ -610,10 +631,10 @@ func TestAGroupIsSavedWithItsPermissionsOrNotAtAll(t *testing.T) {
 	if err := env.db.Migrator().DropTable(&rbac.RolePermission{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := env.sto.CreateRole(rbac.Role{Name: "half"}, []rbac.Perm{rbac.PermPageView}); err == nil {
+	if err := env.create(rbac.Role{Name: "half"}, []rbac.Perm{rbac.PermPageView}); err == nil {
 		t.Fatal("a group was created without a place for its permissions")
 	}
-	if exists, err := env.sto.RoleExists("half"); err != nil || exists {
-		t.Errorf("the group without permissions exists: %v, %v", exists, err)
+	if _, err := env.sto.Role("half"); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Errorf("the group without permissions exists: %v", err)
 	}
 }

@@ -78,7 +78,7 @@ func newExhibitions(t *testing.T) *previewed {
 		"exhibition.html": `{{range .Pictures}}{{.Get.Base.Title}},{{end}}{{range .Painters}}{{.Get.Name}},{{end}}{{range .Related}}{{with .Get}}{{.Title}},{{end}}{{end}}{{range .Labels}}{{.Get.Title}},{{end}}|{{.Body.HTML}}`,
 		"row.html":        `{{range .Pictures}}{{.Get.Base.Title}},{{end}}{{range .Painters}}{{.Get.Name}},{{end}}{{range .Next}}{{.HTML}},{{end}}{{range .Labels}}{{.Get.Title}},{{end}}`,
 	}, &exhibition{}, &clipping{}, &section{})
-	if _, err := p.CreateSuperuser("ada@test.dev", "a-long-password", "Ada", ""); err != nil {
+	if _, err := newSuperuser(p, "ada@test.dev", "a-long-password", "Ada", ""); err != nil {
 		t.Fatal(err)
 	}
 	db := p.DB()

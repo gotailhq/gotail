@@ -448,7 +448,7 @@ func TestGroupsSitesAndRedirectsKeepWhatIsNotSent(t *testing.T) {
 func TestAGroupWithoutItsViewPermission(t *testing.T) {
 	env := newEnv(t)
 	perms := []rbac.Perm{rbac.PermAdminAccess, rbac.PermPageEdit}
-	if err := rbac.NewStore(env.db, env.enforcer).CreateRole(rbac.Role{Name: "writers"}, perms); err != nil {
+	if err := env.db.Create(&rbac.Role{Name: "writers", Permissions: perms}).Error; err != nil {
 		t.Fatal(err)
 	}
 	setGroup(t, env, "editor@test.dev", rbac.PermAdminAccess, rbac.PermSettingsView, rbac.PermSettingsEdit)

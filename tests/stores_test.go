@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 
 	"gotail.org"
+	"gotail.org/core/auth"
 	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/internal/testutil"
@@ -24,6 +25,11 @@ func pagesOf(app withDB) *page.Store { return page.NewStore(app.DB()) }
 
 // mediaOf is the same for images and documents.
 func mediaOf(app withDB) *media.Store { return media.LibraryOf(app.DB()) }
+
+func newSuperuser(app withDB, email, password, firstName, lastName string) (*auth.User, error) {
+	u := auth.User{Email: email, Password: password, FirstName: firstName, LastName: lastName, IsSuperuser: true, IsActive: true}
+	return &u, app.DB().Create(&u).Error
+}
 
 // frontOf returns the default site, and its page at "/".
 func frontOf(ctx context.Context, app withDB) (*page.Site, *page.BasePage, error) {

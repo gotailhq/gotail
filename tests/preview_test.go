@@ -60,7 +60,7 @@ type previewed struct {
 func newPreviewed(t *testing.T, cfg gotail.Config, types ...page.PageInterface) *previewed {
 	t.Helper()
 	p := newProject(t, cfg, map[string]string{"report.html": reportTemplate}, types...)
-	if _, err := p.CreateSuperuser("ada@test.dev", "a-long-password", "Ada", ""); err != nil {
+	if _, err := newSuperuser(p, "ada@test.dev", "a-long-password", "Ada", ""); err != nil {
 		t.Fatal(err)
 	}
 	return &previewed{p, signIn(t, p.App, "ada@test.dev", "a-long-password")}

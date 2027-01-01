@@ -152,8 +152,21 @@ func (s *Server) publishing(ctx context.Context) *page.Store {
 	return s.Pages.Also(func(tx *gorm.DB, p page.PageInterface) error { return s.recordPublished(ctx, tx, p, false) })
 }
 
-// Watch keeps the history right when code publishes a page, such as a handler of AfterSave, until ctx ends.
+// Watch keeps the history right when code publishes a page, such as a handler of AfterSave, and locks out an account that nobody may use
+// any more, until ctx ends.
 func (s *Server) Watch(ctx context.Context) {
+	hooks.AfterSave(func(of context.Context, u *auth.User) error {
+		if ctx.Err() == nil && !u.IsActive {
+			s.lockOut(of, u.ID)
+		}
+		return nil
+	})
+	hooks.AfterDelete(func(of context.Context, u *auth.User) error {
+		if ctx.Err() == nil {
+			s.lockOut(of, u.ID)
+		}
+		return nil
+	})
 	var online func(of context.Context, p *page.BasePage) error
 	online = func(of context.Context, p *page.BasePage) error {
 		if ctx.Err() != nil || sectionctx.IsBack(of) {

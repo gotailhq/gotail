@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"regexp"
 	"strings"
 
 	"gorm.io/gorm"
@@ -27,10 +26,6 @@ type userRow struct {
 	LastLoginAt string `json:"last_login_at,omitempty"`
 	CreatedAt   string `json:"created_at,omitempty"`
 }
-
-// zoneName is what the name of a time zone looks like. The browser knows which there are: a server
-// without tzdata does not.
-var zoneName = regexp.MustCompile(`^[A-Za-z0-9_+/-]{0,64}$`)
 
 // userDetail is the account on the edit screen. IsSelf marks the signed-in account.
 type userDetail struct {
@@ -294,13 +289,13 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request, u auth.User
 	}
 	switch {
 	case !auth.ValidEmail(email):
-		return refuse(http.StatusBadRequest, "email", noEmail)
+		return refuse(http.StatusBadRequest, "email", auth.NoEmail)
 	case creating && password == "":
-		return refuse(http.StatusBadRequest, "password", "Password is required.")
-	case password != "" && passwordProblem(password) != "":
-		return refuse(http.StatusBadRequest, "password", passwordProblem(password))
-	case !zoneName.MatchString(zone):
-		return refuse(http.StatusBadRequest, "time_zone", "There is no such time zone.")
+		return refuse(http.StatusBadRequest, "password", auth.NoPassword)
+	case password != "" && auth.PasswordProblem(password) != "":
+		return refuse(http.StatusBadRequest, "password", auth.PasswordProblem(password))
+	case !auth.ValidTimeZone(zone):
+		return refuse(http.StatusBadRequest, "time_zone", auth.NoTimeZone)
 	case superuser != b.IsSuperuser && !s.isSuperuserCaller(r):
 		return refuse(http.StatusForbidden, "is_superuser", "Only a superuser can change superuser access.")
 	case password != "" && !creating && !self && !s.isSuperuserCaller(r):
@@ -375,11 +370,11 @@ func (s *Server) withGroup(ctx context.Context, name string, isNew bool, save fu
 	// The group is locked before the accounts, as rbac.Store does it, or the two could wait for each other.
 	group := func(tx *gorm.DB) *gorm.DB { return tx.Model(&rbac.Role{}).Where("name = ?", name) }
 	return rowlock.Transaction(db, group, "name", func(tx *gorm.DB) error {
-		exists, err := rbac.NewStore(tx, nil).RoleExists(name)
-		if err != nil {
+		var n int64
+		if err := tx.Model(&rbac.Role{}).Where("name = ?", name).Count(&n).Error; err != nil {
 			return err
 		}
-		if !exists {
+		if n == 0 {
 			return refusal.On("role", "Unknown group: %s", name)
 		}
 		return save(tx)

@@ -358,7 +358,7 @@ const everyBlock = `{"items":[
 // in addition belongs into goOn.
 func (s *site) fill() {
 	s.Helper()
-	_, err := s.app.CreateSuperuser("ada@example.com", "secret123", "Ada", "Marsh")
+	_, err := auth.CreateSuperuser(s.app.DB(), "ada@example.com", "secret123", "Ada", "Marsh")
 	s.must(err)
 	s.signIn()
 

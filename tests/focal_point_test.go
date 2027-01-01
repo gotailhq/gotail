@@ -19,7 +19,7 @@ import (
 
 func TestTheNextVisitorSeesTheNewCrop(t *testing.T) {
 	p := newProject(t, gotail.Config{}, map[string]string{"gallery.html": `{{.Cover.HTML "fill-20x20"}} at {{.Cover.FocalPoint "fill-20x20"}} of {{.Cover.FocalPoint}}`}, &gallery{})
-	if _, err := p.CreateSuperuser("ada@test.dev", "a-long-password", "Ada", ""); err != nil {
+	if _, err := newSuperuser(p, "ada@test.dev", "a-long-password", "Ada", ""); err != nil {
 		t.Fatal(err)
 	}
 	var file bytes.Buffer

@@ -301,7 +301,7 @@ func TestTheDatabaseFileIsCompleteByItself(t *testing.T) {
 				t.Errorf("%s the file has %d accounts, %v, want %d", when, n, err, want)
 			}
 		}
-		if _, err := app.CreateSuperuser("ada@example.com", "secret123", "Ada", "Marsh"); err != nil {
+		if _, err := newSuperuser(app, "ada@example.com", "secret123", "Ada", "Marsh"); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(time.Minute + time.Second)
@@ -371,7 +371,7 @@ func TestDisableAuditConfig(t *testing.T) {
 	}
 	defer app.Close()
 
-	if _, err := app.CreateSuperuser("admin@test.dev", "pw-admin-1", "Admin", "User"); err != nil {
+	if _, err := newSuperuser(app, "admin@test.dev", "pw-admin-1", "Admin", "User"); err != nil {
 		t.Fatal(err)
 	}
 	app.Setup()
@@ -420,26 +420,6 @@ func TestDisableAuditConfig(t *testing.T) {
 	}
 	if recorded != 0 {
 		t.Errorf("%d entries were recorded with auditing off", recorded)
-	}
-}
-
-func TestCreateSuperuser(t *testing.T) {
-	app, err := gotail.New(gotail.Config{DB: testutil.NewMemoryDB(t), SecretKey: testutil.SecretKey})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer app.Close()
-
-	u, err := app.CreateSuperuser("admin@example.com", "secret123", "Admin", "User")
-	if err != nil {
-		t.Fatalf("first create: %v", err)
-	}
-	if u.Email != "admin@example.com" || !u.IsSuperuser {
-		t.Fatalf("created user = %+v", u)
-	}
-
-	if _, err := app.CreateSuperuser("other@example.com", "pw", "O", "T"); !errors.Is(err, gotail.ErrSuperuserExists) {
-		t.Fatalf("second create: %v (want ErrSuperuserExists)", err)
 	}
 }
 
@@ -621,7 +601,7 @@ func TestNothingIsLoggedWhenAllIsWell(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.Setup()
-	if _, err := app.CreateSuperuser("ada@example.com", "secret123", "Ada", ""); err != nil {
+	if _, err := newSuperuser(app, "ada@example.com", "secret123", "Ada", ""); err != nil {
 		t.Fatal(err)
 	}
 	token := signIn(t, app, "ada@example.com", "secret123")

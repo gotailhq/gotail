@@ -90,10 +90,10 @@ func TestAdminExtensionRoute(t *testing.T) {
 	if w := get(""); w.Code != http.StatusUnauthorized {
 		t.Errorf("with no session: %d, want 401", w.Code)
 	}
-	if _, err := app.CreateSuperuser("ext@test.dev", "pw-ext", "Ext", "User"); err != nil {
+	if _, err := newSuperuser(app, "ext@test.dev", "pw-extension", "Ext", "User"); err != nil {
 		t.Fatal(err)
 	}
-	if w := get(signIn(t, app, "ext@test.dev", "pw-ext")); w.Code != http.StatusOK {
+	if w := get(signIn(t, app, "ext@test.dev", "pw-extension")); w.Code != http.StatusOK {
 		t.Errorf("as a superuser: %d %s, want 200", w.Code, w.Body.String())
 	}
 }
@@ -698,7 +698,7 @@ func TestAProjectWithoutPages(t *testing.T) {
 	defer snippet.ResetSnippets()
 	page.ResetPageTypes()
 	app := adminApp(t, gotail.Config{})
-	if _, err := app.CreateSuperuser("ada@test.dev", "pw-ada-123", "Ada", "Marsh"); err != nil {
+	if _, err := newSuperuser(app, "ada@test.dev", "pw-ada-123", "Ada", "Marsh"); err != nil {
 		t.Fatal(err)
 	}
 	cookie := signIn(t, app, "ada@test.dev", "pw-ada-123")
@@ -797,7 +797,7 @@ func TestAProjectHasATrashBinWhenItHasAUseForIt(t *testing.T) {
 				}
 			}
 			app := adminApp(t, c.cfg)
-			if _, err := app.CreateSuperuser("ada@test.dev", "pw-ada-123", "Ada", "Marsh"); err != nil {
+			if _, err := newSuperuser(app, "ada@test.dev", "pw-ada-123", "Ada", "Marsh"); err != nil {
 				t.Fatal(err)
 			}
 			env := &testEnv{app: app, cookie: signIn(t, app, "ada@test.dev", "pw-ada-123")}

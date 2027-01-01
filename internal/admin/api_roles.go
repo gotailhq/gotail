@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"gorm.io/gorm"
+
 	"gotail.org/core/page"
 	"gotail.org/core/rbac"
 )
@@ -191,11 +193,8 @@ func (s *Server) apiRoleCreate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.roles.CreateRole(rbac.Role{
-		Name:        in.Name,
-		DisplayName: in.DisplayName,
-		Description: in.Description,
-	}, perms); err != nil {
+	role := rbac.Role{Name: in.Name, DisplayName: in.DisplayName, Description: in.Description, Permissions: perms}
+	if err := s.DB.WithContext(r.Context()).Create(&role).Error; err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -210,7 +209,6 @@ func (s *Server) apiRoleCreate(w http.ResponseWriter, r *http.Request) {
 // apiRoleUpdate saves a group. The permissions apply from the next request, and a rename
 // moves the accounts that hold the group along. What is not sent stays as it is.
 func (s *Server) apiRoleUpdate(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
 	var sent json.RawMessage
 	if !s.readJSON(w, r, &sent) {
 		return
@@ -230,12 +228,13 @@ func (s *Server) apiRoleUpdate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.roles.UpdateRole(name, rbac.Role{
-		Name:        in.Name,
-		DisplayName: in.DisplayName,
-		Description: in.Description,
-	}, perms); err != nil {
-		s.saveError(w, r, err)
+	saved := s.DB.WithContext(r.Context()).Model(&rbac.Role{}).Where("name = ?", role.Name).
+		Updates(map[string]any{"name": in.Name, "display_name": in.DisplayName, "description": in.Description, "permissions": perms})
+	if saved.Error == nil && saved.RowsAffected == 0 {
+		saved.Error = gorm.ErrRecordNotFound // somebody else has renamed or deleted it meanwhile
+	}
+	if saved.Error != nil {
+		s.saveError(w, r, saved.Error)
 		return
 	}
 	form, ok := s.roleFormAfterWrite(w, r, in.Name)
@@ -295,8 +294,12 @@ func (s *Server) apiRoleDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.roles.DeleteRole(role.Name); err != nil {
-		s.saveError(w, r, err)
+	gone := s.DB.WithContext(r.Context()).Delete(role)
+	if gone.Error == nil && gone.RowsAffected == 0 {
+		gone.Error = gorm.ErrRecordNotFound
+	}
+	if gone.Error != nil {
+		s.saveError(w, r, gone.Error)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

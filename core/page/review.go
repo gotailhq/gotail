@@ -67,7 +67,7 @@ type reviewHook struct{}
 func (reviewHook) CreateClauses(*schema.Field) []clause.Interface { return reviewRows.Creates() }
 func (reviewHook) UpdateClauses(*schema.Field) []clause.Interface { return reviewRows.Updates() }
 
-var reviewRows = instead.Rows[Review]{In: alone, Add: addReview, Change: changeReview}
+var reviewRows = instead.Rows[*Review]{In: alone, Add: addReview, Change: changeReview}
 
 // storeIn is for what a statement about a review does with its page.
 func storeIn(tx *gorm.DB, end *instead.End) *Store {

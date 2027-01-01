@@ -144,6 +144,12 @@ func TestInactiveUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := db.Model(u).Updates(map[string]any{"is_active": false, "is_superuser": false}).Error; err == nil {
+		t.Error("the last superuser can be locked out")
+	}
+	if _, err := auth.CreateSuperuser(db, "other@example.com", "pw", "", ""); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.Model(u).Update("is_active", false).Error; err != nil {
 		t.Fatal(err)
 	}

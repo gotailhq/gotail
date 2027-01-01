@@ -22,6 +22,7 @@ import (
 	"gorm.io/gorm/logger"
 
 	"gotail.org"
+	"gotail.org/core/auth"
 	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/richtext"
@@ -280,7 +281,7 @@ func main() {
 	app.Setup()
 	app.Mux().HandleFunc("GET /api/preview", front)
 	if !*empty {
-		_, err = app.CreateSuperuser("admin@example.com", "secret123", "Ada", "Admin")
+		_, err = auth.CreateSuperuser(app.DB(), "admin@example.com", "secret123", "Ada", "Admin")
 		check(err)
 	}
 

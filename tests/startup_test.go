@@ -277,7 +277,7 @@ func TestSecondStartChangesNoTable(t *testing.T) {
 func TestANewerServerAddsColumns(t *testing.T) {
 	db := testutil.NewTestDB(t)
 	app := start(t, db, &e2ePage{})
-	if _, err := app.CreateSuperuser("ada@example.com", "secret123", "Ada", ""); err != nil {
+	if _, err := newSuperuser(app, "ada@example.com", "secret123", "Ada", ""); err != nil {
 		t.Fatal(err)
 	}
 	token := signIn(t, app, "ada@example.com", "secret123")

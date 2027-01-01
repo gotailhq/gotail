@@ -23,6 +23,11 @@ const (
 var ErrRoleExists = refusal.Taken("name", "Another group already uses that identifier.")
 
 // Role is a group: a named set of permissions that accounts can be assigned to.
+//
+//	db.Create(&rbac.Role{Name: "press", DisplayName: "Press", Permissions: []rbac.Perm{rbac.PermAdminAccess, rbac.PermPageView}})
+//
+// First and Find read it with its permissions, Save stores them, and a change counts from the next request on. Its name is its key, so
+// it gets another one with db.Model(&press).Update("name", "news-desk"), and its accounts move along.
 type Role struct {
 	Name string `gorm:"primarykey" json:"name"`
 	// DisplayName is the group's label in the admin; it falls back to Name.
@@ -33,7 +38,9 @@ type Role struct {
 	IsBuiltIn   bool      `gorm:"not null;default:false" json:"is_built_in"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
-	Permissions []Perm    `gorm:"-" json:"permissions"` // from role_permissions; never a column
+	Permissions []Perm    `gorm:"-" json:"permissions"` // in a table of their own, see RolePermission
+
+	Hook roleHook `gorm:"-" json:"-"` // lets GoTail store the permissions, and check them
 }
 
 // TableName pins the table name.

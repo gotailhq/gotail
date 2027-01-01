@@ -70,7 +70,7 @@ func newClippings(t *testing.T) *previewed {
 		"clipping.html": `{{.Column}}{{if eq .Column "Sport"}}!{{end}} {{.Second}} {{.Stars}} [{{.Related.HTML}}] [{{with .Teaser.Get}}{{.Title}} {{.URL}}{{end}}] [{{with .Next.Get}}{{.Title}}{{end}}]`,
 		"section.html":  `{{.Intro}}`,
 	}, &clipping{}, &section{})
-	if _, err := p.CreateSuperuser("ada@test.dev", "a-long-password", "Ada", ""); err != nil {
+	if _, err := newSuperuser(p, "ada@test.dev", "a-long-password", "Ada", ""); err != nil {
 		t.Fatal(err)
 	}
 	return &previewed{p, signIn(t, p.App, "ada@test.dev", "a-long-password")}

@@ -78,7 +78,7 @@ type hook struct{}
 func (hook) CreateClauses(*schema.Field) []clause.Interface { return rows.Creates() }
 func (hook) UpdateClauses(*schema.Field) []clause.Interface { return rows.Updates() }
 
-var rows = instead.Rows[Redirect]{Add: add, Change: change}
+var rows = instead.Rows[*Redirect]{Add: add, Change: change}
 
 func add(db *gorm.DB, _ *instead.End, r *Redirect) error {
 	r.OldPath = NormalizePath(r.OldPath)

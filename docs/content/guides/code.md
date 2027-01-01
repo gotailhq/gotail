@@ -5,9 +5,9 @@ meta:
   title: Query and import content with Go and GORM
   description: Pages, snippets and settings are GORM models. Query them in your own code, give visitors a search page, and create pages from code.
 weight: 5
-also: test testing unit integration import migration script job cron settings setting opening hours search page full text find query gorm models upload image picture photo document file replace delete restore trash bin undelete unscoped deleted_at
+also: test testing unit integration import migration script job cron settings setting opening hours search page full text find query gorm models upload image picture photo document file replace delete restore trash bin undelete unscoped deleted_at account user password superuser
 thing: braces
-things: [book, switch, magnifier, paper, pencil, stamp, frame, buoy, bell, clipboard]
+things: [book, switch, magnifier, paper, pencil, stamp, frame, badge, buoy, bell, clipboard]
 ---
 
 Your page types, snippets and settings are GORM models. Whatever you know about GORM works with them, in your own routes, jobs and services.
@@ -304,6 +304,32 @@ file, err := ferry.Open()
 ```
 
 A document is a `media.Document`, and works just like that. A download has no name, so say what the document is called, or nobody can open it: `DownloadFilename: "menu.pdf"`. For what visitors send with a form, there is [a function in the guide about forms](forms.md#take-a-picture).
+
+## Create an account
+
+An account for the admin is a row as well. Give it a password, and GoTail stores only the hash:
+
+```go
+ada := auth.User{
+	Email:     "ada@example.com",
+	Password:  "a long password",
+	FirstName: "Ada",
+	Role:      "editor",
+	IsActive:  true,
+}
+err := app.DB().Create(&ada).Error
+```
+
+`Role` is the identifier of a [group](permissions.md#change-a-group). GoTail checks the account as the admin does, and says in the error what is wrong: a password that is too short, an address that is taken, or a group that doesn't exist.
+
+To change it, change a field and save it. With a new password, Ada is signed out everywhere:
+
+```go
+ada.Password = "another long password"
+err := app.DB().Save(&ada).Error
+```
+
+The last superuser can't be deleted or switched off. If your accounts have [fields of their own](users-and-files/index.md), create your own type instead, such as `models.Account`.
 
 ## Get something back
 

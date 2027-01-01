@@ -44,7 +44,7 @@ func TestEverySignalMaySaveSomething(t *testing.T) {
 	if err := app.DB().AutoMigrate(&diary{}); err != nil {
 		t.Fatal(err)
 	}
-	ada, err := app.CreateSuperuser("ada@test.dev", "pw-ada-123", "Ada", "Marsh")
+	ada, err := newSuperuser(app, "ada@test.dev", "pw-ada-123", "Ada", "Marsh")
 	if err != nil {
 		t.Fatal(err)
 	}

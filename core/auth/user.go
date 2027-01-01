@@ -12,7 +12,11 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// User is the admin account model.
+// User is the admin account model. To make an account, give it a password and create it:
+//
+//	db.Create(&auth.User{Email: "ada@example.com", Password: "…", Role: "editor", IsActive: true})
+//
+// Save, Update and Delete work, too. What the admin would refuse comes back as the error, and the signals are those of the admin.
 type User struct {
 	ID           uint   `gorm:"primarykey" json:"id"`
 	Email        string `gorm:"uniqueIndex;not null" json:"email"`
@@ -29,6 +33,11 @@ type User struct {
 	LastLoginAt *time.Time `json:"last_login_at"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
+
+	// Password is a new password. Create and Save store only its hash, and it is empty again then. An account from another program may
+	// come with its PasswordHash instead, if that is one of bcrypt.
+	Password string   `gorm:"-" json:"-"`
+	Hook     userHook `gorm:"-" json:"-"` // lets GoTail check what GORM is going to store
 }
 
 func (User) TableName() string { return "gotail_users" }

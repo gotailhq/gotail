@@ -77,6 +77,8 @@ func IsGORMs(stmt *gorm.Statement) bool {
 type End struct {
 	In *gorm.DB // the transaction of the project that the statement is a part of, or nil. Nobody knows when that ends.
 
+	IsAsked bool // the project has seen the rows already, see Rows.Before
+
 	stored, undone []func()
 }
 
@@ -212,7 +214,7 @@ func About(stmt *gorm.Statement) (rows func(db *gorm.DB) *gorm.DB, err error) {
 		hasWhere = len(of.Exprs) > 1
 		delete(stmt.Clauses, NotDeleted) // or GORM asks for two conditions
 	}
-	own, model := idsIn(stmt, stmt.ReflectValue), []uint(nil)
+	own, model := idsIn(stmt, stmt.ReflectValue), []any(nil)
 	if stmt.ReflectValue.CanAddr() && stmt.Dest != stmt.Model { // db.Model(&photo).Delete(&media.Image{}) is about photo
 		if model = idsIn(stmt, reflect.Indirect(reflect.ValueOf(stmt.Model))); slices.Equal(own, model) { // as in an Update
 			model = nil
@@ -234,22 +236,22 @@ func About(stmt *gorm.Statement) (rows func(db *gorm.DB) *gorm.DB, err error) {
 				q.Statement.Clauses[name] = c
 			}
 		}
-		for _, ids := range [][]uint{own, model} {
+		for _, ids := range [][]any{own, model} {
 			if len(ids) > 0 {
-				q = q.Where("id IN ?", ids)
+				q = q.Where(clause.IN{Column: stmt.Schema.PrioritizedPrimaryField.DBName, Values: ids})
 			}
 		}
 		return q
 	}, nil
 }
 
-func idsIn(stmt *gorm.Statement, v reflect.Value) (ids []uint) {
+func idsIn(stmt *gorm.Statement, v reflect.Value) (ids []any) {
 	if k := v.Kind(); k != reflect.Struct && k != reflect.Slice && k != reflect.Array {
 		return nil
 	}
 	for row := range rowsIn(v) {
 		if id, isZero := stmt.Schema.PrioritizedPrimaryField.ValueOf(stmt.Context, row); !isZero {
-			ids = append(ids, id.(uint))
+			ids = append(ids, id)
 		}
 	}
 	return ids

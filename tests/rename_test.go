@@ -233,7 +233,7 @@ func TestOldVersionsKnowTheirFieldsByTheirColumns(t *testing.T) {
 	project := func(p page.PageInterface) *testEnv {
 		app := start(t, db, p)
 		if cookie == "" {
-			if _, err := app.CreateSuperuser("admin@test.dev", "pw-admin", "Admin", "User"); err != nil {
+			if _, err := newSuperuser(app, "admin@test.dev", "pw-admin", "Admin", "User"); err != nil {
 				t.Fatal(err)
 			}
 			cookie = signIn(t, app, "admin@test.dev", "pw-admin")
@@ -687,7 +687,7 @@ func TestAnOldVersionWithOneValueComesBackAsAList(t *testing.T) {
 	t.Chdir(t.TempDir())
 	db := testutil.NewTestDB(t)
 	app := start(t, db, &reportByOne{})
-	if _, err := app.CreateSuperuser("admin@test.dev", "pw-admin", "Admin", "User"); err != nil {
+	if _, err := newSuperuser(app, "admin@test.dev", "pw-admin", "Admin", "User"); err != nil {
 		t.Fatal(err)
 	}
 	e := &testEnv{app: app, cookie: signIn(t, app, "admin@test.dev", "pw-admin")}

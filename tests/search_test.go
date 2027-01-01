@@ -607,7 +607,7 @@ func TestFullTextSearchInTheAdmin(t *testing.T) {
 	defer app.Close()
 	app.RegisterPageType(&e2ePage{})
 	app.Setup()
-	if _, err := app.CreateSuperuser("ada@example.com", "secret123", "Ada", ""); err != nil {
+	if _, err := newSuperuser(app, "ada@example.com", "secret123", "Ada", ""); err != nil {
 		t.Fatal(err)
 	}
 	token := signIn(t, app, "ada@example.com", "secret123")

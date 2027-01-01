@@ -43,7 +43,7 @@ func TestPasswordRule(t *testing.T) {
 
 func TestSetupCreatesOneSuperuser(t *testing.T) {
 	env := newEnv(t)
-	if err := env.db.Where("1 = 1").Delete(&auth.User{}).Error; err != nil {
+	if err := env.db.Exec("DELETE FROM gotail_users").Error; err != nil {
 		t.Fatal(err)
 	}
 	env.server.SetSetupToken("tok")

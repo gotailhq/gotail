@@ -58,7 +58,7 @@ func (s *site) fill(scale float64) {
 	insert := func(rows any) {
 		must(db.Transaction(func(tx *gorm.DB) error { return instead.Own(tx).Create(rows).Error }))
 	}
-	_, err := app.CreateSuperuser("admin@example.com", "secret123", "Ada", "Admin")
+	_, err := auth.CreateSuperuser(app.DB(), "admin@example.com", "secret123", "Ada", "Admin")
 	must(err)
 	for _, cookie := range s.ask("POST", "/admin/api/login", map[string]string{"email": "admin@example.com", "password": "secret123"}).Result().Cookies() {
 		if cookie.Name == auth.SessionCookieName {

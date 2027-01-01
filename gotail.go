@@ -269,25 +269,3 @@ func (a *App) HasPublicSite() bool { return a.publicSite.Load() }
 // ReloadSite shows visitors at once what code has changed in the database: a site, a snippet,
 // a setting. Without it that takes up to a minute.
 func (a *App) ReloadSite() { a.pages.ReloadSites(context.Background()) }
-
-// ErrSuperuserExists is returned by CreateSuperuser when a superuser already exists.
-var ErrSuperuserExists = errors.New("gotail: superuser already exists")
-
-// CreateSuperuser creates the first superuser from code and closes the setup page.
-func (a *App) CreateSuperuser(email, password, firstName, lastName string) (*auth.User, error) {
-	n, err := auth.CountSuperusers(context.Background(), a.db)
-	if err != nil {
-		return nil, err
-	}
-	if n > 0 {
-		return nil, ErrSuperuserExists
-	}
-	u, err := auth.CreateSuperuser(a.db, email, password, firstName, lastName)
-	if err != nil {
-		return nil, err
-	}
-	if a.adminSrv != nil {
-		a.adminSrv.SetSetupToken("")
-	}
-	return u, nil
-}

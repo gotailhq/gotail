@@ -1106,7 +1106,7 @@ func TestAFormBehindAProxy(t *testing.T) {
 
 func TestARouteKnowsWhoIsSignedIn(t *testing.T) {
 	project := newProject(t, gotail.Config{}, map[string]string{"section.html": `{{.Title}}`}, &section{})
-	if _, err := project.CreateSuperuser("ada@test.dev", "pw-ada-123", "Ada", "Marsh"); err != nil {
+	if _, err := newSuperuser(project, "ada@test.dev", "pw-ada-123", "Ada", "Marsh"); err != nil {
 		t.Fatal(err)
 	}
 	project.Mux().HandleFunc("GET /hello", func(w http.ResponseWriter, r *http.Request) {

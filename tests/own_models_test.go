@@ -58,7 +58,7 @@ func TestOwnModelsForAProjectThatHasContent(t *testing.T) {
 	}
 
 	before := start(gotail.Config{})
-	if _, err := before.CreateSuperuser("ada@test.dev", "a-long-password", "Ada", ""); err != nil {
+	if _, err := newSuperuser(before, "ada@test.dev", "a-long-password", "Ada", ""); err != nil {
 		t.Fatal(err)
 	}
 	var picture bytes.Buffer

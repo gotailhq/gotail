@@ -387,7 +387,7 @@ func TestTheBlocksOfTheFrontPageAreOnEveryPage(t *testing.T) {
 
 func TestARouteHasTheRequest(t *testing.T) {
 	project := newProject(t, gotail.Config{SiteName: "The Harbour Post"}, map[string]string{"section.html": `{{.Title}}`}, &section{})
-	if _, err := project.CreateSuperuser("ada@test.dev", "pw-ada-123", "Ada", "Marsh"); err != nil {
+	if _, err := newSuperuser(project, "ada@test.dev", "pw-ada-123", "Ada", "Marsh"); err != nil {
 		t.Fatal(err)
 	}
 	project.Mux().HandleFunc("GET /hello", func(w http.ResponseWriter, r *http.Request) {
@@ -592,7 +592,7 @@ func TestAPanicInTheProjectIsAnAnswer(t *testing.T) {
 		t.Errorf("half of an answer looks complete: %q", body)
 	}
 
-	if _, err := project.CreateSuperuser("admin@test.dev", "pw-admin", "Ada", "Marsh"); err != nil {
+	if _, err := newSuperuser(project, "admin@test.dev", "pw-admin", "Ada", "Marsh"); err != nil {
 		t.Fatal(err)
 	}
 	token, err := auth.NewStore(project.DB(), testutil.SecretKey, 0).Create(1, false)

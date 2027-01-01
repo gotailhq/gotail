@@ -4,12 +4,9 @@ import (
 	"context"
 	"crypto/subtle"
 	"net/http"
-	"unicode/utf8"
 
 	"gotail.org/core/auth"
 )
-
-const noEmail = "Enter an email address such as ada@example.com."
 
 // apiSetup creates the first superuser. It needs the one-time token of SetSetupToken, and
 // answers 404 once a superuser exists.
@@ -36,10 +33,10 @@ func (s *Server) apiSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !auth.ValidEmail(auth.NormalizeEmail(in.Email)) {
-		apiError(w, http.StatusBadRequest, noEmail)
+		apiError(w, http.StatusBadRequest, auth.NoEmail)
 		return
 	}
-	if problem := passwordProblem(in.Password); problem != "" {
+	if problem := auth.PasswordProblem(in.Password); problem != "" {
 		apiError(w, http.StatusBadRequest, problem)
 		return
 	}
@@ -68,15 +65,4 @@ func (s *Server) setupValid(token string) (bool, error) {
 	}
 	n, err := auth.CountSuperusers(context.Background(), s.DB)
 	return n == 0, err
-}
-
-// passwordProblem says why a password is refused, or "". bcrypt cannot take over 72 bytes.
-func passwordProblem(password string) string {
-	switch {
-	case utf8.RuneCountInString(password) < 8:
-		return "The password must have at least 8 characters."
-	case len(password) > 72:
-		return "The password is too long. Use at most 72 characters, or fewer with accents or emoji."
-	}
-	return ""
 }

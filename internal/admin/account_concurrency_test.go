@@ -17,6 +17,7 @@ import (
 	"gotail.org/core/auth"
 	"gotail.org/core/hooks"
 	"gotail.org/core/rbac"
+	"gotail.org/internal/instead"
 )
 
 // blockedBody gives a request body only when release is closed. It lets a test hold a handler
@@ -377,7 +378,7 @@ func TestASaveUndoesNothingThatHasHappenedMeanwhile(t *testing.T) {
 		return u.Base()
 	}
 	set := func(email string, values map[string]any) {
-		if err := env.db.Model(&auth.User{}).Where("email = ?", email).UpdateColumns(values).Error; err != nil {
+		if err := instead.Own(env.db).Model(&auth.User{}).Where("email = ?", email).UpdateColumns(values).Error; err != nil {
 			t.Error(err)
 		}
 	}
@@ -411,7 +412,7 @@ func TestASaveUndoesNothingThatHasHappenedMeanwhile(t *testing.T) {
 		asks, path := signIn(t, env, caller, "long-enough"), fmt.Sprintf("/admin/api/users/%d", users(slow).ID)
 		meanwhile = func() {
 			if c.values == nil {
-				env.db.Where("email = ?", c.email).Delete(&auth.User{})
+				instead.Own(env.db).Where("email = ?", c.email).Delete(&auth.User{})
 			} else {
 				set(c.email, c.values)
 			}

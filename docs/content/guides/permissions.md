@@ -65,6 +65,21 @@ var SendNewsletter = newsletter.Add("newsletter:send", "Send the newsletter.")
 
 As soon as your program uses it, as in the next step, it is a checkbox in the form of every group. No group has it yet, not even **Admin**: a superuser ticks it first.
 
+Your code can also make a group that has it, so that every server gets the same one. This goes below `app.Setup()`:
+
+```go
+press := rbac.Role{
+	Name:        "press",
+	DisplayName: "Press",
+	Permissions: []rbac.Perm{
+		rbac.PermAdminAccess, permissions.SendNewsletter,
+	},
+}
+err := app.DB().FirstOrCreate(&press).Error
+```
+
+A group that is there already stays as it is, with everything that somebody has changed in the admin. To change it from your code, read it, change its `Permissions`, and call `Save`.
+
 ## Check it in the admin
 
 An admin route is a piece of your own API behind the sign-in of the admin. It takes the permission as an argument, so your function need not check it:
