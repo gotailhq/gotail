@@ -94,7 +94,8 @@ func (s *Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 		}
 		var rows []searchResult
 		for _, hit := range hits[:min(shown, len(hits))] {
-			rows = append(rows, searchResult{Title: hit.Title, TypeLabel: strings.TrimPrefix(hit.TypeLabel, "Snippet: "), URL: resultRoute(hit), Snippet: hit.Snippet, id: hit.ID})
+			label := strings.TrimPrefix(hit.TypeLabel, "Snippet: ")
+			rows = append(rows, searchResult{Title: cmp.Or(hit.Title, label), TypeLabel: label, URL: resultRoute(hit), Snippet: hit.Snippet, id: hit.ID})
 		}
 		if section.Results, err = s.lookUp(r.Context(), rows); err != nil {
 			s.fail(w, r, "reading the results", err)

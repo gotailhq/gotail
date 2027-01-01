@@ -405,8 +405,6 @@ func (tableSnippet) DisplayName() string { return "Things" }
 
 func (tableSnippet) ListFields() []string { return []string{"ID"} }
 
-func (tableSnippet) SearchFields() []string { return nil }
-
 func (tableSnippet) EditFields() []snippet.FieldGroup { return nil }
 
 func (tableSnippet) Meta() snippet.SnippetMeta { return snippet.SnippetMeta{} }

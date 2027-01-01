@@ -21,9 +21,9 @@ type FieldGroup struct {
 
 // checkFields panics on wrong field names or defaults, so a mistake fails at registration.
 func checkFields(table string, t reflect.Type, reg *Registration) {
-	for _, name := range append(slices.Clone(reg.ListFields()), reg.SearchFields()...) {
+	for _, name := range reg.ListFields() {
 		if _, ok := formfield.FindAny(t, name); !ok {
-			panic(fmt.Sprintf("snippet: table %q lists or searches unknown field %q", table, name))
+			panic(fmt.Sprintf("snippet: table %q lists unknown field %q", table, name))
 		}
 	}
 	groups, defaults := reg.EditFields(), reg.Defaults()
@@ -76,7 +76,6 @@ type SnippetInterface interface {
 
 type Optional interface {
 	ListFields() []string     // Fields shown in the list; by default the first text
-	SearchFields() []string   // Fields the admin searches; by default those of the list
 	EditFields() []FieldGroup // Grouped fields for the edit form; by default all fields
 	Meta() SnippetMeta
 	// Defaults pre-fills the form of a new snippet, keyed by Go field name or json tag.
@@ -102,13 +101,6 @@ func (r *Registration) ListFields() []string {
 		return m.ListFields()
 	}
 	return r.firstText
-}
-
-func (r *Registration) SearchFields() []string {
-	if m, ok := r.Proto.(interface{ SearchFields() []string }); ok {
-		return m.SearchFields()
-	}
-	return nil
 }
 
 func (r *Registration) EditFields() []FieldGroup {

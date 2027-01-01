@@ -60,9 +60,6 @@ func SnippetEntry(reg *snippet.Registration, inst any) (Entry, bool) {
 	if title == "" && body == "" {
 		return Entry{}, false
 	}
-	if title == "" {
-		title = reg.DisplayName
-	}
 	return Entry{
 		Type:      SnippetKey(table),
 		ID:        reg.ID(inst),

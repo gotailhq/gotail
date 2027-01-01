@@ -412,8 +412,6 @@ type Letter struct {
 func (Letter) TableName() string    { return "letters" }
 func (Letter) DisplayName() string  { return "Letters" }
 func (Letter) ListFields() []string { return []string{"Name", "Received"} }
-
-func (Letter) SearchFields() []string { return []string{"Name", "Message"} }
 ```
 
 ```go {file="main.go" at="below registerAPI(app)"}

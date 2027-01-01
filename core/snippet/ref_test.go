@@ -13,7 +13,6 @@ type testRefSnippet struct{}
 func (testRefSnippet) TableName() string        { return "test_ref_snippets" }
 func (testRefSnippet) DisplayName() string      { return "Test Refs" }
 func (testRefSnippet) ListFields() []string     { return nil }
-func (testRefSnippet) SearchFields() []string   { return nil }
 func (testRefSnippet) EditFields() []FieldGroup { return nil }
 func (testRefSnippet) Meta() SnippetMeta        { return SnippetMeta{} }
 func (testRefSnippet) Defaults() map[string]any { return nil }

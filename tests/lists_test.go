@@ -176,9 +176,7 @@ type keeper struct {
 
 func (keeper) TableName() string    { return "keepers" }
 func (keeper) DisplayName() string  { return "Keepers" }
-func (keeper) ListFields() []string { return []string{"Name", "Days", "Areas"} }
-
-func (keeper) SearchFields() []string { return []string{"Name", "Days", "Areas", "Rank", "Moods"} }
+func (keeper) ListFields() []string { return []string{"Name", "Days", "Areas", "Rank"} }
 
 func TestAListOfChoicesInTheAdmin(t *testing.T) {
 	snippet.RegisterSnippet(&keeper{})
@@ -241,7 +239,7 @@ func TestAListOfChoicesInTheAdmin(t *testing.T) {
 	if err := db.First(&ada).Error; err != nil || fmt.Sprint(ada.Days, ada.Areas) != "[1 of 2 2 of 2] [News]" {
 		t.Errorf("the snippet has %v %v, %v", ada.Days, ada.Areas, err)
 	}
-	if w := p.ask("GET", "/admin/api/snippets/keepers?q=News", nil); !strings.Contains(w.Body.String(), `["Ada","1 of 2, 2 of 2","News"]`) {
+	if w := p.ask("GET", "/admin/api/snippets/keepers?q=News", nil); !strings.Contains(w.Body.String(), `["Ada","1 of 2, 2 of 2","News",""]`) {
 		t.Errorf("the list of snippets is %d %s", w.Code, w.Body)
 	}
 	if err := db.Create(&keeper{Name: "Eva", Days: []stars{0}, Rank: new(stars(1)), Moods: []mood{"Sea & sun"}}).Error; err != nil {

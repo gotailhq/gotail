@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -16,14 +15,15 @@ import (
 	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/rbac"
+	"gotail.org/core/search"
 	"gotail.org/core/snippet"
 	"gotail.org/internal/formfield"
 	"gotail.org/internal/lookup"
 )
 
-// apiSnippetList returns the table headers and one page of rows that match q, or those with some ids. For the entries that somebody types
-// by one of their fields, by names it: q is looked for there, that is the only column, and the one that is q comes first, before those that
-// begin with it.
+// apiSnippetList returns the table headers and one page of rows that match q, or those with some ids. q is looked for in the columns and in
+// all texts of an entry, and those with q in their name come first. For the entries that somebody types by one of their fields, by names it:
+// q is only looked for there, and that is the only column.
 func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	reg, ok := s.snippetReg(w, r)
 	if !ok {
@@ -36,25 +36,26 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	listed, searched := reg.ListFields(), reg.SearchFields()
-	if len(searched) == 0 {
-		searched = slices.DeleteFunc(slices.Clone(listed), func(name string) bool {
-			f, _ := formfield.FindAny(t, name)
-			return !formfield.IsInSearch(f)
-		})
+	stmt := &gorm.Statement{DB: s.DB}
+	if err := stmt.Parse(reg.Proto); err != nil {
+		s.fail(w, r, "listing snippets", err)
+		return
 	}
+	listed := reg.ListFields()
+	by, isTyped := formfield.Find(t, r.URL.Query().Get("by"))
+	if isTyped = isTyped && formfield.Base(by.Type).Kind() == reflect.String; isTyped {
+		listed = []string{by.Name}
+	}
+	searched := slices.DeleteFunc(slices.Clone(listed), func(name string) bool {
+		f, _ := formfield.FindAny(t, name)
+		return !isTyped && !formfield.IsInSearch(f)
+	})
 	order := clause.OrderBy{Columns: []clause.OrderByColumn{{Column: clause.PrimaryColumn}}}
-	if by, ok := formfield.Find(t, r.URL.Query().Get("by")); ok && formfield.Base(by.Type).Kind() == reflect.String {
-		listed, searched = []string{by.Name}, []string{by.Name}
-		stmt := &gorm.Statement{DB: s.DB}
-		if err := stmt.Parse(reg.Proto); err != nil {
-			s.fail(w, r, "listing snippets", err)
-			return
+	if isTyped || p.Query != "" && len(listed) > 0 {
+		name, _ := formfield.FindAny(t, listed[0])
+		if col := stmt.Schema.LookUpField(name.Name); col != nil && col.DBName != "" && formfield.Base(name.Type).Kind() == reflect.String {
+			order = clause.OrderBy{Expression: nameFirst(p.Query, col.DBName, isTyped)}
 		}
-		column := stmt.Schema.LookUpField(by.Name).DBName
-		begins, named := lookup.Begins(p.Query, column), clause.Column{Name: column}
-		order = clause.OrderBy{Expression: clause.Expr{SQL: "CASE WHEN ? AND LENGTH(?) = ? THEN 0 WHEN ? THEN 1 ELSE 2 END, ?, ?",
-			Vars: []any{begins, named, utf8.RuneCountInString(p.Query), begins, named, clause.PrimaryColumn}}}
 	}
 	listFields := make([]reflect.StructField, len(listed))
 	for i, name := range listed {
@@ -65,7 +66,11 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	case len(p.IDs) > 0:
 		query = query.Where(clause.Eq{Column: clause.PrimaryColumn, Value: p.IDs})
 	case p.Query != "":
-		query = query.Where(s.searchIn(reg, searched, p.Query))
+		found := s.searchIn(reg, searched, p.Query)
+		if !isTyped {
+			found = found.Or(s.DB.WithContext(ctx).Scopes(search.For(p.Query)))
+		}
+		query = query.Where(found)
 	}
 	slicePtr := reflect.New(reflect.SliceOf(t)) // *[]T
 	total, err := lookup.Page(query.Clauses(order), p.PerPage, (p.Page-1)*p.PerPage, slicePtr.Interface())
@@ -118,6 +123,24 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 		"page":        p.Page,
 		"per_page":    effectivePerPage(p, int(total)),
 	})
+}
+
+// nameFirst orders entries by where text is in their name: that is all of it, it begins with it, it has all of the words, or it is elsewhere.
+func nameFirst(text, column string, isSorted bool) clause.Expression {
+	var words []clause.Expression
+	for _, word := range lookup.Words(text) {
+		words = append(words, lookup.Contains(word, column))
+	}
+	order := clause.Expr{SQL: "CASE WHEN ? THEN 0 WHEN ? THEN 1", Vars: []any{lookup.Is(text, column), lookup.Begins(text, column)}}
+	if len(words) > 0 {
+		order.SQL, order.Vars = order.SQL+" WHEN ? THEN 2", append(order.Vars, clause.And(words...))
+	}
+	order.SQL += " ELSE 3 END, "
+	if isSorted {
+		order.SQL, order.Vars = order.SQL+"?, ", append(order.Vars, clause.Column{Name: column})
+	}
+	order.SQL, order.Vars = order.SQL+"?", append(order.Vars, clause.PrimaryColumn)
+	return order
 }
 
 func cellText(f reflect.StructField, v reflect.Value) string {

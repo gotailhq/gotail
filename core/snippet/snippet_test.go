@@ -16,10 +16,9 @@ type Author struct {
 	IsActive bool   `gorm:"default:true"`
 }
 
-func (Author) TableName() string      { return "authors" }
-func (Author) DisplayName() string    { return "Authors" }
-func (Author) ListFields() []string   { return []string{"Name", "Bio"} }
-func (Author) SearchFields() []string { return []string{"Name", "Bio"} }
+func (Author) TableName() string    { return "authors" }
+func (Author) DisplayName() string  { return "Authors" }
+func (Author) ListFields() []string { return []string{"Name", "Bio"} }
 func (Author) EditFields() []snippet.FieldGroup {
 	return []snippet.FieldGroup{
 		{Title: "Profile", Fields: []string{"Name", "Bio", "IsActive"}},
@@ -60,10 +59,9 @@ type brokenAuthor struct {
 	ID uint `gorm:"primarykey"`
 }
 
-func (brokenAuthor) TableName() string      { return "broken_authors" }
-func (brokenAuthor) DisplayName() string    { return "Broken" }
-func (brokenAuthor) ListFields() []string   { return nil }
-func (brokenAuthor) SearchFields() []string { return nil }
+func (brokenAuthor) TableName() string    { return "broken_authors" }
+func (brokenAuthor) DisplayName() string  { return "Broken" }
+func (brokenAuthor) ListFields() []string { return nil }
 func (brokenAuthor) EditFields() []snippet.FieldGroup {
 	return []snippet.FieldGroup{{Title: "X", Fields: []string{"Name"}}}
 }
@@ -87,10 +85,9 @@ type badDefaultUnknown struct {
 	Name string
 }
 
-func (badDefaultUnknown) TableName() string      { return "bad_default_unknown" }
-func (badDefaultUnknown) DisplayName() string    { return "Bad Default Unknown" }
-func (badDefaultUnknown) ListFields() []string   { return nil }
-func (badDefaultUnknown) SearchFields() []string { return nil }
+func (badDefaultUnknown) TableName() string    { return "bad_default_unknown" }
+func (badDefaultUnknown) DisplayName() string  { return "Bad Default Unknown" }
+func (badDefaultUnknown) ListFields() []string { return nil }
 func (badDefaultUnknown) EditFields() []snippet.FieldGroup {
 	return []snippet.FieldGroup{{Title: "X", Fields: []string{"Name"}}}
 }
@@ -105,10 +102,9 @@ type badDefaultHidden struct {
 	Bio  *string
 }
 
-func (badDefaultHidden) TableName() string      { return "bad_default_hidden" }
-func (badDefaultHidden) DisplayName() string    { return "Bad Default Hidden" }
-func (badDefaultHidden) ListFields() []string   { return nil }
-func (badDefaultHidden) SearchFields() []string { return nil }
+func (badDefaultHidden) TableName() string    { return "bad_default_hidden" }
+func (badDefaultHidden) DisplayName() string  { return "Bad Default Hidden" }
+func (badDefaultHidden) ListFields() []string { return nil }
 
 // Bio is optional, so it may be hidden; its default is what must fail.
 func (badDefaultHidden) EditFields() []snippet.FieldGroup {
@@ -122,10 +118,9 @@ type badDefaultType struct {
 	Name string
 }
 
-func (badDefaultType) TableName() string      { return "bad_default_type" }
-func (badDefaultType) DisplayName() string    { return "Bad Default Type" }
-func (badDefaultType) ListFields() []string   { return nil }
-func (badDefaultType) SearchFields() []string { return nil }
+func (badDefaultType) TableName() string    { return "bad_default_type" }
+func (badDefaultType) DisplayName() string  { return "Bad Default Type" }
+func (badDefaultType) ListFields() []string { return nil }
 func (badDefaultType) EditFields() []snippet.FieldGroup {
 	return []snippet.FieldGroup{{Title: "X", Fields: []string{"Name"}}}
 }
@@ -139,10 +134,9 @@ type badDefaultOverflow struct {
 	Count int8
 }
 
-func (badDefaultOverflow) TableName() string      { return "bad_default_overflow" }
-func (badDefaultOverflow) DisplayName() string    { return "Bad Default Overflow" }
-func (badDefaultOverflow) ListFields() []string   { return nil }
-func (badDefaultOverflow) SearchFields() []string { return nil }
+func (badDefaultOverflow) TableName() string    { return "bad_default_overflow" }
+func (badDefaultOverflow) DisplayName() string  { return "Bad Default Overflow" }
+func (badDefaultOverflow) ListFields() []string { return nil }
 func (badDefaultOverflow) EditFields() []snippet.FieldGroup {
 	return []snippet.FieldGroup{{Title: "X", Fields: []string{"Count"}}}
 }
@@ -180,13 +174,8 @@ type badListField struct{ Author }
 func (badListField) TableName() string    { return "bad_list_field" }
 func (badListField) ListFields() []string { return []string{"Nmae"} }
 
-type badSearchField struct{ Author }
-
-func (badSearchField) TableName() string      { return "bad_search_field" }
-func (badSearchField) SearchFields() []string { return []string{"Boi"} }
-
-func TestUnknownListAndSearchFieldsAreRefused(t *testing.T) {
-	for _, model := range []snippet.SnippetInterface{badListField{}, badSearchField{}} {
+func TestUnknownListFieldsAreRefused(t *testing.T) {
+	for _, model := range []snippet.SnippetInterface{badListField{}} {
 		func() {
 			defer func() {
 				if recover() == nil {
@@ -225,7 +214,7 @@ func (Small) DisplayName() string { return "Small" }
 
 type wrong struct{ Small }
 
-func (wrong) SearchFields() string { return "Name" }
+func (wrong) ListFields() string { return "Name" }
 
 type onPointer struct{ Small }
 
@@ -238,7 +227,7 @@ func TestTwoMethodsAreEnough(t *testing.T) {
 	if got := reg.ListFields(); len(got) != 1 || got[0] != "Name" {
 		t.Errorf("the list shows %v, want the first text", got)
 	}
-	if reg.SearchFields() != nil || reg.EditFields() != nil || reg.Defaults() != nil || reg.Meta != (snippet.SnippetMeta{}) {
+	if reg.EditFields() != nil || reg.Defaults() != nil || reg.Meta != (snippet.SnippetMeta{}) {
 		t.Errorf("the rest is not empty: %+v", reg)
 	}
 	for what, model := range map[string]snippet.SnippetInterface{"[]string": &wrong{}, "&snippet_test.onPointer{}": onPointer{}} {

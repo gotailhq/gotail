@@ -44,7 +44,6 @@ type book struct {
 func (book) TableName() string                { return "test_books" }
 func (book) DisplayName() string              { return "Books" }
 func (book) ListFields() []string             { return []string{"ISBN"} }
-func (book) SearchFields() []string           { return nil }
 func (book) EditFields() []snippet.FieldGroup { return nil }
 func (book) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{} }
 func (book) Defaults() map[string]any         { return nil }

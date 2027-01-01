@@ -22,7 +22,6 @@ type authorTestSnippet struct {
 func (authorTestSnippet) TableName() string                { return "author_snippets" }
 func (authorTestSnippet) DisplayName() string              { return "Authors" }
 func (authorTestSnippet) ListFields() []string             { return []string{"ID"} }
-func (authorTestSnippet) SearchFields() []string           { return []string{"ID"} }
 func (authorTestSnippet) EditFields() []snippet.FieldGroup { return nil }
 func (authorTestSnippet) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{} }
 func (authorTestSnippet) Defaults() map[string]any         { return nil }

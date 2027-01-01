@@ -27,7 +27,6 @@ func (event) DisplayName() string { return "Events" }
 func (event) ListFields() []string {
 	return []string{"Name", "Starts", "Doors", "Day", "Open", "Price"}
 }
-func (event) SearchFields() []string           { return nil }
 func (event) EditFields() []snippet.FieldGroup { return nil }
 func (event) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{} }
 func (event) Defaults() map[string]any         { return nil }
@@ -92,10 +91,9 @@ type loan struct {
 	Contract *media.DocumentRef  `json:"contract"`
 }
 
-func (loan) TableName() string      { return "test_loans" }
-func (loan) DisplayName() string    { return "Loans" }
-func (loan) ListFields() []string   { return []string{"By", "Photo", "Contract"} }
-func (loan) SearchFields() []string { return []string{"by", "photo"} }
+func (loan) TableName() string    { return "test_loans" }
+func (loan) DisplayName() string  { return "Loans" }
+func (loan) ListFields() []string { return []string{"By", "Photo", "Contract"} }
 
 func TestAListNamesWhatItRefersTo(t *testing.T) {
 	env := newEnv(t)

@@ -19,7 +19,6 @@ type shelf struct {
 func (shelf) TableName() string                { return "test_shelves" }
 func (shelf) DisplayName() string              { return "Shelves" }
 func (shelf) ListFields() []string             { return []string{"Name"} }
-func (shelf) SearchFields() []string           { return nil }
 func (shelf) EditFields() []snippet.FieldGroup { return nil }
 func (shelf) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{} }
 func (shelf) Defaults() map[string]any         { return nil }

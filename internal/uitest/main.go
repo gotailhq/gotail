@@ -168,7 +168,6 @@ type author struct {
 func (author) TableName() string                { return "authors" }
 func (author) DisplayName() string              { return "Authors" }
 func (author) ListFields() []string             { return []string{"Name"} }
-func (author) SearchFields() []string           { return []string{"Name"} }
 func (author) EditFields() []snippet.FieldGroup { return nil }
 func (author) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{} }
 func (author) Defaults() map[string]any         { return nil }
@@ -186,7 +185,6 @@ type movie struct {
 func (movie) TableName() string                { return "movies" }
 func (movie) DisplayName() string              { return "Movies" }
 func (movie) ListFields() []string             { return []string{"Name"} }
-func (movie) SearchFields() []string           { return []string{"Name"} }
 func (movie) EditFields() []snippet.FieldGroup { return nil }
 func (movie) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{Direct: true} }
 func (movie) Defaults() map[string]any         { return nil }

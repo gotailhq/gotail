@@ -4,6 +4,10 @@ What is new in each version of GoTail, and what you have to change in your code 
 
 ## v0.1.5
 
+New in the admin:
+
+- The search above a list of snippets looks at all texts of an entry, also at those that the list doesn't show. Entries with the word in their name come first.
+
 New for developers:
 
 - Redirects work with GORM: `db.Create(&redirect.Redirect{SiteID: site.ID, OldPath: "/about-us", PageID: &team.ID})`. So do `Save`, `Update` and `Delete`. GoTail checks each one as the admin does, and says in the error what is wrong.
@@ -61,6 +65,7 @@ What to change in your code:
   - `app.Media().Storage().Get(ctx, ferry.File)` is `ferry.Open()`.
 - `Items`, the list with the JSON of each block, is now `Blocks()`, a list of your structs: `switch b := block.(type)` takes the place of `switch item.Type` and `streamfield.Decode`, and `streamfield.Encode(block)` gives you the JSON that was in `item.Value`. In a template, `{{if .Body.Items}}` is now `{{if .Body.Blocks}}`. What is in the database stays as it is, also blocks whose type is no longer in your code.
 - `app.Search()` is gone. Use `search.For` in a query, as above. It gives you your own types, so a template shows `{{.Summary}}` or another field where it had `{{.Snippet}}`. It finds what has every word. Before, one of them was enough, except with the search of PostgreSQL.
+- `SearchFields` is gone, because the search above a list looks at all texts of an entry now. Take the method out of your snippets. For a field that it shouldn't look at, there is `gotail:"nosearch"`.
 - A signal that begins with `After` comes after your transaction now, and no longer in the middle of it. If the rest of the transaction needs what it does, call that function yourself.
 - With PostgreSQL, `tx.Statement.ConnPool` is no longer a `*sql.Tx` inside of a transaction. For a library that needs one, write `tx.Statement.ConnPool.(interface{ SQLTx() *sql.Tx }).SQLTx()`.
 - `app.CreateSuperuser` is gone. Create an `auth.User` with `IsSuperuser: true` and `IsActive: true`.

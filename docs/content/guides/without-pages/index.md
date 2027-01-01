@@ -132,9 +132,10 @@ These methods are optional as well:
 | Method | What it decides |
 |---|---|
 | `ListFields() []string` | The columns of the list. The first one is the name of an entry. |
-| `SearchFields() []string` | Where the search of the list looks, if not in its columns |
 | `EditFields() []snippet.FieldGroup` | Groups of fields in the form, each with a title |
 | `Defaults() map[string]any` | What a new entry starts with |
+
+The search above the list looks in its columns and in all other texts of an entry, except in fields with the tag [`nosearch`](../../reference/fields-and-tags.md#nosearch). Entries with the word in their name come first.
 
 Which field gets which control is in [Fields and struct tags](../../reference/fields-and-tags.md). An entry can also have [blocks](../../guides/blocks.md).
 

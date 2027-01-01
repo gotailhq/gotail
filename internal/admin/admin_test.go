@@ -89,10 +89,9 @@ type author struct {
 	DeletedAt gorm.DeletedAt `json:"-"` // so it goes to the trash bin
 }
 
-func (author) TableName() string        { return "test_authors" }
-func (author) DisplayName() string      { return "Authors" }
-func (a author) ListFields() []string   { return []string{"Name"} }
-func (a author) SearchFields() []string { return []string{"Name", "Bio"} }
+func (author) TableName() string      { return "test_authors" }
+func (author) DisplayName() string    { return "Authors" }
+func (a author) ListFields() []string { return []string{"Name"} }
 func (a author) EditFields() []snippet.FieldGroup {
 	return []snippet.FieldGroup{{Title: "Author", Fields: []string{"Name", "Bio"}}}
 }
@@ -150,7 +149,6 @@ type testDirectSnippet struct {
 func (testDirectSnippet) TableName() string                  { return "test_direct_snippets" }
 func (testDirectSnippet) DisplayName() string                { return "Direct snippets" }
 func (a testDirectSnippet) ListFields() []string             { return []string{"Name"} }
-func (a testDirectSnippet) SearchFields() []string           { return []string{"Name"} }
 func (a testDirectSnippet) EditFields() []snippet.FieldGroup { return nil }
 
 func (testDirectSnippet) Meta() snippet.SnippetMeta {

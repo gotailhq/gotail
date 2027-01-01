@@ -1,7 +1,9 @@
 package admin_test
 
 import (
+	"fmt"
 	"net/url"
+	"strings"
 	"testing"
 
 	"gotail.org/core/media"
@@ -20,7 +22,6 @@ type testProduct struct {
 func (testProduct) TableName() string                { return "test_products" }
 func (testProduct) DisplayName() string              { return "Products" }
 func (testProduct) ListFields() []string             { return []string{"Name", "EANCode", "SKU", "Price"} }
-func (testProduct) SearchFields() []string           { return nil }
 func (testProduct) EditFields() []snippet.FieldGroup { return nil }
 func (testProduct) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{} }
 func (testProduct) Defaults() map[string]any         { return nil }
@@ -51,14 +52,42 @@ func TestSnippetSearchFindsEveryField(t *testing.T) {
 	}
 }
 
-func TestSnippetSearchUsesSearchFields(t *testing.T) {
+// The list finds an entry by all of its texts, and whoever looks for a name has it at the top.
+func TestAListOfSnippetsFindsEveryText(t *testing.T) {
 	env := newEnv(t)
-	bio := "Writes about tea"
-	if err := env.db.Create(&author{Name: "Jane", Bio: &bio}).Error; err != nil {
+	for _, who := range [][2]string{{"Jane", "Writes about tea with Ada"}, {"Adamina", ""}, {"Old Ada", ""}, {"Ada", "Sails"}, {"Bo", "Ada has taught him"}} {
+		if err := env.db.Create(&author{Name: who[0], Bio: &who[1]}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for text, want := range map[string]string{
+		"tea": "[Jane]", "ada": "[Ada Adamina Old Ada Jane Bo]", "ada old": "[Old Ada]", "jane tea": "[Jane]", "tea coffee": "[]", "": "[Jane Adamina Old Ada Ada Bo]",
+		"authors": "[]", "%": "[]", " ": "[Jane Adamina Old Ada Ada Bo]",
+	} {
+		w, out := doJSON(t, env, "GET", "/admin/api/snippets/test_authors?q="+url.QueryEscape(text), env.admin, nil)
+		names := []string{}
+		rows, _ := out["rows"].([]any)
+		for _, row := range rows {
+			names = append(names, fmt.Sprint(row.(map[string]any)["cells"].([]any)[0]))
+		}
+		if got := fmt.Sprint(names); got != want || asInt(out["total"]) != len(names) {
+			t.Errorf("%q finds %s, want %s (%d, %v in all)", text, got, want, w.Code, out["total"])
+		}
+	}
+}
+
+// An entry without a name of its own is called after its type, but nobody finds all of them by a part of that.
+func TestTheNameOfATypeFindsNoEntries(t *testing.T) {
+	env := newEnv(t)
+	if err := env.db.Create(&poster{Text: "Lighthouse"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if n := searchTotal(t, env, "snippets/test_authors?", "tea"); n != 1 {
-		t.Errorf("a search field that is not listed found %d authors, want 1", n)
+	if n := searchTotal(t, env, "snippets/test_posters?", "poster"); n != 0 {
+		t.Errorf("the name of the type finds %d of its entries", n)
+	}
+	_, out := doJSON(t, env, "GET", "/admin/api/search?q=lighthouse", env.admin, nil)
+	if got := fmt.Sprint(out["sections"]); !strings.Contains(got, "title:Posters") {
+		t.Errorf("the search of the admin has %s", got)
 	}
 }
 

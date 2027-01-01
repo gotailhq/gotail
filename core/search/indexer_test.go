@@ -46,10 +46,9 @@ type idxAuthor struct {
 	Bio  *string `json:"bio"`
 }
 
-func (idxAuthor) TableName() string      { return "idx_authors" }
-func (idxAuthor) DisplayName() string    { return "Authors" }
-func (idxAuthor) ListFields() []string   { return []string{"Name"} }
-func (idxAuthor) SearchFields() []string { return []string{"Name", "Bio"} }
+func (idxAuthor) TableName() string    { return "idx_authors" }
+func (idxAuthor) DisplayName() string  { return "Authors" }
+func (idxAuthor) ListFields() []string { return []string{"Name"} }
 func (idxAuthor) EditFields() []snippet.FieldGroup {
 	return nil
 }
