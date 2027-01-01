@@ -1,7 +1,7 @@
 import { useParams } from "react-router-dom";
 import { Allowed, PERM, useAuth } from "../auth";
 import { api } from "../api";
-import { useSnippetTypes } from "../blocks/chooserdata";
+import { useSnippetTypes, type SnippetRow } from "../blocks/chooserdata";
 import { RowActions } from "../action-buttons";
 import { useDocumentTitle } from "../hooks";
 import { PlusIcon, SnippetIcon } from "../icons";
@@ -13,8 +13,7 @@ import { deletionOf, questionOf, toastDeleted, TrashLink, type Trashed } from ".
 import { EmptyState, FailureBanner, PageHeader } from "../ui";
 import { kindOfEntry } from "../uses";
 
-type Row = { id: number; cells: string[] };
-type ListData = { type_name: string; description?: string; headers: string[]; rows: Row[]; total: number };
+type ListData = { type_name: string; description?: string; headers: string[]; rows: SnippetRow[]; total: number };
 
 export function SnippetsListPage() {
   const { table = "" } = useParams();
@@ -27,7 +26,7 @@ export function SnippetsListPage() {
   const name = data?.type_name ?? type?.display_name ?? "Snippets";
   useDocumentTitle(name);
 
-  async function remove(row: Row) {
+  async function remove(row: SnippetRow) {
     const gone = await api.del<Trashed>(`${path}/${row.id}`);
     toastDeleted("Entry deleted", [gone], "/snippets");
     await invalidateApi("/snippets");
@@ -40,7 +39,7 @@ export function SnippetsListPage() {
       </ButtonLink>
     </Allowed>
   );
-  const nameOf = (r: Row) => r.cells[0] || "entry";
+  const nameOf = (r: SnippetRow) => r.name || r.cells[0] || "entry";
   return (
     <div>
       <PageHeader
@@ -72,12 +71,12 @@ export function SnippetsListPage() {
             columns={(data?.headers.length ? data.headers : ["Name"]).map((title, i) => ({
               title,
               className: i ? "text-muted" : undefined,
-              cell: (r: Row) =>
+              cell: (r: SnippetRow) =>
                 i ? (
                   r.cells[i]
                 ) : (
                   <TextLink to={`${path}/${r.id}`} className="font-medium">
-                    {r.cells[0] || "(untitled)"}
+                    {r.cells[0] || r.name || "(untitled)"}
                   </TextLink>
                 ),
             }))}

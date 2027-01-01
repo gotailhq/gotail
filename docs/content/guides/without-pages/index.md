@@ -131,9 +131,18 @@ These methods are optional as well:
 
 | Method | What it decides |
 |---|---|
-| `ListFields() []string` | The columns of the list. The first one is the name of an entry. |
+| `ListFields() []string` | The columns of the list |
+| `String() string` | What an entry is called everywhere in the admin. By default, that is what is in the first column. |
 | `EditFields() []snippet.FieldGroup` | Groups of fields in the form, each with a title |
 | `Defaults() map[string]any` | What a new entry starts with |
+
+An order, for example, can be called after its number and its customer, and not only after one of them:
+
+```go
+func (o Order) String() string { return o.Number + ", " + o.Customer }
+```
+
+Use only fields of the order itself there, because lists and choosers call `String` for every entry.
 
 The search above the list looks in its columns and in all other texts of an entry, except in fields with the tag [`nosearch`](../../reference/fields-and-tags.md#nosearch). Entries with the word in their name come first.
 

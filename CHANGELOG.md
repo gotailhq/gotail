@@ -21,6 +21,7 @@ New for developers:
 - The blocks of a page are your own structs: `for _, block := range story.Body.Blocks() { if box, ok := block.(*models.FactBox); ok { box.Title = "The Marie" } }`, and then `db.Save(&story)`. With `story.Body.SetBlocks(list)` you can sort them or take one out.
 - `gotail:"nosearch"` keeps a field out of the search, such as notes that only editors should see. Until now visitors could find a page by them.
 - Snippets and settings that your code saves with GORM count like those from the admin: your signals are called, and the search and your visitors see the change at once. The same goes for the title or the alternative text of a picture.
+- Give a snippet Go's own `String` method, and its entries are called by that in the whole admin: `func (o Order) String() string { return o.Number + ", " + o.Customer }`. Without it, that is still the first column of the list. If one of your snippets has this method already, check that it returns a good name.
 - `Open` gives you the file of an image or a document: `file, err := ferry.Open()`.
 - A `page.BasePage`, such as the one that a signal gets, can be changed, moved, taken offline and deleted with GORM like a page of its own type.
 

@@ -9,6 +9,7 @@ import (
 
 	"gotail.org/internal/formfield"
 	"gotail.org/internal/lookup"
+	"gotail.org/internal/tidy"
 )
 
 // FieldGroup is one panel of the edit form: a heading and the fields under it, named by
@@ -75,7 +76,10 @@ type SnippetInterface interface {
 }
 
 type Optional interface {
-	ListFields() []string     // Fields shown in the list; by default the first text
+	// String is what an entry is called in the admin. By default that is the first column of the list. It should only use the fields of
+	// the entry, because lists and choosers ask every one of theirs.
+	String() string
+	ListFields() []string     // Fields shown in the list; by default the name
 	EditFields() []FieldGroup // Grouped fields for the edit form; by default all fields
 	Meta() SnippetMeta
 	// Defaults pre-fills the form of a new snippet, keyed by Go field name or json tag.
@@ -92,13 +96,29 @@ type Registration struct {
 	DisplayName string
 	key         lookup.Key
 	firstText   []string
+	hasName     bool
 }
 
 func (r *Registration) ID(row any) uint { return r.key.Get(row) }
 
+// HasName reports whether the type has a String method.
+func (r *Registration) HasName() bool { return r.hasName }
+
+// Name is what the String method says about a row, in one line, or nothing without that method.
+func (r *Registration) Name(row any) string {
+	if !r.hasName {
+		return ""
+	}
+	return tidy.Text(fmt.Sprint(row)) // which survives a panic
+}
+
+// ListFields returns the columns of the list. There are none when it only has the name from the String method.
 func (r *Registration) ListFields() []string {
 	if m, ok := r.Proto.(interface{ ListFields() []string }); ok {
 		return m.ListFields()
+	}
+	if r.hasName {
+		return nil
 	}
 	return r.firstText
 }
@@ -158,6 +178,7 @@ func RegisterSnippet(model SnippetInterface) *Registration {
 	if m, ok := model.(interface{ Meta() SnippetMeta }); ok {
 		reg.Meta = m.Meta()
 	}
+	_, reg.hasName = reg.New().(fmt.Stringer)
 	for _, f := range formfield.Of(t) {
 		if f.Type.Kind() == reflect.String && reg.firstText == nil {
 			reg.firstText = []string{f.Name}

@@ -165,11 +165,11 @@ func (s *Server) onScreen(r *http.Request, at string) (searchResult, error) {
 	return row, gorm.ErrRecordNotFound
 }
 
-// nameSnippets is for snippets without a field for their name, which the index has under that of their type: they get the one from their list.
+// nameSnippets calls snippets what the rest of the admin calls them. The index has the title of its own way to read them.
 func (s *Server) nameSnippets(ctx context.Context, rows []searchResult) error {
 	unnamed := map[string][]uint{}
 	for _, row := range rows {
-		if dir, table := path.Split(path.Dir(row.URL)); dir == "/snippets/" && row.Title == row.TypeLabel {
+		if dir, table := path.Split(path.Dir(row.URL)); dir == "/snippets/" {
 			unnamed[table] = append(unnamed[table], row.id)
 		}
 	}

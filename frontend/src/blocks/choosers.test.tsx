@@ -94,6 +94,18 @@ it("an entry is called by its first column, and the others stand below it in the
   expect(screen.getByText("Harbour desk · Yes")).toBeInTheDocument();
 });
 
+it("an entry with a name of its own has all of its columns below it", async () => {
+  answer("get", "/media", { images: [], total: 0 });
+  answer("get", "/documents", { documents: [], total: 0 });
+  answer("get", "/pages", { rows: [], total: 0 });
+  answer("get", "/snippets/authors", { rows: [{ id: 7, name: "Ada Lovelace", cells: ["Ada", "Harbour desk"] }], total: 1 });
+  await openPage();
+  expect(await screen.findByText("Ada Lovelace")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Change snippet" }));
+  expect(within(await screen.findByRole("dialog")).getByText("Ada Lovelace")).toBeInTheDocument();
+  expect(screen.getByText("Ada · Harbour desk")).toBeInTheDocument();
+});
+
 it("a search that finds nothing does not say that there is nothing at all", async () => {
   answer("get", "/media", { images: [], total: 0 });
   answer("get", "/documents", { documents: [], total: 0 });

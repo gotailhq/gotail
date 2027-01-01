@@ -150,8 +150,11 @@ func (s *Server) loadSnippet(w http.ResponseWriter, r *http.Request) (*snippet.R
 	return reg, inst, true
 }
 
-// snippetTitle is what the first column of the list shows.
+// snippetTitle is what the String method of an entry says, or the first column of the list.
 func snippetTitle(reg *snippet.Registration, inst any) string {
+	if name := reg.Name(inst); name != "" {
+		return name
+	}
 	names := reg.ListFields()
 	if len(names) == 0 {
 		return ""

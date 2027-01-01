@@ -145,7 +145,8 @@ function typesLabel(types: string[]): string {
   return names.join(" or ") + " pages";
 }
 
-type SnippetRow = { id: number; cells: string[] };
+// name is there when the type has one of its own. Otherwise it is in the first cell.
+export type SnippetRow = { id: number; name?: string; cells: string[] };
 
 export function snippetChoices(d: { rows: SnippetRow[]; total: number }): Paged<ChooserItem> {
   return { items: d.rows.map(snippetItem), total: d.total };
@@ -156,6 +157,6 @@ export function snippetChoice(d: { rows: SnippetRow[] }): ChooserItem | null {
   return row ? snippetItem(row) : null;
 }
 
-function snippetItem({ id, cells: [title, ...others] }: SnippetRow): ChooserItem {
-  return { id, title: title || `#${id}`, subtitle: others.filter(Boolean).join(" · ") };
+function snippetItem({ id, name, cells }: SnippetRow): ChooserItem {
+  return { id, title: name || cells[0] || `#${id}`, subtitle: cells.slice(name ? 0 : 1).filter(Boolean).join(" · ") };
 }

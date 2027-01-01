@@ -14,9 +14,9 @@ import (
 	"gotail.org/internal/formfield"
 )
 
-// hiddenFields is another number when other fields have the tag nosearch than before, and 0 when none has it. By that the index notices that
-// it was made of something else.
-func hiddenFields() int64 {
+// rulesOfProject is another number when other fields have the tag nosearch than before, or other snippets a String method, and 0 when there
+// is none of both. By that the index notices that it was made of something else.
+func rulesOfProject() int64 {
 	var all []string
 	note := func(model any) {
 		t := reflect.Indirect(reflect.ValueOf(model)).Type()
@@ -29,6 +29,9 @@ func hiddenFields() int64 {
 	}
 	for _, reg := range snippet.AllSnippets() {
 		note(reg.New())
+		if reg.HasName() {
+			all = append(all, reg.Proto.TableName()+" has names")
+		}
 	}
 	for _, reg := range setting.AllSettings() {
 		note(reg.New())

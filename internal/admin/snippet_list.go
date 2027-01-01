@@ -51,10 +51,12 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 		return !isTyped && !formfield.IsInSearch(f)
 	})
 	order := clause.OrderBy{Columns: []clause.OrderByColumn{{Column: clause.PrimaryColumn}}}
-	if isTyped || p.Query != "" && len(listed) > 0 {
+	if p.Query != "" && !isTyped && reg.HasName() {
+		order = clause.OrderBy{Expression: nameFirst(p.Query, "title", false, func(is clause.Expression) clause.Expression { return isCalled(reg, is) })}
+	} else if isTyped || p.Query != "" && len(listed) > 0 {
 		name, _ := formfield.FindAny(t, listed[0])
 		if col := stmt.Schema.LookUpField(name.Name); col != nil && col.DBName != "" && formfield.Base(name.Type).Kind() == reflect.String {
-			order = clause.OrderBy{Expression: nameFirst(p.Query, col.DBName, isTyped)}
+			order = clause.OrderBy{Expression: nameFirst(p.Query, col.DBName, isTyped, func(is clause.Expression) clause.Expression { return is })}
 		}
 	}
 	listFields := make([]reflect.StructField, len(listed))
@@ -92,12 +94,18 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	}
 	type row struct {
 		ID    uint     `json:"id"`
+		Name  string   `json:"name,omitempty"` // when it is not in the first cell
 		Cells []string `json:"cells"`
 	}
 	rows := make([]row, 0, slice.Len())
 	for i := 0; i < slice.Len(); i++ {
 		e := slice.Index(i)
 		r := row{ID: reg.ID(e.Interface()), Cells: []string{}}
+		if name := reg.Name(e.Addr().Interface()); name != "" && len(listed) == 0 {
+			r.Cells = append(r.Cells, name)
+		} else if !isTyped {
+			r.Name = name
+		}
 		for i, f := range listFields {
 			text := cellText(f, e.FieldByIndex(f.Index))
 			if names[i] != nil {
@@ -125,15 +133,30 @@ func (s *Server) apiSnippetList(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// nameFirst orders entries by where text is in their name: that is all of it, it begins with it, it has all of the words, or it is elsewhere.
-func nameFirst(text, column string, isSorted bool) clause.Expression {
-	var words []clause.Expression
+// isCalled is true for the entries of a type whose names are like this. The index has what their String method says as the title.
+func isCalled(reg *snippet.Registration, isLike clause.Expression) clause.Expression {
+	return clause.Expr{SQL: "? IN (SELECT object_id FROM gotail_content_index WHERE content_type = ? AND ?)",
+		Vars: []any{clause.PrimaryColumn, search.SnippetKey(reg.Proto.TableName()), isLike}}
+}
+
+// hasWords is true where a column has all words of a text, or nil without any.
+func hasWords(text, column string) clause.Expression {
+	var all []clause.Expression
 	for _, word := range lookup.Words(text) {
-		words = append(words, lookup.Contains(word, column))
+		all = append(all, lookup.Contains(word, column))
 	}
-	order := clause.Expr{SQL: "CASE WHEN ? THEN 0 WHEN ? THEN 1", Vars: []any{lookup.Is(text, column), lookup.Begins(text, column)}}
-	if len(words) > 0 {
-		order.SQL, order.Vars = order.SQL+" WHEN ? THEN 2", append(order.Vars, clause.And(words...))
+	if len(all) == 0 {
+		return nil
+	}
+	return clause.And(all...)
+}
+
+// nameFirst orders entries by where text is in their name: that is all of it, it begins with it, it has all of the words, or it is elsewhere.
+// where turns a condition for the column into one for an entry.
+func nameFirst(text, column string, isSorted bool, where func(clause.Expression) clause.Expression) clause.Expression {
+	order := clause.Expr{SQL: "CASE WHEN ? THEN 0 WHEN ? THEN 1", Vars: []any{where(lookup.Is(text, column)), where(lookup.Begins(text, column))}}
+	if all := hasWords(text, column); all != nil {
+		order.SQL, order.Vars = order.SQL+" WHEN ? THEN 2", append(order.Vars, where(all))
 	}
 	order.SQL += " ELSE 3 END, "
 	if isSorted {
@@ -193,7 +216,14 @@ func (s *Server) searchIn(reg *snippet.Registration, names []string, text string
 			continue
 		}
 		if model, key, name := s.refersTo(f); model != nil {
-			matching := s.DB.Model(model).Select("? AS id", clause.Column{Name: key}).Where(lookup.Contains(text, name))
+			matching := s.DB.Model(model).Select("? AS id", clause.Column{Name: key})
+			if other, ok := namedByItself(f); !ok {
+				matching = matching.Where(lookup.Contains(text, name))
+			} else if all := hasWords(text, "title"); all != nil {
+				matching = matching.Where(isCalled(other, all))
+			} else {
+				continue
+			}
 			if formfield.IsList(f.Type) {
 				found = found.Or(inList, matching, clause.Column{Table: stmt.Schema.Table, Name: col.DBName})
 			} else {
@@ -236,7 +266,18 @@ func timeSpan(mode, text string) (from, to time.Time, ok bool) {
 	return from, from.Add(time.Minute), err == nil
 }
 
-// refersTo returns the model behind a field with a reference or a list of them, and its columns for the key and the name.
+// namedByItself returns the type behind a field with references to snippets that have a String method.
+func namedByItself(f reflect.StructField) (*snippet.Registration, bool) {
+	ref, ok := reflect.Zero(formfield.One(f.Type)).Interface().(snippetRef)
+	if !ok {
+		return nil, false
+	}
+	reg, ok := snippet.LookupSnippet(ref.SnippetTable())
+	return reg, ok && reg.HasName()
+}
+
+// refersTo returns the model behind a field with a reference or a list of them, and its columns for the key and the name, which is empty for
+// snippets that have a String method.
 func (s *Server) refersTo(f reflect.StructField) (model any, key, name string) {
 	switch ref := reflect.Zero(formfield.One(f.Type)).Interface().(type) {
 	case media.ImageRef:
@@ -248,7 +289,13 @@ func (s *Server) refersTo(f reflect.StructField) (model any, key, name string) {
 	case snippetRef:
 		reg, ok := snippet.LookupSnippet(ref.SnippetTable())
 		stmt := &gorm.Statement{DB: s.DB}
-		if !ok || len(reg.ListFields()) == 0 || stmt.Parse(reg.Proto) != nil {
+		if !ok || stmt.Parse(reg.Proto) != nil {
+			break
+		}
+		if reg.HasName() {
+			return reg.Proto, stmt.Schema.PrioritizedPrimaryField.DBName, ""
+		}
+		if len(reg.ListFields()) == 0 {
 			break
 		}
 		first, _ := formfield.FindAny(stmt.Schema.ModelType, reg.ListFields()[0])
@@ -277,11 +324,20 @@ func (s *Server) namesIn(r *http.Request, rows reflect.Value, f reflect.StructFi
 			}
 		}
 	}
+	db := s.DB.WithContext(r.Context())
+	if reg, ok := namedByItself(f); ok {
+		found := reflect.New(reflect.SliceOf(reflect.TypeOf(reg.New()).Elem()))
+		err := db.Where(map[string]any{key: ids}).Find(found.Interface()).Error
+		for i := range found.Elem().Len() {
+			row := found.Elem().Index(i).Addr().Interface()
+			names[reg.ID(row)] = snippetTitle(reg, row)
+		}
+		return names, err
+	}
 	var found []struct {
 		ID   uint
 		Name *string
 	}
-	db := s.DB.WithContext(r.Context())
 	columns := fmt.Sprintf("%s AS id, CAST(%s AS TEXT) AS name", db.Statement.Quote(key), db.Statement.Quote(name))
 	err := db.Model(model).Select(columns).Where(map[string]any{key: ids}).Scan(&found).Error
 	for _, row := range found {

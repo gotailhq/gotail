@@ -56,6 +56,9 @@ func SnippetEntry(reg *snippet.Registration, inst any) (Entry, bool) {
 		return Entry{}, false
 	}
 	title, body := namedFields(inst)
+	if name := reg.Name(inst); name != "" {
+		title, body = name, Text(inst)
+	}
 	table := reg.Proto.TableName()
 	if title == "" && body == "" {
 		return Entry{}, false

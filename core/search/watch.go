@@ -82,9 +82,9 @@ func (x *Indexer) Fill(ctx context.Context) error {
 	if n == 0 || x.builtIn() == nil {
 		return x.Rebuild(ctx)
 	}
-	err = x.Refresh(ctx) // a field has got the tag nosearch, or has lost it, and visitors can search meanwhile
+	err = x.Refresh(ctx) // which reads what was made with other rules, and visitors can search meanwhile
 	if ctx.Err() != nil {
 		return err
 	}
-	return errors.Join(err, x.db.WithContext(ctx).Model(&ContentIndex{}).Where("content_type = ?", builtKey).UpdateColumn("state", x.hidden()).Error)
+	return errors.Join(err, x.db.WithContext(ctx).Model(&ContentIndex{}).Where("content_type = ?", builtKey).UpdateColumn("state", x.rules()).Error)
 }
