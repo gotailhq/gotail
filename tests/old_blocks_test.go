@@ -3,12 +3,15 @@ package tests
 import (
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"gotail.org"
 	"gotail.org/core/page"
+	"gotail.org/core/snippet"
+	"gotail.org/core/streamfield"
 )
 
 // A block was a number in the last version of the project and is a struct in this one, and nobody has filled it in again yet.
@@ -38,4 +41,69 @@ func TestABlockThatHasBecomeAStruct(t *testing.T) {
 	if _, body := p.visit("/harbour"); body != "<p>Fog.</p>(The Marie 3)" {
 		t.Errorf("visitors see %q", body)
 	}
+}
+
+type verse struct {
+	Text string
+	By   *snippet.Ref[author]
+}
+
+func (verse) Type() string         { return "verse" }
+func (verse) TemplatePath() string { return "templates/blocks/verse.html" }
+
+// Before v0.1.6, a block had its author as {"snippet_type":"authors","snippet_id":1}. Nobody reads that any more: an editor chooses the author
+// again, and until then the rest of the block is there.
+func TestABlockWithAnAuthorFromBefore(t *testing.T) {
+	snippet.ResetSnippets()
+	defer snippet.ResetSnippets()
+	snippet.RegisterSnippet(&author{})
+	longreadBlocks = []streamfield.Block{verse{}}
+	project := newProject(t, gotail.Config{}, map[string]string{"longread.html": `{{.Body.HTML}}`, "blocks/verse.html": `{{.Text}} by {{with .By}}{{.Get.Name}}{{else}}nobody{{end}}`}, &longread{})
+	_, err := newSuperuser(project, "ada@test.dev", "a-long-password", "Ada", "")
+	ok(t, err)
+	p := &previewed{project, signIn(t, project.App, "ada@test.dev", "a-long-password")}
+	ada, old := author{Name: "Ada"}, longread{BasePage: page.BasePage{Title: "Fog", PublishedAt: new(time.Now())}}
+	ok(t, p.DB().Create(&ada).Error)
+	ok(t, old.Body.Append(verse{Text: "Fog", By: new(snippet.Ref[author](ada.ID))}))
+	ok(t, p.DB().Create(&old).Error)
+	draft := func(by string) {
+		p.saves(old.ID, map[string]string{"title": "The fog", "slug": "fog", "body": `{"items":[{"type":"verse","value":{"text":"Fog","by":` + by + `}}]}`})
+	}
+	draft(fmt.Sprint(ada.ID))
+	for table, column := range map[string]string{page.ExtrasTableName("news.Longread"): "body", "gotail_page_drafts": "data", "gotail_revisions": "data"} {
+		var stored string
+		hasIt := "CAST(" + column + " AS text) LIKE '%Fog%'"
+		ok(t, p.DB().Table(table).Select(column).Where(hasIt).Row().Scan(&stored))
+		before := regexp.MustCompile(`by(\\*)": ?(\d+)`).ReplaceAllString(stored, `by$1":{$1"snippet_id$1":$2,$1"snippet_type$1":$1"authors$1"}`) // a draft has it in a text
+		if before == stored {
+			t.Fatal(table, stored)
+		}
+		ok(t, p.DB().Exec("UPDATE "+table+" SET "+column+" = ? WHERE "+hasIt, before).Error)
+	}
+	p.ReloadSite()
+	sees := func(want string) {
+		t.Helper()
+		if _, body := p.visit("/fog"); body != want {
+			t.Errorf("visitors see %q, want %q", body, want)
+		}
+	}
+	sees("Fog by nobody")
+
+	// The form has none chosen, and nothing stands in the way of an editor.
+	at := fmt.Sprintf("/admin/api/pages/%d", old.ID)
+	if w := p.ask("GET", at, nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `\"by\":null`) {
+		t.Errorf("the form is %d %s", w.Code, w.Body)
+	}
+	for path, wrong := range map[string]string{fmt.Sprintf("/admin/api/snippets/authors/%d/uses", ada.ID): "fog", at + "/revisions/diff?from=published&to=current": "Body"} {
+		if w := p.ask("GET", path, nil); w.Code != http.StatusOK || strings.Contains(w.Body.String(), wrong) {
+			t.Errorf("%s gives %d %s", path, w.Code, w.Body)
+		}
+	}
+	for _, by := range []string{"null", fmt.Sprint(ada.ID)} {
+		draft(by)
+		if w := p.ask("POST", at+"/publish", nil); w.Code != http.StatusOK {
+			t.Errorf("publishing it says %d %s", w.Code, w.Body)
+		}
+	}
+	sees("Fog by Ada")
 }

@@ -277,9 +277,9 @@ func (a *App) warnOfReferences(model any) {
 
 // warnOfChoosers is warnOfReferences for what is in a block.
 func (a *App) warnOfChoosers(at string, v streamfield.BlockView) {
-	for _, table := range v.SnippetTypes {
-		if _, known := snippet.LookupSnippet(table); !known {
-			a.logger.Warn("gotail: a block refers to a snippet type that is not registered", "block", at, "type", table)
+	if v.SnippetTable != "" {
+		if _, known := snippet.LookupSnippet(v.SnippetTable); !known {
+			a.logger.Warn("gotail: a block refers to a snippet type that is not registered", "block", at, "type", v.SnippetTable)
 		}
 	}
 	for _, contentType := range v.PageTypes {

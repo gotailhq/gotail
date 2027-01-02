@@ -1,7 +1,6 @@
 // Choosing a snippet, or making one.
 
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Select } from "@heroui/react";
 import { api } from "../api";
 import { PERM, useCan } from "../auth";
 import { type Choices, ChooserCard, useSelected } from "./chooser-card";
@@ -10,7 +9,7 @@ import { itemsPath, snippetChoice, snippetChoices, snippetRowsPath, useSnippetTy
 import { EditedPage } from "./page-chooser";
 import { type FormScope, FormScopeContext } from "../actions";
 import { Field } from "../fields";
-import { SelectList, useWaiting } from "../form-layout";
+import { useWaiting } from "../form-layout";
 import { useFormState } from "../formstate";
 import { enter, useFailure } from "../hooks";
 import { SnippetIcon } from "../icons";
@@ -18,83 +17,47 @@ import { useApiQuery } from "../query";
 import type { FieldView } from "../types";
 import { DialogError, MutedText } from "../ui";
 
-export function SnippetChooser({
-  value,
-  onChange,
-  types,
-}: {
-  value: { type: string; id: number };
-  onChange: (type: string, id: number) => void;
-  types?: string[];
-}) {
-  // For one type only (Go: snippet.Ref[Author]) there is no type picker.
-  const only = types?.length === 1 ? types[0] : undefined;
-  const wanted = only ?? value.type;
+export function SnippetChooser({ value, onChange, table }: { value: number; onChange: (id: number) => void; table: string }) {
   const [open, setOpen] = useState(false);
-  const [type, setType] = useState(wanted);
-  useEffect(() => {
-    if (open) setType(wanted);
-  }, [open]);
-
-  const { sel, isGone, mayChoose } = useSelected(value.id && value.type ? itemsPath("snippet", value.type, [value.id]) : "", PERM.snippetView, snippetChoice);
-
-  const allTypes = useSnippetTypes();
-  const offered = allTypes.filter((t) => !types?.length || types.includes(t.table));
-
-  const typeName = allTypes.find((t) => t.table === value.type)?.display_name;
+  const { sel, isGone, mayChoose } = useSelected(value ? itemsPath("snippet", table, [value]) : "", PERM.snippetView, snippetChoice);
+  const typeName = useSnippetTypes().find((t) => t.table === table)?.display_name;
 
   return (
     <div>
       <ChooserCard
         noun="snippet"
         icon={<SnippetIcon className="size-5" />}
-        title={sel?.title ?? (value.id ? `Snippet #${value.id}` : "No snippet chosen")}
-        isChosen={!!value.type && !!value.id}
+        title={sel?.title ?? (value ? `Snippet #${value}` : "No snippet chosen")}
+        isChosen={!!value}
         isGone={isGone}
         mayChoose={mayChoose}
-        view={sel ? `/snippets/${value.type}/${value.id}` : ""}
+        view={sel ? `/snippets/${table}/${value}` : ""}
         subtitle={typeName}
         onOpen={() => setOpen(true)}
-        onClear={wanted && value.id ? () => onChange(wanted, 0) : undefined}
+        onClear={value ? () => onChange(0) : undefined}
       />
-      <ChooseModal
-        open={open}
-        onOpenChange={setOpen}
-        {...useSnippetsToChoose(type)}
-        heading={only ? undefined : "Choose snippet"}
-        initialId={type === value.type ? value.id : 0}
-        toolbar={
-          only ? undefined : (
-            <Select aria-label="Snippet type" className="w-full" name="snippet-type" value={type || "__none__"} placeholder="— Choose snippet type —" onChange={(v) => setType(v === "__none__" ? "" : String(v ?? ""))}>
-              <SelectList options={[{ value: "__none__", label: "— Choose snippet type —" }, ...offered.map((t) => ({ value: t.table, label: t.display_name }))]} />
-            </Select>
-          )
-        }
-        onPick={(id) => onChange(type, id)}
-      />
+      <ChooseModal open={open} onOpenChange={setOpen} {...useSnippetsToChoose(table)} initialId={value} onPick={onChange} />
     </div>
   );
 }
 
-export function useSnippetsToChoose(type: string): Choices {
+export function useSnippetsToChoose(table: string): Choices {
   const canAdd = useCan()(PERM.snippetCreate);
-  const name = useSnippetTypes().find((t) => t.table === type)?.display_name ?? "Snippets";
+  const name = useSnippetTypes().find((t) => t.table === table)?.display_name ?? "Snippets";
   return {
     noun: "entry",
     nouns: "entries",
     of: inSentence(name),
     list: {
-      path: (q, page) => (type ? snippetRowsPath(type, q, page) : ""),
+      path: (q, page) => snippetRowsPath(table, q, page),
       items: (d: any) => snippetChoices(d),
     },
-    create:
-      type && canAdd
-        ? {
-            heading: `New entry in ${name}`,
-            render: (formId, onCreated, onBusy, searched, onEdit) => <SnippetCreatePanel formId={formId} table={type} searched={searched} onCreated={onCreated} onBusy={onBusy} onEdit={onEdit} />,
-          }
-        : undefined,
-    emptyHint: type ? undefined : "Pick a snippet type above.",
+    create: canAdd
+      ? {
+          heading: `New entry in ${name}`,
+          render: (formId, onCreated, onBusy, searched, onEdit) => <SnippetCreatePanel formId={formId} table={table} searched={searched} onCreated={onCreated} onBusy={onBusy} onEdit={onEdit} />,
+        }
+      : undefined,
   };
 }
 

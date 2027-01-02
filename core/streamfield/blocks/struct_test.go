@@ -97,7 +97,7 @@ func fullTeaser() teaser {
 	}
 }
 
-const storedTeaser = `{"album":[9,2],"aside":{"items":[{"type":"char","value":"Hi"}]},"by":{"snippet_id":7,"snippet_type":"writers"},"count":3,"crew":[4],"day":"2026-10-30","doors":"09:05",` +
+const storedTeaser = `{"album":[9,2],"aside":{"items":[{"type":"char","value":"Hi"}]},"by":7,"count":3,"crew":[4],"day":"2026-10-30","doors":"09:05",` +
 	`"ends":"2026-10-30T19:30:00","extra":{"a":1},"intro":"One\nTwo","is_loud":true,"level":2,"levels":[3,1],"link":"/news","next":8,"note":"psst","paper":6,"photo":5,` +
 	`"places":0,"price":2.5,"side":"left","text":"\u003cp\u003eHi\u003c/p\u003e","title":"The Marie","topics":["right"],"video":"https://vimeo.com/1"}`
 
@@ -125,7 +125,7 @@ func TestAStructIsABlock(t *testing.T) {
 
 	// What the admin sends for a block that nobody has filled in, and for menus with numbers.
 	untouched := `{"title":"","intro":"","text":"","count":null,"places":null,"price":null,"is_loud":false,"day":"","doors":"","ends":"","side":"","level":"","topics":[],"levels":[],` +
-		`"photo":0,"paper":0,"by":{"snippet_type":"writers","snippet_id":0},"next":0,"video":"","link":"","aside":{"items":[]},"note":""}`
+		`"photo":0,"paper":0,"by":0,"next":0,"video":"","link":"","aside":{"items":[]},"note":""}`
 	empty, err := streamfield.Decode(teaser{Title: "for a new one", IsLoud: true, Link: blocks.URLBlock{Value: "/new"}}, json.RawMessage(untouched))
 	if want := (teaser{Topics: []side{}, Levels: []level{}, Aside: testutil.Blocks[asides]([]streamfield.TypedBlock{}...)}); err != nil || !reflect.DeepEqual(*empty.(*teaser), want) {
 		t.Errorf("an empty one is read as %+v, %v", empty, err)
@@ -261,7 +261,10 @@ func TestWhatAChooserInAStructOffers(t *testing.T) {
 	var got []string
 	for _, f := range streamfield.DescribeBlock(choosers{}).Fields {
 		b := f.Block
-		offers := slices.Concat(b.PageTypes, b.SnippetTypes, b.ImageTypes, b.DocumentTypes)
+		offers := slices.Concat(b.PageTypes, b.ImageTypes, b.DocumentTypes)
+		if b.SnippetTable != "" {
+			offers = append(offers, b.SnippetTable)
+		}
 		for _, inside := range b.Allowed {
 			offers = append(offers, inside.Type)
 		}
@@ -323,7 +326,7 @@ func TestWhatIsWrongInAStruct(t *testing.T) {
 		`{"link":"news"}`:                     "Link: “news” is not a URL such as https://example.com or a path such as /news",
 		`{"video":"soon"}`:                    "Video: “soon” is not a URL such as https://example.com or a path such as /news",
 		`{"video":"","next":0,"price":null}`:  "",
-		`{"by":{"snippet_type":"cats","snippet_id":1}}`:       "By: the snippet has to be one of “writers”",
+		`{"by":"Ada"}`:                        "By: the value is not a whole number!",
 		`{"aside":{"items":[{"type":"url","value":"news"}]}}`: "Aside: block 1 (Web address): “news” is not a URL such as https://example.com or a path such as /news",
 		// These cannot be finished later.
 		`{"count":"three"}`:    `Count: "three" is not a whole number!`,
@@ -682,6 +685,7 @@ func TestAFieldOfAStructGetsAnotherType(t *testing.T) {
 		Crew   []snippet.Ref[writer] `gotail:"was=by"`
 		Lead   *snippet.Ref[writer]
 		Album  []media.ImageRef
+		Photo  *media.ImageRef
 		Topics []side
 		Levels []level
 		Level  *level
@@ -694,24 +698,30 @@ func TestAFieldOfAStructGetsAnotherType(t *testing.T) {
 	for stored, want := range map[string]string{
 		`{"aside":"One\nTwo"}`: `{"aside":{"items":[{"type":"char","value":"One\nTwo"}]}}`,
 		`{"aside":""}`:         `{"aside":""}`,
-		`{"by":{"snippet_type":"writers","snippet_id":7},"album":5,"topics":"left","levels":2}`: `{"album":[5],"crew":[7],"levels":[2],"topics":["left"]}`,
-		`{"by":{"snippet_type":"writers","snippet_id":0},"album":0}`:                            `{"album":[],"crew":[]}`,
-		`{"by":null,"album":[5,6],"topics":{"values":["left"]},"levels":["2"],"level":""}`:      `{"album":[5,6],"crew":null,"level":"","levels":[2],"topics":["left"]}`,
-		`{"lead":7,"price":"4.50","year":2026,"level":"3"}`:                                     `{"lead":{"snippet_id":7,"snippet_type":"writers"},"level":3,"price":4.50,"year":"2026"}`,
-		`{"day":"2026-10-30T19:30:00","ends":"2026-10-30"}`:                                     `{"day":"2026-10-30","ends":"2026-10-30T00:00:00"}`,
-		`{"lead":[7,8],"level":["3","1"]}`:                                                      `{"lead":{"snippet_id":7,"snippet_type":"writers"},"level":3}`,
-		`{"lead":[],"level":[]}`:                                                                `{"lead":null,"level":null}`,
+		`{"by":7,"album":5,"topics":"left","levels":2}`: `{"album":[5],"crew":[7],"levels":[2],"topics":["left"]}`,
+		`{"by":0,"album":0}`:                            `{"album":[],"crew":[]}`,
+		`{"by":null,"album":[5,6],"topics":{"values":["left"]},"levels":["2"],"level":""}`:                    `{"album":[5,6],"crew":null,"level":"","levels":[2],"topics":["left"]}`,
+		`{"lead":7,"price":"4.50","year":2026,"level":"3"}`:                                                   `{"lead":7,"level":3,"price":4.50,"year":"2026"}`,
+		`{"day":"2026-10-30T19:30:00","ends":"2026-10-30"}`:                                                   `{"day":"2026-10-30","ends":"2026-10-30T00:00:00"}`,
+		`{"lead":[7,8],"level":["3","1"]}`:                                                                    `{"lead":7,"level":3}`,
+		`{"lead":{"snippet_type":"writers","snippet_id":7},"crew":{"snippet_type":"writers","snippet_id":7}}`: `{"crew":null,"lead":null}`, // from before v0.1.6
+		`{"lead":[],"level":[]}`:                                                                              `{"lead":null,"level":null}`,
+		`{"photo":{"image_id":5},"album":{"ids":[5,6]}}`:                                                      `{"album":[5,6],"photo":5}`, // the field was a block of GoTail, in JSON that the project wrote itself
+		`{"photo":{"image_id":null},"album":{"ids":null}}`:                                                    `{"album":null,"photo":null}`,
 	} {
 		got := streamfield.FlatPayload(now{}, json.RawMessage(stored))
 		if err := streamfield.ValidatePayload(now{}, got); string(got) != want || err != nil {
 			t.Errorf("%s becomes\n%s, %v, want\n%s", stored, got, err, want)
 		}
 	}
-	b, err := streamfield.Decode(now{}, json.RawMessage(`{"by":{"snippet_type":"writers","snippet_id":7},"topics":"left","price":"4.50"}`))
+	b, err := streamfield.Decode(now{}, json.RawMessage(`{"by":7,"topics":"left","price":"4.50"}`))
 	if want := (now{Crew: []snippet.Ref[writer]{7}, Topics: []side{"left"}, Price: new(4.5)}); err != nil || !reflect.DeepEqual(*b.(*now), want) {
 		t.Errorf("it is read as %+v, %v", b, err)
 	}
-	for _, wrong := range []string{`{"crew":{"name":"Ada"}}`, `{"price":"cheap"}`, `{"price":"1,5"}`, `{"levels":["high"]}`, `{"ends":"soon"}`} {
+	if b, err := streamfield.Decode(now{}, json.RawMessage(`{"lead":[{"snippet_type":"writers","snippet_id":7}],"photo":{"image_id":5}}`)); err != nil || b.(*now).Lead != nil || *b.(*now).Photo != 5 {
+		t.Errorf("with objects in place of IDs it is read as %+v, %v", b, err)
+	}
+	for _, wrong := range []string{`{"crew":["Ada"]}`, `{"price":"cheap"}`, `{"price":"1,5"}`, `{"levels":["high"]}`, `{"ends":"soon"}`} {
 		if _, err := streamfield.Decode(now{}, json.RawMessage(wrong)); err == nil {
 			t.Errorf("%s is no error", wrong)
 		}

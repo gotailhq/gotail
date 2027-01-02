@@ -169,13 +169,12 @@ func (p *post) send(cards int) {
 	var text strings.Builder
 	for i := range uint(p.cards) {
 		id, pageID := i+1, first+i
-		by := fmt.Sprintf(`{"snippet_type":"senders","snippet_id":%d}`, id)
-		stamp := fmt.Sprintf(`{"photo":%d,"by":%s,"more":%d}`, id, by, pageID)
+		stamp := fmt.Sprintf(`{"photo":%d,"by":%d,"more":%d}`, id, id, pageID)
 		link := fmt.Sprintf(`<p><a href=\"page:%d\">page</a> <a href=\"document:%d\">map</a> <img src=\"image:%d\"></p>`, pageID, id, id)
 		items = append(items,
 			fmt.Sprintf(`{"type":"image_chooser","value":%d}`, id), fmt.Sprintf(`{"type":"logo","value":{"picture":%d}}`, id),
 			fmt.Sprintf(`{"type":"page_chooser","value":%d}`, pageID), fmt.Sprintf(`{"type":"next_card","value":{"card":%d}}`, pageID),
-			fmt.Sprintf(`{"type":"document_chooser","value":%d}`, id), `{"type":"sent_by","value":{"sender":`+by+`}}`, `{"type":"struct.stamp","value":`+stamp+`}`,
+			fmt.Sprintf(`{"type":"document_chooser","value":%d}`, id), fmt.Sprintf(`{"type":"sent_by","value":{"sender":%d}}`, id), `{"type":"struct.stamp","value":`+stamp+`}`,
 			`{"type":"struct.stamps","value":{"list":{"items":[{"type":"struct.stamp","value":`+stamp+`}]}}}`, `{"type":"rich_text","value":"`+link+`"}`)
 		text.WriteString(strings.ReplaceAll(link, `\"`, `"`))
 	}

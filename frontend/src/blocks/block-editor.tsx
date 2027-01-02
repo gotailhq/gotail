@@ -103,7 +103,7 @@ function KindEditor({ view, value, onChange, field }: Props) {
           limits={view}
           formats={view.document_types ?? view.image_types}
           types={view.page_types}
-          table={view.snippet_types?.[0]}
+          table={view.snippet_table}
           tagBy={view.tag_by}
         />
       );
@@ -121,13 +121,7 @@ function KindEditor({ view, value, onChange, field }: Props) {
     case "image_chooser":
       return <MediaChooser value={typeof v === "number" ? v : 0} onChange={onChange} formats={view.image_types} />;
     case "snippet_chooser":
-      return (
-        <SnippetChooser
-          value={{ type: typeof v.snippet_type === "string" ? v.snippet_type : "", id: v.snippet_id ?? 0 }}
-          onChange={(type, id) => setPart({ snippet_type: type, snippet_id: id })}
-          types={view.snippet_types}
-        />
-      );
+      return <SnippetChooser value={typeof v === "number" ? v : 0} onChange={onChange} table={view.snippet_table ?? ""} />;
     case "struct":
       if (!view.fields?.length) return <MutedText>There is nothing to fill in here.</MutedText>;
       return (

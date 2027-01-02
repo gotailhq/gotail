@@ -329,7 +329,7 @@ func TestTheBlocksOfASnippetGetTheRequest(t *testing.T) {
 		if err := project.DB().Create(shown).Error; err != nil {
 			t.Fatal(err)
 		}
-		if err := json.Unmarshal(fmt.Appendf(nil, `{"items":[{"type":"tease","value":{"teaser":{"snippet_type":"teasers","snippet_id":%d}}}]}`, shown.ID), &attic.Body); err != nil {
+		if err := json.Unmarshal(fmt.Appendf(nil, `{"items":[{"type":"tease","value":{"teaser":%d}}]}`, shown.ID), &attic.Body); err != nil {
 			t.Fatal(err)
 		}
 		project.publish(project.home, "attic", attic)

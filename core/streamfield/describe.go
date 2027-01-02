@@ -45,7 +45,7 @@ type BlockView struct {
 	Allowed      []BlockView   `json:"allowed,omitempty"`       // stream
 	Of           string        `json:"of,omitempty"`            // list: the kind of the chooser for each of its values, such as image_chooser
 	TagBy        string        `json:"tag_by,omitempty"`        // list of snippets: the field of theirs in which one types them
-	SnippetTypes []string      `json:"snippet_types,omitempty"` // snippet_chooser: the registered snippet table(s)
+	SnippetTable string        `json:"snippet_table,omitempty"` // snippet_chooser: the table of the snippet type
 	// What a configured chooser accepts. Absent means anything.
 	PageTypes     []string `json:"page_types,omitempty"`     // page_chooser: allowed content types
 	DocumentTypes []string `json:"document_types,omitempty"` // document_chooser: allowed extensions

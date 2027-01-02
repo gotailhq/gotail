@@ -47,10 +47,8 @@ export function wordsOf(view: BlockView, value: any): string {
 const NOTHING = ["", ""];
 
 function chosenIn(view: BlockView, value: any): string[] {
-  const { kind } = view;
-  const one = (of: string, table: string, id: number, by?: string) => [itemsPath(of, table, [id], by), permFor(of)];
-  if (kind === "list") return Array.isArray(value) && value.length > 0 ? one(view.of?.replace("_chooser", "") ?? "", view.snippet_types?.[0] ?? "", Number(value[0]), view.tag_by) : NOTHING;
-  if (kind === "snippet_chooser") return value?.snippet_type && value.snippet_id ? one("snippet", value.snippet_type, value.snippet_id) : NOTHING;
-  const of = /^(page|image|document)_chooser$/.exec(kind)?.[1];
-  return of && typeof value === "number" && value ? one(of, "", value) : NOTHING;
+  const isList = view.kind === "list";
+  const of = /^(page|image|document|snippet)_chooser$/.exec((isList ? view.of : view.kind) ?? "")?.[1];
+  const id = Number(isList ? value?.[0] : value);
+  return of && id ? [itemsPath(of, view.snippet_table ?? "", [id], view.tag_by), permFor(of)] : NOTHING;
 }

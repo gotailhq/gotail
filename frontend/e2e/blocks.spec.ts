@@ -452,14 +452,14 @@ test("a copy of a block stands below it, and is a block of its own", async ({ pa
 
 test("folded blocks say what is in them, and all of them fold with one button", async ({ page, cms }) => {
   const [, , , author] = (await cms.snippet("authors", { Name: "Ines Moreau" })).split("/");
-  const items = [{ type: "rich_text", value: "<h2>Fog</h2><p>It came &amp; went.</p>" }, { type: "any_snippet", value: { snippet_type: "authors", snippet_id: Number(author) } }, { type: "struct.card", value: { title: "", tone: "calm" } }, char("")];
+  const items = [{ type: "rich_text", value: "<h2>Fog</h2><p>It came &amp; went.</p>" }, { type: "struct.byline", value: { author: Number(author) } }, { type: "struct.card", value: { title: "", tone: "calm" } }, char("")];
   await openBlocks(page, await cms.page({ parts: parts(...items) }), 4);
   const head = (name: string) => cards(page).getByRole("button", { name, exact: true });
   await head("Card").click();
   await expect(head("Card calm")).toHaveAttribute("aria-expanded", "false");
   expect(await barriers(page, "target-size")).toEqual([]);
   await page.getByRole("button", { name: "Fold all" }).click();
-  for (const name of ["Text Fog It came & went.", "Any snippet Ines Moreau", "Card calm", "Short text"]) await expect(head(name)).toHaveAttribute("aria-expanded", "false");
+  for (const name of ["Text Fog It came & went.", "Byline Ines Moreau", "Card calm", "Short text"]) await expect(head(name)).toHaveAttribute("aria-expanded", "false");
   await page.getByRole("button", { name: "Unfold all" }).click();
   await expect(head("Card")).toHaveAttribute("aria-expanded", "true");
 });

@@ -71,10 +71,10 @@ func viewOf(f FieldView) streamfield.BlockView {
 		}
 	case "page", "image", "document", "snippet":
 		view.Kind += "_chooser"
-		view.SnippetTypes = []string{f.SnippetTable}
+		view.SnippetTable = f.SnippetTable
 	case "list":
 		view.Of = f.Of + "_chooser"
-		view.SnippetTypes = []string{f.SnippetTable}
+		view.SnippetTable = f.SnippetTable
 	}
 	return view
 }
@@ -150,16 +150,8 @@ func (w wording) of(view streamfield.BlockView, v any) string {
 		if day, clock, isTime := strings.Cut(text, "T"); isTime && len(day) == len(time.DateOnly) {
 			return day + " " + clock
 		}
-	case "page_chooser", "image_chooser", "document_chooser":
-		if title, isID := w.title(view.Kind, v); isID {
-			return title
-		}
-	case "snippet_chooser":
-		kind, id := strings.Join(view.SnippetTypes, ""), v
-		if isObj {
-			kind, id = fmt.Sprint(obj["snippet_type"]), obj["snippet_id"]
-		}
-		if title, isID := w.title(kind, id); isID {
+	case "page_chooser", "image_chooser", "document_chooser", "snippet_chooser":
+		if title, isID := w.title(cmp.Or(view.SnippetTable, view.Kind), v); isID {
 			return title
 		}
 	case "struct":

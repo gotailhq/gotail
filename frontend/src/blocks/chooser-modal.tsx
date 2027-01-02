@@ -255,7 +255,7 @@ export function ChooseModal<T>({
   list: ChooserList<T>;
   initialId?: number;
   start?: Place[]; // the level of the tree that it opens at, with those above it
-  // A row above the search box, such as the snippet type selector.
+  // A row above the search box, such as what a link leads to.
   toolbar?: ReactNode;
   // A form in place of the list, which the footer submits like that of create.
   form?: { label: string; render: (formId: string) => ReactNode };
@@ -330,7 +330,7 @@ export function ChooseModal<T>({
   // The previous page stays on screen while the next one loads.
   const path = list.path(q, page);
   const { data, isPending, isPlaceholderData, error: listError, refetch: loadList } = useApiQuery<T>(path, {
-    enabled: isListed && !browsing && path !== "",
+    enabled: isListed && !browsing,
     placeholderData: (rows, from) => (resourcePath(String(from?.queryKey[1])) === resource ? rows : undefined),
   });
   const loaded: FetchResult =
@@ -338,7 +338,7 @@ export function ChooseModal<T>({
   const { items } = loaded;
   const failure = useFailure(browsing ? levelError : listError, `The ${nouns} could not be loaded.`);
   const total = Number.isFinite(loaded.total) ? loaded.total : items.length;
-  const loading = open && (browsing ? levelPending : path !== "" && isPending);
+  const loading = open && (browsing ? levelPending : isPending);
   const room = several?.room ?? 1;
   const isFirst = !several?.inList.length && ids.length === 0;
   const select = (id: number) => setIds((all) => (!several || room === 1 ? [id] : all.includes(id) ? all.filter((other) => other !== id) : all.length < room ? [...all, id] : all));
@@ -448,7 +448,7 @@ export function ChooseModal<T>({
                     </>
                   ) : isEmpty ? (
                     <>
-                      {browsing && trail.length > 0 ? "Nothing below this page." : q ? `No ${of} match “${q}”.` : path || browsing ? `No ${of} yet.` : ""}
+                      {browsing && trail.length > 0 ? "Nothing below this page." : q ? `No ${of} match “${q}”.` : `No ${of} yet.`}
                       {!q && emptyHint}
                       {takes && <span className="mt-1 block">Only {takes} can be chosen here.</span>}
                     </>

@@ -189,26 +189,18 @@ func (i *imageChooserInstance) Describe() streamfield.BlockView {
 	return v
 }
 
-// snippetRefInstance is a field for one snippet.
-type snippetRefInstance struct {
-	TypeID      string `json:"-"`
-	Table       string `json:"-"`
-	SnippetType string `json:"snippet_type"`
-	SnippetID   uint   `json:"snippet_id"`
+// snippetChooserInstance is a field for one snippet of a type.
+type snippetChooserInstance struct {
+	typeID, table string
+	ID            uint `json:"id"`
 }
 
-func (c *snippetRefInstance) Type() string { return c.TypeID }
+func (c *snippetChooserInstance) Type() string    { return c.typeID }
+func (*snippetChooserInstance) ScalarKey() string { return "id" }
 
-func (c *snippetRefInstance) Validate() error {
-	if c.SnippetID != 0 && c.SnippetType != c.Table {
-		return fmt.Errorf("the snippet has to be one of “%s”", c.Table)
-	}
-	return nil
-}
-
-func (c *snippetRefInstance) Describe() streamfield.BlockView {
+func (c *snippetChooserInstance) Describe() streamfield.BlockView {
 	v := streamfield.ViewOf(c, "snippet_chooser")
-	v.SnippetTypes = []string{c.Table}
+	v.SnippetTable = c.table
 	return v
 }
 

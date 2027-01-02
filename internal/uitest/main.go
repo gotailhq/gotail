@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"html/template"
 	"io"
 	"log"
 	"net"
@@ -35,7 +34,7 @@ import (
 type articleParts struct{}
 
 func (articleParts) Blocks() []streamfield.Block {
-	return []streamfield.Block{blocks.CharBlock{}, blocks.RichTextBlock{}, short{}, anySnippet{}, card{Tone: new("calm")}, box{}, blocks.BlockQuoteBlock{}, columns{}}
+	return []streamfield.Block{blocks.CharBlock{}, blocks.RichTextBlock{}, short{}, byline{}, card{Tone: new("calm")}, box{}, blocks.BlockQuoteBlock{}, columns{}, screening{}, berth{}}
 }
 
 type short struct {
@@ -80,18 +79,18 @@ func (d day) String() string { return map[day]string{6: "Saturday", 7: "Sunday"}
 
 func (columns) Type() string { return "struct.columns" }
 
-// anySnippet is a project's own block, edited with one of the admin's editors.
-type anySnippet struct {
-	SnippetType string `json:"snippet_type"`
-	SnippetID   uint   `json:"snippet_id"`
-}
+// byline, screening and berth have one field each, for an entry of another type.
+type byline struct{ Author *snippet.Ref[author] }
 
-func (anySnippet) Type() string                                        { return "any_snippet" }
-func (anySnippet) Meta() streamfield.BlockMeta                         { return streamfield.BlockMeta{Label: "Any snippet"} }
-func (anySnippet) RenderPublic(context.Context) (template.HTML, error) { return "", nil }
-func (anySnippet) Describe() streamfield.BlockView {
-	return streamfield.BlockView{Kind: "snippet_chooser", SnippetTypes: []string{"authors", "movies", "boats"}}
-}
+func (byline) Type() string { return "struct.byline" }
+
+type screening struct{ Movie *snippet.Ref[movie] }
+
+func (screening) Type() string { return "struct.screening" }
+
+type berth struct{ Boat *snippet.Ref[boat] }
+
+func (berth) Type() string { return "struct.berth" }
 
 type article struct {
 	page.BasePage

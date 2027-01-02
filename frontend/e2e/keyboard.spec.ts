@@ -177,7 +177,7 @@ test("a block that is moved to the end keeps the keyboard on its arrows", async 
 
 test("a new block has the keyboard, also when there is something to choose in it", async ({ page, cms }) => {
   await page.goto(`.${await cms.page()}`);
-  await page.getByRole("option", { name: "Any snippet" }).press("Enter");
+  await page.getByRole("option", { name: "Byline" }).press("Enter");
   await expect(page.getByRole("button", { name: "Choose snippet" })).toBeFocused();
   await page.getByRole("button", { name: "Add block", exact: true }).press("Enter");
   await expect(page.getByRole("option").first()).toBeFocused();

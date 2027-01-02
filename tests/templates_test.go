@@ -584,8 +584,8 @@ func TestBlocksWithTemplates(t *testing.T) {
 		{"type":"block_quote","value":{"content":"ahoy"}},
 		{"type":"char","value":"a & b"},
 		{"type":"image_chooser","value":0},
-		{"type":"written_by","value":{"author":{"snippet_type":"authors","snippet_id":%d}}},
-		{"type":"struct.card","value":{"text":"<Hi>","big":true,"stars":4,"day":"2026-10-30","by":{"snippet_type":"authors","snippet_id":%d},"more":%d}},
+		{"type":"written_by","value":{"author":%d}},
+		{"type":"struct.card","value":{"text":"<Hi>","big":true,"stars":4,"day":"2026-10-30","by":%d,"more":%d}},
 		{"type":"struct.card","value":{"text":"Ho","day":"2026-10-31","video":"https://vimeo.com/1","shop":"/shop?a=1&b=2","table":"<table><tr><td onclick=\"x()\">1</td></tr></table>"}},
 		{"type":"date","value":"2026-10-30"},
 		{"type":"date","value":""}
@@ -826,7 +826,7 @@ func TestWhatShowsItselfComesToAnEnd(t *testing.T) {
 	for p, body := range map[*longread]string{
 		one:   fmt.Sprintf(`{"items":[{"type":"char","value":"1"},{"type":"shows_page","value":{"page":%[1]d}},{"type":"shows_page","value":{"page":%[1]d}},{"type":"shows_page","value":{"page":%[2]d}}]}`, one.ID, two.ID),
 		two:   fmt.Sprintf(`{"items":[{"type":"char","value":"2"},{"type":"shows_page","value":{"page":%d}}]}`, one.ID),
-		three: fmt.Sprintf(`{"items":[{"type":"shows_friend","value":{"friend":{"snippet_type":"friends","snippet_id":%d}}}]}`, ada.ID),
+		three: fmt.Sprintf(`{"items":[{"type":"shows_friend","value":{"friend":%d}}]}`, ada.ID),
 	} {
 		if err := json.Unmarshal([]byte(body), &p.Body); err != nil {
 			t.Fatal(err)
@@ -890,7 +890,7 @@ func TestEntriesThatShowEachOther(t *testing.T) {
 		"blocks/link.html":    `{{with .Term.Get}}[{{.Name}}{{.Body.HTML}}]{{end}}`,
 	}, &longread{})
 	show := func(kind string, id uint) streamfield.TypedBlock {
-		return streamfield.TypedBlock{Type: kind, Value: json.RawMessage(fmt.Sprintf(`{"term":{"snippet_type":"terms","snippet_id":%d}}`, id))}
+		return streamfield.TypedBlock{Type: kind, Value: json.RawMessage(fmt.Sprintf(`{"term":%d}`, id))}
 	}
 	// entries makes n of them, change says what each one shows, and a page that shows the first.
 	entries := func(slug string, n int, change func(all []term, i int)) (body, log string) {
@@ -996,7 +996,7 @@ func TestTheLogNamesThePageThatLacksABlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The other page has a type that is not allowed. The draft is nobody's mistake, so the log does not have it.
-	items := fmt.Sprintf(`{"items":[{"type":"gone","value":1},{"type":"facts","value":{"text":1}},{"type":"shows_page","value":{"page":%d}},{"type":"shows_page","value":{"page":%d}},{"type":"tease","value":{"teaser":{"snippet_type":"teasers","snippet_id":%d}}}]}`,
+	items := fmt.Sprintf(`{"items":[{"type":"gone","value":1},{"type":"facts","value":{"text":1}},{"type":"shows_page","value":{"page":%d}},{"type":"shows_page","value":{"page":%d}},{"type":"tease","value":{"teaser":%d}}]}`,
 		other.GetBasePage().ID, draft.ID, teased.ID)
 	if err := json.Unmarshal([]byte(items), &broken.Body); err != nil {
 		t.Fatal(err)

@@ -32,9 +32,8 @@ export function defaultBlockValue(kind: string): any {
     case "page_chooser":
     case "document_chooser":
     case "image_chooser":
-      return 0;
     case "snippet_chooser":
-      return { snippet_type: "", snippet_id: 0 };
+      return 0;
     case "stream":
       return { items: [] };
     default: // also a struct
@@ -44,7 +43,7 @@ export function defaultBlockValue(kind: string): any {
 
 // initialBlockValue is what a new block starts with, including the values that it has in Go in the list of blocks. A block in it that may be
 // missing is null, as the server has it, and its editor still offers what it starts with.
-export function initialBlockValue(view: { kind: string; fields?: BlockField[]; snippet_types?: string[] }): any {
+export function initialBlockValue(view: { kind: string; fields?: BlockField[] }): any {
   if (view.kind === "struct") {
     const v: Record<string, any> = {};
     for (const f of view.fields ?? []) {
@@ -53,11 +52,7 @@ export function initialBlockValue(view: { kind: string; fields?: BlockField[]; s
     }
     return v;
   }
-  const v = defaultBlockValue(view.kind);
-  if (view.kind === "snippet_chooser" && view.snippet_types?.length === 1) {
-    return { ...v, snippet_type: view.snippet_types[0] };
-  }
-  return v;
+  return defaultBlockValue(view.kind);
 }
 
 // parseJSON has a bigint for a whole number that JavaScript would round, and inOrder writes it as a number again. Browsers

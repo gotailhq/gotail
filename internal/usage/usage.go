@@ -313,20 +313,10 @@ func viewOfField(f streamfield.BlockField) streamfield.BlockView {
 // streamfield.ReferringBlock.
 func editedReferences(v streamfield.BlockView, stored json.RawMessage, add func(kind string, id uint)) {
 	switch v.Kind {
-	case "image_chooser", "document_chooser", "page_chooser":
+	case "image_chooser", "document_chooser", "page_chooser", "snippet_chooser":
 		var id uint
 		if json.Unmarshal(stored, &id) == nil {
-			add(strings.TrimSuffix(v.Kind, "_chooser"), id)
-		}
-	case "snippet_chooser":
-		var ref struct {
-			Table string `json:"snippet_type"`
-			ID    uint   `json:"snippet_id"`
-		}
-		if json.Unmarshal(stored, &ref) == nil {
-			add(ref.Table, ref.ID)
-		} else if json.Unmarshal(stored, &ref.ID) == nil && len(v.SnippetTypes) == 1 { // in a list
-			add(v.SnippetTypes[0], ref.ID)
+			add(cmp.Or(v.SnippetTable, strings.TrimSuffix(v.Kind, "_chooser")), id)
 		}
 	case "list":
 		var list []json.RawMessage
@@ -401,7 +391,7 @@ func takes(v streamfield.BlockView, kind string, own bool) bool {
 	case "rich_text", "raw_html":
 		return kind == "image" || kind == "document" || kind == "page"
 	case "snippet_chooser":
-		return slices.Contains(v.SnippetTypes, kind)
+		return v.SnippetTable == kind
 	case "stream":
 		return slices.ContainsFunc(v.Allowed, func(b streamfield.BlockView) bool { return takes(b, kind, own) })
 	case "struct":

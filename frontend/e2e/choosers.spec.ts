@@ -4,7 +4,7 @@ import { expect, parts, PNG, saveDraft, saveKey, test, WIDE, type CMS } from "./
 const count = async (cms: CMS, table: string, q: string) => (await cms.send("GET", `/snippets/${table}?q=${q}`)).total;
 
 test("a snippet made two choosers deep is the one that is saved", async ({ page, cms }) => {
-  await page.goto(`.${await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "movies", snippet_id: 0 } }) })}`);
+  await page.goto(`.${await cms.page({ parts: parts({ type: "struct.screening", value: {} }) })}`);
   const dialog = page.getByRole("dialog").last();
   const add = dialog.getByRole("button", { name: "New entry" });
   await page.getByRole("button", { name: "Choose snippet" }).click();
@@ -41,7 +41,7 @@ test("a snippet made in a chooser is chosen, and does not send the form behind i
 });
 
 test("a click beside a chooser leaves what was typed in it, and Escape asks first", async ({ page, cms }) => {
-  await page.goto(`.${await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "authors", snippet_id: 0 } }) })}`);
+  await page.goto(`.${await cms.page({ parts: parts({ type: "struct.byline", value: {} }) })}`);
   const [dialog, question] = [page.getByRole("dialog"), page.getByRole("alertdialog", { name: "Discard what you have typed?" })];
   const beside = () => page.mouse.click(5, 5);
   await page.getByRole("button", { name: "Choose snippet" }).click();
@@ -95,7 +95,7 @@ test("Ctrl+S in the form of a new entry saves the entry, and not the page below 
 
 test("Ctrl+S saves a new entry also from the button of its dialog, and after something was chosen in it", async ({ page, cms }) => {
   await cms.snippet("authors", { Name: "Ada" });
-  const path = await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "movies", snippet_id: 0 } }) });
+  const path = await cms.page({ parts: parts({ type: "struct.screening", value: {} }) });
   await page.goto(`.${path}`);
   await page.getByLabel("Headline").fill("Half done");
   const dialog = page.getByRole("dialog").last();
@@ -142,7 +142,7 @@ test("Back asks before the words in a dialog are lost, and not after they were d
 
 test("what was pasted or chosen in the form of a new entry is not lost without a question either", async ({ page, cms }) => {
   await cms.snippet("authors", { Name: "Ines Mor" });
-  await page.goto(`.${await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "movies", snippet_id: 0 } }) })}`);
+  await page.goto(`.${await cms.page({ parts: parts({ type: "struct.screening", value: {} }) })}`);
   const [dialog, question] = [page.getByRole("dialog").last(), page.getByRole("alertdialog", { name: "Discard what you have typed?" })];
   await page.getByRole("button", { name: "Add authors" }).click();
   await dialog.getByRole("button", { name: "New entry" }).click();
@@ -220,13 +220,13 @@ test("a field says that its image was deleted", async ({ page, cms }) => {
 });
 
 test("cancelling a chooser keeps the choice", async ({ page, cms }) => {
+  await cms.snippet("authors", { Name: "Another" });
   const id = Number((await cms.snippet("authors", { Name: "Kept" })).split("/").pop());
-  await page.goto(`.${await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "authors", snippet_id: id } }) })}`);
+  await page.goto(`.${await cms.page({ parts: parts({ type: "struct.byline", value: { author: id } }) })}`);
   await page.getByRole("button", { name: "Change snippet" }).click();
-  const dialog = page.getByRole("dialog", { name: "Choose snippet" });
-  await dialog.getByRole("button", { name: "Authors" }).click();
-  await page.getByRole("option", { name: "Movies" }).click();
-  await expect(dialog.getByRole("button", { name: "Movies" })).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "Choose from authors" });
+  await dialog.getByRole("option", { name: "Another" }).click();
+  await expect(dialog.getByRole("option", { name: "Another" })).toHaveAttribute("aria-selected", "true");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText("Kept", { exact: true })).toBeVisible();
@@ -238,7 +238,7 @@ for (const width of [1280, 320])
     await page.setViewportSize({ width, height: 900 });
     await cms.snippet("authors", { Name: "Ada" });
     await cms.image("quay.png", WIDE);
-    await page.goto(`.${await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "authors", snippet_id: 0 } }) })}`);
+    await page.goto(`.${await cms.page({ parts: parts({ type: "struct.byline", value: {} }) })}`);
     const dialog = page.getByRole("dialog");
     for (const [what, row] of [["snippet", "option"], ["image", "option"], ["page", "row"]] as const) {
       await page.getByRole("button", { name: `Choose ${what}` }).first().click();
@@ -257,7 +257,7 @@ for (const width of [1280, 320])
 test("of many only the list scrolls, also in a low window, and pictures keep their size", async ({ page, cms }) => {
   await page.setViewportSize({ width: 1000, height: 560 });
   for (let i = 0; i < 21; i++) await Promise.all([cms.snippet("authors", { Name: `Author ${i}` }), cms.image(`quay-${i}.png`, WIDE)]);
-  await page.goto(`.${await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "authors", snippet_id: 0 } }) })}`);
+  await page.goto(`.${await cms.page({ parts: parts({ type: "struct.byline", value: {} }) })}`);
   const dialog = page.getByRole("dialog");
   for (const [what, height] of [["snippet", 38], ["image", 150]] as const) {
     await page.getByRole("button", { name: `Choose ${what}` }).first().click();
@@ -275,7 +275,7 @@ test("of many only the list scrolls, also in a low window, and pictures keep the
 test("on a phone a long name stays on one line, and what is chosen can be opened", async ({ page, cms }) => {
   const id = Number((await cms.snippet("authors", { Name: "Wilhelmina Vandenberg" })).split("/").pop());
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.goto(`.${await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "authors", snippet_id: id } }) })}`);
+  await page.goto(`.${await cms.page({ parts: parts({ type: "struct.byline", value: { author: id } }) })}`);
   const name = page.getByText("Wilhelmina Vandenberg", { exact: true });
   await expect(name).toBeVisible();
   expect(await name.evaluate((e) => e.clientHeight / parseFloat(getComputedStyle(e).lineHeight))).toBe(1);
@@ -322,7 +322,7 @@ test("a double click takes an image, and an entry of a list", async ({ page, cms
   await cms.image("quay.png", WIDE);
   await cms.image("lighthouse.png", WIDE);
   await cms.snippet("authors", { Name: "Ada" });
-  await page.goto(`.${await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "authors", snippet_id: 0 } }) })}`);
+  await page.goto(`.${await cms.page({ parts: parts({ type: "struct.byline", value: {} }) })}`);
   const dialog = page.getByRole("dialog");
   await page.getByRole("button", { name: "Choose image" }).click();
   await dialog.getByRole("option", { name: "quay" }).dblclick({ position: { x: 30, y: 20 } }); // on the picture

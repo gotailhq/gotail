@@ -208,7 +208,6 @@ func (f *field) fit(value json.RawMessage) json.RawMessage {
 		return value
 	}
 	one, isList := formfield.One(f.Type), formfield.IsList(f.Type)
-	_, isSnippet := reflect.Zero(one).Interface().(interface{ SnippetTable() string })
 	if !isList && value[0] == '[' && (f.isMenu || f.refers != "") { // of several, the first one stays
 		var all []json.RawMessage
 		if json.Unmarshal(value, &all) != nil || len(all) == 0 {
@@ -216,35 +215,27 @@ func (f *field) fit(value json.RawMessage) json.RawMessage {
 		}
 		value = all[0]
 	}
+	if f.refers != "" && value[0] == '{' { // a chosen record is its ID, and before v0.1.6 a snippet was not: it counts as none
+		if value = FlatPayload(f.look, value); value[0] == '{' || isNothing(value) {
+			return json.RawMessage("null")
+		}
+	}
 	switch {
 	case isList && value[0] == '[':
 		var all []json.RawMessage
 		if json.Unmarshal(value, &all) == nil {
 			for i := range all {
-				all[i] = f.fitOne(one, idIn(all[i]))
+				all[i] = f.fitOne(one, all[i])
 			}
 			value, _ = json.Marshal(all)
 		}
-	case isList && (isSnippet || value[0] != '{'): // {"values":["left"]} is from before several choices were stored bare
-		if value = f.fitOne(one, idIn(value)); f.refers != "" && string(value) == "0" {
+	case isList && value[0] != '{': // {"values":["left"]} is from before several choices were stored bare
+		if value = f.fitOne(one, value); f.refers != "" && string(value) == "0" {
 			return json.RawMessage("[]") // nobody has chosen one
 		}
 		return slices.Concat(json.RawMessage("["), value, json.RawMessage("]"))
-	case isSnippet && value[0] != '{':
-		value, _ = json.Marshal(map[string]any{"snippet_type": f.refers, "snippet_id": value})
 	case !isList:
 		return f.fitOne(one, value)
-	}
-	return value
-}
-
-// idIn is 7 for {"snippet_type":"authors","snippet_id":7}, which is how one snippet is stored. A list has only the numbers.
-func idIn(value json.RawMessage) json.RawMessage {
-	var ref struct {
-		ID json.RawMessage `json:"snippet_id"`
-	}
-	if len(value) > 0 && value[0] == '{' && json.Unmarshal(value, &ref) == nil && ref.ID != nil {
-		return ref.ID
 	}
 	return value
 }
@@ -326,21 +317,13 @@ func (f *field) read(b Block, v reflect.Value, value json.RawMessage) error {
 }
 
 func (f *field) readValue(to reflect.Value, value json.RawMessage) error {
-	switch {
-	case to.Type() == reflect.TypeFor[time.Time]():
+	if to.Type() == reflect.TypeFor[time.Time]() {
 		var text string
 		if err := json.Unmarshal(value, &text); err != nil {
 			return err
 		}
 		t, err := formfield.ParseTime(formfield.DateMode(f.Tag), text)
 		to.Set(reflect.ValueOf(t))
-		return err
-	case f.refers != "" && to.Kind() != reflect.Slice && value[0] == '{': // a snippet
-		var ref struct {
-			ID uint `json:"snippet_id"`
-		}
-		err := json.Unmarshal(value, &ref)
-		to.SetUint(uint64(ref.ID))
 		return err
 	}
 	err := json.Unmarshal(value, to.Addr().Interface())
@@ -383,8 +366,7 @@ func (f *field) write(v reflect.Value) (json.RawMessage, error) {
 		at.Elem().Set(v)
 		return Encode(at.Interface().(Block))
 	}
-	switch x := v.Interface().(type) {
-	case time.Time:
+	if x, isTime := v.Interface().(time.Time); isTime {
 		if x.IsZero() {
 			return json.RawMessage(`""`), nil
 		}
@@ -393,8 +375,6 @@ func (f *field) write(v reflect.Value) (json.RawMessage, error) {
 			x = x.Local()
 		}
 		return json.Marshal(x.Format(formfield.TimeLayouts[mode][0]))
-	case interface{ SnippetTable() string }:
-		return json.Marshal(map[string]any{"snippet_type": x.SnippetTable(), "snippet_id": v.Uint()})
 	}
 	if formfield.IsList(v.Type()) { // JSON makes one text of a []uint8
 		all := make([]any, v.Len())

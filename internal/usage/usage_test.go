@@ -137,10 +137,7 @@ func (teams) Type() string { return "usage_teams" }
 // own is a project's own block, which uses editors of the admin and does not say to what it refers.
 type own struct {
 	Picture media.ImageRef `json:"picture"`
-	By      struct {
-		Table string `json:"snippet_type"`
-		ID    uint   `json:"snippet_id"`
-	} `json:"by"`
+	By      uint           `json:"by"`
 }
 
 func (own) Type() string                                        { return "usage_own" }
@@ -150,7 +147,7 @@ func (own) RenderPublic(context.Context) (template.HTML, error) { return "", nil
 func (own) Describe() streamfield.BlockView {
 	return streamfield.BlockView{Kind: "struct", Fields: []streamfield.BlockField{
 		{Name: "picture", Kind: "image_chooser"},
-		{Name: "by", Block: streamfield.BlockView{Kind: "snippet_chooser", SnippetTypes: []string{"authors"}}},
+		{Name: "by", Block: streamfield.BlockView{Kind: "snippet_chooser", SnippetTable: "authors"}},
 	}}
 }
 
@@ -265,12 +262,12 @@ func TestARecordIsFoundWhereverItIsUsed(t *testing.T) {
 	}
 	create("document", &story{Intro: `<a href="document:12">Read</a>`, Body: items(t, "document_chooser", "12")})
 	create("link", &story{Intro: `<a href="page:12#prices">There</a>`})
-	create("by", &story{Author: &by, Body: items(t, "usage_author", `{"by":{"snippet_type":"authors","snippet_id":3}}`)})
+	create("by", &story{Author: &by, Body: items(t, "usage_author", `{"by":3}`)})
 	create("typed", &story{More: "https://harbour.example/media/documents/menu.pdf"})
 	create("typed-block", &story{Body: items(t, "url", `"/media/documents/menu.pdf"`)})
 	create("typed-text", &story{Intro: `<a href="/media/documents/menu.pdf#page=2">Menu</a>`})
-	create("own", &story{Body: items(t, "usage_own", `{"picture":12,"by":{"snippet_type":"authors","snippet_id":3}}`)})
-	create("own-inside", &story{Body: items(t, "usage_owns", `{"one":{"picture":12,"by":{"snippet_type":"authors","snippet_id":3}}}`)})
+	create("own", &story{Body: items(t, "usage_own", `{"picture":12,"by":3}`)})
+	create("own-inside", &story{Body: items(t, "usage_owns", `{"one":{"picture":12,"by":3}}`)})
 	create("silent", &story{Body: items(t, "usage_silent", `{"films":[4,12]}`)})
 	create("quotes", &story{Intro: `<img src='image:12'>`})
 	create("no-quotes", &story{Intro: `<img alt="" src=image:12>`})

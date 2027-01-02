@@ -66,7 +66,7 @@ it("a folded block says its first words, whatever holds them", () => {
   const stars = [{ value: "1", label: "One star" }, { value: "2", label: "Two stars" }];
   expect(words("choice", 2, { options: stars })).toBe("Two stars");
   expect(words("multi_choice", [2, 1], { options: stars })).toBe("One star, Two stars");
-  for (const [kind, value] of [["checkbox", true], ["image_chooser", 7], ["snippet_chooser", { snippet_type: "authors", snippet_id: 1 }], ["raw_json", { a: "b" }], ["choice", "gone"]] as const) expect(words(kind, value)).toBe("");
+  for (const [kind, value] of [["checkbox", true], ["image_chooser", 7], ["snippet_chooser", 7], ["raw_json", { a: "b" }], ["choice", "gone"]] as const) expect(words(kind, value)).toBe("");
 });
 
 it("a field of a block has a star, a help line and a menu, as a field of a page has", async () => {

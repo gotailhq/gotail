@@ -178,10 +178,8 @@ function FieldControl({ field, form, onValueChange, hint, refusal }: FieldProps)
     case "image":
     case "document":
       return labelled(<MediaChooser kind={field.kind} value={Number(value)} formats={field.formats} onChange={(id) => set(String(id))} />);
-    case "snippet": {
-      const type = field.snippet_table ?? "";
-      return labelled(<SnippetChooser value={{ type, id: Number(value) }} types={[type]} onChange={(_, id) => set(String(id))} />);
-    }
+    case "snippet":
+      return labelled(<SnippetChooser value={Number(value)} table={field.snippet_table ?? ""} onChange={(id) => set(String(id))} />);
     case "number":
       return withHint(<ValueControl kind="number" value={value} onChange={(n) => set(n == null ? "" : String(n))} limits={field} label={labelText} help={help} isInvalid={isInvalid} />);
     case "datetime":

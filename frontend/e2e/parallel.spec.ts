@@ -160,7 +160,7 @@ test("a newer version reaches the field that is being written in, its source, an
 });
 
 test("an open dialog in a block stays when somebody else adds a block", async ({ page, cms }) => {
-  const [first, second] = [{ type: "struct.card", value: { title: "Card", tone: "calm" } }, { type: "any_snippet", value: { snippet_type: "", snippet_id: 0 } }];
+  const [first, second] = [{ type: "struct.card", value: { title: "Card", tone: "calm" } }, { type: "struct.byline", value: { author: null } }];
   const path = await cms.page({ parts: parts(first, second) });
   const { fields } = await cms.send("GET", path);
   const values = Object.fromEntries(fields.map((f: { name: string; value?: string }) => [f.name, f.value ?? ""]));

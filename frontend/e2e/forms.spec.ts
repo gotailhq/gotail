@@ -427,7 +427,7 @@ test("of a refused list of blocks the one that is wrong is red and has the keybo
 
 test("only the list that a refusal names is red, and a block that shows no others inside is red itself", async ({ page, cms }) => {
   const columns = { type: "struct.columns", value: { left: { items: [char("a"), char("Wrong")] }, right: { items: [char("b"), char("Fine")] } } };
-  await page.goto(`.${await cms.page({ parts: parts(columns, { type: "any_snippet", value: {} }, ...Array(12).fill(char("d"))) })}`);
+  await page.goto(`.${await cms.page({ parts: parts(columns, { type: "struct.byline", value: {} }, ...Array(12).fill(char("d"))) })}`);
   const { cards, red, refuse } = refusals(page); // 1 and 2 are on the left, 3 and 4 on the right
   await expect(cards).toHaveCount(18);
   await page.getByRole("textbox", { name: "Notes" }).fill("Refused");
@@ -435,7 +435,7 @@ test("only the list that a refusal names is red, and a block that shows no other
   await refuse("Parts is not valid: block 1 (Columns): Left: block 2 (Short text): the text is too long.");
   await expect(cards.nth(2).getByRole("textbox")).toBeFocused();
   await expect.poll(red).toEqual([2]);
-  await refuse("Parts is not valid: block 2 (Any snippet): block 1 (Short text): a script draws what is in it.");
+  await refuse("Parts is not valid: block 2 (Byline): block 1 (Short text): a script draws what is in it.");
   await expect(cards.nth(5).getByRole("button", { name: "Choose snippet" })).toBeFocused(); // and not what folds the block
   await expect.poll(red).toEqual([5]);
 

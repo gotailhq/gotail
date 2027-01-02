@@ -224,9 +224,9 @@ test("a block says its place, and one hears what has become of it", async ({ pag
 
   await page.getByRole("button", { name: "Add block", exact: true }).click();
   await expect(page.getByRole("listbox", { name: "Add block" }).getByRole("option").first()).toBeFocused();
-  await page.getByRole("option", { name: "Any snippet" }).click();
-  await expect(said("Any snippet added, 3 of 3")).toBeAttached();
-  await expect(page.getByRole("group", { name: "Any snippet" }).getByRole("button", { name: "Choose snippet" })).toBeFocused();
+  await page.getByRole("option", { name: "Byline" }).click();
+  await expect(said("Byline added, 3 of 3")).toBeAttached();
+  await expect(page.getByRole("group", { name: "Byline" }).getByRole("button", { name: "Choose snippet" })).toBeFocused();
 });
 
 test("a screen that takes long says so, and its title when it is there", async ({ page, cms }) => {

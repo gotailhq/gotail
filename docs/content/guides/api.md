@@ -385,7 +385,7 @@ func blocksOf(request *gotail.Request, s models.Story) []blockJSON {
 
 A quote arrives as `{"type": "block_quote", "value": {"content": "…", "citation": "…"}}`, and a picture just like the cover.
 
-A chosen page or document is stored as its ID, and a chosen snippet as `{"snippet_type": "authors", "snippet_id": 7}`. Read it with GORM, as `single` does.
+A chosen page, document or snippet is stored as its ID. Read it with GORM, as `single` does.
 
 ## Take something in
 

@@ -170,7 +170,7 @@ func TestListsOfWhatIsChosen(t *testing.T) {
 		got[f.Name], vals[f.Name] = fmt.Sprint(f.Kind, " of ", f.Of, " ", f.Value, " ", f.Required, " ", f.TagBy, f.Table, f.Types, f.LiveOnly, f.Formats, f.Min != nil, f.Max != nil), f.Value
 		for _, b := range f.Blocks {
 			for _, in := range b.Fields {
-				got["row."+in.Name] = fmt.Sprint(in.Block.Kind, " of ", in.Block.Of, " ", in.Required, " ", in.Block.TagBy, in.Block.SnippetTypes, in.Block.PageTypes, in.Block.ImageTypes, in.Block.Min != nil, in.Block.Max != nil)
+				got["row."+in.Name] = fmt.Sprint(in.Block.Kind, " of ", in.Block.Of, " ", in.Required, " ", in.Block.TagBy, in.Block.SnippetTable, in.Block.PageTypes, in.Block.ImageTypes, in.Block.Min != nil, in.Block.Max != nil)
 			}
 		}
 	}
@@ -180,10 +180,10 @@ func TestListsOfWhatIsChosen(t *testing.T) {
 		"painters":     `list of snippet ["2","1"] true painters[] false [] true false`,
 		"related":      fmt.Sprintf(`list of page ["%d","%d"] false [tests.Clipping news.Section] true [] false false`, first.ID, draft.ID),
 		"labels":       `list of snippet ["3"] false titlelabels[] false [] false false`,
-		"row.pictures": `list of image_chooser true [] [] [png jpeg gif webp] true true`,
-		"row.painters": `list of snippet_chooser false [painters] [] [] false false`,
-		"row.labels":   `list of snippet_chooser false title[labels] [] [] false false`,
-		"row.next":     `list of page_chooser false [] [] [] false false`,
+		"row.pictures": `list of image_chooser true [] [png jpeg gif webp] true true`,
+		"row.painters": `list of snippet_chooser false painters[] [] false false`,
+		"row.labels":   `list of snippet_chooser false titlelabels[] [] false false`,
+		"row.next":     `list of page_chooser false [] [] false false`,
 	} {
 		if got[name] != want {
 			t.Errorf("the form has %s as\n%s, want\n%s", name, got[name], want)

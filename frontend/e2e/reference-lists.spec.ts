@@ -211,7 +211,7 @@ test("the offered tags are in sight, also at the end of a panel and of the page"
 
 test("in the form of a dialog the offered tags lie above it, and the dialog stays", async ({ page, cms }) => {
   for (const Title of ["harbour", "winter"]) await cms.snippet("tags", { Title });
-  await page.goto(`.${await cms.page({ parts: parts({ type: "any_snippet", value: { snippet_type: "boats", snippet_id: 0 } }) })}`);
+  await page.goto(`.${await cms.page({ parts: parts({ type: "struct.berth", value: {} }) })}`);
   await page.getByRole("button", { name: "Choose snippet" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "New entry" }).click();

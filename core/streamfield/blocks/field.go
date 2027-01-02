@@ -32,7 +32,7 @@ func lookOf(f reflect.StructField) (b streamfield.Block, refers string) {
 	t, name := formfield.Base(f.Type), formfield.BlockName(f)
 	switch ref := reflect.Zero(t).Interface().(type) {
 	case interface{ SnippetTable() string }:
-		return &snippetRefInstance{TypeID: name, Table: ref.SnippetTable()}, ref.SnippetTable()
+		return &snippetChooserInstance{typeID: name, table: ref.SnippetTable()}, ref.SnippetTable()
 	case interface{ PageTypes() []string }:
 		return &pageChooserInstance{typeID: name, types: ref.PageTypes()}, "page"
 	case media.ImageRef:

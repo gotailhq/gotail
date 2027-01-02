@@ -94,7 +94,7 @@ func skipKey(key string) bool {
 		return true
 	}
 	switch key {
-	case "url", "provider", "snippet_type":
+	case "url", "provider":
 		return true
 	}
 	return false
