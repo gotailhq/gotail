@@ -30,7 +30,7 @@ import (
 
 // Use changes db itself, because the transactions of the project need this as well.
 func Use(db *gorm.DB) {
-	_ = db.Use(guard{}) // the only error is that it was there already
+	UseGuard(db)
 	isSQLite := db.Dialector.Name() == "sqlite"
 	switch open := db.ConnPool.(type) {
 	case *sql.DB:
@@ -123,6 +123,9 @@ const (
 // that were there already.
 func Count(save *gorm.DB, rows int64) { save.InstanceSet(counted, rows) }
 
+// UseGuard is the part of Use about the steps of a save. It also lets the clauses of GoTail do something before all of them, see Early.
+func UseGuard(db *gorm.DB) { _ = db.Use(guard{}) } // the only error is that it was there already
+
 type guard struct{}
 
 func (guard) Name() string { return "gotail:guard" }
@@ -177,5 +180,8 @@ func (guard) Initialize(db *gorm.DB) error {
 			}
 		}
 	}
-	return nil
+	return errors.Join(
+		on.Create().Before("*").Register("gotail:early", beforeAll(true)), on.Create().After("*").Register("gotail:late", afterAll),
+		on.Update().Before("*").Register("gotail:early", beforeAll(false)), on.Update().After("*").Register("gotail:late", afterAll),
+	)
 }

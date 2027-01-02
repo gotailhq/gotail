@@ -2,37 +2,37 @@ package instead
 
 import (
 	"context"
-	"database/sql"
 	"database/sql/driver"
+	"maps"
 	"reflect"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/callbacks"
+	"gorm.io/gorm/clause"
 	"gorm.io/gorm/schema"
 
 	"gotail.org/internal/together"
 )
 
-// The signal BeforeSave comes before anything is locked. It may save something itself: on SQLite only one can write at a time, and whoever
-// changes a page locks all of them, so it would wait for the very statement that waits for it.
+// Copy is a statement to look at, which leaves the one of GORM as it is. Its model is an empty one: GORM writes into that what an Update
+// has for it.
+func Copy(stmt *gorm.Statement) *gorm.Statement {
+	return &gorm.Statement{
+		DB: stmt.DB, Context: stmt.Context, ConnPool: stmt.ConnPool, Schema: stmt.Schema, Table: stmt.Table, Clauses: maps.Clone(stmt.Clauses), Unscoped: stmt.Unscoped,
+		Model: stmt.Model, ReflectValue: stmt.ReflectValue, Dest: stmt.Dest, Selects: stmt.Selects, Omits: stmt.Omits, SkipHooks: stmt.SkipHooks,
+	}
+}
 
-// Reading is a handle for what has to be read for that. The transaction that GORM has begun for a statement reads nothing, because SQLite
-// refuses one to write that has read before somebody else has saved. It returns nil when all connections are in use: several statements would
-// wait for each other for ever. Then the signal comes later, as if nothing had been read.
-func Reading(stmt *gorm.Statement) *gorm.DB {
-	db := Handle(stmt)
-	if !IsGORMs(stmt) {
-		return db
-	}
-	db.Statement.ConnPool = stmt.DB.Config.ConnPool
-	var pool *sql.DB
-	pool, err := db.DB()
-	if err != nil {
-		return nil
-	}
-	if now := pool.Stats(); now.MaxOpenConnections > 0 && now.InUse >= now.MaxOpenConnections {
-		return nil
-	}
-	return db
+// AboutEarly is About for somebody who only reads the rows before the statement has its turn.
+func AboutEarly(stmt *gorm.Statement) (rows func(db *gorm.DB) *gorm.DB, err error) {
+	return About(Copy(stmt))
+}
+
+// Assignments is what an Update writes. It tells the model of the project nothing yet.
+func Assignments(stmt *gorm.Statement) clause.Set {
+	own, blank := Copy(stmt), reflect.New(stmt.Schema.ModelType)
+	own.Clauses, own.Model, own.ReflectValue = map[string]clause.Clause{}, blank.Interface(), blank.Elem()
+	return callbacks.ConvertToAssignments(own)
 }
 
 // Seen has the rows that the project has seen, by their keys, with what its signal has changed in them.

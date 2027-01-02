@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/schema"
 
+	"gotail.org/internal/cleancommit"
 	"gotail.org/internal/refusal"
 )
 
@@ -22,7 +23,7 @@ import (
 type Rows[T any] struct {
 	// Table is for a T that other tables may have as well.
 	Table func() string
-	// Before gets a statement ready while nothing is locked yet. isAsked says that the project has seen its rows.
+	// Before gets a statement ready while nothing is locked yet, see cleancommit.Early. isAsked says that the project has seen its rows.
 	Before func(stmt *gorm.Statement, isNew bool) (isAsked bool, err error)
 	// Ask lets the project see a row of an Update that Before could not know. It may be nil.
 	Ask func(db *gorm.DB, end *End, row T) error
@@ -66,30 +67,59 @@ func IsOwn(db *gorm.DB) bool {
 	return is == true
 }
 
-func (c rowClause[T]) ModifyStatement(stmt *gorm.Statement) {
+func (c rowClause[T]) isAbout(stmt *gorm.Statement) bool {
 	if IsOwn(stmt.DB) || stmt.DB.Error != nil || stmt.DB.DryRun || stmt.SQL.Len() > 0 || stmt.Table != stmt.Schema.Table || c.Table != nil && stmt.Table != c.Table() {
-		return
+		return false
 	}
-	if _, isOurs := reflect.New(stmt.Schema.ModelType).Interface().(T); !isOurs {
-		return
+	_, isOurs := reflect.New(stmt.Schema.ModelType).Interface().(T)
+	return isOurs
+}
+
+// asked is what the project has seen before the statement has its turn.
+type asked struct {
+	isAll bool // every row that there is
+	seen  Seen
+}
+
+// Early lets the project see the rows, see cleancommit.Early.
+func (c rowClause[T]) Early(stmt *gorm.Statement) (found any, undo func(), err error) {
+	if c.what == deleting || !c.isAbout(stmt) {
+		return nil, nil, nil
 	}
 	Plain(stmt)
-	giveBack := remember(stmt)
-	var isAsked bool
-	var err error
-	if c.Before != nil && c.what != deleting {
-		isAsked, err = c.Before(stmt, c.what == creating)
+	giveBack, e := remember(stmt), asked{}
+	if c.Before != nil {
+		e.isAll, err = c.Before(stmt, c.what == creating)
+	}
+	if err == nil && c.what == updating && c.Ask != nil && !e.isAll {
+		e.seen, err = c.look(stmt)
+	}
+	if err != nil {
+		giveBack()
+		return nil, nil, err
+	}
+	return e, giveBack, nil
+}
+
+func (c rowClause[T]) ModifyStatement(stmt *gorm.Statement) {
+	if !c.isAbout(stmt) {
+		return
+	}
+	found, giveBack, err := cleancommit.Found(stmt, c)
+	e, _ := found.(asked)
+	if giveBack == nil {
+		giveBack = remember(stmt)
 	}
 	Do(stmt, func(db *gorm.DB, end *End) (n int64, _ error) {
-		end.IsAsked = isAsked
+		end.IsAsked = e.isAll
 		in := c.In
 		if in == nil {
 			in = func(db *gorm.DB, fn func(tx *gorm.DB) error) error { return Writing(db, stmt.Schema, fn) }
 		}
 		var change *updateOf[T]
 		if err == nil && c.what == updating {
-			if change, err = c.begin(stmt); err == nil && c.Ask != nil && !isAsked {
-				err = c.look(change, end)
+			if change, err = c.begin(stmt); err == nil {
+				change.seen = e.seen
 			}
 		}
 		if err == nil {
@@ -144,6 +174,12 @@ func remember(stmt *gorm.Statement) (giveBack func()) {
 	note(stmt.ReflectValue)
 	note(reflect.Indirect(reflect.ValueOf(stmt.Dest)))
 	return func() { run(all) }
+}
+
+// IsSecondPart is for the Create of a Save whose row was not there. The project has seen that before the Update.
+func IsSecondPart(stmt *gorm.Statement) bool {
+	conflict := conflictOf(stmt)
+	return stmt.SkipHooks && conflict.UpdateAll && len(conflict.Columns) == 0
 }
 
 func conflictOf(stmt *gorm.Statement) clause.OnConflict {
@@ -338,7 +374,7 @@ func (r Rows[T]) begin(stmt *gorm.Statement) (*updateOf[T], error) {
 	if err != nil {
 		return nil, err
 	}
-	u := &updateOf[T]{stmt: stmt, about: about, held: map[any]reflect.Value{}, seen: Seen{}}
+	u := &updateOf[T]{stmt: stmt, about: about, held: map[any]reflect.Value{}}
 	u.isSave = reflect.TypeOf(stmt.Dest).Kind() == reflect.Pointer && stmt.Dest == stmt.Model && slices.Equal(stmt.Selects, []string{"*"}) && len(stmt.Omits) == 0
 	for v := range RowsOf(stmt) {
 		if v.Kind() == reflect.Struct && v.CanAddr() {
@@ -351,26 +387,29 @@ func (r Rows[T]) begin(stmt *gorm.Statement) (*updateOf[T], error) {
 	return u, nil
 }
 
-// look lets the project see the rows while nothing is locked yet.
-func (r Rows[T]) look(u *updateOf[T], end *End) error {
-	db := Reading(u.stmt)
-	if db == nil {
-		return nil
-	}
-	rows, err := r.find(u.stmt, u.about(db).Order(byKey(u.stmt.Schema)))
+// look lets the project see the rows of an Update while nothing is locked yet.
+func (r Rows[T]) look(stmt *gorm.Statement) (Seen, error) {
+	about, err := AboutEarly(stmt)
 	if err != nil {
-		return err
+		return nil, nil // GORM says it when it is its turn
+	}
+	db, end := Handle(stmt), EndOf(stmt)
+	u := &updateOf[T]{stmt: stmt, set: Assignments(stmt), seen: Seen{}}
+	u.dest, u.isMap = valuesOf(stmt.Dest)
+	rows, err := r.find(stmt, about(db).Order(byKey(stmt.Schema)))
+	if err != nil {
+		return nil, err
 	}
 	for _, before := range rows {
 		row, _, err := r.changed(u, db, before)
 		if err == nil {
-			_, err = u.seen.Look(u.stmt.Context, u.stmt.Schema, reflect.ValueOf(row).Elem(), func() error { return r.Ask(db, end, row) })
+			_, err = u.seen.Look(stmt.Context, stmt.Schema, reflect.ValueOf(row).Elem(), func() error { return r.Ask(db, end, row) })
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return u.seen, nil
 }
 
 // changed is a row with everything that the statement has for it, in these fields.

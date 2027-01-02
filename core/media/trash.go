@@ -282,9 +282,6 @@ func (s *Store) restore(stmt *gorm.Statement, sh *shelf, library *Store, end *in
 	}
 	ctx := stmt.Context
 	which, err := rowsFor(stmt, sh)
-	if err == nil && library != nil {
-		err = library.hasKept(ctx, which(reading(stmt, library)).Where("deleted_at IS NOT NULL").Select("id"), sh)
-	}
 	if err != nil {
 		return 0, err
 	}
@@ -337,9 +334,14 @@ func (s *Store) restore(stmt *gorm.Statement, sh *shelf, library *Store, end *in
 	return n, nil
 }
 
-// hasKept refuses to bring something back whose file is gone. ids selects those that are in the trash bin.
-func (s *Store) hasKept(ctx context.Context, ids *gorm.DB, sh *shelf) error {
-	var kept []FormerFile
+// hasKept refuses a statement that brings something back whose file is gone.
+func (s *Store) hasKept(stmt *gorm.Statement, sh *shelf) error {
+	which, err := rowsFor(instead.Copy(stmt), sh)
+	if err != nil {
+		return err
+	}
+	ctx, kept := stmt.Context, []FormerFile(nil)
+	ids := which(instead.Handle(stmt)).Where("deleted_at IS NOT NULL").Select("id")
 	files := ids.Session(&gorm.Session{NewDB: true}).Model(&FormerFile{}).Where("kind = ? AND is_deleted AND is_kept AND NOT is_online AND object_id IN (?)", sh.kind, ids)
 	if err := files.Select("file", "kept").Find(&kept).Error; err != nil {
 		return err
@@ -359,7 +361,7 @@ func (s *Store) hasKept(ctx context.Context, ids *gorm.DB, sh *shelf) error {
 }
 
 // refusesByHand is about statements that set deleted_at, or save something that is in the trash bin: its file would not follow.
-func refusesByHand(stmt *gorm.Statement, sh *shelf, library *Store, isNew bool) error {
+func refusesByHand(stmt *gorm.Statement, sh *shelf, isNew bool) error {
 	const byHand = "media: GoTail sets deleted_at itself: call Delete, or Unscoped with nil to bring something back"
 	if at, isSet := deletedAtIn(stmt); isSet && !instead.IsNothing(at) {
 		return errors.New(byHand)
@@ -383,7 +385,7 @@ func refusesByHand(stmt *gorm.Statement, sh *shelf, library *Store, isNew bool) 
 	if conflict, _ := stmt.Clauses["ON CONFLICT"].Expression.(clause.OnConflict); len(ids) == 0 || !conflict.UpdateAll && len(conflict.DoUpdates) == 0 {
 		return nil
 	}
-	db := reading(stmt, library).Unscoped().Session(&gorm.Session{})
+	db := instead.Handle(stmt).Unscoped().Session(&gorm.Session{})
 	for some := range slices.Chunk(ids, atOnce) {
 		var titles []string
 		if err := db.Model(sh.blank()).Where("id IN ? AND deleted_at IS NOT NULL", some).Limit(1).Pluck("title", &titles).Error; err != nil {

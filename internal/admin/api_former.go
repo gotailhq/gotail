@@ -66,12 +66,6 @@ type named struct {
 
 func (n named) Name() string { return n.name }
 
-// storing is a handle for a new file. GORM would begin a transaction and keep its connection until the picture is read and the storage has the
-// file, and with few connections everybody else would wait. The library begins one of its own after that.
-func (s *Server) storing(r *http.Request) *gorm.DB {
-	return s.DB.Session(&gorm.Session{Context: r.Context(), SkipDefaultTransaction: true})
-}
-
 // replaceFile gives a record of the library the file of a multipart upload. row has its ID, and with has the file. Both are of GoTail's own
 // types, so that the methods of a model of the project, such as BeforeSave, get the record with the new file, and only once.
 func (s *Server) replaceFile(w http.ResponseWriter, r *http.Request, row any, with func(file io.Reader) any) bool {
@@ -80,7 +74,7 @@ func (s *Server) replaceFile(w http.ResponseWriter, r *http.Request, row any, wi
 		return false
 	}
 	defer file.Close()
-	changed := s.storing(r).Model(row).Updates(with(named{file, name}))
+	changed := s.DB.WithContext(r.Context()).Model(row).Updates(with(named{file, name}))
 	if changed.Error == nil && changed.RowsAffected == 0 {
 		changed.Error = gorm.ErrRecordNotFound
 	}

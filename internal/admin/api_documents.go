@@ -72,7 +72,7 @@ func (s *Server) apiDocumentUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 	doc := media.Document{Title: title, DownloadFilename: name, UploadedBy: accountID(r.Context()), Upload: file}
-	if err := s.storing(r).Create(&doc).Error; err != nil {
+	if err := s.DB.WithContext(r.Context()).Create(&doc).Error; err != nil {
 		s.uploadStoreError(w, r, err)
 		return
 	}

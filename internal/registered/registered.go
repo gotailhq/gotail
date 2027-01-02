@@ -105,8 +105,6 @@ func (l *listener) Initialize(db *gorm.DB) error {
 		on.Create().Before("*").Register(name+":before", l.before(creating)),
 		on.Update().Before("*").Register(name+":before", l.before(updating)),
 		on.Delete().Before("*").Register(name+":before", l.before(deleting)),
-		on.Create().Before("gorm:begin_transaction").Register(name+":alone", withoutOuter(true)),
-		on.Update().Before("gorm:begin_transaction").Register(name+":alone", withoutOuter(false)),
 		on.Update().After("gorm:update").Register(name+":given", storeGiven),
 		on.Create().After("*").Register(name, l.after),
 		on.Update().After("*").Register(name, l.after),

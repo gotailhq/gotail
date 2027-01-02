@@ -2,6 +2,14 @@
 
 What is new in each version of GoTail, and what you have to change in your code for it.
 
+## v0.1.6
+
+Fixes:
+
+- `BeforeSave` comes before anything is locked now, also when you save a page together with its author or with other rows. Before, a signal that saved something itself got "database is locked" on SQLite, and with few connections the site could stand still.
+- When your code uploads a picture with `db.Create`, it no longer keeps a connection to the database busy until the file is stored.
+- `db.Save` with a new account that has an ID already calls `BeforeSave` once, and no longer twice.
+
 ## v0.1.5
 
 New in the admin:

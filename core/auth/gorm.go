@@ -69,7 +69,7 @@ func prepare(stmt *gorm.Statement, isNew bool) (isAsked bool, err error) {
 				return false, nil // GORM needs a pointer, as the error says
 			}
 			u := row.Addr().Interface().(UserModel)
-			if u.Base().tidy(); isNew && instead.MayBeThere(stmt, row) {
+			if u.Base().tidy(); isNew && (instead.MayBeThere(stmt, row) || instead.IsSecondPart(stmt)) {
 				continue
 			}
 			if err := hooks.Fire(ctx, hooks.HookBeforeSave, u); err != nil {

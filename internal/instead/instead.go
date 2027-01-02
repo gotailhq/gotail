@@ -38,16 +38,9 @@ var errReturning = errors.New("gotail: clause.Returning gives nothing back for p
 // Do runs do in place of stmt, with a handle on the same connection. GORM gets the number of rows from it, and thinks that it has changed
 // them itself.
 func Do(stmt *gorm.Statement, do func(db *gorm.DB, end *End) (rows int64, err error)) {
-	db, end := stmt.DB, &End{}
+	db, own, end := stmt.DB, Handle(stmt), EndOf(stmt)
+	isGORMs, behind := IsGORMs(stmt), Behind(stmt.ConnPool)
 	stmt.SQL.WriteString(isDone)
-	own := Handle(stmt)
-	isGORMs := IsGORMs(stmt)
-	behind := Behind(stmt.ConnPool)
-	if _, inTx := behind.(gorm.TxCommitter); inTx && !isGORMs {
-		if end.IsLater = cleancommit.Knows(behind); !end.IsLater {
-			end.In = own
-		}
-	}
 	var rows int64
 	var err error
 	if _, asks := stmt.Clauses["RETURNING"]; asks && !slices.Contains(stmt.BuildClauses, "INSERT") { // a Create fills its rows anyway
@@ -113,6 +106,17 @@ type End struct {
 	IsAsked bool // the project has seen the rows already, see Rows.Before
 
 	stored, undone []func()
+}
+
+// EndOf is the end of a statement that has just begun.
+func EndOf(stmt *gorm.Statement) *End {
+	end, behind := &End{}, Behind(stmt.ConnPool)
+	if _, inTx := behind.(gorm.TxCommitter); inTx && !IsGORMs(stmt) {
+		if end.IsLater = cleancommit.Knows(behind); !end.IsLater {
+			end.In = Handle(stmt)
+		}
+	}
+	return end
 }
 
 // Stored runs fn when the change is stored: after the statement, or after the transaction of the project that it is a part of.

@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/schema"
 
+	"gotail.org/internal/cleancommit"
 	"gotail.org/internal/instead"
 )
 
@@ -85,7 +86,30 @@ func (of part) ModifyStatement(stmt *gorm.Statement) {
 		return
 	}
 	instead.Plain(stmt)
-	instead.Do(stmt, func(db *gorm.DB, end *instead.End) (int64, error) { return storeFor(stmt, db, end).do(of, stmt) })
+	found, undo, err := cleancommit.Found(stmt, of)
+	e, _ := found.(*early)
+	if e == nil {
+		e, undo = &early{}, func() {}
+	}
+	instead.Do(stmt, func(db *gorm.DB, end *instead.End) (n int64, _ error) {
+		if err != nil {
+			return 0, err
+		}
+		s := storeFor(stmt, db, end)
+		s.isAsked, s.seen = e.isAsked, e.seen
+		switch of {
+		case creates:
+			n, err = s.createRows(stmt, e.along)
+		case updates:
+			n, err = s.updateRows(stmt)
+		default:
+			n, err = s.deleteRows(stmt)
+		}
+		if err != nil {
+			undo()
+		}
+		return n, err
+	})
 }
 
 // storeFor is a store for one statement of the project. Its signals wait for the end of that.
@@ -101,16 +125,6 @@ func storeFor(stmt *gorm.Statement, db *gorm.DB, end *instead.End) *Store {
 	return s
 }
 
-func (s *Store) do(of part, stmt *gorm.Statement) (int64, error) {
-	switch of {
-	case creates:
-		return s.createRows(stmt)
-	case updates:
-		return s.updateRows(stmt)
-	}
-	return s.deleteRows(stmt)
-}
-
 // after runs fn when the change is stored: now, or at the end of the statement of GORM that it is a part of.
 func (s *Store) after(fn func()) {
 	if s.end == nil {
@@ -120,15 +134,11 @@ func (s *Store) after(fn func()) {
 	s.end.Stored(fn)
 }
 
-// createRows is for Create, and for Save with a list, in which some may be there already.
-func (s *Store) createRows(stmt *gorm.Statement) (int64, error) {
+// createRows is for Create, and for Save with a list, in which some may be there already. along has those that only came along.
+func (s *Store) createRows(stmt *gorm.Statement, along map[uint]reflect.Value) (n int64, err error) {
 	conflict, isUpsert := stmt.Clauses["ON CONFLICT"].Expression.(clause.OnConflict)
 	if conflict.DoNothing && allStored(stmt) {
 		return 0, nil // a page that another model refers to, which GORM wants to be there
-	}
-	along, err := s.along(stmt, conflict)
-	if err != nil {
-		return 0, err
 	}
 	var pages []PageInterface
 	var giveBack []func()
@@ -142,27 +152,18 @@ func (s *Store) createRows(stmt *gorm.Statement) (int64, error) {
 		own, give := s.end.Keep(stmt.Schema, row)
 		pages, giveBack = append(pages, own.Addr().Interface().(PageInterface)), append(giveBack, give)
 	}
-	before := make([]BasePage, len(pages))
-	for i, p := range pages {
-		before[i] = *p.GetBasePage()
-	}
-	n := 0
-	if err = s.showAll(stmt, pages, func(p *BasePage) bool { return p.ID == 0 || !isUpsert || conflict.DoNothing }); err == nil {
-		err = s.inOne(stmt.Context, func(s *Store) (err error) {
-			if len(pages) > 0 {
-				n, err = s.createAll(stmt.Context, pages, conflict.DoNothing, isUpsert)
-			}
-			if err == nil && len(along) > 0 && !conflict.DoNothing {
-				n += len(along)
-				err = s.giveSome(stmt, along, conflict.DoUpdates)
-			}
-			return err
-		})
-	}
-	if err != nil {
-		for i, p := range pages { // or the next try would look like a page that is there
-			*p.GetBasePage() = before[i]
+	err = s.inOne(stmt.Context, func(s *Store) (err error) {
+		var made int
+		if len(pages) > 0 {
+			made, err = s.createAll(stmt.Context, pages, conflict.DoNothing, isUpsert)
 		}
+		if n = int64(made); err == nil && len(along) > 0 && !conflict.DoNothing {
+			n += int64(len(along))
+			err = s.giveSome(stmt, along, conflict.DoUpdates)
+		}
+		return err
+	})
+	if err != nil {
 		return 0, err
 	}
 	for _, give := range giveBack {
@@ -173,7 +174,7 @@ func (s *Store) createRows(stmt *gorm.Statement) (int64, error) {
 		ids = append(ids, row.Addr().Interface().(based).GetBasePage().ID)
 	}
 	instead.ReturnIDs(stmt, ids)
-	return int64(n), nil
+	return n, nil
 }
 
 // along finds the rows of a Create that are stored already and that GORM only saves because another row leads to them, such as the stories
@@ -289,59 +290,20 @@ func (s *Store) addFree(ctx context.Context, pages []PageInterface) (n int, err 
 	return n, nil
 }
 
-func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
+// savedPage is the page of a Save.
+func savedPage(stmt *gorm.Statement) (p PageInterface, isSave bool) {
 	p, isPage := stmt.Dest.(PageInterface)
-	if isPage && slices.Equal(stmt.Selects, []string{"*"}) && len(stmt.Omits) == 0 && p.GetBasePage().ID != 0 { // Save
-		_, hasWhere := stmt.Clauses["WHERE"]
-		about, err := instead.About(stmt)
-		if err != nil {
-			return 0, err
-		}
-		n := int64(1)
-		own, giveBack := s.end.Keep(stmt.Schema, reflect.ValueOf(p).Elem())
-		p = own.Addr().Interface().(PageInterface)
-		before := *p.GetBasePage()
-		err = s.showAll(stmt, []PageInterface{p}, func(*BasePage) bool { return false })
-		if err == nil {
-			err = s.inOne(stmt.Context, func(s *Store) error {
-				if hasWhere { // Select("*").Where("version = ?", 3).Updates(&story)
-					db := s.db.WithContext(stmt.Context)
-					if stmt.Unscoped {
-						db = db.Unscoped().Session(&gorm.Session{})
-					}
-					if err := about(db).Count(&n).Error; err != nil || n == 0 {
-						return err
-					}
-				}
-				if stmt.Unscoped {
-					if err := s.bringBack(stmt.Context, p); err != nil {
-						return err
-					}
-				}
-				return s.save(stmt.Context, p)
-			})
-		}
-		if err != nil {
-			*p.GetBasePage() = before // with what code wants, for the next try
-		}
-		if errors.Is(err, ErrNotFound) {
-			err = gorm.ErrRecordNotFound // and nobody gets a page back that an editor has deleted
-		}
-		if err == nil && n > 0 {
-			giveBack()
-		}
-		return n, err
-	}
+	return p, isPage && slices.Equal(stmt.Selects, []string{"*"}) && len(stmt.Omits) == 0 && p.GetBasePage().ID != 0
+}
+
+// changeOf is what an Update does to each of its pages, and the values that it has for them.
+func (s *Store) changeOf(stmt *gorm.Statement) (values map[*schema.Field]any, change func(p PageInterface) error, err error) {
 	values, read, err := assignments(stmt)
 	if err != nil {
-		return 0, err
-	}
-	about, err := instead.About(stmt)
-	if err != nil {
-		return 0, err
+		return nil, nil, err
 	}
 	isBase := stmt.Schema.ModelType == reflect.TypeFor[BasePage]()
-	change := func(p PageInterface) error {
+	return values, func(p PageInterface) error {
 		into := reflect.ValueOf(p).Elem()
 		if isBase {
 			into = reflect.ValueOf(p.GetBasePage()).Elem()
@@ -358,11 +320,55 @@ func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
 			base.Path, base.Live = read.Path, read.Live
 		}
 		return nil
-	}
-	if _, isBack := values[stmt.Schema.LookUpField(deletedAt)]; !isBack && len(values) > 0 {
-		if err := s.showChanged(stmt, about, change); err != nil {
+	}, nil
+}
+
+func (s *Store) updateRows(stmt *gorm.Statement) (int64, error) {
+	if p, isSave := savedPage(stmt); isSave {
+		_, hasWhere := stmt.Clauses["WHERE"]
+		about, err := instead.About(stmt)
+		if err != nil {
 			return 0, err
 		}
+		n := int64(1)
+		own, giveBack := s.end.Keep(stmt.Schema, reflect.ValueOf(p).Elem())
+		p = own.Addr().Interface().(PageInterface)
+		before := *p.GetBasePage()
+		err = s.inOne(stmt.Context, func(s *Store) error {
+			if hasWhere { // Select("*").Where("version = ?", 3).Updates(&story)
+				db := s.db.WithContext(stmt.Context)
+				if stmt.Unscoped {
+					db = db.Unscoped().Session(&gorm.Session{})
+				}
+				if err := about(db).Count(&n).Error; err != nil || n == 0 {
+					return err
+				}
+			}
+			if stmt.Unscoped {
+				if err := s.bringBack(stmt.Context, p); err != nil {
+					return err
+				}
+			}
+			return s.save(stmt.Context, p)
+		})
+		if err != nil {
+			*p.GetBasePage() = before // with what code wants, for the next try
+		}
+		if errors.Is(err, ErrNotFound) {
+			err = gorm.ErrRecordNotFound // and nobody gets a page back that an editor has deleted
+		}
+		if err == nil && n > 0 {
+			giveBack()
+		}
+		return n, err
+	}
+	values, change, err := s.changeOf(stmt)
+	if err != nil {
+		return 0, err
+	}
+	about, err := instead.About(stmt)
+	if err != nil {
+		return 0, err
 	}
 	held, changed := map[uint]reflect.Value{}, map[uint]*BasePage{}
 	for row := range instead.RowsOf(stmt) { // db.Model(&story).Update, or db.Model(&stories).Update
