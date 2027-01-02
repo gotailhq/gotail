@@ -218,7 +218,7 @@ func (s *Server) searchIn(reg *snippet.Registration, names []string, text string
 			continue
 		}
 		if model, key, name := s.refersTo(f); model != nil {
-			matching := s.DB.Model(model).Select("? AS id", clause.Column{Name: key})
+			matching := s.DB.Model(model).Select("?", clause.Column{Name: key})
 			if other, ok := namedByItself(f); !ok {
 				matching = matching.Where(lookup.Contains(text, name))
 			} else if all := hasWords(text, "title"); all != nil {

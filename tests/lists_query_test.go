@@ -147,6 +147,7 @@ func TestAQueryAsksForAList(t *testing.T) {
 	where := func(column string, value any) func(db *gorm.DB) *gorm.DB {
 		return func(db *gorm.DB) *gorm.DB { return db.Where(column, value) }
 	}
+	called := func(name string) *gorm.DB { return db.Model(&scribe{}).Where("name", name) }
 	for what, check := range map[string]struct {
 		q    func(db *gorm.DB) *gorm.DB
 		want string
@@ -176,7 +177,20 @@ func TestAQueryAsksForAList(t *testing.T) {
 		"a map": {func(db *gorm.DB) *gorm.DB {
 			return db.Where(map[string]any{"authors": bo.ID, "topics": []string{"Sport"}})
 		}, "A"},
-		"in brackets":              {func(db *gorm.DB) *gorm.DB { return db.Where(db.Where("authors", ada).Or("authors", nil)) }, "A C"},
+		"in brackets":            {func(db *gorm.DB) *gorm.DB { return db.Where(db.Where("authors", ada).Or("authors", nil)) }, "A C"},
+		"an author by name":      {where("authors", called("Ada")), "A"},
+		"an author nobody has":   {where("authors", called("Cy")), ""},
+		"an editor by name":      {where("editor", called("Bo")), "B"},
+		"not by name":            {func(db *gorm.DB) *gorm.DB { return db.Not("authors", called("Ada")) }, "B C"},
+		"not the editor by name": {func(db *gorm.DB) *gorm.DB { return db.Not("editor", called("Ada")) }, "B"},
+		"a map with names": {func(db *gorm.DB) *gorm.DB {
+			return db.Where(map[string]any{"authors": called("Bo"), "editor": called("Ada")})
+		}, "A"},
+		"names in brackets":        {func(db *gorm.DB) *gorm.DB { return db.Where(db.Where("authors", called("Ada")).Or("authors", nil)) }, "A C"},
+		"the last two by name":     {where("authors", db.Model(&scribe{}).Order("name DESC").Limit(2)), "A B"},
+		"another column":           {where("authors", db.Model(&tome{}).Select("editor").Where("topics", "Sport")), "A"},
+		"another column, for one":  {where("editor", db.Model(&tome{}).Select("editor").Where("topics", "News")), "A B"},
+		"a choice by a query":      {where("topics", db.Raw("SELECT ?", "Sport")), "A"},
 		"with its like, as before": {func(db *gorm.DB) *gorm.DB { return db.Where("topics LIKE ?", `%"Sport"%`) }, "A"},
 	} {
 		got := named(t, check.q(db.Session(&gorm.Session{})), &tale{}, "title")
@@ -236,6 +250,77 @@ func TestAQueryAsksForAList(t *testing.T) {
 			t.Errorf("%s: %v, want an error that says what to write", what, err)
 		}
 	}
+}
+
+// The value can be a query of its own, which keeps all that it has.
+func TestAQueryAsksForWhatAnotherOneFinds(t *testing.T) {
+	db := listsProject(t)
+	ada, bo := testutil.Stored(t, db, scribe{Name: "Ada"}), testutil.Stored(t, db, scribe{Name: "Bo"})
+	first := tale{BasePage: page.BasePage{Title: "A", PublishedAt: new(time.Now())}, Authors: refs(ada), Topics: []deck{"News"}}
+	draft := tale{BasePage: page.BasePage{Title: "B"}, Authors: refs(bo), Topics: []deck{"News"}}
+	ok(t, errors.Join(db.Create(&first).Error, db.Create(&draft).Error))
+	about := func(title string, related ...tale) {
+		p := tale{BasePage: page.BasePage{Title: title}}
+		for _, r := range related {
+			p.Related = append(p.Related, page.Ref[tale](r.ID))
+		}
+		ok(t, db.Create(&p).Error)
+	}
+	about("about A", first)
+	about("about B", draft)
+	about("about both", first, draft)
+
+	ofAda := db.Model(&scribe{}).Where("name", "Ada")
+	for what, check := range map[string]struct {
+		q    *gorm.DB
+		want string
+	}{
+		"all pages":            {db.Model(&page.BasePage{}).Where("title", "B"), "about B about both"},
+		"those that are live":  {db.Model(&tale{}).Where("live"), "about A about both"},
+		"with a list inside":   {db.Model(&tale{}).Where("topics", "News").Where("authors", bo), "about B about both"},
+		"with a query inside":  {db.Model(&tale{}).Where("authors", ofAda), "about A about both"},
+		"and once more":        {db.Model(&tale{}).Not("authors", ofAda).Where("topics", "News"), "about B about both"},
+		"of the newest of all": {db.Model(&tale{}).Where("topics", "News").Order("id DESC").Limit(1), "about B about both"},
+	} {
+		for range 2 {
+			if got := named(t, db.Where("related", check.q), &tale{}, "title"); got != check.want {
+				t.Errorf("%s: %q, want %q", what, got, check.want)
+			}
+		}
+	}
+	var people []scribe
+	if ok(t, ofAda.Find(&people).Error); len(people) != 1 || named(t, db.Where("authors", ofAda), &tale{}, "title") != "A" {
+		t.Errorf("a query that has run already finds something else than the pages of %v", people)
+	}
+	ok(t, db.Model(&tale{}).Where("authors", ofAda).Update("summary", "by Ada").Error)
+	if got := named(t, db.Where("summary = ?", "by Ada"), &tale{}, "title"); got != "A" {
+		t.Errorf("changed by a query: %q", got)
+	}
+	ok(t, db.Delete(&first).Error)
+	if got := named(t, db.Where("related", db.Model(&tale{}).Where("topics", "News")), &tale{}, "title"); got != "about B about both" {
+		t.Errorf("with one in the trash bin: %q", got)
+	}
+
+	for want, q := range map[string]*gorm.DB{
+		"gotail: tests.tale cannot have a tests.tome in authors":       db.Where("authors", db.Model(&tome{})),
+		"gotail: tests.tale cannot have a tests.tome in editor":        db.Where("editor", db.Model(&[]tome{})),
+		"gotail: the query for topics needs a Select with one column":  db.Where("topics", db.Model(&scribe{})),
+		"gotail: the query for authors needs a Select with one column": db.Where("authors", db.Model(&scribe{}).Select("id", "name")),
+		"gotail: the query for editor needs a Select with one column":  db.Where("editor", db.Model(&scribe{}).Select("name", "id")),
+		"gotail: the query for authors needs a Model, or a Select":     db.Where("authors", db.Where("name", "Ada")),
+		`write db.Where("authors", …)`:                                 db.Where("related", db.Model(&tale{}).Where("authors = ?", ada.ID)),
+		"cannot have a tests.scribe in related":                        db.Where("related", db.Model(&tale{}).Where("related", ofAda)),
+		gorm.ErrInvalidTransaction.Error():                             db.Where("authors", withError(ofAda.Session(&gorm.Session{}).Where("id > 0"))),
+	} {
+		if err := q.Find(&[]tale{}).Error; err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%v, want an error with %s", err, want)
+		}
+	}
+}
+
+func withError(db *gorm.DB) *gorm.DB {
+	_ = db.AddError(gorm.ErrInvalidTransaction)
+	return db
 }
 
 // Nobody has to use app.DB(): all that GoTail adds counts for the handle that the project has given it as well.
@@ -407,6 +492,8 @@ func theOtherAPI(t *testing.T, address string) {
 	is("by none", named(t, db.Not("authors", bo).Where("authors", ada), &tale{}, "title"), "There")
 	is("with a choice", named(t, db.Where("topics", "News"), &tale{}, "title"), "There")
 	is("with an editor", named(t, db.Where("editor", bo), &tale{}, "title"), "Here")
+	is("by a name", named(t, db.Where("authors", db.Model(&scribe{}).Where("name", "Bo")), &tale{}, "title"), "Here")
+	is("with an editor by name", named(t, db.Where("editor", db.Model(&scribe{}).Where("name", "Bo")), &tale{}, "title"), "Here")
 	ok(t, db.Model(&tale{}).Where("authors", bo).Update("summary", "by both").Error)
 	is("changed by a list", named(t, db.Where("summary = ?", "by both"), &tale{}, "title"), "Here")
 
@@ -415,6 +502,7 @@ func theOtherAPI(t *testing.T, address string) {
 	ok(t, db.Model(&tome{}).Where("authors", bo).Updates(&tome{Name: "Moved", Authors: refs(&ada)}).Error)
 	is("snippets by an author", named(t, db.Where("authors", ada), &tome{}, "name"), "Here Moved There")
 	is("with a choice", named(t, db.Where("topics", []deck{"News", "Sport"}), &tome{}, "name"), "There")
+	is("snippets by a name", named(t, db.Where("authors", db.Model(&scribe{}).Where("name", "Ada")), &tome{}, "name"), "Here Moved There")
 	if err := db.Where("authors = ?", ada.ID).Find(&[]tome{}).Error; err == nil || !strings.HasPrefix(err.Error(), "gotail: ") {
 		t.Errorf("a comparison that finds nothing: %v", err)
 	}

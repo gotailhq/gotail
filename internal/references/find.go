@@ -23,6 +23,7 @@ import (
 //	db.Where("authors", []models.Author{ada, bo}).Find(&stories) // one of the two
 //	db.Not("authors", ada).Find(&stories)
 //	db.Where("topics", "News").Find(&stories)
+//	db.Where("authors", db.Model(&models.Author{}).Where("town", "Odesa")).Find(&stories)
 //
 // GORM makes authors = ada of that, which the database could not compare. The conditions of a statement may belong to others as well, so it
 // gets new ones.
@@ -134,7 +135,12 @@ func (b *Book) is(stmt *gorm.Statement, column, value any, e clause.Expression) 
 		}
 	}
 	name = strings.Trim(name, "`\"")
+	query, isQuery := value.(*gorm.DB)
 	if f := b.listOf(stmt, name); f != nil {
+		if isQuery {
+			ids, err := idsOf(stmt, f, query)
+			return HasOneOf(stmt.Schema, f, ids), err
+		}
 		if value == nil {
 			return Has{key: keyOf(stmt.Schema), owner: stmt.Schema.Table, field: f.DBName, isEmpty: true}, nil
 		}
@@ -143,14 +149,45 @@ func (b *Book) is(stmt *gorm.Statement, column, value any, e clause.Expression) 
 	}
 	// One reference is a column as any other, but it has a number and not a whole author.
 	f := stmt.Schema.LookUpField(name)
-	if v := reflect.ValueOf(value); f == nil || f.DBName == "" || !formfield.IsRef(formfield.Base(f.FieldType)) || !hasStructs(v) {
+	if f == nil || f.DBName == "" || !formfield.IsRef(formfield.Base(f.FieldType)) || !isQuery && !hasStructs(reflect.ValueOf(value)) {
 		return nil, nil
 	}
+	own := clause.Column{Table: clause.CurrentTable, Name: f.DBName}
+	if isQuery {
+		ids, err := idsOf(stmt, f, query)
+		return clause.Expr{SQL: "? IN (?)", Vars: []any{own, ids}}, err
+	}
 	values, err := b.valuesOf(stmt, f, reflect.ValueOf(value))
+	return clause.IN{Column: own, Values: values}, err
+}
+
+// idsOf is a query whose rows are the values to look for. One that selects nothing is about the rows of its model, so it gets their keys.
+func idsOf(stmt *gorm.Statement, f *schema.Field, query *gorm.DB) (*gorm.DB, error) {
+	of, target := query.Statement, TargetOf(formfield.One(f.FieldType))
+	selected := of.Clauses["SELECT"].Expression
+	if _, hasRun := selected.(clause.Select); hasRun { // GORM leaves it there
+		selected = nil
+	}
+	switch {
+	case query.Error != nil || selected != nil || len(of.Selects) == 1 || of.SQL.Len() > 0:
+		return query, query.Error
+	case target == "" || len(of.Selects) > 1: // of which PostgreSQL would take the first
+		return nil, fmt.Errorf("gotail: the query for %s needs a Select with one column", f.DBName)
+	case of.Model == nil:
+		return nil, fmt.Errorf("gotail: the query for %s needs a Model, or a Select with one column", f.DBName)
+	}
+	s, err := instead.SchemaOf(query, of.Model)
 	if err != nil {
 		return nil, err
 	}
-	return clause.IN{Column: clause.Column{Table: clause.CurrentTable, Name: f.DBName}, Values: values}, nil
+	if s.Table != target || s.PrioritizedPrimaryField == nil {
+		return nil, cannotHave(stmt, f, s.ModelType)
+	}
+	return query.Session(&gorm.Session{}).Select("?", clause.PrimaryColumn), nil // whoever has made the query may use it again
+}
+
+func cannotHave(stmt *gorm.Statement, f *schema.Field, t reflect.Type) error {
+	return fmt.Errorf("gotail: %s cannot have a %s in %s", stmt.Schema.ModelType, t, f.DBName)
 }
 
 func keyOf(s *schema.Schema) clause.Column {
@@ -214,9 +251,7 @@ func (b *Book) valuesOf(stmt *gorm.Statement, f *schema.Field, v reflect.Value) 
 	if !v.IsValid() {
 		return nil, nil
 	}
-	refuse := func() ([]any, error) {
-		return nil, fmt.Errorf("gotail: %s cannot have a %s in %s", stmt.Schema.ModelType, v.Type(), f.DBName)
-	}
+	refuse := func() ([]any, error) { return nil, cannotHave(stmt, f, v.Type()) }
 	if given, ok := v.Interface().(driver.Valuer); ok && v.Kind() == reflect.Struct { // what GORM makes of a list with a tag for JSON in a struct
 		stored, err := given.Value()
 		if err != nil {
@@ -293,10 +328,10 @@ type Has struct {
 	owner, field string
 	values       []any
 	isEmpty      bool     // or for those with none at all
-	ids          *gorm.DB // or for what this query finds, by its column id
+	ids          *gorm.DB // or for what this query finds
 }
 
-// HasOneOf is the condition for a list that refers to something that a query finds. The query has a column id.
+// HasOneOf is the condition for a list with something that a query finds. That has one column.
 func HasOneOf(s *schema.Schema, f *schema.Field, ids *gorm.DB) Has {
 	return Has{key: keyOf(s), owner: s.Table, field: f.DBName, ids: ids}
 }
@@ -322,9 +357,9 @@ func (h Has) Build(b clause.Builder) {
 	b.AddVar(b, h.field)
 	switch {
 	case h.ids != nil:
-		_, _ = b.WriteString(" AND value IN (SELECT CAST(found.id AS TEXT) FROM ")
+		_, _ = b.WriteString(" AND value IN (WITH gotail_found(id) AS ") // which names its column, whatever the query calls that
 		b.AddVar(b, []any{h.ids})
-		_, _ = b.WriteString(" AS found)")
+		_, _ = b.WriteString(" SELECT CAST(id AS TEXT) FROM gotail_found)")
 	case !h.isEmpty:
 		_, _ = b.WriteString(" AND value IN ")
 		b.AddVar(b, h.values)
