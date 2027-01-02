@@ -1,8 +1,10 @@
 package tests
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -10,6 +12,7 @@ import (
 	"gorm.io/gorm"
 
 	"gotail.org"
+	"gotail.org/core/hooks"
 	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/snippet"
@@ -100,6 +103,38 @@ func TestTheMethodsOfAModelHearOfAnotherFileOnce(t *testing.T) {
 	}
 	if w := sendFile(t, env, "media/1/file", "boat.svg", drawing(30)); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "The pictures of the museum stay as they are.") {
 		t.Errorf("an editor does not read why it is refused: %d %s", w.Code, w.Body)
+	}
+}
+
+// poster sets a column in a method of the model, in the way that GORM's own documentation shows.
+type poster struct {
+	media.Image
+	Stamp string `json:"stamp"`
+}
+
+func (*poster) BeforeUpdate(tx *gorm.DB) error {
+	tx.Statement.SetColumn("Stamp", "changed")
+	return nil
+}
+
+func TestAMethodOfAPictureSetsAColumn(t *testing.T) {
+	db := shop(t, gotail.Config{ImageModel: &poster{}}).DB()
+	hooks.BeforeSave(func(_ context.Context, p *poster) error { p.Title = strings.TrimSpace(p.Title); return nil })
+	drawing := func() io.Reader {
+		return strings.NewReader(`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10"/>`)
+	}
+	for name, with := range map[string]func() any{
+		"a map":               func() any { return map[string]any{"title": " Pier "} },
+		"a map with a file":   func() any { return map[string]any{"title": " Pier ", "Upload": drawing()} },
+		"a struct":            func() any { return &poster{Image: media.Image{Title: " Pier "}} },
+		"a struct and a file": func() any { return &poster{Image: media.Image{Title: " Pier ", Upload: drawing()}} },
+	} {
+		p := testutil.Stored(t, db, poster{Image: media.Image{Title: "Quay", OriginalFilename: "quay.svg", Upload: drawing()}})
+		ok(t, db.Model(p).Updates(with()).Error)
+		var stored poster
+		if ok(t, db.First(&stored, p.ID).Error); stored.Stamp != "changed" || stored.Title != "Pier" {
+			t.Errorf("Updates with %s: stored is %q with the stamp %q", name, stored.Title, stored.Stamp)
+		}
 	}
 }
 

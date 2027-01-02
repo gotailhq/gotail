@@ -312,10 +312,11 @@ type change struct {
 	row    filed        // as the project has it
 	model  reflect.Type // of the statement: GORM calls its methods, such as BeforeSave
 	was    func()
-	file   io.Reader // what was in Upload
-	in     *incoming // the same on its way, or nil
-	seen   filed     // what the library had before, unless the statement stores all of record anyway
-	record filed     // what it gets, of its own model
+	file   io.Reader  // what was in Upload
+	in     *incoming  // the same on its way, or nil
+	seen   filed      // what the library had before, unless the statement stores all of record anyway
+	record filed      // what it gets, of its own model
+	set    clause.Set // what the statement had for some columns when the project looked at record
 	isNew  bool
 	isDone bool
 	hadOne bool // another file, which is a former one now
@@ -495,12 +496,20 @@ func (s *Store) prepareChange(stmt *gorm.Statement, c *change) error {
 
 func (s *Store) update(stmt *gorm.Statement, c *change, library *Store, end *instead.End) (int64, error) {
 	ctx, row := stmt.Context, c.row
-	callbacks.ConvertToAssignments(stmt) // It also tells the model what has changed.
-	if c.record == nil {                 // Save goes on with a Create
+	set := callbacks.ConvertToAssignments(stmt) // It also tells the model what has changed.
+	if c.record == nil {                        // Save goes on with a Create
 		s.undo(ctx, c)
 		return 0, nil
 	}
-	_, err := s.exchange(ctx, c, nil)
+	var err error
+	if c.seen != nil { // BeforeUpdate, which GORM has called since, may have set a column
+		err = c.give(stmt, slices.DeleteFunc(set, func(a clause.Assignment) bool {
+			return slices.ContainsFunc(c.set, func(was clause.Assignment) bool { return was.Column == a.Column && instead.Same(was.Value, a.Value) })
+		}))
+	}
+	if err == nil {
+		_, err = s.exchange(ctx, c, nil)
+	}
 	if err != nil {
 		s.undo(ctx, c)
 		return 0, err
@@ -546,15 +555,24 @@ func same(a, b *int) bool { return a == b || a != nil && b != nil && *a == *b }
 
 // prepareUpdate is for a statement that changes some columns.
 func (s *Store) prepareUpdate(stmt *gorm.Statement, db *gorm.DB, seen filed, c *change, set clause.Set) error {
-	c.seen, c.record = seen, c.row.shelf().blank()
+	c.seen, c.record, c.set = seen, c.row.shelf().blank(), set
 	copyRow(c.record, seen)
-	own := &gorm.Statement{DB: db}
-	if err := own.Parse(c.record); err != nil {
+	if err := c.give(stmt, set); err != nil {
 		return err
 	}
-	hasName, hasPoint := false, false
+	hasName := slices.ContainsFunc(set, func(a clause.Assignment) bool { return a.Column.Name == c.row.shelf().name })
+	hasPoint := slices.ContainsFunc(set, func(a clause.Assignment) bool { return strings.HasPrefix(a.Column.Name, "focal_point_") })
+	return s.prepare(stmt.Context, db, c, c.seen, hasName, hasPoint)
+}
+
+// give puts what a statement has for some columns into the new row.
+func (c *change) give(stmt *gorm.Statement, set clause.Set) error {
+	model, err := instead.SchemaOf(stmt.DB, c.record)
+	if err != nil {
+		return err
+	}
 	for _, a := range set {
-		f := own.Schema.LookUpField(a.Column.Name)
+		f := model.LookUpField(a.Column.Name)
 		if f == nil || f.PrimaryKey {
 			continue
 		}
@@ -565,9 +583,8 @@ func (s *Store) prepareUpdate(stmt *gorm.Statement, db *gorm.DB, seen filed, c *
 		if err := f.Set(stmt.Context, reflect.ValueOf(c.record).Elem(), a.Value); err != nil {
 			return err
 		}
-		hasName, hasPoint = hasName || f.DBName == c.row.shelf().name, hasPoint || strings.HasPrefix(f.DBName, "focal_point_")
 	}
-	return s.prepare(stmt.Context, db, c, c.seen, hasName, hasPoint)
+	return nil
 }
 
 // prepare brings the new file of a row into the storage, and lets the project look at the row. hasName and hasPoint say that code has chosen
