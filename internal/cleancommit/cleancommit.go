@@ -48,14 +48,26 @@ func Use(db *gorm.DB) {
 	if !isSQLite {
 		return
 	}
-	mark := func(save *gorm.DB) {
-		save.Statement.Context = context.WithValue(save.Statement.Context, singleSave{}, true)
+	const begin = "gorm:begin_transaction"
+	on, log := db.Callback(), db.Config.Logger
+	db.Config.Logger = logger.Discard // GORM has a line for each
+	defer func() { db.Config.Logger = log }()
+	for _, of := range []struct {
+		get     func(name string) func(*gorm.DB)
+		replace func(name string, step func(*gorm.DB)) error
+	}{{on.Create().Get, on.Create().Replace}, {on.Update().Get, on.Update().Replace}, {on.Delete().Get, on.Delete().Replace}} {
+		step := of.get(begin)
+		if step == nil {
+			continue
+		}
+		_ = of.replace(begin, func(save *gorm.DB) {
+			// Only this one transaction is GORM's. One that a signal begins with the same context is the project's.
+			ctx := save.Statement.Context
+			defer func() { save.Statement.Context = ctx }()
+			save.Statement.Context = context.WithValue(ctx, singleSave{}, true)
+			step(save)
+		})
 	}
-	const begin, name = "gorm:begin_transaction", "gotail:single_save"
-	on := db.Callback()
-	_ = on.Create().Before(begin).Register(name, mark)
-	_ = on.Update().Before(begin).Register(name, mark)
-	_ = on.Delete().Before(begin).Register(name, mark)
 }
 
 // WithoutPrepared is a handle for what comes after a save. With PrepareStmt, GORM prepares a statement once, and everybody else who has the
