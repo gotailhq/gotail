@@ -51,7 +51,7 @@ func checkFields(table string, t reflect.Type, reg *Registration) {
 	for name, val := range defaults {
 		f, ok := formfield.Find(t, name)
 		if !ok {
-			panic(fmt.Sprintf("snippet: table %q Defaults lists unknown field %q", table, name))
+			panic(fmt.Sprintf("snippet: table %q Defaults lists %q, which is not in the form", table, name))
 		}
 		if len(groups) > 0 && !shown[f.Name] {
 			panic(fmt.Sprintf("snippet: table %q Defaults covers field %q hidden by EditFields", table, f.Name))
@@ -83,7 +83,7 @@ type Optional interface {
 	String() string
 	ListFields() []string     // Fields shown in the list; by default the name
 	Filters() []Filter        // What the list can be narrowed by
-	EditFields() []FieldGroup // Grouped fields for the edit form; by default all fields
+	EditFields() []FieldGroup // Grouped fields for the edit form; by default all fields but a *uint such as RoomID for Room *Room
 	Meta() SnippetMeta
 	// Defaults pre-fills the form of a new snippet, keyed by Go field name or json tag.
 	Defaults() map[string]any
@@ -182,6 +182,11 @@ func RegisterSnippet(model SnippetInterface) *Registration {
 		reg.Meta = m.Meta()
 	}
 	_, reg.hasName = reg.New().(fmt.Stringer)
+	var named []string
+	for _, g := range reg.EditFields() {
+		named = append(named, g.Fields...)
+	}
+	formfield.HideKeys(t, named...)
 	for _, f := range formfield.Of(t) {
 		if f.Type.Kind() == reflect.String && reg.firstText == nil {
 			reg.firstText = []string{f.Name}

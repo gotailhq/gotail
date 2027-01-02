@@ -15,7 +15,7 @@ func checkDefaults(table string, t reflect.Type, defaults map[string]any) {
 	for name, val := range defaults {
 		f, ok := formfield.Find(t, name)
 		if !ok {
-			panic(fmt.Sprintf("setting: table %q Defaults lists unknown field %q", table, name))
+			panic(fmt.Sprintf("setting: table %q Defaults lists %q, which is not in the form", table, name))
 		}
 		if _, ok := formfield.Convert(f.Type, val); val != nil && !ok {
 			panic(fmt.Sprintf("setting: table %q Defaults value %v for %q does not fit a %s", table, val, name, f.Type))
@@ -80,6 +80,7 @@ func RegisterSetting(model SettingInterface) *Registration {
 	}
 	formfield.CheckEmbedded(t)
 	formfield.CheckFields(t)
+	formfield.HideKeys(t)
 	formfield.CheckMethods(model, reflect.TypeFor[Optional]())
 	reg := &Registration{
 		Proto: model,

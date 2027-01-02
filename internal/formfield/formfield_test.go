@@ -49,6 +49,36 @@ func TestOfTakesOnlyListsOfBlocks(t *testing.T) {
 	}
 }
 
+type (
+	port  struct{ ID uint }
+	route struct {
+		PortID *uint
+		Port   *port
+	}
+	Crew struct {
+		HomeID *uint
+		Home   *port
+	}
+	// voyage has a number that is called like the key in one of its structs.
+	voyage struct {
+		ID     uint
+		PortID uint
+		Crew
+		Back route `gorm:"embedded;embeddedPrefix:back_"`
+	}
+)
+
+func TestOnlyTheKeyOfARelationIsHidden(t *testing.T) {
+	of := reflect.TypeFor[voyage]()
+	formfield.HideKeys(of)
+	if fields := formfield.Of(of); len(fields) != 1 || fields[0].Name != "PortID" {
+		t.Errorf("a form has %v, want PortID", fields)
+	}
+	if keys := formfield.HiddenKeys(of); len(keys) != 1 || keys[0].Name != "HomeID" {
+		t.Errorf("hidden are %v, want HomeID", keys)
+	}
+}
+
 type label string
 
 func TestConvert(t *testing.T) {

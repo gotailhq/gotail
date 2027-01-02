@@ -57,6 +57,12 @@ func RegisterPageType(proto PageInterface) {
 	formfield.CheckEmbedded(protoType(proto))
 	formfield.CheckMethods(proto, reflect.TypeFor[optional]())
 	checkAllowed(proto)
+	var named []string
+	content, promote := EditPanels(proto)
+	for _, panel := range slices.Concat(content, promote) {
+		named = append(named, panel.Fields...)
+	}
+	formfield.HideKeys(protoType(proto), named...)
 	checkPanels(proto)
 	extras := deriveExtras(proto)
 	if extras != nil && extras.sharedColumn() != "" {

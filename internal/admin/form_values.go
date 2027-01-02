@@ -382,7 +382,8 @@ func saveForm(db *gorm.DB, item any, what string, isNew bool) error {
 }
 
 // keepZeros runs store and then writes the zero values of item again. For a new row GORM
-// replaces them with the column's default, so an unticked box would be stored as ticked.
+// replaces them with the column's default, so an unticked box would be stored as ticked. The key of a relation that the form
+// does not show keeps the default.
 func keepZeros(db *gorm.DB, item any, store func() error) error {
 	stmt := &gorm.Statement{DB: db}
 	if err := stmt.Parse(item); err != nil {
@@ -390,7 +391,8 @@ func keepZeros(db *gorm.DB, item any, store func() error) error {
 	}
 	zeros := map[string]any{}
 	for _, f := range stmt.Schema.Fields {
-		if _, zero := f.ValueOf(db.Statement.Context, reflect.ValueOf(item).Elem()); zero && f.DefaultValueInterface != nil {
+		_, zero := f.ValueOf(db.Statement.Context, reflect.ValueOf(item).Elem())
+		if zero && f.DefaultValueInterface != nil && !formfield.IsHiddenKey(stmt.Schema.ModelType, f.StructField) {
 			zeros[f.DBName] = reflect.Zero(f.FieldType).Interface()
 		}
 	}

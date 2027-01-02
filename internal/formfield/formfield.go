@@ -35,9 +35,9 @@ func option(f reflect.StructField, name string) string {
 var ownForm = map[string]bool{"page.BasePage": true, "auth.User": true, "media.Image": true, "media.Document": true}
 
 // Of lists the fields of struct type t, and of the structs it embeds, that a form can edit.
-// It leaves out bookkeeping fields and those without a column or a control.
+// It leaves out bookkeeping fields, those without a column or a control, and what HideKeys has hidden.
 func Of(t reflect.Type) []reflect.StructField {
-	return slices.DeleteFunc(stored(t), bookkeeping)
+	return slices.DeleteFunc(stored(t), func(f reflect.StructField) bool { return bookkeeping(f) || IsHiddenKey(t, f) })
 }
 
 func stored(t reflect.Type) []reflect.StructField {

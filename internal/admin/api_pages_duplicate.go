@@ -94,7 +94,7 @@ func (s *Server) copyOf(ctx context.Context, p page.PageInterface) (*page.BasePa
 	return base, err
 }
 
-// fieldsOfCopy are the project's own fields that the form of p shows, but none that has to be unique.
+// fieldsOfCopy are the project's own fields that the form of p shows and the keys of its relations, but none that has to be unique.
 func (s *Server) fieldsOfCopy(p page.PageInterface) ([]reflect.StructField, error) {
 	alone := map[string]bool{}
 	if own := page.AllExtrasModels()[p.ContentType()]; own != nil {
@@ -107,9 +107,10 @@ func (s *Server) fieldsOfCopy(p page.PageInterface) ([]reflect.StructField, erro
 	for _, f := range pageFormFields(p) {
 		shown[f.Name] = true
 	}
-	return slices.DeleteFunc(formfield.Of(reflect.TypeOf(p).Elem()), func(f reflect.StructField) bool {
-		return !shown[formfield.Name(f)] || alone[f.Name]
-	}), nil
+	t := reflect.TypeOf(p).Elem()
+	fields := slices.DeleteFunc(formfield.Of(t), func(f reflect.StructField) bool { return !shown[formfield.Name(f)] })
+	fields = append(fields, formfield.HiddenKeys(t)...)
+	return slices.DeleteFunc(fields, func(f reflect.StructField) bool { return alone[f.Name] }), nil
 }
 
 // asInOriginal writes what a new row does not take over: an empty value has become the default of its column, and a field may be

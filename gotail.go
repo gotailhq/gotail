@@ -111,7 +111,9 @@ func New(cfg Config) (*App, error) {
 	media.RegisterImageModel(cfg.ImageModel)
 	media.RegisterDocumentModel(cfg.DocumentModel)
 	for _, own := range []any{auth.UserPrototype(), media.ImagePrototype(), media.DocumentPrototype()} {
-		formfield.CheckFields(reflect.Indirect(reflect.ValueOf(own)).Type())
+		t := reflect.Indirect(reflect.ValueOf(own)).Type()
+		formfield.CheckFields(t)
+		formfield.HideKeys(t)
 	}
 
 	logs.UseDefault(cmp.Or(cfg.Logger, logForPeople()))
