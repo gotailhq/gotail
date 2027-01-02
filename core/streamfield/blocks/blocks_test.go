@@ -465,7 +465,7 @@ func TestErrorsAreWrittenForEditors(t *testing.T) {
 			t.Errorf("%s %s: %v, want %s", tc.blockType, tc.value, err, tc.want)
 		}
 	}
-	for _, empty := range []string{`{}`, `{"items":null}`, `{"items":[]}`, `null`} {
+	for _, empty := range []string{`{}`, `{"items":null}`, `{"items":[]}`, `[]`, `null`} {
 		if err := streamfield.ValidatePayload(links{}, json.RawMessage(`{"links":`+empty+`}`)); err != nil {
 			t.Errorf("a list with nothing in it, %s: %v", empty, err)
 		}

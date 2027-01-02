@@ -54,7 +54,7 @@ func (s *Schema[T]) Scan(value any) error {
 	var wire struct {
 		Items []TypedBlock `json:"items"`
 	}
-	if err := json.Unmarshal(raw, &wire); err != nil {
+	if err := json.Unmarshal(raw, &wire); err != nil && json.Unmarshal(raw, &wire.Items) != nil { // a program may write only the list
 		first, ok := s.fromText(raw)
 		if !ok {
 			return fmt.Errorf("streamfield: decoding items: %w", err)

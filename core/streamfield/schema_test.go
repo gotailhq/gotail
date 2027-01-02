@@ -79,21 +79,26 @@ func TestSchemaValueScanRoundTrip(t *testing.T) {
 		t.Fatalf("wire = %+v", wire)
 	}
 
-	var s2 streamfield.Schema[testSchema]
-	if err := s2.Scan(raw); err != nil {
-		t.Fatalf("Scan: %v", err)
-	}
-	if len(s2.Blocks()) != 3 {
-		t.Fatalf("scanned items = %d", len(s2.Blocks()))
-	}
-
-	out, err := s2.RenderPublic(context.Background())
+	list, err := json.Marshal(wire.Items)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Hello", "<p>World</p>", "Quoted", "me"} {
-		if !strings.Contains(string(out), want) {
-			t.Errorf("rendered output missing %q: %s", want, out)
+	for _, stored := range []any{raw, string(list)} { // a program may write only the list
+		var s2 streamfield.Schema[testSchema]
+		if err := s2.Scan(stored); err != nil {
+			t.Fatalf("Scan: %v", err)
+		}
+		if len(s2.Blocks()) != 3 {
+			t.Fatalf("scanned items = %d", len(s2.Blocks()))
+		}
+		out, err := s2.RenderPublic(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"Hello", "<p>World</p>", "Quoted", "me"} {
+			if !strings.Contains(string(out), want) {
+				t.Errorf("rendered output missing %q: %s", want, out)
+			}
 		}
 	}
 }
