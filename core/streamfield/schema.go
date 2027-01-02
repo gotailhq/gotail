@@ -63,8 +63,8 @@ func (s Schema[T]) Blocks() []Block {
 		allowed := s.AllowedBlocks()
 		list, from := make([]Block, len(s.stored)), make(map[Block]int, len(s.stored))
 		for i, item := range s.stored {
-			b, err := DecodeItem(allowed, item)
-			if b == nil || err != nil && isNoStruct(b, item.Value) {
+			b, _ := DecodeItem(allowed, item)
+			if b == nil {
 				b = &Unknown{item}
 			}
 			if s.ctx != nil {
@@ -75,16 +75,6 @@ func (s Schema[T]) Blocks() []Block {
 		s.asked.list, s.asked.from = list, from
 	}
 	return slices.Clip(s.asked.list)
-}
-
-// isNoStruct reports whether nothing at all can be read of a struct with fields.
-func isNoStruct(b Block, payload json.RawMessage) bool {
-	own := formOf(b)
-	if own == nil {
-		return false
-	}
-	_, _, err := own.split(payload)
-	return err != nil
 }
 
 // SetBlocks is for another list: with some more, without some, or in another order.
@@ -125,7 +115,7 @@ func (s Schema[T]) items() ([]TypedBlock, error) {
 		item := TypedBlock{Type: b.Type(), Value: value}
 		_, isUnknown := b.(*Unknown)
 		if i, isStored := from[b]; isStored && !isUnknown && s.stored[i].Type == item.Type {
-			if before, err := DecodeItem(allowed, s.stored[i]); before != nil && (err == nil || !isNoStruct(before, s.stored[i].Value)) {
+			if before, _ := DecodeItem(allowed, s.stored[i]); before != nil {
 				if was, err := Encode(before); err == nil {
 					item.Value = changedOnly(s.stored[i].Value, was, value)
 				}
@@ -195,7 +185,11 @@ type TypedBlock struct {
 // decodeBlock unmarshals a stored payload, in either shape, into b.
 func decodeBlock(b Block, raw json.RawMessage) (Block, error) {
 	if own := formOf(b); own != nil {
-		return b, own.read(b, raw)
+		values, _, err := own.split(raw)
+		if err != nil {
+			return nil, err
+		}
+		return b, own.read(b, values)
 	}
 	if len(raw) == 0 || string(raw) == "null" {
 		return b, nil

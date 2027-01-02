@@ -274,13 +274,9 @@ func isNothing(value json.RawMessage) bool {
 	return len(value) == 0 || string(value) == "null" || string(value) == `""`
 }
 
-// read fills in b, a pointer to such a struct. What is not in the JSON is empty: a value in the list of blocks is for new ones. So is what
-// cannot be read, and the error says why.
-func (o *form) read(b Block, payload json.RawMessage) error {
-	values, _, err := o.split(payload)
-	if err != nil {
-		return err
-	}
+// read fills in b, a pointer to such a struct, with what split returns. What is not there is empty: a value in the list of blocks is for new
+// ones. So is what cannot be read, and the error says why.
+func (o *form) read(b Block, values map[string]json.RawMessage) error {
 	at := reflect.ValueOf(b).Elem()
 	var failed []error
 	for i := range o.fields {
@@ -534,7 +530,7 @@ func (o *form) check(b Block, payload json.RawMessage) error {
 		return unfinished
 	}
 	full := cloneBlock(b)
-	if err := o.read(full, payload); err != nil {
+	if err := o.read(full, values); err != nil {
 		return unusable{err}
 	}
 	return Validate(full)
