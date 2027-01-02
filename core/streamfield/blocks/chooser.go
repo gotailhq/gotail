@@ -1,24 +1,17 @@
 package blocks
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"html"
 	"html/template"
-	"regexp"
-	"slices"
 	"strings"
-
-	"gorm.io/gorm"
 
 	"gotail.org/core/media"
 	"gotail.org/core/page"
-	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
 	"gotail.org/internal/formfield"
-	"gotail.org/internal/logs"
 )
 
 type PageChooserBlock struct {
@@ -149,26 +142,7 @@ func livePage(ctx context.Context, id uint) (any, error) {
 	return nil, nil
 }
 
-// RegisterPageChooser registers a page chooser that accepts only published pages of
-// the given types. With no types it accepts any published page.
-//
-//	blocks.RegisterPageChooser("related_story", &models.Story{})
-//
-// Editors see "Related story". This one and the choosers for documents and images need a name for
-// each set of what they accept, because a stored block holds only its type and an id. A page
-// that is of another type by now is not shown, and the log says so.
-func RegisterPageChooser(typeID string, protos ...page.PageInterface) streamfield.Block {
-	var types []string
-	for _, proto := range protos {
-		if proto == nil {
-			panic("blocks: RegisterPageChooser(" + typeID + ") got a nil page prototype")
-		}
-		types = append(types, proto.ContentType())
-	}
-	return streamfield.RegisterBlock(&pageChooserInstance{typeID: typeID, types: types})
-}
-
-// pageChooserInstance is a PageChooserBlock for published pages of some types.
+// pageChooserInstance is a field for published pages of some types.
 type pageChooserInstance struct {
 	PageChooserBlock
 	typeID string
@@ -177,61 +151,13 @@ type pageChooserInstance struct {
 
 func (p *pageChooserInstance) Type() string { return p.typeID }
 
-func (p *pageChooserInstance) Meta() streamfield.BlockMeta {
-	types := make([]string, len(p.types))
-	for i, contentType := range p.types {
-		types[i] = page.TypeLabel(contentType)
-	}
-	return own(p.PageChooserBlock, p.typeID, "A page of the type ", types)
-}
-
-func (p *pageChooserInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
-	if ok, err := p.accepts(ctx); !ok {
-		return "", err
-	}
-	return p.PageChooserBlock.RenderPublic(ctx)
-}
-
-// accepts reports whether the page may be shown: it may have been taken offline since.
-func (p *pageChooserInstance) accepts(ctx context.Context) (bool, error) {
-	info := streamfield.ResolversFrom(ctx).PageInfo
-	if p.PageID == 0 || len(p.types) == 0 || info == nil {
-		return true, nil
-	}
-	contentType, live, err := info(ctx, p.PageID)
-	switch {
-	case err != nil:
-		return false, err
-	case !live: // nobody's mistake
-		return false, nil
-	case !slices.Contains(p.types, contentType): // no error: one stale reference does not fail the page
-		reason := fmt.Sprintf("page #%d of type %q, which it does not allow (%s)", p.PageID, contentType, strings.Join(p.types, ", "))
-		logs.For(ctx).Error("gotail: streamfield: nothing rendered", "block", p.typeID, "reason", reason)
-		return false, nil
-	}
-	return true, nil
-}
-
-func (p *pageChooserInstance) TemplateData(ctx context.Context) (any, error) {
-	if ok, err := p.accepts(ctx); !ok {
-		return nil, err
-	}
-	return livePage(ctx, p.PageID)
-}
-
 func (p *pageChooserInstance) Describe() streamfield.BlockView {
 	v := streamfield.ViewOf(p, "page_chooser")
 	v.PageTypes = p.types
 	return v
 }
 
-// RegisterDocumentChooser registers a document chooser in which an editor can choose only files with the given
-// extensions, such as "pdf". With no extensions it offers any document.
-func RegisterDocumentChooser(typeID string, extensions ...string) streamfield.Block {
-	return streamfield.RegisterBlock(&documentChooserInstance{typeID: typeID, extensions: normalizeList(typeID, extensions)})
-}
-
-// documentChooserInstance is a DocumentChooserBlock for some file extensions.
+// documentChooserInstance is a field for documents with some file extensions, or any.
 type documentChooserInstance struct {
 	DocumentChooserBlock
 	typeID     string
@@ -240,23 +166,13 @@ type documentChooserInstance struct {
 
 func (d *documentChooserInstance) Type() string { return d.typeID }
 
-func (d *documentChooserInstance) Meta() streamfield.BlockMeta {
-	return own(d.DocumentChooserBlock, d.typeID, "Only ", upper(d.extensions))
-}
-
 func (d *documentChooserInstance) Describe() streamfield.BlockView {
 	v := streamfield.ViewOf(d, "document_chooser")
 	v.DocumentTypes = d.extensions
 	return v
 }
 
-// RegisterImageChooser registers an image chooser in which an editor can choose only pictures of the given formats,
-// such as "jpeg". With no formats it offers any image but an SVG. A picture that gets a file of another format later stays.
-func RegisterImageChooser(typeID string, formats ...string) streamfield.Block {
-	return streamfield.RegisterBlock(&imageChooserInstance{typeID: typeID, formats: normalizeList(typeID, formats)})
-}
-
-// imageChooserInstance is an ImageChooserBlock for some image formats.
+// imageChooserInstance is a field for images of some formats, or of any but an SVG.
 type imageChooserInstance struct {
 	ImageChooserBlock
 	typeID  string
@@ -264,10 +180,6 @@ type imageChooserInstance struct {
 }
 
 func (i *imageChooserInstance) Type() string { return i.typeID }
-
-func (i *imageChooserInstance) Meta() streamfield.BlockMeta {
-	return own(i.ImageChooserBlock, i.typeID, "Only ", upper(i.formats))
-}
 
 func (i *imageChooserInstance) Describe() streamfield.BlockView {
 	v := streamfield.ViewOf(i, "image_chooser")
@@ -277,77 +189,15 @@ func (i *imageChooserInstance) Describe() streamfield.BlockView {
 	return v
 }
 
-// extension is what an upload can have as its own. Any other is stored as .bin.
-var extension = regexp.MustCompile(`^[a-z0-9]{1,9}$`)
-
-// normalizeList returns the extensions in canonical spelling, without empty ones. It takes "image/png"
-// for "png".
-func normalizeList(typeID string, in []string) []string {
-	out := make([]string, 0, len(in))
-	for _, s := range in {
-		ext := streamfield.CanonicalExt(strings.TrimPrefix(strings.TrimSpace(s), "image/"))
-		if ext == "" {
-			continue
-		}
-		if !extension.MatchString(ext) {
-			panic(fmt.Sprintf("blocks: chooser %q: %q is no extension such as \"pdf\"", typeID, s))
-		}
-		out = append(out, ext)
-	}
-	return out
-}
-
-// own is the wording of a chooser with a name of the project, and says what it accepts: "Price list" and "Only
-// PDF" for "price_list". One that is called "image_chooser.png" is "Image (PNG)".
-func own(chooser interface {
-	streamfield.Block
-	streamfield.WithMeta
-}, typeID, says string, accepts []string) streamfield.BlockMeta {
-	m := chooser.Meta()
-	only := strings.Join(accepts, ", ")
-	if last := len(accepts) - 1; last > 0 {
-		only = strings.Join(accepts[:last], ", ") + " or " + accepts[last]
-	}
-	if !strings.HasPrefix(typeID, chooser.Type()+".") {
-		m.Label = humanize(typeID)
-	} else if only != "" {
-		m.Label += " (" + only + ")"
-	}
-	if only != "" {
-		m.Description = says + only
-	}
-	return m
-}
-
-func upper(extensions []string) []string {
-	out := make([]string, len(extensions))
-	for i, ext := range extensions {
-		out[i] = strings.ToUpper(ext)
-	}
-	return out
-}
-
-// RegisterSnippetChooser registers a reference to one snippet of proto's type. The
-// type ID is saved with the content, so renaming it orphans existing blocks.
-func RegisterSnippetChooser(typeID string, proto snippet.SnippetInterface) streamfield.Block {
-	table := proto.TableName()
-	return streamfield.RegisterBlock(&snippetRefInstance{TypeID: typeID, Table: table, from: cmp.Or(proto.DisplayName(), table)})
-}
-
-// snippetRefInstance references one snippet of a type fixed at registration.
+// snippetRefInstance is a field for one snippet.
 type snippetRefInstance struct {
 	TypeID      string `json:"-"`
 	Table       string `json:"-"`
 	SnippetType string `json:"snippet_type"`
 	SnippetID   uint   `json:"snippet_id"`
-	from        string // "Authors"
 }
 
 func (c *snippetRefInstance) Type() string { return c.TypeID }
-
-func (c *snippetRefInstance) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: humanize(c.TypeID), Icon: "boxes", Description: "From “" + c.from + "”"}
-}
 
 func (c *snippetRefInstance) Validate() error {
 	if c.SnippetID != 0 && c.SnippetType != c.Table {
@@ -356,36 +206,10 @@ func (c *snippetRefInstance) Validate() error {
 	return nil
 }
 
-func (c *snippetRefInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
-	if c.SnippetID == 0 {
-		return "", nil
-	}
-	renderer := streamfield.ResolversFrom(ctx).Snippet
-	if renderer == nil {
-		return "", errors.New("snippet ref requires a snippet renderer in the render context")
-	}
-	// Render from the table the block was registered with, as TemplateData and References
-	// do; a stored snippet_type does not get to choose another registered snippet kind.
-	return renderer(ctx, c.Table, c.SnippetID)
-}
-
-func (c *snippetRefInstance) TemplateData(ctx context.Context) (any, error) {
-	if c.SnippetID == 0 {
-		return nil, nil
-	}
-	row, err := snippet.Find(ctx, c.Table, c.SnippetID)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil
-	}
-	return row, err
-}
-
 func (c *snippetRefInstance) Describe() streamfield.BlockView {
 	v := streamfield.ViewOf(c, "snippet_chooser")
 	v.SnippetTypes = []string{c.Table}
 	return v
 }
-
-func (c *snippetRefInstance) References(add adder) { add(c.Table, c.SnippetID) }
 
 type adder = func(kind string, id uint)

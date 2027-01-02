@@ -24,8 +24,6 @@ func (b customBlock) RenderPublic(_ context.Context) (template.HTML, error) { re
 func TestDescribeBlocks(t *testing.T) {
 	streamfield.ResetBlocks()
 	RegisterAll()
-	streamB := RegisterStreamBlock("stream.gallery", ImageChooserBlock{}, CharBlock{})
-	choiceB := RegisterChoiceBlock("choice.status", ChoiceOption{Value: "draft", Label: "Draft"}, ChoiceOption{Value: "live", Label: "Live"})
 
 	cases := map[string]string{
 		"char":             "text",
@@ -34,7 +32,6 @@ func TestDescribeBlocks(t *testing.T) {
 		"integer":          "number",
 		"float":            "number",
 		"decimal":          "decimal",
-		"regex":            "regex",
 		"url":              "url",
 		"boolean":          "checkbox",
 		"date":             "date",
@@ -43,8 +40,6 @@ func TestDescribeBlocks(t *testing.T) {
 		"rich_text":        "rich_text",
 		"raw_html":         "raw_html",
 		"block_quote":      "struct",
-		"stream.gallery":   "stream",
-		"choice.status":    "choice",
 		"page_chooser":     "page_chooser",
 		"document_chooser": "document_chooser",
 		"image_chooser":    "image_chooser",
@@ -69,28 +64,8 @@ func TestDescribeBlocks(t *testing.T) {
 		t.Errorf("block_quote fields = %+v", q.Fields)
 	}
 
-	sv2 := streamfield.DescribeBlock(streamB)
-	if len(sv2.Allowed) != 2 || sv2.Allowed[0].Type != "image_chooser" || sv2.Allowed[1].Type != "char" {
-		t.Errorf("stream allowed = %+v", sv2.Allowed)
-	}
-
-	for _, tt := range []struct {
-		block               streamfield.Block
-		icon, says, heading string
-	}{
-		{streamB, "list-tree", "Image, Short text", ""},
-		{BlockQuoteBlock{}, "quote", "What somebody said, and who", "Text"},
-		{choiceB, "list", "Draft, Live", "Values"},
-		{RegisterMultipleChoiceBlock("days", ChoiceOption{Value: "sat", Label: "Saturday"}, ChoiceOption{Value: "sun", Label: "Sunday"}), "list-checks", "Saturday, Sunday", "Values"},
-	} {
-		if v := streamfield.DescribeBlock(tt.block); v.Icon != tt.icon || v.Description != tt.says || v.Category != tt.heading {
-			t.Errorf("%s says %q, %q and %q, want %q, %q and %q", v.Type, v.Icon, v.Description, v.Category, tt.icon, tt.says, tt.heading)
-		}
-	}
-
-	cv := streamfield.DescribeBlock(choiceB)
-	if len(cv.Options) != 2 || cv.Options[0].Value != "draft" {
-		t.Errorf("choice options = %+v", cv.Options)
+	if q.Icon != "quote" || q.Description != "What somebody said, and who" || q.Category != "Text" {
+		t.Errorf("a quote says %q, %q and %q", q.Icon, q.Description, q.Category)
 	}
 
 	fallback := streamfield.DescribeBlock(customBlock{Value: "x"})

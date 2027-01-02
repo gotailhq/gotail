@@ -3,7 +3,7 @@ title: Blocks
 description: Every block that comes with GoTail, and what its template gets.
 meta:
   title: All StreamField blocks and their templates
-  description: "Look up every block that comes with GoTail: texts, numbers, dates, choices, pictures, videos, pages and snippets, and what each template gets."
+  description: "Look up every block that comes with GoTail: texts, numbers, dates, pictures, videos and pages, and what each template gets. Or write your own."
 layout: reference
 weight: 4
 thing: block
@@ -15,9 +15,7 @@ find:
 
 Every block that comes with GoTail, and what its template gets. A template is a file with the name of the block, such as `templates/blocks/block_quote.html`, and it is never required: each block has plain HTML of its own.
 
-Editors see a block that you register under the name that you give it: `fact_box` is “Fact box”.
-
-A function such as `blocks.RegisterChoiceBlock` makes a block that has no type of its own in Go. Your code finds it by its name, `block.Type()`, and `streamfield.Encode(block)` gives you its value.
+For anything else, such as a menu, a number from 1 to 5 or an author, you write [a struct](#struct).
 
 ## Text
 
@@ -25,7 +23,7 @@ A function such as `blocks.RegisterChoiceBlock` makes a block that has no type o
 
 `blocks.RichTextBlock{}`
 
-Text with headings, lists, links and pictures. `{{.}}` is its HTML. For fewer features: `blocks.RegisterRichTextBlock("rich_text.short", richtext.Only("bold", "link"))`.
+Text with headings, lists, links and pictures. `{{.}}` is its HTML.
 
 ![A headline and a text, with the toolbar above them.](pictures/blocks/rich_text.webp)
 
@@ -67,7 +65,7 @@ HTML that an editor writes. Only plain HTML is kept: texts, lists, tables, links
 
 `blocks.IntegerBlock{}`
 
-A number. With limits: `blocks.RegisterNumberBlock("stars", blocks.NumberInt, blocks.NumberParams{Min: blocks.F64(1), Max: blocks.F64(5)})`. `decimal` keeps every digit as it was typed. `{{.}}` is the number. A `float` from a million on is `1.5e+06` there, and `{{printf "%.2f" .}}` writes it out. An empty one shows nothing, and in a template of yours it is 0, or an empty text for `decimal`.
+A number. `decimal` keeps every digit as it was typed. `{{.}}` is the number. A `float` from a million on is `1.5e+06` there, and `{{printf "%.2f" .}}` writes it out. An empty one shows nothing, and in a template of yours it is 0, or an empty text for `decimal`.
 
 ![Three blocks for numbers: 14, 2.5 and 4.50.](pictures/blocks/numbers.webp)
 
@@ -95,29 +93,13 @@ An address that is checked. `{{.}}` is the text.
 
 ![A block with an email address and one with a web address.](pictures/blocks/addresses.webp)
 
-### regex
-
-`blocks.RegisterRegexBlock("ship_number", "[A-Z]{2}-[0-9]{4}", "two letters and four digits, such as HP-1961")`
-
-A text that has to match a pattern as a whole. The last argument tells the editor how. `{{.}}` is the text.
-
-![A block for the number of a ship.](pictures/blocks/regex.webp)
-
-### choices
-
-`blocks.RegisterChoiceBlock("align", blocks.ChoiceOption{Value: "left", Label: "On the left"}, ...)`
-
-One of several: `{{.Value}}` and `{{.Label}}`. Ask with `{{if .Value}}` whether anything was chosen. With `RegisterMultipleChoiceBlock` it may be more than one, and `{{range .}}` goes through them.
-
-![The open list with three choices.](pictures/blocks/choices.webp)
-
 ## Pictures and media
 
 ### image_chooser
 
 `blocks.ImageChooserBlock{}`
 
-A picture from the library. `{{.}}` is a `media.ImageRef`: `{{.HTML "width-1200"}}`, `{{.URL "width-600"}}`, `{{.Get.AltText}}`. Without a template of yours it is 1600 pixels wide at most. It takes PNG, JPEG, GIF and WebP. For an SVG, or for fewer formats: `blocks.RegisterImageChooser("logo", "svg", "png")`.
+A picture from the library. `{{.}}` is a `media.ImageRef`: `{{.HTML "width-1200"}}`, `{{.URL "width-600"}}`, `{{.Get.AltText}}`. Without a template of yours it is 1600 pixels wide at most. It takes PNG, JPEG, GIF and WebP. For an SVG, write a struct and [ask for it](fields-and-tags.md#formats).
 
 ![The chosen picture, small, with its name and a button to change it.](pictures/blocks/image_chooser.webp)
 
@@ -125,7 +107,7 @@ A picture from the library. `{{.}}` is a `media.ImageRef`: `{{.HTML "width-1200"
 
 `blocks.DocumentChooserBlock{}`
 
-A document from the library: `{{.HTML}}` is a link to it, `{{.Get.Title}}` its title. Only some formats: `blocks.RegisterDocumentChooser("price_list", "pdf")`.
+A document from the library: `{{.HTML}}` is a link to it, `{{.Get.Title}}` its title.
 
 ![The chosen document with its size and a button to change it.](pictures/blocks/document_chooser.webp)
 
@@ -143,19 +125,9 @@ A video by its address. `{{.Player}}` is the address for a player, for YouTube a
 
 `blocks.PageChooserBlock{}`
 
-A published page of your site. `{{.}}` is that page: `{{.URL}}` and `{{.Title}}` are always there. When it goes offline, nothing is shown. For a field that only some types have, such as `{{.Summary}}`, let the editor choose from those types: `blocks.RegisterPageChooser("related_story", &models.Story{})`.
+A published page of your site. `{{.}}` is that page: `{{.URL}}` and `{{.Title}}` are always there. When it goes offline, nothing is shown. For a field that only your stories have, such as `{{.Summary}}`, write a struct with a `page.Ref[Story]`.
 
 ![The chosen page with its address and a button to change it.](pictures/blocks/page_chooser.webp)
-
-### snippets
-
-`blocks.RegisterSnippetChooser("byline", &models.Author{})`
-
-One entry of a snippet type of yours. `{{.}}` is that entry: `{{.Name}}`.
-
-The entry can show others in its own blocks, up to five inside each other. No entry is shown inside itself.
-
-![The chosen author and a button to change it.](pictures/blocks/snippets.webp)
 
 ## Blocks out of blocks
 
@@ -163,19 +135,36 @@ The entry can show others in its own blocks, up to five inside each other. No en
 
 `FactBox{}`
 
-Several fields in one block. You write it as a struct, like the [fact box of the tutorial](../tutorial/blocks/index.md#say-which-blocks-there-are), and `{{.}}` is that struct: `{{.Title}}`.
+Several fields in one block. You write it as a struct, like the [fact box of the tutorial](../tutorial/blocks/index.md#say-which-blocks-there-are), and `{{.}}` is that struct: `{{.Title}}`. Editors see it under its name: `fact_box` is “Fact box”.
 
 ![A title, a text and a switch in one block.](pictures/blocks/struct.webp)
 
-A field can be of any type [that a page can have](fields-and-tags.md), with the same tags. For anything else, such as a video, it can be a block itself: `Video *blocks.EmbedBlock`, and in the template `{{with .Video}}{{.Player}}{{end}}`.
+A field can be of any type [that a page can have](fields-and-tags.md), with the same tags. This block has an author, a menu, a number with limits, a logo that may be an SVG, and a text with only two buttons:
+
+```go
+type Review struct {
+	Author snippet.Ref[Author]
+	Kind   Kind              // a text with a method Choices
+	Stars  int               `gotail:"min=1,max=5"`
+	Logo   *media.ImageRef   `gotail:"formats=svg|png"`
+	Text   richtext.RichText `gotail:"features=bold|link"`
+}
+
+func (Review) Type() string         { return "review" }
+func (Review) TemplatePath() string { return "templates/blocks/review.html" }
+```
+
+For anything else, such as a video, a field can be a block itself: `Video *blocks.EmbedBlock`, and in the template `{{with .Video}}{{.Player}}{{end}}`.
 
 A value in the list of blocks is what a new block starts with. With `FactBox{Important: true}` its switch is on.
 
+If a text has to look a certain way, such as the number of a ship, [check it in Go](../guides/blocks.md#say-what-is-wrong).
+
 ### stream
 
-`blocks.RegisterStreamBlock("column", blocks.RichTextBlock{}, blocks.ImageChooserBlock{})`
+`Side streamfield.Schema[SideBlocks]`
 
-A list of blocks inside a block. `{{.}}` is the HTML of all of them. In a struct it is a field such as `Side streamfield.Schema[SideBlocks]`, and `{{.Side.HTML}}` shows it.
+A list of blocks inside a block. It is a field of your struct, and `{{.Side.HTML}}` shows it. `SideBlocks` says which blocks there can be, as `StoryBody` does for a page.
 
 ![Two blocks inside a block, and a button to add another.](pictures/blocks/stream.webp)
 

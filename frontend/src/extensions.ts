@@ -65,7 +65,7 @@ export type RichTextContext = {
   onChange: (value: string) => void;
   label: string;
   readOnly: boolean;
-  // allows tells whether the field offers a feature, such as "h2" or "bold" (Go: richtext.Without).
+  // allows tells whether the field offers a feature, such as "h2" or "bold" (Go: the tag features= or without=).
   allows: (feature: string) => boolean;
   // actions holds the buttons of registerRichTextAction. Put it into the toolbar.
   actions: HTMLElement;

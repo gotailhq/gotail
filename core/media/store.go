@@ -19,7 +19,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"gotail.org/core/streamfield"
+	"gotail.org/internal/formfield"
 	"gotail.org/internal/logs"
 	"gotail.org/internal/lookup"
 	"gotail.org/internal/trash"
@@ -365,7 +365,7 @@ func (f LibraryFilter) find(q *gorm.DB, out any, searched ...string) (int, error
 	if len(f.Formats) > 0 {
 		var ends []clause.Expression
 		for _, format := range f.Formats {
-			for _, ext := range streamfield.ExtsOf(format) {
+			for _, ext := range formfield.ExtsOf(format) {
 				ends = append(ends, clause.Like{Column: "file", Value: "%." + ext})
 			}
 		}

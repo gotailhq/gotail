@@ -35,10 +35,14 @@ import (
 type articleParts struct{}
 
 func (articleParts) Blocks() []streamfield.Block {
-	return []streamfield.Block{blocks.CharBlock{}, blocks.RichTextBlock{}, shortText, anySnippet{}, card{Tone: new("calm")}, box{}, blocks.BlockQuoteBlock{}, columns{}}
+	return []streamfield.Block{blocks.CharBlock{}, blocks.RichTextBlock{}, short{}, anySnippet{}, card{Tone: new("calm")}, box{}, blocks.BlockQuoteBlock{}, columns{}}
 }
 
-var shortText = blocks.RegisterRichTextBlock("rich_text.short", richtext.Only("bold", "link", "ul", "sign", "shout"))
+type short struct {
+	Line *richtext.RichText `gotail:"features=bold|link|ul|sign|shout"`
+}
+
+func (short) Type() string { return "struct.short" }
 
 type card struct{ Title, Tone *string }
 

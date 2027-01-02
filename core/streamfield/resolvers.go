@@ -40,8 +40,6 @@ type Resolvers struct {
 	Document func(ctx context.Context, documentID uint) (url, title string, err error)
 	Snippet  func(ctx context.Context, snippetType string, id uint) (template.HTML, error)
 	Page     func(ctx context.Context, pageID uint) (url, title string, err error)
-	// PageInfo lets a chooser for pages of some types look at one.
-	PageInfo func(ctx context.Context, pageID uint) (contentType string, live bool, err error)
 	Block    func(ctx context.Context, b Block) (html template.HTML, found bool, err error)
 	Context  func(ctx context.Context, b Block) (data any, found bool, err error)
 	// Announce gets the records that the others are going to be asked for, see ReferringBlock.

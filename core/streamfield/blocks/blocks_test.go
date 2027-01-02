@@ -3,6 +3,7 @@ package blocks_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"html/template"
 	"reflect"
 	"strings"
@@ -10,21 +11,9 @@ import (
 	"time"
 
 	"gotail.org/core/richtext"
-	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
 	"gotail.org/core/streamfield/blocks"
 )
-
-type authorTestSnippet struct {
-	ID uint `json:"id"`
-}
-
-func (authorTestSnippet) TableName() string                { return "author_snippets" }
-func (authorTestSnippet) DisplayName() string              { return "Authors" }
-func (authorTestSnippet) ListFields() []string             { return []string{"ID"} }
-func (authorTestSnippet) EditFields() []snippet.FieldGroup { return nil }
-func (authorTestSnippet) Meta() snippet.SnippetMeta        { return snippet.SnippetMeta{} }
-func (authorTestSnippet) Defaults() map[string]any         { return nil }
 
 func setup(t *testing.T) {
 	t.Helper()
@@ -71,28 +60,10 @@ func TestDecimalBlockAcceptsNumberAndString(t *testing.T) {
 	}
 }
 
-func TestNumberBlockDecimalAcceptsNumber(t *testing.T) {
-	setup(t)
-	proto := blocks.RegisterNumberBlock("number.price", blocks.NumberDecimal, blocks.NumberParams{Min: blocks.F64(0)})
-	if err := json.Unmarshal([]byte(`{"value":20}`), proto); err != nil {
-		t.Fatalf("number value: %v", err)
-	}
-	if err := streamfield.Validate(proto); err != nil {
-		t.Fatalf("validate: %v", err)
-	}
-	out, err := streamfield.Render(context.Background(), proto)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out != "20" {
-		t.Errorf("rendered %q, want %q", out, "20")
-	}
-}
-
 func TestRegisterAll(t *testing.T) {
 	setup(t)
 	for _, name := range []string{
-		"char", "text", "email", "integer", "float", "decimal", "regex",
+		"char", "text", "email", "integer", "float", "decimal",
 		"url", "boolean", "date", "time", "datetime", "rich_text", "raw_html",
 		"block_quote", "page_chooser", "document_chooser",
 		"image_chooser", "embed",
@@ -144,10 +115,6 @@ func TestFieldValidationTable(t *testing.T) {
 		{"datetime bad", blocks.DateTimeBlock{Value: "yesterday"}, true},
 		{"decimal ok", blocks.DecimalBlock{Value: "-12.5"}, false},
 		{"decimal bad", blocks.DecimalBlock{Value: "12.5.7"}, true},
-		{"regex fullmatch", blocks.RegexBlock{Pattern: `^\d+$`, Value: "42"}, false},
-		{"regex no match", blocks.RegexBlock{Pattern: `\d+`, Value: "abc"}, true},
-		{"regex matches one choice of two", blocks.RegexBlock{Pattern: `cat|dog`, Value: "catfish"}, true},
-		{"regex bad pattern", blocks.RegexBlock{Pattern: `(`, Value: "x"}, true},
 	}
 	for _, c := range cases {
 		err := streamfield.Validate(c.b)
@@ -192,91 +159,6 @@ func TestBlockQuote(t *testing.T) {
 	}
 }
 
-func TestChoiceBlocksRegistered(t *testing.T) {
-	setup(t)
-	blocks.RegisterChoiceBlock("color",
-		blocks.ChoiceOption{Value: "r", Label: "Red"},
-		blocks.ChoiceOption{Value: "b", Label: "Blue"},
-	)
-	blocks.RegisterMultipleChoiceBlock("tags",
-		blocks.ChoiceOption{Value: "a", Label: "Alpha"},
-		blocks.ChoiceOption{Value: "b", Label: "Beta"},
-	)
-
-	proto, ok := streamfield.LookupBlock("color")
-	if !ok {
-		t.Fatal("color not registered")
-	}
-	if err := json.Unmarshal([]byte(`{"value":"r"}`), proto); err != nil {
-		t.Fatal(err)
-	}
-	if err := streamfield.Validate(proto); err != nil {
-		t.Errorf("valid choice rejected: %v", err)
-	}
-	out, err := streamfield.Render(context.Background(), proto)
-	if err != nil || out != "Red" {
-		t.Errorf("choice render = %q, %v", out, err)
-	}
-
-	bad, _ := streamfield.LookupBlock("color")
-	_ = json.Unmarshal([]byte(`{"value":"g"}`), bad)
-	if err := streamfield.Validate(bad); err == nil {
-		t.Error("unknown choice value should be invalid")
-	}
-
-	multi, ok := streamfield.LookupBlock("tags")
-	if !ok {
-		t.Fatal("tags not registered")
-	}
-	_ = json.Unmarshal([]byte(`{"values":["a","b"]}`), multi)
-	if err := streamfield.Validate(multi); err != nil {
-		t.Errorf("valid multiple choice rejected: %v", err)
-	}
-	out2, err := streamfield.Render(context.Background(), multi)
-	if err != nil || out2 != "Alpha, Beta" {
-		t.Errorf("multiple render = %q, %v", out2, err)
-	}
-}
-
-func TestStreamBlock(t *testing.T) {
-	setup(t)
-	blocks.RegisterStreamBlock("body", blocks.CharBlock{}, blocks.RichTextBlock{})
-
-	proto, ok := streamfield.LookupBlock("body")
-	if !ok {
-		t.Fatal("body not registered")
-	}
-	raw := []byte(`{"items":[{"type":"char","value":{"value":"Hi"}},{"type":"rich_text","value":{"html":"<p>Yo</p>"}}]}`)
-	if err := json.Unmarshal(raw, proto); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if err := streamfield.Validate(proto); err != nil {
-		t.Errorf("valid stream rejected: %v", err)
-	}
-	out, err := streamfield.Render(context.Background(), proto)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(out), "Hi") || !strings.Contains(string(out), "<p>Yo</p>") {
-		t.Errorf("stream render = %s", out)
-	}
-
-	bad, _ := streamfield.LookupBlock("body")
-	_ = json.Unmarshal([]byte(`{"items":[{"type":"image","value":{"image_id":1}}]}`), bad)
-	if err := streamfield.Validate(bad); err == nil {
-		t.Error("disallowed block in stream should fail validation")
-	}
-
-	// The object shape above is read, the bare shape is written.
-	b, err := json.Marshal(proto)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(b), `{"type":"char","value":"Hi"}`) {
-		t.Errorf("stream marshal = %s", b)
-	}
-}
-
 func TestNestedPayloadsAreCanonical(t *testing.T) {
 	setup(t)
 
@@ -291,10 +173,13 @@ func TestNestedPayloadsAreCanonical(t *testing.T) {
 		t.Errorf("struct payload = %s, want %s", got, want)
 	}
 
-	streamBlock := blocks.RegisterStreamBlock("callouts", blocks.CharBlock{}, blocks.RichTextBlock{})
-	raw = json.RawMessage(`{"items":[{"type":"char","value":{"value":"Hi"}},{"type":"rich_text","value":{"html":"x"}}]}`)
-	want = `{"items":[{"type":"char","value":"Hi"},{"type":"rich_text","value":"x"}]}`
-	if got := string(streamfield.FlatPayload(streamBlock, raw)); got != want {
+	type callout struct {
+		boxed
+		Body streamfield.Schema[asides]
+	}
+	raw = json.RawMessage(`{"body":{"items":[{"type":"char","value":{"value":"Hi"}},{"type":"url","value":{"value":"/x"}}]}}`)
+	want = `{"body":{"items":[{"type":"char","value":"Hi"},{"type":"url","value":"/x"}]}}`
+	if got := string(streamfield.FlatPayload(callout{}, raw)); got != want {
 		t.Errorf("stream payload = %s, want %s", got, want)
 	}
 
@@ -319,7 +204,7 @@ func TestChooserBlocks(t *testing.T) {
 	}
 
 	pageCtx := streamfield.WithResolvers(ctx, streamfield.Resolvers{Page: func(_ context.Context, id uint) (string, string, error) {
-		return "/pages/" + itoa(id), "Fish & Chips", nil
+		return fmt.Sprint("/pages/", id), "Fish & Chips", nil
 	}})
 	out, err := p.RenderPublic(pageCtx)
 	if err != nil || string(out) != `<a class="page-link" href="/pages/7">Fish &amp; Chips</a>` {
@@ -350,54 +235,6 @@ func TestChooserBlocks(t *testing.T) {
 	out3, err := img.RenderPublic(imgCtx)
 	if err != nil || !strings.Contains(string(out3), `src="/media/9.jpg"`) || !strings.Contains(string(out3), `alt="Alt from the media record"`) {
 		t.Errorf("image chooser render = %q, %v", out3, err)
-	}
-
-	ref := blocks.RegisterSnippetChooser("snippet_ref.author", authorTestSnippet{})
-	v := streamfield.DescribeBlock(ref)
-	if v.Kind != "snippet_chooser" || len(v.SnippetTypes) != 1 || v.SnippetTypes[0] != "author_snippets" {
-		t.Errorf("snippet ref view = %+v", v)
-	}
-
-	sn, ok := streamfield.LookupBlock("snippet_ref.author")
-	if !ok {
-		t.Fatal("snippet_ref.author not registered")
-	}
-	if err := json.Unmarshal([]byte(`{"snippet_type":"author_snippets","snippet_id":2}`), sn); err != nil {
-		t.Fatal(err)
-	}
-	snCtx := streamfield.WithResolvers(ctx, streamfield.Resolvers{Snippet: func(_ context.Context, typ string, id uint) (template.HTML, error) {
-		return template.HTML(`<span>Author</span>`), nil
-	}})
-	out4, err := streamfield.Render(snCtx, sn)
-	if err != nil || out4 != `<span>Author</span>` {
-		t.Errorf("snippet ref render = %q, %v", out4, err)
-	}
-
-	wrongType, _ := streamfield.LookupBlock("snippet_ref.author")
-	if err := json.Unmarshal([]byte(`{"snippet_type":"other","snippet_id":1}`), wrongType); err != nil {
-		t.Fatal(err)
-	}
-	if err := streamfield.Validate(wrongType); err == nil {
-		t.Error("snippet type outside the registered table should be invalid")
-	}
-	var renderedType string
-	typeCtx := streamfield.WithResolvers(ctx, streamfield.Resolvers{Snippet: func(_ context.Context, typ string, _ uint) (template.HTML, error) {
-		renderedType = typ
-		return template.HTML(`<span>Author</span>`), nil
-	}})
-	if _, err := streamfield.Render(typeCtx, wrongType); err != nil || renderedType != "author_snippets" {
-		t.Errorf("a stored snippet_type chose the renderer: %q, %v", renderedType, err)
-	}
-
-	for _, empty := range []string{`{}`, `{"snippet_type":"","snippet_id":0}`, `{"snippet_type":"author_snippets","snippet_id":0}`} {
-		none, _ := streamfield.LookupBlock("snippet_ref.author")
-		if err := json.Unmarshal([]byte(empty), none); err != nil {
-			t.Fatal(err)
-		}
-		out, err := streamfield.Render(snCtx, none)
-		if invalid := streamfield.Validate(none); invalid != nil || out != "" || err != nil {
-			t.Errorf("an empty chooser %s: %v, renders %q, %v", empty, invalid, out, err)
-		}
 	}
 }
 
@@ -486,71 +323,8 @@ func TestAVideoPlaysFromEveryAddressThatPeopleCopy(t *testing.T) {
 	}
 }
 
-func TestNumberBlockBounds(t *testing.T) {
-	setup(t)
-	rating := blocks.RegisterNumberBlock("number.rating", blocks.NumberInt, blocks.NumberParams{Min: blocks.F64(0), Max: blocks.F64(5)})
-	price := blocks.RegisterNumberBlock("number.unit_price", blocks.NumberFloat, blocks.NumberParams{Min: blocks.F64(0), Step: blocks.F64(0.01)})
-
-	cases := []struct {
-		block streamfield.Block
-		raw   string
-		want  string // "" = valid; "unmarshal:" prefix = unmarshal must fail
-	}{
-		{rating, `{"value":4}`, ""},
-		{rating, `{"value":7}`, "the maximum is 5"},
-		{rating, `{"value":-1}`, "the minimum is 0"},
-		{rating, `{"value":5.5}`, "unmarshal:is not a whole number"}, // non-integer fails at decode, like IntegerBlock
-		{rating, `{"value":null}`, ""},
-		{price, `{"value":12.99}`, ""},
-		{price, `{"value":-0.5}`, "the minimum is 0"},
-	}
-	for _, c := range cases {
-		b, ok := streamfield.LookupBlock(c.block.Type())
-		if !ok {
-			t.Fatalf("block %q not registered", c.block.Type())
-		}
-		uerr := json.Unmarshal([]byte(c.raw), b)
-		if strings.HasPrefix(c.want, "unmarshal:") {
-			sub := strings.TrimPrefix(c.want, "unmarshal:")
-			if uerr == nil || !strings.Contains(uerr.Error(), sub) {
-				t.Errorf("%s: %s want unmarshal error containing %q, got %v", c.block.Type(), c.raw, sub, uerr)
-			}
-			continue
-		}
-		if uerr != nil {
-			t.Errorf("%s: unmarshal %s: %v", c.block.Type(), c.raw, uerr)
-			continue
-		}
-		err := streamfield.Validate(b)
-		if c.want == "" {
-			if err != nil {
-				t.Errorf("%s: %s should validate, got %v", c.block.Type(), c.raw, err)
-			}
-		} else if err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: %s want error containing %q, got %v", c.block.Type(), c.raw, c.want, err)
-		}
-	}
-
-	// Exact decimal: bounds apply to the string value, shape is checked too.
-	dec := blocks.RegisterNumberBlock("number.dec_range", blocks.NumberDecimal, blocks.NumberParams{Min: blocks.F64(1)})
-	b, _ := streamfield.LookupBlock(dec.Type())
-	if err := json.Unmarshal([]byte(`{"value":"0.5"}`), b); err != nil {
-		t.Fatal(err)
-	}
-	if err := streamfield.Validate(b); err == nil || !strings.Contains(err.Error(), "the minimum is 1") {
-		t.Errorf("decimal below min: got %v", err)
-	}
-	if err := json.Unmarshal([]byte(`{"value":"abc"}`), b); err != nil {
-		t.Fatal(err)
-	}
-	if err := streamfield.Validate(b); err == nil || !strings.Contains(err.Error(), "is not a number") {
-		t.Errorf("decimal bad shape: got %v", err)
-	}
-}
-
 func TestANumberThatNobodyFilledIn(t *testing.T) {
 	setup(t)
-	atLeastOne := blocks.NumberParams{Min: blocks.F64(1)}
 	for _, tc := range []struct {
 		number streamfield.Block
 		zero   any // what a template gets
@@ -558,9 +332,6 @@ func TestANumberThatNobodyFilledIn(t *testing.T) {
 		{blocks.IntegerBlock{}, int64(0)},
 		{blocks.FloatBlock{}, float64(0)},
 		{blocks.DecimalBlock{}, ""},
-		{blocks.RegisterNumberBlock("empty.int", blocks.NumberInt, atLeastOne), int64(0)},
-		{blocks.RegisterNumberBlock("empty.float", blocks.NumberFloat, atLeastOne), float64(0)},
-		{blocks.RegisterNumberBlock("empty.decimal", blocks.NumberDecimal, atLeastOne), ""},
 	} {
 		ctx, name := context.Background(), tc.number.Type()
 		for _, stored := range []string{`null`, `{"value":null}`, ``} { // the last is a field that was added later
@@ -585,44 +356,10 @@ func TestANumberThatNobodyFilledIn(t *testing.T) {
 		if out, err := streamfield.Render(ctx, typed); out != "0" || err != nil {
 			t.Errorf("%s: a 0 that somebody typed shows %q, %v", name, out, err)
 		}
-		if err := streamfield.Validate(typed); (err != nil) != strings.HasPrefix(name, "empty.") {
+		if err := streamfield.Validate(typed); err != nil {
 			t.Errorf("%s: a 0 that somebody typed: %v", name, err)
 		}
 	}
-}
-
-func TestNumberBlockDescribe(t *testing.T) {
-	setup(t)
-	blocks.RegisterNumberBlock("number.rating", blocks.NumberInt, blocks.NumberParams{Min: blocks.F64(0), Max: blocks.F64(5)})
-	// A fresh instance has to carry the registered params.
-	nb, ok := streamfield.LookupBlock("number.rating")
-	if !ok {
-		t.Fatal("number.rating not registered")
-	}
-	b := streamfield.DescribeBlock(nb)
-	if b.Kind != "number" || b.Type != "number.rating" {
-		t.Fatalf("describe = %+v", b)
-	}
-	if b.Min == nil || *b.Min != 0 || b.Max == nil || *b.Max != 5 || b.Step == nil || *b.Step != 1 {
-		t.Errorf("params = min %v max %v step %v, want 0, 5 and 1", b.Min, b.Max, b.Step)
-	}
-	if b.Label != "Rating" { // humanize takes the part after the last dot, like choice.category -> "Category"
-		t.Errorf("label = %q", b.Label)
-	}
-}
-
-func itoa(n uint) string {
-	if n == 0 {
-		return "0"
-	}
-	var sb [20]byte
-	i := len(sb)
-	for n > 0 {
-		i--
-		sb[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(sb[i:])
 }
 
 func TestDateTimeBlockTakesWhatTheAdminSends(t *testing.T) {
@@ -638,66 +375,32 @@ type coded struct {
 	Code blocks.CharBlock
 }
 
+type shortTexts struct{}
+
+func (shortTexts) Blocks() []streamfield.Block {
+	return []streamfield.Block{blocks.CharBlock{MaxLength: 3}}
+}
+
+type listsShort struct {
+	boxed
+	Texts streamfield.Schema[shortTexts]
+}
+
 func TestNestedBlocksKeepTheirSettings(t *testing.T) {
 	setup(t)
-	short := blocks.CharBlock{MaxLength: 3}
-	for typeID, c := range map[string]struct {
+	for name, c := range map[string]struct {
 		block          streamfield.Block
 		fits, tooLarge string
 	}{
-		"struct.short": {coded{Code: short}, `{"code":"abc"}`, `{"code":"abcd"}`},
-		"stream.short": {blocks.RegisterStreamBlock("stream.short", short), `{"items":[{"type":"char","value":"abc"}]}`, `{"items":[{"type":"char","value":"abcd"}]}`},
+		"a field": {coded{Code: blocks.CharBlock{MaxLength: 3}}, `{"code":"abc"}`, `{"code":"abcd"}`},
+		"a list":  {listsShort{}, `{"texts":{"items":[{"type":"char","value":"abc"}]}}`, `{"texts":{"items":[{"type":"char","value":"abcd"}]}}`},
 	} {
 		if err := streamfield.ValidatePayload(c.block, json.RawMessage(c.fits)); err != nil {
-			t.Errorf("%s: %v", typeID, err)
+			t.Errorf("%s: %v", name, err)
 		}
 		if err := streamfield.ValidatePayload(c.block, json.RawMessage(c.tooLarge)); err == nil {
-			t.Errorf("%s: a text that is too long was accepted", typeID)
+			t.Errorf("%s: a text that is too long was accepted", name)
 		}
-	}
-}
-
-func TestRegexBlocks(t *testing.T) {
-	setup(t)
-	postcode := blocks.RegisterRegexBlock("text.postcode", `\d{5}`, "five digits")
-	allowed := []streamfield.Block{postcode, blocks.RegexBlock{Pattern: "[A-Z]+"}}
-
-	for _, tc := range []struct {
-		name    string
-		item    streamfield.TypedBlock
-		refusal string
-	}{
-		{"named", streamfield.TypedBlock{Type: "text.postcode", Value: json.RawMessage(`"01001"`)}, ""},
-		{"named, wrong", streamfield.TypedBlock{Type: "text.postcode", Value: json.RawMessage(`"0100"`)}, "five digits"},
-		{"plain", streamfield.TypedBlock{Type: "regex", Value: json.RawMessage(`"ABC"`)}, ""},
-		{"plain, wrong", streamfield.TypedBlock{Type: "regex", Value: json.RawMessage(`"abc"`)}, `“abc”`},
-		{"its own pattern", streamfield.TypedBlock{Type: "regex", Value: json.RawMessage(`{"pattern":".*","value":"abc"}`)}, `“abc”`},
-	} {
-		b, err := streamfield.DecodeItem(allowed, tc.item)
-		if err != nil {
-			t.Fatal(err)
-		}
-		err = streamfield.Validate(b)
-		if (err != nil) != (tc.refusal != "") || err != nil && !strings.Contains(err.Error(), tc.refusal) {
-			t.Errorf("%s: %v, want %q", tc.name, err, tc.refusal)
-		}
-		if stored, err := json.Marshal(b); err != nil || strings.Contains(string(stored), "attern") {
-			t.Errorf("%s is stored as %s, %v", tc.name, stored, err)
-		}
-	}
-	if meta := streamfield.MetaOf(postcode); meta.Label != "Postcode" || meta.Description != "five digits" {
-		t.Errorf("meta = %+v", meta)
-	}
-
-	for name, pattern := range map[string]string{"text.broken": "(", "": "[a-z]"} {
-		func() {
-			defer func() {
-				if recover() == nil {
-					t.Errorf("a block with the name %q and the pattern %q was registered", name, pattern)
-				}
-			}()
-			blocks.RegisterRegexBlock(name, pattern, "")
-		}()
 	}
 }
 
@@ -716,14 +419,28 @@ type stop struct {
 
 func (stop) Type() string { return "struct.stop" }
 
+type review struct {
+	Rating *int     `gotail:"max=5"`
+	Budget *float64 `gotail:"min=0.00001,max=2500000"`
+}
+
+func (review) Type() string { return "struct.review" }
+
+type webAddresses struct{}
+
+func (webAddresses) Blocks() []streamfield.Block { return []streamfield.Block{blocks.URLBlock{}} }
+
+type links struct {
+	Links streamfield.Schema[webAddresses]
+}
+
+func (links) Type() string { return "struct.links" }
+
 func TestErrorsAreWrittenForEditors(t *testing.T) {
 	setup(t)
 	allowed := []streamfield.Block{
 		blocks.CharBlock{MaxLength: 3}, blocks.EmailBlock{}, blocks.IntegerBlock{}, blocks.BooleanBlock{}, blocks.EmbedBlock{},
-		blocks.RegisterNumberBlock("number.rating", blocks.NumberInt, blocks.NumberParams{Max: blocks.F64(5)}),
-		blocks.RegisterNumberBlock("number.budget", blocks.NumberFloat, blocks.NumberParams{Min: blocks.F64(0.00001), Max: blocks.F64(2500000)}),
-		event{},
-		blocks.RegisterStreamBlock("stream.links", blocks.URLBlock{}),
+		review{}, event{}, links{},
 	}
 	for _, tc := range []struct{ blockType, value, want string }{
 		{"char", `"abcd"`, "block 2 (Short text): the text has 4 characters, and the maximum is 3"},
@@ -731,14 +448,14 @@ func TestErrorsAreWrittenForEditors(t *testing.T) {
 		{"integer", `1.5`, "block 2 (Number): the value is not a whole number"},
 		{"boolean", `"maybe"`, "block 2 (Yes or no): the value is of the wrong kind"},
 		{"embed", `""`, "block 2 (Video): the URL is empty"},
-		{"number.rating", `6`, "block 2 (Rating): the maximum is 5"},
-		{"number.budget", `3000000`, "block 2 (Budget): the maximum is 2500000"},
-		{"number.budget", `0`, "block 2 (Budget): the minimum is 0.00001"},
-		{"number.rating", `2.5`, "block 2 (Rating): 2.5 is not a whole number"},
+		{"struct.review", `{"rating":6}`, "block 2 (Review): Rating: the maximum is 5"},
+		{"struct.review", `{"budget":3000000}`, "block 2 (Review): Budget: the maximum is 2500000"},
+		{"struct.review", `{"budget":0}`, "block 2 (Review): Budget: the minimum is 0.00001"},
+		{"struct.review", `{"rating":2.5}`, "block 2 (Review): Rating: 2.5 is not a whole number"},
 		{"struct.event", `{"starts_on":"soon"}`, "block 2 (Event): Starts On: “soon” is not a date such as 2026-01-31"},
-		{"stream.links", `{"items":[{"type":"url","value":"news"}]}`, "block 2 (Links): block 1 (Web address): “news” is not a URL such as https://example.com or a path such as /news"},
-		{"stream.links", `{"items":[{"type":"char","value":"a"}]}`, "block 2 (Links): block 1: the type “char” cannot be used here"},
-		{"stream.links", `{"first":"/news","second":"/shop"}`, "block 2 (Links): the value is of the wrong kind"}, // it was a struct once
+		{"struct.links", `{"links":{"items":[{"type":"url","value":"news"}]}}`, "block 2 (Links): Links: block 1 (Web address): “news” is not a URL such as https://example.com or a path such as /news"},
+		{"struct.links", `{"links":{"items":[{"type":"char","value":"a"}]}}`, "block 2 (Links): Links: block 1: the type “char” cannot be used here"},
+		{"struct.links", `{"links":{"first":"/news","second":"/shop"}}`, "block 2 (Links): Links: the value is of the wrong kind"}, // it was a struct once
 	} {
 		items := []streamfield.TypedBlock{
 			{Type: "char", Value: json.RawMessage(`"abc"`)},
@@ -748,8 +465,8 @@ func TestErrorsAreWrittenForEditors(t *testing.T) {
 			t.Errorf("%s %s: %v, want %s", tc.blockType, tc.value, err, tc.want)
 		}
 	}
-	for _, empty := range []string{`{}`, `{"items":null}`, `{"items":[]}`, `[]`, `null`} {
-		if err := streamfield.ValidatePayload(allowed[len(allowed)-1], json.RawMessage(empty)); err != nil {
+	for _, empty := range []string{`{}`, `{"items":null}`, `{"items":[]}`, `null`} {
+		if err := streamfield.ValidatePayload(links{}, json.RawMessage(`{"links":`+empty+`}`)); err != nil {
 			t.Errorf("a list with nothing in it, %s: %v", empty, err)
 		}
 	}
@@ -759,9 +476,7 @@ func TestErrorsAreWrittenForEditors(t *testing.T) {
 func TestAnUnusableBlockIsToldOfFirst(t *testing.T) {
 	setup(t)
 	allowed := []streamfield.Block{
-		blocks.BlockQuoteBlock{}, blocks.IntegerBlock{},
-		blocks.RegisterStreamBlock("stream.links", blocks.URLBlock{}),
-		stop{},
+		blocks.BlockQuoteBlock{}, blocks.IntegerBlock{}, links{}, stop{},
 	}
 	const quote = `{"type":"block_quote","value":{"content":""}}`
 	for _, tc := range []struct {
@@ -769,10 +484,10 @@ func TestAnUnusableBlockIsToldOfFirst(t *testing.T) {
 		unusable    bool
 	}{
 		{quote, "block 1 (Quote): the quote is empty", false},
-		{quote + `,{"type":"stream.links","value":{"items":[{"type":"url","value":"news"}]}}`, "block 1 (Quote): the quote is empty", false},
+		{quote + `,{"type":"struct.links","value":{"links":{"items":[{"type":"url","value":"news"}]}}}`, "block 1 (Quote): the quote is empty", false},
 		{quote + `,{"type":"gone","value":1}`, "block 2: the type “gone” cannot be used here", true},
 		{quote + `,{"type":"integer","value":1.5}`, "block 2 (Number): the value is not a whole number", true},
-		{`{"type":"stream.links","value":{"items":[{"type":"url","value":"news"},{"type":"gone","value":1}]}}`, "block 1 (Links): block 2: the type “gone” cannot be used here", true},
+		{`{"type":"struct.links","value":{"links":{"items":[{"type":"url","value":"news"},{"type":"gone","value":1}]}}}`, "block 1 (Links): Links: block 2: the type “gone” cannot be used here", true},
 		{`{"type":"struct.stop","value":{"link":"news","minutes":3}}`, "block 1 (Stop): Link: “news” is not a URL such as https://example.com or a path such as /news", false},
 		{`{"type":"struct.stop","value":{"link":"news","minutes":"three"}}`, `block 1 (Stop): Minutes: "three" is not a whole number`, true},
 	} {
@@ -845,6 +560,25 @@ type hero struct {
 
 func (hero) Type() string { return "words_hero" }
 
+type looks struct {
+	Mode shade
+	Tags []shade
+}
+
+func (looks) Type() string { return "words_looks" }
+
+type wordsWithin struct{}
+
+func (wordsWithin) Blocks() []streamfield.Block {
+	return []streamfield.Block{hero{}, looks{}, blocks.TextBlock{}}
+}
+
+type wordsInside struct {
+	In streamfield.Schema[wordsWithin]
+}
+
+func (wordsInside) Type() string { return "words_inside" }
+
 type notice struct {
 	Text string `gorm:"type:text"`
 }
@@ -853,17 +587,14 @@ func (notice) Type() string { return "words_notice" }
 
 func TestWordsOfAStream(t *testing.T) {
 	setup(t)
-	mode := blocks.RegisterChoiceBlock("words_mode", blocks.ChoiceOption{Value: "dark", Label: "Night mode"})
-	tags := blocks.RegisterMultipleChoiceBlock("words_tags", blocks.ChoiceOption{Value: "wide", Label: "Wide"})
-	wordsBlocks = []streamfield.Block{hero{}, mode, tags, blocks.BlockQuoteBlock{}, blocks.RegisterStreamBlock("words_nested", hero{}, mode)}
+	wordsBlocks = []streamfield.Block{hero{}, looks{}, blocks.BlockQuoteBlock{}, wordsInside{}}
 	var s streamfield.Schema[wordsSchema]
 	const value = `{"mode":"dark","body":"<p>and <b>welcome</b></p>","title":"Hello"}`
 	stored := `{"items":[
 		{"type":"words_hero","value":` + value + `},
-		{"type":"words_mode","value":"dark"},
-		{"type":"words_tags","value":["wide"]},
+		{"type":"words_looks","value":{"mode":"dark","tags":["dark"]}},
 		{"type":"block_quote","value":{"citation":"Ada","content":"Quoted"}},
-		{"type":"words_nested","value":{"items":[{"type":"words_mode","value":"dark"},{"type":"words_hero","value":` + value + `}]}},
+		{"type":"words_inside","value":{"in":{"items":[{"type":"words_looks","value":{"mode":"dark"}},{"type":"words_hero","value":` + value + `}]}}},
 		{"type":"gone","value":"Still here"}]}`
 	if err := s.Scan(stored); err != nil {
 		t.Fatal(err)
@@ -878,13 +609,13 @@ func TestWordsOfAStream(t *testing.T) {
 func TestPlainTextGoesIntoTheSearchAsItIs(t *testing.T) {
 	setup(t)
 	wordsBlocks = []streamfield.Block{
-		notice{}, blocks.TextBlock{}, blocks.RawHTMLBlock{}, blocks.RichTextBlock{}, blocks.RegisterStreamBlock("words_in", blocks.TextBlock{}),
+		notice{}, blocks.TextBlock{}, blocks.RawHTMLBlock{}, blocks.RichTextBlock{}, wordsInside{},
 	}
 	const plain = `if a <b and c> d, children < 12 pay nothing &amp; so on`
 	for stored, want := range map[string]string{
 		`{"type":"text","value":"` + plain + `"}`:                                                      plain,
 		`{"type":"words_notice","value":{"text":"` + plain + `"}}`:                                     plain,
-		`{"type":"words_in","value":{"items":[{"type":"text","value":"` + plain + `"}]}}`:              plain,
+		`{"type":"words_inside","value":{"in":{"items":[{"type":"text","value":"` + plain + `"}]}}}`:   plain,
 		`{"type":"raw_html","value":"<p>5 &lt; 6 is <b>tr</b>ue</p><script>x()</script><p>&amp;</p>"}`: "5 < 6 is true &",
 		`{"type":"rich_text","value":"<p>5 &lt; 6</p>"}`:                                               "5 < 6",
 		`{"type":"gone","value":{"text":"<p class=\"x\">Still</p><script>x()</script>here < 12"}}`:     "Still here < 12",
@@ -902,24 +633,22 @@ func TestPlainTextGoesIntoTheSearchAsItIs(t *testing.T) {
 // A stream that is still being written can be shown without what cannot be saved yet.
 func TestKeepValidLeavesOutUnfinishedBlocks(t *testing.T) {
 	setup(t)
-	keepSection = blocks.RegisterStreamBlock("keep.section", blocks.URLBlock{}, blocks.BlockQuoteBlock{})
 	const (
 		bad   = `{"type":"url","value":"javascript:alert(1)"}`
 		good  = `{"type":"url","value":"/ok"}`
 		quote = `{"type":"block_quote","value":{"content":"Hi","citation":""}}`
 		empty = `{"type":"block_quote","value":{"content":"","citation":""}}`
 	)
-	section := func(items string) string { return `{"type":"keep.section","value":{"items":[` + items + `]}}` }
 	card := func(fields string) string { return `{"type":"keep.card","value":{` + fields + `}}` }
 	for _, tc := range []struct{ given, want string }{
 		{empty + "," + quote, quote},
 		{bad + "," + good, good},
 		{`{"type":"boolean","value":true},{"type":"nobody.knows","value":1}`, ""}, // not allowed here
-		{section(bad + "," + good + `,{"type":"block_quote"}`), section(good)},
-		{section(`{"type":"boolean","value":true}`), section("")},
 		{card(`"title":"One","link":"javascript:alert(1)","more":5`), card(`"title":"One","more":5`)},
 		{card(`"title":"One","inner":{"items":[` + bad + "," + quote + `]}`), card(`"title":"One","inner":{"items":[` + quote + `]}`)},
-		{`{"type":"keep.card","value":"a text"},{"type":"keep.section","value":7}`, ""},
+		{card(`"title":"One","inner":{"items":[` + bad + "," + good + `,{"type":"block_quote"}]}`), card(`"title":"One","inner":{"items":[` + good + `]}`)},
+		{card(`"title":"One","inner":{"items":[{"type":"boolean","value":true}]}`), card(`"title":"One","inner":{"items":[]}`)},
+		{`{"type":"keep.card","value":"a text"},{"type":"keep.card","value":7}`, ""},
 	} {
 		var stream streamfield.Schema[keepBlocks]
 		if err := json.Unmarshal([]byte(`{"items":[`+tc.given+`]}`), &stream); err != nil {
@@ -944,21 +673,18 @@ func TestKeepValidLeavesOutUnfinishedBlocks(t *testing.T) {
 
 func TestKeepKnownLeavesOutBlocksThatAreGone(t *testing.T) {
 	setup(t)
-	keepSection = blocks.RegisterStreamBlock("keep.section", blocks.URLBlock{})
 	const (
 		gone = `{"type":"nobody.knows","value":{"a":1}}`
 		bad  = `{"type":"url","value":"javascript:alert(1)"}` // whoever saves it learns what is wrong
 	)
-	section := func(items string) string { return `{"type":"keep.section","value":{"items":[` + items + `]}}` }
 	card := func(items string) string {
 		return `{"type":"keep.card","value":{"inner":{"items":[` + items + `]},"more":5,"title":"One"}}`
 	}
 	for _, tc := range []struct{ given, want string }{
 		{gone + "," + bad, bad},
 		{gone, ""},
-		{section(bad + "," + gone), section(bad)},
 		{card(gone + "," + bad), card(bad)},
-		{`{"type":"keep.section","value":7}`, `{"type":"keep.section","value":7}`},
+		{`{"type":"keep.card","value":7}`, `{"type":"keep.card","value":7}`},
 	} {
 		var stream streamfield.Schema[keepBlocks]
 		if err := json.Unmarshal([]byte(`{"items":[`+tc.given+`]}`), &stream); err != nil {
@@ -973,10 +699,8 @@ func TestKeepKnownLeavesOutBlocksThatAreGone(t *testing.T) {
 
 type keepBlocks struct{}
 
-var keepSection streamfield.Block
-
 func (keepBlocks) Blocks() []streamfield.Block {
-	return []streamfield.Block{blocks.BlockQuoteBlock{}, blocks.URLBlock{}, keepSection, keepCard{}}
+	return []streamfield.Block{blocks.BlockQuoteBlock{}, blocks.URLBlock{}, keepCard{}}
 }
 
 type keepCard struct {

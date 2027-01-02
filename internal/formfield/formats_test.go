@@ -1,10 +1,10 @@
-package streamfield_test
+package formfield_test
 
 import (
 	"slices"
 	"testing"
 
-	"gotail.org/core/streamfield"
+	"gotail.org/internal/formfield"
 )
 
 func TestCanonicalExt(t *testing.T) {
@@ -16,11 +16,11 @@ func TestCanonicalExt(t *testing.T) {
 		"tif":   "tiff",
 		".Epub": "epub",
 	} {
-		got := streamfield.CanonicalExt(in)
+		got := formfield.CanonicalExt(in)
 		if got != want {
 			t.Errorf("CanonicalExt(%q) = %q, want %q", in, got, want)
 		}
-		if exts := streamfield.ExtsOf(in); !slices.Contains(exts, got) || len(exts) > 2 {
+		if exts := formfield.ExtsOf(in); !slices.Contains(exts, got) || len(exts) > 2 {
 			t.Errorf("ExtsOf(%q) = %q", in, exts)
 		}
 	}

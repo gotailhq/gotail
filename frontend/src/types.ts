@@ -30,7 +30,7 @@ export type BlockView = {
   of?: string; // kind == "list": the kind of the chooser for each of its values, such as "image_chooser"
   tag_by?: string; // kind == "list", of snippets: the field of theirs in which one types them
   snippet_types?: string[]; // kind == "snippet_chooser": the registered snippet table(s)
-  // What a chooser accepts (Go: blocks.RegisterPageChooser). Absent means anything.
+  // What a chooser accepts (Go: page.Ref[Story], or the tag formats=). Absent means anything.
   page_types?: string[]; // kind == "page_chooser": allowed content types
   document_types?: string[]; // kind == "document_chooser": allowed file types
   image_types?: string[]; // kind == "image_chooser": allowed image formats

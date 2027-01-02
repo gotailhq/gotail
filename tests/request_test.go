@@ -306,17 +306,22 @@ func (teaser) TableName() string    { return "teasers" }
 func (teaser) TemplatePath() string { return "templates/snippets/teasers.html" }
 func (teaser) DisplayName() string  { return "Teasers" }
 
+type tease struct{ Teaser snippet.Ref[teaser] }
+
+func (tease) Type() string         { return "tease" }
+func (tease) TemplatePath() string { return "templates/blocks/tease.html" }
+
 // A block shows an entry as the template of the entry has it, or as the template of the block does.
 func TestTheBlocksOfASnippetGetTheRequest(t *testing.T) {
-	for file, text := range map[string]string{"snippets/teasers.html": `{{.Body.HTML}}`, "blocks/teaser.html": `{{.Body.HTML}}`} {
+	for _, text := range []string{`{{.Teaser.HTML}}`, `{{.Teaser.Get.Body.HTML}}`} {
 		snippet.ResetSnippets()
 		defer snippet.ResetSnippets()
 		snippet.RegisterSnippet(&teaser{})
 		streamfield.ResetBlocks()
 		defer streamfield.ResetBlocks()
 		streamfield.RegisterBlock(path{})
-		longreadBlocks = []streamfield.Block{path{}, blocks.RegisterSnippetChooser("teaser", &teaser{})}
-		project := newProject(t, gotail.Config{}, map[string]string{"longread.html": `{{.Body.HTML}}`, "blocks/path.html": `{{.}}`, file: text}, &longread{})
+		longreadBlocks = []streamfield.Block{path{}, tease{}}
+		project := newProject(t, gotail.Config{}, map[string]string{"longread.html": `{{.Body.HTML}}`, "blocks/path.html": `{{.}}`, "snippets/teasers.html": `{{.Body.HTML}}`, "blocks/tease.html": text}, &longread{})
 		shown, attic := &teaser{}, &longread{}
 		if err := json.Unmarshal([]byte(`{"items":[{"type":"path","value":{}}]}`), &shown.Body); err != nil {
 			t.Fatal(err)
@@ -324,12 +329,12 @@ func TestTheBlocksOfASnippetGetTheRequest(t *testing.T) {
 		if err := project.DB().Create(shown).Error; err != nil {
 			t.Fatal(err)
 		}
-		if err := json.Unmarshal(fmt.Appendf(nil, `{"items":[{"type":"teaser","value":{"snippet_type":"teasers","snippet_id":%d}}]}`, shown.ID), &attic.Body); err != nil {
+		if err := json.Unmarshal(fmt.Appendf(nil, `{"items":[{"type":"tease","value":{"teaser":{"snippet_type":"teasers","snippet_id":%d}}}]}`, shown.ID), &attic.Body); err != nil {
 			t.Fatal(err)
 		}
 		project.publish(project.home, "attic", attic)
 		if code, body := project.visit("/attic"); code != 200 || body != "/attic" {
-			t.Errorf("with %s a visitor gets %d %q", file, code, body)
+			t.Errorf("with %s a visitor gets %d %q", text, code, body)
 		}
 	}
 }
@@ -340,14 +345,14 @@ func TestTheBlocksOfTheFrontPageAreOnEveryPage(t *testing.T) {
 	defer streamfield.ResetBlocks()
 	blocks.RegisterAll()
 	streamfield.RegisterBlock(newest{})
-	longreadBlocks = []streamfield.Block{newest{}, blocks.RegisterPageChooser("page_chooser.self", &longread{})}
+	longreadBlocks = []streamfield.Block{newest{}, showsPage{}}
 	const footer = `{{.Title}} |{{.Home.Body.HTML}}`
 	project := newProject(t, gotail.Config{BaseURL: "https://land.example"}, map[string]string{
-		"longread.html":                 footer,
-		"section.html":                  footer,
-		"404.html":                      footer,
-		"blocks/newest.html":            `{{range .}} {{.Title}}{{end}}`,
-		"blocks/page_chooser.self.html": `[{{.Title}}{{.Home.Body.HTML}}{{.Body.HTML}}]`,
+		"longread.html":          footer,
+		"section.html":           footer,
+		"404.html":               footer,
+		"blocks/newest.html":     `{{range .}} {{.Title}}{{end}}`,
+		"blocks/shows_page.html": `{{with .Page.Get}}[{{.Title}}{{.Home.Body.HTML}}{{.Body.HTML}}]{{end}}`,
 	}, &longread{}, &section{})
 	ctx := context.Background()
 	root, err := pagesOf(project).GetPageByPath(ctx, page.RootPath)
@@ -361,7 +366,7 @@ func TestTheBlocksOfTheFrontPageAreOnEveryPage(t *testing.T) {
 	for front, below := range map[*page.BasePage]string{project.home: "wood", sea: "tide"} {
 		project.publish(front, below, &section{})
 		p := &longread{BasePage: *front}
-		items := fmt.Sprintf(`{"items":[{"type":"newest","value":{"count":2}},{"type":"page_chooser.self","value":%d}]}`, front.ID)
+		items := fmt.Sprintf(`{"items":[{"type":"newest","value":{"count":2}},{"type":"shows_page","value":{"page":%d}}]}`, front.ID)
 		if err := json.Unmarshal([]byte(items), &p.Body); err != nil {
 			t.Fatal(err)
 		}

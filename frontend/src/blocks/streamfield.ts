@@ -12,7 +12,6 @@ export function defaultBlockValue(kind: string): any {
     case "text":
     case "email":
     case "url":
-    case "regex":
     case "textarea":
     case "rich_text":
     case "raw_html":

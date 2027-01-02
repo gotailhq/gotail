@@ -13,8 +13,6 @@ import (
 	"gotail.org/core/streamfield/blocks"
 )
 
-var plainText = blocks.RegisterRichTextBlock("rich_text.plain", richtext.Only("bold", "link"))
-
 type quoteCard struct {
 	Text richtext.RichText `gotail:"features=bold|link"`
 }
@@ -24,7 +22,7 @@ func (quoteCard) Type() string { return "struct.quote_card" }
 type essayBlocks struct{}
 
 func (essayBlocks) Blocks() []streamfield.Block {
-	return []streamfield.Block{blocks.RichTextBlock{}, plainText, quoteCard{}}
+	return []streamfield.Block{blocks.RichTextBlock{}, quoteCard{}}
 }
 
 type essayPage struct {
@@ -72,20 +70,20 @@ func TestRichTextWithoutSomeFeatures(t *testing.T) {
 		return formValues(ask(t, env, "PUT", path, vals))
 	}
 	saved := save(map[string]string{"story": table, "intro": "<p>So <i>so</i> <b>it</b></p>", "free": table,
-		"body": stream("rich_text: "+table, "rich_text.plain: <h2>One</h2>", "struct.quote_card: <p><u>Two</u></p>")})
-	body := stream("rich_text: "+table, "rich_text.plain: <p>One</p>", "struct.quote_card: <p>Two</p>")
+		"body": stream("rich_text: "+table, "struct.quote_card: <h2>One</h2>", "struct.quote_card: <p><u>Two</u></p>")})
+	body := stream("rich_text: "+table, "struct.quote_card: <p>One</p>", "struct.quote_card: <p>Two</p>")
 	for name, want := range map[string]string{"story": cell, "intro": "<p>So so <b>it</b></p>", "free": table, "body": body} {
 		if got := saved[name]; got != want && !sameJSON(got, want) {
 			t.Errorf("%s is stored as %s, want %s", name, got, want)
 		}
 	}
 
-	old := map[string]any{"story": table, "body": stream("rich_text.plain: " + table)}
+	old := map[string]any{"story": table, "body": stream("struct.quote_card: " + table)}
 	if err := env.db.Table(page.ExtrasTableName("test.EssayPage")).Where("base_id = ?", id).Updates(old).Error; err != nil {
 		t.Fatal(err)
 	}
-	saved = save(map[string]string{"title": "Another", "body": stream("rich_text.plain: "+table, "rich_text.plain: "+table+"!")})
-	if want := stream("rich_text.plain: "+table, "rich_text.plain: <p>Hours</p><p>9–17</p>!"); saved["story"] != table || !sameJSON(saved["body"], want) {
+	saved = save(map[string]string{"title": "Another", "body": stream("struct.quote_card: "+table, "struct.quote_card: "+table+"!")})
+	if want := stream("struct.quote_card: "+table, "struct.quote_card: <p>Hours</p><p>9–17</p>!"); saved["story"] != table || !sameJSON(saved["body"], want) {
 		t.Errorf("after another change there is %s and %s", saved["story"], saved["body"])
 	}
 }

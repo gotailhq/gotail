@@ -22,6 +22,29 @@ Fixes:
 - Two pages that show each other through a block with a method `RenderPublic` no longer crash the program.
 - `db.Where("authors = ?", ada.ID)` is an error that says what to write, when `authors` is a list. Before, it found nothing.
 
+What to change in your code:
+
+- The functions `blocks.RegisterNumberBlock`, `RegisterChoiceBlock`, `RegisterMultipleChoiceBlock`, `RegisterPageChooser`, `RegisterSnippetChooser`, `RegisterImageChooser`, `RegisterDocumentChooser`, `RegisterRichTextBlock`, `RegisterStreamBlock` and `RegisterRegexBlock` are gone. Write a struct instead. Its fields take the same types and tags as those of a page:
+
+  ```go
+  // before
+  blocks.RegisterNumberBlock("stars", blocks.NumberInt, blocks.NumberParams{Min: blocks.F64(1), Max: blocks.F64(5)})
+
+  // now
+  type Stars struct {
+  	Given int `gotail:"min=1,max=5"`
+  }
+
+  func (Stars) Type() string         { return "stars" }
+  func (Stars) TemplatePath() string { return "templates/blocks/stars.html" }
+  ```
+
+  It needs a template now, in which `{{.}}` becomes `{{.Given}}`. Editors have to fill in such a field. If it may stay empty, make it a `*int`. [Blocks](https://gotail.org/reference/blocks/#struct) shows one with an author, a menu and a logo.
+
+  What editors have entered in such a block isn't carried over: fill it in again, or remove the block.
+- `blocks.RegexBlock` is gone as well. Use a text, and [check it in Go](https://gotail.org/guides/blocks/#say-what-is-wrong).
+- `richtext.Only` and `richtext.Without` are gone. For a field there are the tags `gotail:"features=bold|link"` and `gotail:"without=table"`.
+
 ## v0.1.5
 
 New in the admin:

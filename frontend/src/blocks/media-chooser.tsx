@@ -195,7 +195,7 @@ function MediaUploadPanel({
 }
 
 // canonicalExt spells a file name's extension the way the server does (Go:
-// streamfield.CanonicalExt).
+// formfield.CanonicalExt).
 function canonicalExt(name: string): string {
   const i = name.lastIndexOf(".");
   const ext = (i > 0 ? name.slice(i + 1) : name).toLowerCase();

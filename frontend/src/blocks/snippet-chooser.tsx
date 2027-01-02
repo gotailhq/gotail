@@ -27,7 +27,7 @@ export function SnippetChooser({
   onChange: (type: string, id: number) => void;
   types?: string[];
 }) {
-  // For one type only (a field, or Go: RegisterSnippetChooser) there is no type picker.
+  // For one type only (Go: snippet.Ref[Author]) there is no type picker.
   const only = types?.length === 1 ? types[0] : undefined;
   const wanted = only ?? value.type;
   const [open, setOpen] = useState(false);

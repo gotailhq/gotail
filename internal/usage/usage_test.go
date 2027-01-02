@@ -91,15 +91,23 @@ func (*stream) TemplatePath() string         { return "" }
 
 type inner struct{}
 
-func (inner) Blocks() []streamfield.Block { return []streamfield.Block{teams} }
+func (inner) Blocks() []streamfield.Block { return []streamfield.Block{teams{}} }
 
 type body struct{}
 
-var (
-	writer  = blocks.RegisterSnippetChooser("usage_author", author{})
-	figures = blocks.RegisterStreamBlock("usage_figures", figure{})
-	teams   = blocks.RegisterStreamBlock("usage_teams", team{})
-)
+type byline struct{ By snippet.Ref[author] }
+
+func (byline) Type() string { return "usage_author" }
+
+type figureList struct{}
+
+func (figureList) Blocks() []streamfield.Block { return []streamfield.Block{figure{}} }
+
+type figures struct {
+	List streamfield.Schema[figureList]
+}
+
+func (figures) Type() string { return "usage_figures" }
 
 type figure struct {
 	Picture media.ImageRef
@@ -115,6 +123,16 @@ func (owns) Type() string { return "usage_owns" }
 type team struct{ Lead *snippet.Ref[author] }
 
 func (team) Type() string { return "usage_team" }
+
+type teamList struct{}
+
+func (teamList) Blocks() []streamfield.Block { return []streamfield.Block{team{}} }
+
+type teams struct {
+	List streamfield.Schema[teamList]
+}
+
+func (teams) Type() string { return "usage_teams" }
 
 // own is a project's own block, which uses editors of the admin and does not say to what it refers.
 type own struct {
@@ -160,7 +178,7 @@ func (film) TableName() string   { return "films" }
 func (film) DisplayName() string { return "Films" }
 
 func (body) Blocks() []streamfield.Block {
-	return []streamfield.Block{blocks.RichTextBlock{}, blocks.ImageChooserBlock{}, blocks.DocumentChooserBlock{}, blocks.PageChooserBlock{}, blocks.IntegerBlock{}, blocks.URLBlock{}, blocks.RawHTMLBlock{}, writer, figures, own{}, owns{}, silent{}}
+	return []streamfield.Block{blocks.RichTextBlock{}, blocks.ImageChooserBlock{}, blocks.DocumentChooserBlock{}, blocks.PageChooserBlock{}, blocks.IntegerBlock{}, blocks.URLBlock{}, blocks.RawHTMLBlock{}, byline{}, figures{}, own{}, owns{}, silent{}}
 }
 
 func items(t *testing.T, typesAndValues ...string) (s streamfield.Schema[body]) {
@@ -239,7 +257,7 @@ func TestARecordIsFoundWhereverItIsUsed(t *testing.T) {
 	create("gallery", &story{Gallery: []media.ImageRef{4, 12}})
 	create("intro", &story{Intro: `<p>Look: <img src="image:12"></p>`})
 	create("block", &story{Body: items(t, "image_chooser", "12")})
-	create("nested", &story{Body: items(t, "usage_figures", `{"items":[{"type":"usage_figure","value":{"picture":12,"width":3}}]}`)})
+	create("nested", &story{Body: items(t, "usage_figures", `{"list":{"items":[{"type":"usage_figure","value":{"picture":12,"width":3}}]}}`)})
 	create("text-block", &story{Body: items(t, "rich_text", `"<p><img src=\"image:12\"></p>"`)})
 	create("shared", &plain{})
 	if err := db.Model(&page.BasePage{}).Where("slug = ?", "shared").UpdateColumn("og_image_id", twelve).Error; err != nil {
@@ -247,7 +265,7 @@ func TestARecordIsFoundWhereverItIsUsed(t *testing.T) {
 	}
 	create("document", &story{Intro: `<a href="document:12">Read</a>`, Body: items(t, "document_chooser", "12")})
 	create("link", &story{Intro: `<a href="page:12#prices">There</a>`})
-	create("by", &story{Author: &by, Body: items(t, "usage_author", `{"snippet_type":"authors","snippet_id":3}`)})
+	create("by", &story{Author: &by, Body: items(t, "usage_author", `{"by":{"snippet_type":"authors","snippet_id":3}}`)})
 	create("typed", &story{More: "https://harbour.example/media/documents/menu.pdf"})
 	create("typed-block", &story{Body: items(t, "url", `"/media/documents/menu.pdf"`)})
 	create("typed-text", &story{Intro: `<a href="/media/documents/menu.pdf#page=2">Menu</a>`})
@@ -262,7 +280,7 @@ func TestARecordIsFoundWhereverItIsUsed(t *testing.T) {
 	create("copied-block", &story{Body: items(t, "rich_text", `"<img src=\"/media/images/renditions/pier.width-400.webp\">"`)})
 	// None of these is picture 12.
 	create("other", &story{Cover: pic(112), Gallery: []media.ImageRef{120, 1}, Price: 12, More: "/media/images/renditions/pier.width-400_k3j2h1a.webp",
-		Intro: `12 <img src="image:121"> image:12 "image:12" <img src="/media/images/renditions/pier-2.width-400.webp">`, Body: items(t, "integer", "12", "usage_figures", `{"items":[{"type":"usage_figure","value":{"picture":1,"width":12}}]}`)})
+		Intro: `12 <img src="image:121"> image:12 "image:12" <img src="/media/images/renditions/pier-2.width-400.webp">`, Body: items(t, "integer", "12", "usage_figures", `{"list":{"items":[{"type":"usage_figure","value":{"picture":1,"width":12}}]}}`)})
 
 	online := create("online", &story{Cover: pic(12)}).(*story)
 	if err := store.Publish(ctx, online); err != nil {

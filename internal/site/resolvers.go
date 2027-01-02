@@ -20,7 +20,6 @@ func (h *Handler) Resolvers() streamfield.Resolvers {
 		Document: h.document,
 		Snippet:  h.snippet,
 		Page:     h.Pages.LiveAddress,
-		PageInfo: h.Pages.TypeOf,
 		Block:    h.RenderBlock,
 		Announce: h.readTogether,
 	}

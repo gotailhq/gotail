@@ -315,7 +315,7 @@ test("an image that is moved within the text is not uploaded again", async ({ pa
 
 test("an image that is dragged into another text of the page is moved there, unless that takes none", async ({ page, cms }) => {
   const id = (await cms.image("quay.png", WIDE)).split("/").at(-1);
-  const path = await cms.page({ body: `<p>One</p><p><img src="image:${id}"></p>`, parts: parts({ type: "rich_text", value: "<p>In a block</p>" }, { type: "rich_text.short", value: "<p>Short text</p>" }) });
+  const path = await cms.page({ body: `<p>One</p><p><img src="image:${id}"></p>`, parts: parts({ type: "rich_text", value: "<p>In a block</p>" }, { type: "struct.short", value: { line: "<p>Short text</p>" } }) });
   await page.goto(`.${path}`);
   await expect(images(page)).toHaveAttribute("src", /^\/media\//);
   const [block, short] = ["In a block", "Short text"].map((words) => page.locator("[data-block-card] .ProseMirror", { hasText: words }));

@@ -38,6 +38,7 @@ func (b RichTextBlock) Describe() streamfield.BlockView {
 
 func (b RichTextBlock) References(add adder) { richtext.References(b.HTML, add) }
 
+// richTextInstance is a field for a text, whose editor offers only some features.
 type richTextInstance struct {
 	RichTextBlock
 	typeID string
@@ -46,21 +47,10 @@ type richTextInstance struct {
 
 func (r *richTextInstance) Type() string { return r.typeID }
 
-func (r *richTextInstance) Meta() streamfield.BlockMeta {
-	m := r.RichTextBlock.Meta()
-	m.Label, m.Description = humanize(r.typeID), "Formatted text"
-	return m
-}
-
 func (r *richTextInstance) Describe() streamfield.BlockView {
 	v := streamfield.ViewOf(r, "rich_text")
 	v.Words, v.Features = richtext.Words, r.offers
 	return v
-}
-
-// RegisterRichTextBlock registers a rich text block for richtext.Only or richtext.Without some features.
-func RegisterRichTextBlock(typeID string, offers richtext.Features) streamfield.Block {
-	return streamfield.RegisterBlock(&richTextInstance{typeID: typeID, offers: offers})
 }
 
 // RawHTMLBlock stores author HTML, which is sanitized on render.

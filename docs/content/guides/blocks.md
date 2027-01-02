@@ -7,7 +7,7 @@ meta:
 weight: 2
 also: rename remove delete change type old content
 thing: block
-things: [braces, paint, clipboard, label, magnifier, label]
+things: [braces, paint, clipboard, label, bubble, magnifier, label]
 ---
 
 A block is a struct: its fields are its form, as in the [tutorial](../tutorial/blocks/index.md#say-which-blocks-there-are). It can do more than hold what somebody has typed. In this guide one block counts the days until the harbour festival, and another one looks up the newest stories.
@@ -93,7 +93,29 @@ func (Countdown) Meta() streamfield.BlockMeta {
 
 `Icon` is one of GoTail's own, such as `clock`, `calendar`, `image`, `link`, `list`, `quote` or `video`, or a file in your `static` folder, such as `icons/clock.svg`. `Label` is another name, and `MaxCount: 1` allows only one of them on a page.
 
-If two fields have to fit together, give the block a method `Validate() error`. Whoever publishes the page reads its error. For something completely different, a map for example, [a script](../reference/admin-scripts.md#registerblockeditor) can draw the form.
+For a form that looks completely different, with a map for example, [write a script](../reference/admin-scripts.md#registerblockeditor).
+
+## Say what is wrong
+
+Some texts have to look a certain way, and some fields have to fit together. Check that in a method `Validate`. Whoever publishes the page reads its error. This block takes the number of a ship, such as HP-1961:
+
+```go
+type Ship struct {
+	Number string `label:"Number of the ship"`
+}
+
+func (Ship) Type() string         { return "ship" }
+func (Ship) TemplatePath() string { return "templates/blocks/ship.html" }
+
+var shipNumber = regexp.MustCompile(`^[A-Z]{2}-[0-9]{4}$`)
+
+func (s Ship) Validate() error {
+	if !shipNumber.MatchString(s.Number) {
+		return errors.New("write the number like HP-1961")
+	}
+	return nil
+}
+```
 
 ## Let it look around
 

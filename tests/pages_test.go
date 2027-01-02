@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -188,11 +187,6 @@ func TestChooserResolversAreInstalled(t *testing.T) {
 	app.Setup()
 
 	ctx := context.Background()
-	info := streamfield.ResolversFrom(ctx).PageInfo
-	if info == nil {
-		t.Fatal("no page-info resolver: a constrained page chooser could not check anything")
-	}
-
 	store := page.NewStore(app.DB())
 	site, err := store.FindDefaultSite(ctx)
 	if err != nil {
@@ -201,11 +195,6 @@ func TestChooserResolversAreInstalled(t *testing.T) {
 	home, err := store.GetPage(ctx, site.RootPageID)
 	if err != nil {
 		t.Fatal(err)
-	}
-
-	contentType, live, err := info(ctx, home.ID)
-	if err != nil || contentType != home.ContentType || live != home.Live {
-		t.Errorf("page info = %q/%v (%v), want %q/%v", contentType, live, err, home.ContentType, home.Live)
 	}
 
 	create := func(p page.PageInterface, publish bool) *page.BasePage {
@@ -237,39 +226,21 @@ func TestChooserResolversAreInstalled(t *testing.T) {
 	other.Title, other.Slug = "Other", "other"
 	otherPage := create(other, true)
 
-	if _, ok := streamfield.LookupBlock("page_chooser.webtest"); !ok {
-		blocks.RegisterPageChooser("page_chooser.webtest", &webTestPage{})
-	}
-
-	render := func(id uint) (string, error) {
+	show := func(id uint) string {
 		t.Helper()
-		b, ok := streamfield.LookupBlock("page_chooser.webtest")
-		if !ok {
-			t.Fatal("page_chooser.webtest is not registered")
+		out, err := page.Ref[webTestPage](id).HTML()
+		if err != nil {
+			t.Error(err)
 		}
-		if err := json.Unmarshal(streamfield.ObjectPayload(b, []byte(strconv.FormatUint(uint64(id), 10))), b); err != nil {
-			t.Fatal(err)
+		return string(out)
+	}
+	if got := show(livePage.ID); !strings.Contains(got, "href=") || !strings.Contains(got, "accepted") {
+		t.Errorf("a page that is online is shown as %q", got)
+	}
+	for name, id := range map[string]uint{"a draft": draftPage.ID, "a page of another type": otherPage.ID, "a page that is gone": 9999, "no page": 0} {
+		if got := show(id); got != "" {
+			t.Errorf("%s is shown as %q", name, got)
 		}
-		out, err := streamfield.Render(ctx, b)
-		return string(out), err
-	}
-
-	out, err := render(livePage.ID)
-	if err != nil || !strings.Contains(out, "href=") || !strings.Contains(out, "accepted") {
-		t.Errorf("an accepted live page rendered %q, %v", out, err)
-	}
-
-	if out, err := render(draftPage.ID); err != nil || out != "" {
-		t.Errorf("a draft rendered %q, %v (want nothing, no error)", out, err)
-	}
-
-	if out, err := render(otherPage.ID); err != nil || out != "" {
-		t.Errorf("a page of another type rendered %q, %v (want nothing, no error)", out, err)
-	}
-
-	// A broken reference is reported, not hidden.
-	if _, err := render(9999); err == nil {
-		t.Error("a missing page should be reported")
 	}
 
 	img := &media.Image{Title: "Holiday", File: "holiday.png", MimeType: "image/png"}

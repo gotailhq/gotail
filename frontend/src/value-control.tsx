@@ -7,7 +7,7 @@ import { LengthHint } from "./form-layout";
 import { useLatest } from "./hooks";
 import { DateControl, NumberControl } from "./lazy-controls";
 
-export const VALUE_KINDS = ["text", "textarea", "email", "url", "regex", "password", "number", "decimal", "checkbox", "date", "time", "datetime"];
+export const VALUE_KINDS = ["text", "textarea", "email", "url", "password", "number", "decimal", "checkbox", "date", "time", "datetime"];
 
 type Props = {
   kind: string; // one of VALUE_KINDS

@@ -32,7 +32,7 @@ func lookOf(f reflect.StructField) (b streamfield.Block, refers string) {
 	t, name := formfield.Base(f.Type), formfield.BlockName(f)
 	switch ref := reflect.Zero(t).Interface().(type) {
 	case interface{ SnippetTable() string }:
-		return &snippetRefInstance{TypeID: name, Table: ref.SnippetTable(), from: ref.SnippetTable()}, ref.SnippetTable()
+		return &snippetRefInstance{TypeID: name, Table: ref.SnippetTable()}, ref.SnippetTable()
 	case interface{ PageTypes() []string }:
 		return &pageChooserInstance{typeID: name, types: ref.PageTypes()}, "page"
 	case media.ImageRef:
@@ -59,7 +59,7 @@ func lookOf(f reflect.StructField) (b streamfield.Block, refers string) {
 	case kind == reflect.Bool:
 		return BooleanBlock{}, ""
 	case kind == reflect.Float32 || kind == reflect.Float64:
-		return &numberInstance{TypeID: name, kind: NumberFloat, Params: NumberParams{min, max, step}}, ""
+		return &numberInstance{TypeID: name, isFraction: true, Params: numberParams{min, max, step}}, ""
 	case kind >= reflect.Int && kind <= reflect.Uint64:
 		low, high := wholeRange(kind, t.Bits())
 		if min == nil {
@@ -68,7 +68,7 @@ func lookOf(f reflect.StructField) (b streamfield.Block, refers string) {
 		if max == nil {
 			max = high
 		}
-		return &numberInstance{TypeID: name, kind: NumberInt, Params: NumberParams{min, max, step}}, ""
+		return &numberInstance{TypeID: name, Params: numberParams{min, max, step}}, ""
 	}
 	return nil, ""
 }
@@ -79,12 +79,12 @@ func wholeRange(kind reflect.Kind, bits int) (low, high *float64) {
 	if isSigned {
 		bits--
 	} else {
-		low = F64(0)
+		low = f64(0)
 	}
 	if bits < 63 {
-		high = F64(math.Ldexp(1, bits) - 1)
+		high = f64(math.Ldexp(1, bits) - 1)
 		if isSigned {
-			low = F64(-math.Ldexp(1, bits))
+			low = f64(-math.Ldexp(1, bits))
 		}
 	}
 	return low, high

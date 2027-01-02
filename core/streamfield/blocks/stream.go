@@ -2,21 +2,12 @@ package blocks
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
-	"html/template"
-	"strings"
 
 	"gotail.org/core/streamfield"
-	"gotail.org/internal/logs"
 )
 
-// RegisterStreamBlock registers a nested list of the allowed blocks.
-func RegisterStreamBlock(typeID string, allowed ...streamfield.Block) streamfield.Block {
-	return streamfield.RegisterBlock(&streamInstance{typeID: typeID, allowed: allowed})
-}
-
-// streamInstance is an ordered list of blocks from an allowed set.
+// streamInstance is a field for a list of blocks.
 type streamInstance struct {
 	typeID  string
 	allowed []streamfield.Block
@@ -63,10 +54,6 @@ func (s *streamInstance) Type() string { return s.typeID }
 
 func (s *streamInstance) AllowedBlocks() []streamfield.Block { return s.allowed }
 
-func (s *streamInstance) Meta() streamfield.BlockMeta {
-	return streamfield.BlockMeta{Label: humanize(s.typeID), Icon: "list-tree", Description: "Several blocks"}
-}
-
 func (s *streamInstance) Validate() error {
 	return streamfield.ValidateItems(s.allowed, s.items)
 }
@@ -75,31 +62,14 @@ func (s *streamInstance) KeepValid() { s.items = streamfield.ValidItems(s.allowe
 
 func (s *streamInstance) KeepKnown() { s.items = streamfield.KnownItems(s.allowed, s.items) }
 
-func (s *streamInstance) RenderPublic(ctx context.Context) (template.HTML, error) {
-	return streamfield.RenderItems(ctx, s.allowed, s.items)
-}
-
-func (s *streamInstance) TemplateData(ctx context.Context) (any, error) {
-	out, err := s.RenderPublic(ctx)
-	if err != nil {
-		logs.For(ctx).Error("gotail: streamfield: blocks left out", "in", s.typeID, "error", err)
-	}
-	return out, nil
-}
-
 func (s *streamInstance) Describe() streamfield.BlockView {
 	v := streamfield.ViewOf(s, "stream")
 	v.Allowed = make([]streamfield.BlockView, 0, len(s.allowed))
-	labels := make([]string, 0, len(s.allowed))
 	for _, b := range s.allowed {
 		v.Allowed = append(v.Allowed, streamfield.DescribeBlock(b))
-		labels = append(labels, v.Allowed[len(v.Allowed)-1].Label)
 	}
-	v.Description = strings.Join(labels, ", ")
 	return v
 }
-
-func (s *streamInstance) References(add adder) { streamfield.ItemReferences(s.allowed, s.items, add) }
 
 // itemsFromWire parses {"items":[...]} or a bare array. Another object was stored by a block that has
 // become a list since then. That is an error, or nobody would hear that its content is not shown.

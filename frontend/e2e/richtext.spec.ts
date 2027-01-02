@@ -57,13 +57,13 @@ test("the toolbar is one line, and a menu has the tools that do not fit", async 
 });
 
 test("a text offers only the features that the project has chosen", async ({ page, cms }) => {
-  const path = await cms.page({ parts: parts({ type: "rich_text.short", value: "<p>Hours</p>" }) });
+  const path = await cms.page({ parts: parts({ type: "struct.short", value: { line: "<p>Hours</p>" } }) });
   await page.goto(`.${path}`);
-  const bar = page.getByRole("toolbar", { name: "Formatting of Short" });
+  const bar = page.getByRole("toolbar", { name: "Formatting of Line" });
   await expect(bar).toBeVisible();
   const tools = await bar.getByRole("button").evaluateAll((all) => all.map((button) => button.getAttribute("aria-label")));
   expect(tools).toEqual(["Undo", "Redo", "Bold", "Link", "Bulleted list", "Clear formatting", "Add a signature"]); // of three actions
-  const text = page.getByRole("textbox", { name: "Short" });
+  const text = page.getByRole("textbox", { name: "Line", exact: true });
   await text.getByText("Hours").selectText();
   await expect(page.locator(".rich-text-bubble").getByRole("button")).toHaveCount(2);
   await page.keyboard.press("Control+i");
@@ -79,7 +79,7 @@ test("a text offers only the features that the project has chosen", async ({ pag
   });
   await saveDraft(page);
   const [{ value }] = JSON.parse(await cms.field(path, "parts")).items;
-  expect(value).toBe("<p><strong>Hours</strong></p><p>## Two</p><ul><li><p>ThreeFour</p><p>five</p><p>six</p></li></ul>");
+  expect(value.line).toBe("<p><strong>Hours</strong></p><p>## Two</p><ul><li><p>ThreeFour</p><p>five</p><p>six</p></li></ul>");
   await expect(page.getByRole("button", { name: "Edit the HTML" })).toHaveCount(1); // that of Body
 });
 

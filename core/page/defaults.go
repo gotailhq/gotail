@@ -38,14 +38,6 @@ func (s *Store) LiveAddress(ctx context.Context, id uint) (url, title string, er
 	return url, base.Title, nil
 }
 
-func (s *Store) TypeOf(ctx context.Context, id uint) (contentType string, live bool, err error) {
-	var base BasePage
-	if err := together.First(s.db.WithContext(ctx), &base, id); err != nil {
-		return "", false, err
-	}
-	return base.ContentType, base.Live, nil
-}
-
 // usePlain gets a program without gotail.New ready for a statement about pages: GORM hands over its database.
 func usePlain(db *gorm.DB) {
 	own := defaultStore.Load()
@@ -71,7 +63,7 @@ func usePlainType(db *gorm.DB, contentType string, model reflect.Type) {
 func init() {
 	streamfield.WithoutApp(func(r *streamfield.Resolvers) {
 		if s := defaultStore.Load(); s != nil {
-			r.Page, r.PageInfo = s.LiveAddress, s.TypeOf
+			r.Page = s.LiveAddress
 		}
 	})
 }

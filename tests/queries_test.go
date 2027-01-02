@@ -87,6 +87,34 @@ type stamp struct {
 func (stamp) Type() string         { return "struct.stamp" }
 func (stamp) TemplatePath() string { return "templates/blocks/struct.stamp.html" }
 
+type sentBy struct{ Sender snippet.Ref[sender] }
+
+func (sentBy) Type() string         { return "sent_by" }
+func (sentBy) TemplatePath() string { return "templates/blocks/sent_by.html" }
+
+type stampList struct{}
+
+func (stampList) Blocks() []streamfield.Block { return []streamfield.Block{stamp{}} }
+
+type stamps struct {
+	List streamfield.Schema[stampList]
+}
+
+func (stamps) Type() string         { return "struct.stamps" }
+func (stamps) TemplatePath() string { return "templates/blocks/struct.stamps.html" }
+
+type logo struct {
+	Picture media.ImageRef `gotail:"formats=png"`
+}
+
+func (logo) Type() string         { return "logo" }
+func (logo) TemplatePath() string { return "templates/blocks/logo.html" }
+
+type nextCard struct{ Card page.Ref[postcard] }
+
+func (nextCard) Type() string         { return "next_card" }
+func (nextCard) TemplatePath() string { return "templates/blocks/next_card.html" }
+
 func newPost(t *testing.T, cfg gotail.Config) *post {
 	t.Helper()
 	snippet.ResetSnippets()
@@ -94,13 +122,15 @@ func newPost(t *testing.T, cfg gotail.Config) *post {
 	streamfield.ResetBlocks()
 	t.Cleanup(func() { snippet.ResetSnippets(); streamfield.ResetBlocks() })
 	blocks.RegisterAll()
-	byline := blocks.RegisterSnippetChooser("byline", &sender{})
-	longreadBlocks = []streamfield.Block{blocks.ImageChooserBlock{}, blocks.PageChooserBlock{}, blocks.DocumentChooserBlock{}, blocks.RichTextBlock{}, byline, stamp{},
-		blocks.RegisterStreamBlock("stream.stamps", stamp{}), blocks.RegisterImageChooser("image_chooser.png", "png"), blocks.RegisterPageChooser("page_chooser.card", &postcard{})}
+	longreadBlocks = []streamfield.Block{blocks.ImageChooserBlock{}, blocks.PageChooserBlock{}, blocks.DocumentChooserBlock{}, blocks.RichTextBlock{}, sentBy{}, stamp{}, stamps{}, logo{}, nextCard{}}
 	p := &post{project: newProject(t, cfg, map[string]string{
-		"album.html":               `{{range .Cards}}{{.Title}}: {{.Cover.HTML "width-10"}}{{.Cover.Get.AltText}} {{.Cover.URL "fill-10x10"}}, {{.Map.HTML}}{{.Map.Get.Title}}, {{.Sender.Get.Name}} {{.Sender.Get.Portrait.URL "width-10"}}{{.Sender.HTML}}, {{.Parent.Subtitle}} in {{.Home.Title}}{{range .Ancestors}}/{{.Slug}}{{end}}` + "\n{{end}}",
-		"postcard.html":            `{{.Body.HTML}}|{{.Text.HTML}}`,
-		"blocks/struct.stamp.html": `<i>{{.Photo.HTML "width-10"}}{{.By.Get.Name}}{{.More.Get.Title}}</i>`,
+		"album.html":                `{{range .Cards}}{{.Title}}: {{.Cover.HTML "width-10"}}{{.Cover.Get.AltText}} {{.Cover.URL "fill-10x10"}}, {{.Map.HTML}}{{.Map.Get.Title}}, {{.Sender.Get.Name}} {{.Sender.Get.Portrait.URL "width-10"}}{{.Sender.HTML}}, {{.Parent.Subtitle}} in {{.Home.Title}}{{range .Ancestors}}/{{.Slug}}{{end}}` + "\n{{end}}",
+		"postcard.html":             `{{.Body.HTML}}|{{.Text.HTML}}`,
+		"blocks/struct.stamp.html":  `<i>{{.Photo.HTML "width-10"}}{{.By.Get.Name}}{{.More.Get.Title}}</i>`,
+		"blocks/struct.stamps.html": `{{.List.HTML}}`,
+		"blocks/sent_by.html":       `{{.Sender.HTML}}`,
+		"blocks/logo.html":          `{{.Picture.HTML}}`,
+		"blocks/next_card.html":     `{{.Card.HTML}}`,
 	}, &album{}, &postcard{})}
 	p.album = p.publish(p.home, "album", &album{Subtitle: "From the sea"})
 	err := p.DB().Callback().Query().After("gorm:query").Register("test:count", func(*gorm.DB) { p.queries.Add(1) })
@@ -143,10 +173,10 @@ func (p *post) send(cards int) {
 		stamp := fmt.Sprintf(`{"photo":%d,"by":%s,"more":%d}`, id, by, pageID)
 		link := fmt.Sprintf(`<p><a href=\"page:%d\">page</a> <a href=\"document:%d\">map</a> <img src=\"image:%d\"></p>`, pageID, id, id)
 		items = append(items,
-			fmt.Sprintf(`{"type":"image_chooser","value":%d}`, id), fmt.Sprintf(`{"type":"image_chooser.png","value":%d}`, id),
-			fmt.Sprintf(`{"type":"page_chooser","value":%d}`, pageID), fmt.Sprintf(`{"type":"page_chooser.card","value":%d}`, pageID),
-			fmt.Sprintf(`{"type":"document_chooser","value":%d}`, id), `{"type":"byline","value":`+by+`}`, `{"type":"struct.stamp","value":`+stamp+`}`,
-			`{"type":"stream.stamps","value":[{"type":"struct.stamp","value":`+stamp+`}]}`, `{"type":"rich_text","value":"`+link+`"}`)
+			fmt.Sprintf(`{"type":"image_chooser","value":%d}`, id), fmt.Sprintf(`{"type":"logo","value":{"picture":%d}}`, id),
+			fmt.Sprintf(`{"type":"page_chooser","value":%d}`, pageID), fmt.Sprintf(`{"type":"next_card","value":{"card":%d}}`, pageID),
+			fmt.Sprintf(`{"type":"document_chooser","value":%d}`, id), `{"type":"sent_by","value":{"sender":`+by+`}}`, `{"type":"struct.stamp","value":`+stamp+`}`,
+			`{"type":"struct.stamps","value":{"list":{"items":[{"type":"struct.stamp","value":`+stamp+`}]}}}`, `{"type":"rich_text","value":"`+link+`"}`)
 		text.WriteString(strings.ReplaceAll(link, `\"`, `"`))
 	}
 	if err := json.Unmarshal([]byte(`{"items":[`+strings.Join(items, ",")+`]}`), &card.Body); err != nil {

@@ -24,7 +24,6 @@ func (colour) Choices() []colour { return []colour{"r", "b"} }
 func (c colour) String() string  { return map[colour]string{"r": "Red", "b": "Blue"}[c] }
 
 func TestValuesInWords(t *testing.T) {
-	choice := blocks.RegisterChoiceBlock("wording_colour", blocks.ChoiceOption{Value: "r", Label: "Red"}, blocks.ChoiceOption{Value: "b", Label: "Blue"})
 	describe := streamfield.DescribeBlock
 	for _, tc := range []struct {
 		name, value string
@@ -39,8 +38,8 @@ func TestValuesInWords(t *testing.T) {
 		{"a ticked field", `"true"`, viewOf(FieldView{Kind: "checkbox"}), "Yes"},
 		{"an empty field", `""`, viewOf(FieldView{Kind: "checkbox"}), ""},
 		{"a time", `"2026-03-14T09:30"`, viewOf(FieldView{Kind: "datetime"}), "2026-03-14 09:30"},
-		{"a choice", `"b"`, describe(choice), "Blue"},
-		{"a choice that is gone", `"g"`, describe(choice), "g"},
+		{"a choice", `{"colour": "b"}`, describe(wordingCard{}), "Colour: Blue"},
+		{"a choice that is gone", `{"colour": "g"}`, describe(wordingCard{}), "Colour: g"},
 		{"a select", `"2"`, viewOf(FieldView{Kind: "select", Options: []Option{{Value: "2", Label: "Two"}}}), "Two"},
 		{"a struct", `{"title": "Hi", "body_text": "<p>One</p><p>Two</p>", "colour": "r", "gone": 1}`, describe(wordingCard{}), "Title: Hi\nBody Text: One\nTwo\nColour: Red"},
 		{"a stream", `[{"type": "char", "value": "One"}, {"type": "gone", "value": {"a": 1}}]`,

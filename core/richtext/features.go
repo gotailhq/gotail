@@ -11,11 +11,6 @@ import (
 
 type Features = streamfield.Features
 
-// Only allows these features and no others. The key of a registerRichTextAction is one as well.
-func Only(names ...string) Features { return Features{Only: append([]string{}, names...)} }
-
-func Without(names ...string) Features { return Features{Without: names} }
-
 // Limit takes out of a stored text what is not allowed, and keeps the words.
 func Limit(stored string, allowed Features) string {
 	backend, ok := defaultBackend.Load().(backendHolder).Backend.(interface {

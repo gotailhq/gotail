@@ -238,6 +238,50 @@ func TestTheFormOfAStruct(t *testing.T) {
 	}
 }
 
+type productPage struct{ page.BasePage }
+
+func (productPage) ContentType() string          { return "shop.ProductPage" }
+func (productPage) AllowedParentTypes() []string { return nil }
+func (productPage) AllowedChildTypes() []string  { return nil }
+func (productPage) TemplatePath() string         { return "" }
+
+func TestWhatAChooserInAStructOffers(t *testing.T) {
+	setup(t)
+	type choosers struct {
+		boxed
+		Any     page.Ref[page.Any]
+		Product page.Ref[productPage]
+		By      snippet.Ref[writer]
+		Photo   media.ImageRef
+		Logo    media.ImageRef    `gotail:"formats=SVG|jpg"`
+		Prices  media.DocumentRef `gotail:"formats=PDF"`
+		Paper   media.DocumentRef
+		Aside   streamfield.Schema[asides]
+	}
+	var got []string
+	for _, f := range streamfield.DescribeBlock(choosers{}).Fields {
+		b := f.Block
+		offers := slices.Concat(b.PageTypes, b.SnippetTypes, b.ImageTypes, b.DocumentTypes)
+		for _, inside := range b.Allowed {
+			offers = append(offers, inside.Type)
+		}
+		got = append(got, fmt.Sprintln(f.Label, offers))
+	}
+	// An SVG has to be asked for.
+	want := `Any []
+Product [shop.ProductPage]
+By [writers]
+Photo [png jpeg gif webp]
+Logo [svg jpeg]
+Prices [pdf]
+Paper []
+Aside [char url]
+`
+	if got := strings.Join(got, ""); got != want {
+		t.Errorf("the choosers offer\n%swant\n%s", got, want)
+	}
+}
+
 // countdown has a rule of its own, and what it can say for itself.
 type countdown struct {
 	Event string
@@ -730,6 +774,14 @@ func (ownForm) Describe() streamfield.BlockView {
 	return streamfield.BlockView{Kind: "struct", Fields: []streamfield.BlockField{{Name: "text", Label: "Text", Kind: "text"}}}
 }
 
+type stops struct{}
+
+func (stops) Blocks() []streamfield.Block { return []streamfield.Block{stop{}} }
+
+type holdsStop struct{ Stops streamfield.Schema[stops] }
+
+func (holdsStop) Type() string { return "struct.holds_stop" }
+
 func TestAStructThatCannotWork(t *testing.T) {
 	type twice struct {
 		boxed
@@ -792,7 +844,7 @@ func TestAStructThatCannotWork(t *testing.T) {
 	listed = []streamfield.Block{withAlbum{Album: []media.ImageRef{}}}
 	streamfield.Schema[listOf]{}.RegisterBlocks()
 	setup(t)
-	listed = []streamfield.Block{countdown{Event: "The parade"}, blocks.CharBlock{MaxLength: 5}, blocks.RegisterStreamBlock("inner", stop{})}
+	listed = []streamfield.Block{countdown{Event: "The parade"}, blocks.CharBlock{MaxLength: 5}, holdsStop{}}
 	streamfield.RegisterBlock(countdown{}) // which is not needed any more
 	streamfield.Schema[listOf]{}.RegisterBlocks()
 	streamfield.Schema[listOf]{}.RegisterBlocks()

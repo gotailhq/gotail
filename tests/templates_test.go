@@ -412,10 +412,10 @@ func TestAPageThatIsNotOnlinePrintsNothing(t *testing.T) {
 	streamfield.ResetBlocks()
 	defer streamfield.ResetBlocks()
 	blocks.RegisterAll()
-	longreadBlocks = []streamfield.Block{blocks.RegisterPageChooser("page_chooser.card", &section{})}
+	longreadBlocks = []streamfield.Block{showsSection{}}
 	project := newProject(t, gotail.Config{TemplateFuncs: template.FuncMap{"shout": strings.ToUpper}}, map[string]string{
-		"longread.html":                 `{{.Body.HTML}}`,
-		"blocks/page_chooser.card.html": `{{.Title}} in {{.Parent.Title}}{{with .Parent.URL}} at {{.}}{{end}}`,
+		"longread.html":             `{{.Body.HTML}}`,
+		"blocks/shows_section.html": `{{with .Section.Get}}{{.Title}} in {{.Parent.Title}}{{with .Parent.URL}} at {{.}}{{end}}{{end}}`,
 		"section.html": `{{.Title}} in {{.Parent.Title}} {{.Parent.URL}}{{range .Parent.Children}}, {{.Title}}{{end}}` +
 			`; {{$p := .}}{{$p.Parent.Parent.Title}}; {{if eq .Parent.Title "PORT"}}ships{{end}}; {{.Home.Title}}:{{range .Home.Children}} {{.Title}}{{end}}` +
 			`{{range .Children}}|{{.Title}} in {{.Parent.Title}}{{end}}` +
@@ -426,7 +426,7 @@ func TestAPageThatIsNotOnlinePrintsNothing(t *testing.T) {
 	port := project.publish(project.home, "port", &section{Intro: "Ships"})
 	deep := project.publish(port, "deep", &section{})
 	list := &longread{}
-	if err := json.Unmarshal(fmt.Appendf(nil, `{"items":[{"type":"page_chooser.card","value":%d}]}`, deep.ID), &list.Body); err != nil {
+	if err := json.Unmarshal(fmt.Appendf(nil, `{"items":[{"type":"shows_section","value":{"section":%d}}]}`, deep.ID), &list.Body); err != nil {
 		t.Fatal(err)
 	}
 	project.publish(port, "list", list)
@@ -526,6 +526,16 @@ var longreadBlocks []streamfield.Block
 
 func (longreadBody) Blocks() []streamfield.Block { return longreadBlocks }
 
+type showsPage struct{ Page page.Ref[longread] }
+
+func (showsPage) Type() string         { return "shows_page" }
+func (showsPage) TemplatePath() string { return "templates/blocks/shows_page.html" }
+
+type showsSection struct{ Section page.Ref[section] }
+
+func (showsSection) Type() string         { return "shows_section" }
+func (showsSection) TemplatePath() string { return "templates/blocks/shows_section.html" }
+
 type card struct {
 	Text  string
 	IsBig bool      `json:"big"`
@@ -542,6 +552,11 @@ type card struct {
 func (card) Type() string         { return "struct.card" }
 func (card) TemplatePath() string { return "templates/blocks/struct.card.html" }
 
+type writtenBy struct{ Author snippet.Ref[author] }
+
+func (writtenBy) Type() string         { return "written_by" }
+func (writtenBy) TemplatePath() string { return "templates/blocks/written_by.html" }
+
 func TestBlocksWithTemplates(t *testing.T) {
 	snippet.ResetSnippets()
 	defer snippet.ResetSnippets()
@@ -549,14 +564,14 @@ func TestBlocksWithTemplates(t *testing.T) {
 	streamfield.ResetBlocks()
 	defer streamfield.ResetBlocks()
 	blocks.RegisterAll()
-	byline := blocks.RegisterSnippetChooser("byline", &author{})
-	longreadBlocks = []streamfield.Block{blocks.BlockQuoteBlock{}, blocks.CharBlock{}, blocks.ImageChooserBlock{}, byline, card{}, blocks.DateBlock{}}
+	longreadBlocks = []streamfield.Block{blocks.BlockQuoteBlock{}, blocks.CharBlock{}, blocks.ImageChooserBlock{}, writtenBy{}, card{}, blocks.DateBlock{}}
 
 	project := newProject(t, gotail.Config{TemplateFuncs: template.FuncMap{"shout": strings.ToUpper}}, map[string]string{
 		"longread.html":             `{{.Body.HTML}}`,
 		"blocks/block_quote.html":   `<q>{{shout .Content}}</q>`,
 		"blocks/struct.card.html":   `<i{{if .IsBig}} big{{end}}>{{.Text}} {{if gt .Stars 3}}{{.Stars}} {{end}}{{.Day.Format "2 January"}} {{.By.Get.Name}} {{with .More.Get}}{{.URL}}{{end}}{{.Photo.HTML "width-10"}}{{with .Video}} {{.Player}}{{end}}{{with .Shop}} <a href="{{.}}">{{.}}</a>{{end}}{{.Table}}</i>`,
 		"blocks/date.html":          `[{{with .}}{{.}} {{.Format "2 January"}} {{.Time.Year}}{{end}}{{.Format "2006"}}]`,
+		"blocks/written_by.html":    `{{.Author.HTML}}`,
 		"snippets/authors.html":     `<b>{{.Name}}</b>`,
 		"blocks/image_chooser.html": `<figure>{{.HTML}}</figure>`,
 	}, &longread{})
@@ -569,7 +584,7 @@ func TestBlocksWithTemplates(t *testing.T) {
 		{"type":"block_quote","value":{"content":"ahoy"}},
 		{"type":"char","value":"a & b"},
 		{"type":"image_chooser","value":0},
-		{"type":"byline","value":{"snippet_type":"authors","snippet_id":%d}},
+		{"type":"written_by","value":{"author":{"snippet_type":"authors","snippet_id":%d}}},
 		{"type":"struct.card","value":{"text":"<Hi>","big":true,"stars":4,"day":"2026-10-30","by":{"snippet_type":"authors","snippet_id":%d},"more":%d}},
 		{"type":"struct.card","value":{"text":"Ho","day":"2026-10-31","video":"https://vimeo.com/1","shop":"/shop?a=1&b=2","table":"<table><tr><td onclick=\"x()\">1</td></tr></table>"}},
 		{"type":"date","value":"2026-10-30"},
@@ -761,6 +776,11 @@ func (friend) TableName() string    { return "friends" }
 func (friend) TemplatePath() string { return "templates/snippets/friends.html" }
 func (friend) DisplayName() string  { return "Friends" }
 
+type showsFriend struct{ Friend snippet.Ref[friend] }
+
+func (showsFriend) Type() string         { return "shows_friend" }
+func (showsFriend) TemplatePath() string { return "templates/blocks/shows_friend.html" }
+
 func TestWhatShowsItselfComesToAnEnd(t *testing.T) {
 	snippet.ResetSnippets()
 	defer snippet.ResetSnippets()
@@ -768,15 +788,12 @@ func TestWhatShowsItselfComesToAnEnd(t *testing.T) {
 	streamfield.ResetBlocks()
 	defer streamfield.ResetBlocks()
 	blocks.RegisterAll()
-	longreadBlocks = []streamfield.Block{
-		blocks.CharBlock{},
-		blocks.RegisterPageChooser("page_chooser.show", &longread{}),
-		blocks.RegisterSnippetChooser("friend", &friend{}),
-	}
+	longreadBlocks = []streamfield.Block{blocks.CharBlock{}, showsPage{}, showsFriend{}}
 	project := newProject(t, gotail.Config{}, map[string]string{
-		"longread.html":                 `{{.Title}}: {{.Body.HTML}}`,
-		"blocks/page_chooser.show.html": `<a href="{{.URL}}">{{.Body.HTML}}</a>`,
-		"snippets/friends.html":         `{{.Name}}{{.Friend.HTML}}`,
+		"longread.html":            `{{.Title}}: {{.Body.HTML}}`,
+		"blocks/shows_page.html":   `{{with .Page.Get}}<a href="{{.URL}}">{{.Body.HTML}}</a>{{end}}`,
+		"blocks/shows_friend.html": `{{.Friend.HTML}}`,
+		"snippets/friends.html":    `{{.Name}}{{.Friend.HTML}}`,
 	}, &longread{})
 	one, two, three := &longread{}, &longread{}, &longread{}
 	for slug, p := range map[string]*longread{"one": one, "two": two, "three": three} {
@@ -791,9 +808,9 @@ func TestWhatShowsItselfComesToAnEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	for p, body := range map[*longread]string{
-		one:   fmt.Sprintf(`{"items":[{"type":"char","value":"1"},{"type":"page_chooser.show","value":%[1]d},{"type":"page_chooser.show","value":%[1]d},{"type":"page_chooser.show","value":%[2]d}]}`, one.ID, two.ID),
-		two:   fmt.Sprintf(`{"items":[{"type":"char","value":"2"},{"type":"page_chooser.show","value":%d}]}`, one.ID),
-		three: fmt.Sprintf(`{"items":[{"type":"friend","value":{"snippet_type":"friends","snippet_id":%d}}]}`, ada.ID),
+		one:   fmt.Sprintf(`{"items":[{"type":"char","value":"1"},{"type":"shows_page","value":{"page":%[1]d}},{"type":"shows_page","value":{"page":%[1]d}},{"type":"shows_page","value":{"page":%[2]d}}]}`, one.ID, two.ID),
+		two:   fmt.Sprintf(`{"items":[{"type":"char","value":"2"},{"type":"shows_page","value":{"page":%d}}]}`, one.ID),
+		three: fmt.Sprintf(`{"items":[{"type":"shows_friend","value":{"friend":{"snippet_type":"friends","snippet_id":%d}}}]}`, ada.ID),
 	} {
 		if err := json.Unmarshal([]byte(body), &p.Body); err != nil {
 			t.Fatal(err)
@@ -831,6 +848,16 @@ func (term) TableName() string    { return "terms" }
 func (term) TemplatePath() string { return "templates/snippets/terms.html" }
 func (term) DisplayName() string  { return "Terms" }
 
+type showsTerm struct{ Term snippet.Ref[term] }
+
+func (showsTerm) Type() string         { return "term" }
+func (showsTerm) TemplatePath() string { return "templates/blocks/term.html" }
+
+type linksTerm struct{ Term snippet.Ref[term] }
+
+func (linksTerm) Type() string         { return "link" }
+func (linksTerm) TemplatePath() string { return "templates/blocks/link.html" }
+
 // Editors make a glossary where every entry shows those that belong to it, and a series where every part has a next and a previous one.
 func TestEntriesThatShowEachOther(t *testing.T) {
 	snippet.ResetSnippets()
@@ -839,14 +866,15 @@ func TestEntriesThatShowEachOther(t *testing.T) {
 	streamfield.ResetBlocks()
 	defer streamfield.ResetBlocks()
 	blocks.RegisterAll()
-	longreadBlocks = []streamfield.Block{blocks.RegisterSnippetChooser("term", &term{}), blocks.RegisterSnippetChooser("link", &term{})}
+	longreadBlocks = []streamfield.Block{showsTerm{}, linksTerm{}}
 	project := newProject(t, gotail.Config{}, map[string]string{
 		"longread.html":       `{{.Body.HTML}}`,
 		"snippets/terms.html": `({{.Name}}{{.Body.HTML}}{{.Next.HTML}}{{.Prev.HTML}})`,
-		"blocks/link.html":    `[{{.Name}}{{.Body.HTML}}]`,
+		"blocks/term.html":    `{{.Term.HTML}}`,
+		"blocks/link.html":    `{{with .Term.Get}}[{{.Name}}{{.Body.HTML}}]{{end}}`,
 	}, &longread{})
 	show := func(kind string, id uint) streamfield.TypedBlock {
-		return streamfield.TypedBlock{Type: kind, Value: json.RawMessage(fmt.Sprintf(`{"snippet_type":"terms","snippet_id":%d}`, id))}
+		return streamfield.TypedBlock{Type: kind, Value: json.RawMessage(fmt.Sprintf(`{"term":{"snippet_type":"terms","snippet_id":%d}}`, id))}
 	}
 	// entries makes n of them, change says what each one shows, and a page that shows the first.
 	entries := func(slug string, n int, change func(all []term, i int)) (body, log string) {
@@ -933,12 +961,14 @@ func TestTheLogNamesThePageThatLacksABlock(t *testing.T) {
 	streamfield.ResetBlocks()
 	defer streamfield.ResetBlocks()
 	blocks.RegisterAll()
-	longreadBlocks = []streamfield.Block{facts{}, blocks.RegisterPageChooser("page_chooser.show", &longread{}), blocks.RegisterSnippetChooser("teaser", &teaser{})}
+	longreadBlocks = []streamfield.Block{facts{}, showsPage{}, tease{}}
 	project := newProject(t, gotail.Config{}, map[string]string{
-		"longread.html":         `{{.Body.HTML}}`,
-		"blocks/facts.html":     `{{.Text}}`,
-		"snippets/teasers.html": `{{.Body.HTML}}`,
-		"section.html":          `{{.Title}}`,
+		"longread.html":          `{{.Body.HTML}}`,
+		"blocks/facts.html":      `{{.Text}}`,
+		"blocks/shows_page.html": `{{.Page.HTML}}`,
+		"blocks/tease.html":      `{{.Teaser.HTML}}`,
+		"snippets/teasers.html":  `{{.Body.HTML}}`,
+		"section.html":           `{{.Title}}`,
 	}, &longread{}, &section{})
 	other := project.publish(project.home, "other", &section{})
 	draft, broken := &longread{BasePage: page.BasePage{Title: "Draft", Slug: "draft"}}, &longread{}
@@ -950,7 +980,7 @@ func TestTheLogNamesThePageThatLacksABlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The other page has a type that is not allowed. The draft is nobody's mistake, so the log does not have it.
-	items := fmt.Sprintf(`{"items":[{"type":"gone","value":1},{"type":"facts","value":{"text":1}},{"type":"page_chooser.show","value":%d},{"type":"page_chooser.show","value":%d},{"type":"teaser","value":{"snippet_type":"teasers","snippet_id":%d}}]}`,
+	items := fmt.Sprintf(`{"items":[{"type":"gone","value":1},{"type":"facts","value":{"text":1}},{"type":"shows_page","value":{"page":%d}},{"type":"shows_page","value":{"page":%d}},{"type":"tease","value":{"teaser":{"snippet_type":"teasers","snippet_id":%d}}}]}`,
 		other.GetBasePage().ID, draft.ID, teased.ID)
 	if err := json.Unmarshal([]byte(items), &broken.Body); err != nil {
 		t.Fatal(err)

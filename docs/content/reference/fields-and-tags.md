@@ -111,6 +111,8 @@ A document from the library. `{{.Menu.HTML}}` is a link to it, and `{{.Menu.Get.
 
 One entry of a snippet type of yours. `{{.Author.Get.Name}}` prints one of its fields. `{{.Author.HTML}}` prints the whole entry, with the template that a method `TemplatePath() string` of `Author` names. There `{{.}}` is the entry. In Go, `db.Where("author", ada)` finds all stories by an author.
 
+An entry can have blocks that show other entries, up to five inside each other. None is shown inside itself.
+
 ![The chosen author and a button to change it.](pictures/fields/snippet.webp)
 
 ### page.Ref[Story]
@@ -266,7 +268,7 @@ type Story struct {
 
 With `uniqueIndex`, two editors cannot add the same tag at the same time. Tags have no [`DeletedAt`](#gormdeletedat) here on purpose: one in the trash bin would keep its title, and nobody could add it again. If a tag of yours has more fields that have to be filled in, their form opens when somebody adds a new one.
 
-In a template: `{{range .Tags}}{{with .Get.Title}}#{{.}} {{end}}{{end}}`. The `with` leaves out a tag that somebody has deleted. For all stories with a tag, look for its ID in the column, [as with authors](#lists-of-pictures-snippets-or-pages).
+In a template: `{{range .Tags}}{{with .Get.Title}}#{{.}} {{end}}{{end}}`. The `with` leaves out a tag that somebody has deleted. In Go, `db.Where("tags", harbour)` finds all stories with a tag, [as with authors](#lists-of-pictures-snippets-or-pages).
 
 ### features, without
 
