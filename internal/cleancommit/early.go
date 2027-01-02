@@ -4,6 +4,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/callbacks"
 	"gorm.io/gorm/clause"
+	"gorm.io/gorm/schema"
 )
 
 // GORM begins a transaction for every save, then saves what the row refers to, such as the author of a story, and asks the clauses of GoTail
@@ -26,13 +27,49 @@ type early struct {
 
 const isEarly = "gotail:early"
 
-// Found is for ModifyStatement: what Early has returned. In a program without gotail.New it runs only now.
+// Found is for ModifyStatement: what Early has returned. In a program without gotail.New it runs only now, when GORM has begun already.
 func Found(stmt *gorm.Statement, c Early) (found any, undo func(), err error) {
 	if e := earlyOf(stmt.DB); e != nil {
 		stmt.DB.InstanceSet(isEarly, (*early)(nil))
 		return e.found, e.undo, nil
 	}
+	if stmt.DB.Plugins[guard{}.Name()] == nil {
+		back, err := stepAside(stmt)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer back()
+	}
 	return c.Early(stmt)
+}
+
+// stepAside lets Early read beside the transaction that GORM has begun for the statement, as if that had not begun yet. In one of the
+// project, which has things that nobody else sees, and without another free connection it has to read inside, after WriteFirst.
+func stepAside(stmt *gorm.Statement) (back func(), err error) {
+	tx := stmt.ConnPool
+	if _, inTx := tx.(gorm.TxCommitter); !inTx {
+		return func() {}, nil
+	}
+	if _, isGORMs := stmt.DB.InstanceGet("gorm:started_transaction"); isGORMs {
+		stmt.ConnPool = stmt.DB.Config.ConnPool
+		if open, err := stmt.DB.DB(); err == nil {
+			if now := open.Stats(); now.MaxOpenConnections == 0 || now.InUse < now.MaxOpenConnections {
+				return func() { stmt.ConnPool = tx }, nil
+			}
+		}
+		stmt.ConnPool = tx
+	}
+	return func() {}, WriteFirst(stmt.DB.Session(&gorm.Session{NewDB: true, Context: stmt.Context}), stmt.Schema)
+}
+
+// WriteFirst begins a transaction with a write to the table of s that changes nothing: SQLite refuses one that reads first, when another has
+// saved since.
+func WriteFirst(tx *gorm.DB, s *schema.Schema) error {
+	if tx.Dialector.Name() != "sqlite" {
+		return nil
+	}
+	key := clause.Column{Name: s.PrioritizedPrimaryField.DBName}
+	return tx.Exec("UPDATE ? SET ? = ? WHERE 1 = 0", clause.Table{Name: s.Table}, key, key).Error
 }
 
 func earlyOf(db *gorm.DB) *early {

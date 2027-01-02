@@ -142,15 +142,11 @@ func (c rowClause[T]) ModifyStatement(stmt *gorm.Statement) {
 	})
 }
 
-// Writing runs fn in a transaction that begins with a write to the table of s: SQLite refuses one that reads first, when another has saved
-// since.
+// Writing runs fn in a transaction that begins with a write to the table of s, see cleancommit.WriteFirst.
 func Writing(db *gorm.DB, s *schema.Schema, fn func(tx *gorm.DB) error) error {
 	return db.Transaction(func(tx *gorm.DB) error {
-		if tx.Dialector.Name() == "sqlite" {
-			key := clause.Column{Name: s.PrioritizedPrimaryField.DBName}
-			if err := tx.Exec("UPDATE ? SET ? = ? WHERE 1 = 0", clause.Table{Name: s.Table}, key, key).Error; err != nil {
-				return err
-			}
+		if err := cleancommit.WriteFirst(tx, s); err != nil {
+			return err
 		}
 		return fn(tx)
 	})

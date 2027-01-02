@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -145,6 +146,7 @@ func theAPI(t *testing.T, address string) {
 		Captain: new(snippet.Ref[captain](1)), Notes: richtext.RichText(text), Back: new(page.Ref[voyage](news.ID))}
 	must(db.Create(north))
 	is("the signals", heard, "[/news /news/north]")
+	theSignalsOfTheAPI(t, db, north)
 
 	var v voyage
 	must(db.First(&v, "title = ?", "North"))
@@ -194,4 +196,40 @@ func theAPI(t *testing.T, address string) {
 	if _, err := v.Parent(); err != nil {
 		t.Error(err)
 	}
+}
+
+// theSignalsOfTheAPI saves something itself before a page is saved, like one in the program of the site.
+func theSignalsOfTheAPI(t *testing.T, db *gorm.DB, north *voyage) {
+	ok(t, db.AutoMigrate(&jotting{}))
+	before := func(ctx context.Context, v *voyage) error {
+		return db.WithContext(ctx).Create(&jotting{Text: "before " + v.Title}).Error
+	}
+	hooks.BeforeSave(func(ctx context.Context, v *voyage) error { return before(ctx, v) })
+	ok(t, db.Create(&voyage{BasePage: page.BasePage{Title: "South"}}).Error)
+	ok(t, db.Model(&voyage{}).Where("id = ?", north.ID).Update("places", 12).Error)
+	var said []string
+	ok(t, db.Model(&jotting{}).Order("id").Pluck("text", &said).Error)
+	if want := []string{"before South", "before North"}; !slices.Equal(said, want) {
+		t.Errorf("the signals have saved %q, want %q", said, want)
+	}
+
+	// Somebody else wants to save while a transaction of the API asks its signal. On SQLite that has to wait for its turn, or the page would.
+	other := make(chan error, 1)
+	before = func(context.Context, *voyage) error {
+		go func() { other <- db.Create(&jotting{Text: "meanwhile"}).Error }()
+		time.Sleep(100 * time.Millisecond)
+		return nil
+	}
+	ok(t, db.Transaction(func(tx *gorm.DB) error { return tx.Create(&voyage{BasePage: page.BasePage{Title: "East"}}).Error }))
+	ok(t, <-other)
+
+	// With a single connection, a signal that asks nothing has nothing to wait for.
+	pool, err := db.DB()
+	ok(t, err)
+	pool.SetMaxOpenConns(1)
+	defer pool.SetMaxOpenConns(0)
+	before = func(context.Context, *voyage) error { return nil }
+	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stop()
+	ok(t, db.WithContext(ctx).Create(&voyage{BasePage: page.BasePage{Title: "West"}}).Error)
 }
