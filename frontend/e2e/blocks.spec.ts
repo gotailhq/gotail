@@ -515,6 +515,22 @@ test.describe("on a phone", () => {
   });
 });
 
+for (const [locale, width] of [["en-US", 320], ["en-US", 360], ["de-DE", 320]] as const)
+  test.describe(`on a phone in ${locale}, ${width} pixels wide`, () => {
+    test.use({ viewport: { width, height: 740 }, isMobile: true, hasTouch: true, locale });
+
+    test("a date with a time has room for all its parts and the calendar", async ({ page, cms }) => {
+      await page.goto(`.${await cms.page({ parts: parts({ type: "struct.columns", value: { meets: "2026-03-29T15:30:00" } }) })}`);
+      const field = page.getByRole("group", { name: "Meets" }).and(page.locator(".date-input-group"));
+      await expect(field.getByRole("spinbutton").nth(3)).toBeVisible();
+      const ends = async (at: Locator) => at.evaluate((el) => el.getBoundingClientRect().right);
+      const calendar = field.getByRole("button");
+      expect(await ends(field.getByRole("spinbutton").last())).toBeLessThanOrEqual((await calendar.boundingBox())!.x);
+      expect(await ends(calendar)).toBeLessThan(await ends(field));
+      for (const part of await field.getByRole("spinbutton").all()) expect((await part.boundingBox())!.width).toBeGreaterThanOrEqual(24);
+    });
+  });
+
 // A tablet has the room, and nothing to point with.
 test.describe("on a tablet", () => {
   test.use({ viewport: { width: 1024, height: 1366 }, hasTouch: true, isMobile: true });

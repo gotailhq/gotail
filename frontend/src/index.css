@@ -219,6 +219,23 @@ html:has(> body > .toast-region) {
   margin-inline-start: -0.175rem; /* so that it begins below the text of other fields */
 }
 
+/* A date with a time needs 270 pixels. Where the field has less, as in a block on a phone, its parts move together, and not below 24 pixels. */
+.date-input-group--full-width {
+  container-type: inline-size;
+}
+@container (width < 17rem) {
+  .date-input-group--full-width .date-input-group__input:has([data-type="hour"]) {
+    gap: 0;
+    padding-inline-end: 0;
+  }
+  .date-input-group__input:has([data-type="hour"]) .date-input-group__segment:not([data-type="literal"]) {
+    padding-inline: 0;
+  }
+  .date-input-group__input:has([data-type="hour"]) + .date-input-group__suffix {
+    margin-inline-end: 0.25rem;
+  }
+}
+
 body {
   background-color: var(--background);
   color: var(--foreground);

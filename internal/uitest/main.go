@@ -65,6 +65,7 @@ type columns struct {
 	Pictures    []media.ImageRef
 	Tags        []snippet.Ref[tag] `gotail:"tagby=Title,max=3"`
 	Opens       *day
+	Meets       *time.Time
 	Button      *button
 }
 
