@@ -137,6 +137,8 @@ A filter for a field offers what fits its type:
 
 A filter with a `Where` is a switch. Its function is a scope of GORM, so your own code can use it as well: `db.Scopes(models.WithoutPortrait).Find(&authors)`.
 
+GoTail tries each of them when your program starts. If there is a mistake in one, such as a column that doesn't exist, the program stops and says which filter it is. So if a filter asks a table of your own, call `db.AutoMigrate` for that before `app.Setup()`.
+
 The address of the list has what is chosen, so editors can bookmark it or send it to each other.
 
 ## Shape the form

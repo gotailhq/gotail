@@ -42,6 +42,15 @@ type Comment struct {
 
 With `OnDelete:CASCADE`, PostgreSQL deletes the comments together with their story, once that has left the trash bin for good.
 
+A story can have the list of its comments, too: `Comments []Comment`. Editors don't see it in the form, and `db.Preload("Comments").First(&story, 12)` reads the comments along with the story. To show them on its page, let the story read them, and go through them in the template with `{{range .Comments}}`:
+
+```go
+func (s Story) GetContext(request *gotail.Request) (any, error) {
+	err := request.DB().Where("story_id", s.ID).Find(&s.Comments).Error
+	return s, err
+}
+```
+
 If a page shows what is in such a table, call `app.ReloadSite()` after a change. Otherwise it may take a minute until visitors see it.
 
 ## Keep one of a kind

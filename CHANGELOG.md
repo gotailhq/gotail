@@ -4,12 +4,20 @@ What is new in each version of GoTail, and what you have to change in your code 
 
 ## v0.1.6
 
+New in the admin:
+
+- When somebody deletes the page that you're writing on, a button brings it back from the trash bin, and your edits stay. Before, you only read that they couldn't be saved. It works for entries, pictures and documents, too.
+- Where editors choose an author or another entry, they read "None chosen" and "Choose". Before, it was "No snippet chosen" and "Choose snippet", a word that only developers know.
+- When a slug is taken, the message says which one: Another page here already uses the "about-us" slug.
+
 New for developers:
 
 - `db.Where("authors", ada).Find(&stories)` finds all stories with Ada in their list of authors. With `[]models.Author{ada, bo}` it finds those by one of the two, and with `db.Not("authors", ada)` all others. A list of choices works the same way, `db.Where("topics", "News")`, and so does a single author, `db.Where("author", ada)`. You can ask like this for pages, snippets, settings, accounts, pictures and documents.
+- The value can also be a query: `db.Where("authors", db.Model(&models.Author{}).Where("town", "Odesa")).Find(&stories)` finds the stories with an author from Odesa.
 - All this works in an API of its own, too. For everything except pages, add one line after `gorm.Open`: `db.Use(core.Plugin{})`, from `gotail.org/core`.
 - Your database has a new table for that, `gotail_references`, and triggers that keep it up to date. So it makes no difference who changes a list: your site, another program, or you with SQL.
 - The `db` that you give to `gotail.New` does exactly the same as `app.DB()` now, so use the one that you have at hand.
+- GoTail tries the filters of your snippets when the program starts. If there is a mistake in one, the program stops and names it: `the filter “Without a portrait” of models.Author: no such column: portait`. Before, an editor found out.
 
 Faster:
 
@@ -31,16 +39,18 @@ Fixes:
 - When your code changes a field that isn't in the form, such as the tickets that are left, that stays, also when somebody saves or publishes the page in the admin at the same moment. Before, the older value could come back.
 - A planned page goes online with what your code has changed in it right before. Before, the older content could come back.
 - When `BeforeSave` changes something during a `db.Update` and the database refuses it, nothing is stored. Before, the half of it was: the new name of a product, but not the code that your signal makes of it.
+- `db.Model(&book).Update("authors", list)` works for a snippet. Before, it could store something that nobody could read any more, and then the entry could not be saved again either.
 - `db.Updates(&story)` works with a story that has only its ID and the fields to change, also when the page is online. Before, it ended with an error about `Live`.
 - A story and its author can know each other, with `Author *Author` in the story and `Stories []Story` in the author. Before, `db.AutoMigrate` ended with an error on SQLite.
 - With `constraint:OnDelete:CASCADE` in a comment, PostgreSQL deletes the comments together with their story also when the story has a list of them. Before, they stayed.
 - When the content of a block no longer fits its struct, visitors don't see the block. Before, it stood there with empty fields. Editors can save such a page as a draft, and read what to do when they publish it. Before, they could not even save a new title.
 - When the connection breaks just while a page is saved, the next save simply works, also with a new block. Before, a dialog could say that you had changed the page in another window, and "Keep my edits" gave you the new block twice.
+- When a visitor has left before anything was changed, the log no longer warns of a lost change.
 - On a narrow phone, a date with a time shows all of its parts and the button for the calendar, in a block and when you publish a page later. Before, AM or PM was cut off and the button was gone.
 
 What to change in your code:
 
-- The functions `blocks.RegisterNumberBlock`, `RegisterChoiceBlock`, `RegisterMultipleChoiceBlock`, `RegisterPageChooser`, `RegisterSnippetChooser`, `RegisterImageChooser`, `RegisterDocumentChooser`, `RegisterRichTextBlock`, `RegisterStreamBlock` and `RegisterRegexBlock` are gone. Write a struct instead. Its fields take the same types and tags as those of a page:
+- The functions `blocks.Register…` in the table below are gone. Write a struct instead. Its fields take the same types and tags as those of a page:
 
   ```go
   // before
@@ -57,8 +67,26 @@ What to change in your code:
 
   In its template, `{{.}}` becomes `{{.Given}}`. Without a template, `{{.Body.HTML}}` leaves the block out. In an API, or when your page draws its blocks itself, you don't need one. Editors have to fill in such a field. If it may stay empty, make it a `*int`. [Blocks](https://gotail.org/reference/blocks/#struct) shows one with an author, a menu and a logo.
 
+  This is what becomes of each of them:
+
+  | Before | Now | In the template |
+  |---|---|---|
+  | `RegisterNumberBlock` | `Given int` | `{{.Given}}` |
+  | `RegisterChoiceBlock` | `Align Align`, a type with [Choices](https://gotail.org/reference/fields-and-tags/#a-type-with-choices) | `{{.Align}}` |
+  | `RegisterMultipleChoiceBlock` | `Days []Day` | `{{range .Days}}` |
+  | `RegisterPageChooser` | `Story page.Ref[Story]` | `{{.Story.Get.Title}}` |
+  | `RegisterSnippetChooser` | `Author snippet.Ref[Author]` | `{{.Author.Get.Name}}` |
+  | `RegisterImageChooser` | `Logo media.ImageRef` with `gotail:"formats=svg"` | `{{.Logo.HTML "width-600"}}` |
+  | `RegisterDocumentChooser` | `Prices media.DocumentRef` with `gotail:"formats=pdf"` | `{{.Prices.HTML}}` |
+  | `RegisterRichTextBlock` | `Text richtext.RichText` with `gotail:"features=bold"` | `{{.Text.HTML}}` |
+  | `RegisterStreamBlock` | `Side streamfield.Schema[SideBlocks]` | `{{.Side.HTML}}` |
+  | `RegisterRegexBlock` | `Number string`, [checked in Go](https://gotail.org/guides/blocks/#say-what-is-wrong) | `{{.Number}}` |
+
   What editors have entered in such a block isn't carried over, and visitors don't see the block until somebody has filled it in again.
-- `blocks.RegexBlock` is gone as well. Use a text, and [check it in Go](https://gotail.org/guides/blocks/#say-what-is-wrong).
+- `blocks.RegexBlock` is gone as well, for the same field.
+- In the JSON of a block, a chosen author is stored as its ID, `"author": 7`, like a picture or a page. Before, it was `{"snippet_type": "authors", "snippet_id": 7}`. Editors have to choose the authors in existing blocks again, and until then visitors see those blocks without them. Lists of authors stay as they are.
+- `streamfield.BlockView` has `SnippetTable` in place of `SnippetTypes`.
+- `RoomID *uint` with a `Room *Room` beside it is no longer in the form, where editors saw a number and could type that of a room that doesn't exist. If you want it back, name it in `EditFields`.
 - `richtext.Only` and `richtext.Without` are gone. For a field there are the tags `gotail:"features=bold|link"` and `gotail:"without=table"`.
 - The program doesn't start when a tag asks for something that is no extension, such as `gotail:"formats=*.pdf"`. Write `formats=pdf`. Before, editors could choose nothing in such a field.
 

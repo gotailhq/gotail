@@ -174,6 +174,12 @@ db.Where("authors", ada).Find(&stories)
 
 `ada` is an `Author` from your database, or only its ID. With `[]Author{ada, bo}` you get the stories by any of them, and with `db.Not("authors", ada)` all others. `db.Where("authors", nil)` finds the stories without an author. Together with the rest of GORM, it can be as long as you like: `db.Where("authors", ada).Where("live").Order("date DESC").Limit(10)`.
 
+To find stories by something that their authors have, give it a query. This finds all stories with an author from Odesa:
+
+```go
+db.Where("authors", db.Model(&Author{}).Where("town", "Odesa")).Find(&stories)
+```
+
 Lists work in snippets, settings, accounts, pictures and documents as well. There, they need the tag `gorm:"json"`, just like [a list of choices](#a-type-with-choices).
 
 ### gorm.DeletedAt
@@ -191,6 +197,8 @@ A list of blocks that editors put together. It may have none. In a template: `{{
 ### Any other type
 
 A list or a struct of your own is not in the form, and saving leaves it as it is. GORM stores it with `gorm:"serializer:json"`.
+
+The same goes for `RoomID *uint` when there is a `Room *Room` beside it, because an editor would only see a number. If editors should choose the room, make it a snippet, and write `RoomID *snippet.Ref[Room]`. If you do want the number in the form, name it in [EditFields](#editfields).
 
 ## Struct tags
 
