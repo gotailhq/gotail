@@ -1,11 +1,15 @@
 package page
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
+	"strings"
+	"sync"
 
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/schema"
@@ -20,10 +24,12 @@ import (
 // column: and type: count as for any other field.
 func giveColumns(s *schema.Schema) {
 	_, isPage := reflect.New(s.ModelType).Interface().(PageInterface)
+	if isPage && s.ModelType != basePageType {
+		sayTables(s)
+	}
 	for _, f := range s.Fields {
 		if isList := f.IndirectFieldType.Kind() == reflect.Slice; f.DataType == "" && (isPage || isList) && f.TagSettings["CONSTRAINT"] == "" {
-			// A story has a list of comments: AutoMigrate for the comments would make a constraint for that, and with it a table for the story.
-			f.TagSettings["CONSTRAINT"] = "-"
+			f.TagSettings["CONSTRAINT"] = "-" // a story that is gone for good leaves its comments alone, unless a tag says what becomes of them
 		}
 		if f.Serializer != nil || !f.Creatable && !f.Updatable && !f.Readable || !formfield.NeedsColumn(f.FieldType) {
 			continue
@@ -53,6 +59,39 @@ func giveColumns(s *schema.Schema) {
 		}
 	}
 }
+
+// sayTables tells GORM what of a page type is in the table of all pages. When the comments of a project refer to a story, its AutoMigrate for
+// them sees to the table of the story as well, and would give that of all pages the own fields of a story.
+func sayTables(s *schema.Schema) {
+	for _, f := range s.Fields {
+		isRow := f.DataType == "" && (f.IndirectFieldType.Kind() == reflect.Slice || f.IndirectFieldType.Kind() == reflect.Struct && !hasKeyOf(s, f))
+		switch {
+		case slices.Contains(f.BindNames, basePageType.Name()):
+			if f.PrimaryKey { // whoever refers to a story refers to a page
+				f.Schema = storedPage()
+			}
+		case !isRow: // the key of such a list is in the table of the rows, which GORM may make
+			f.IgnoreMigration = true
+			for _, setting := range []string{"INDEX", "UNIQUEINDEX", "CHECK"} {
+				delete(f.TagSettings, setting)
+			}
+		}
+	}
+}
+
+// hasKeyOf reports whether a page type has the key of a row that it refers to, such as AuthorID for the field Author.
+func hasKeyOf(s *schema.Schema, f *schema.Field) bool {
+	key := cmp.Or(f.TagSettings["FOREIGNKEY"], f.Name+"ID")
+	return s.LookUpField(strings.TrimSpace(strings.Split(key, ",")[0])) != nil
+}
+
+var storedPage = sync.OnceValue(func() *schema.Schema {
+	s, err := schema.Parse(&BasePage{}, &sync.Map{}, schema.NamingStrategy{})
+	if err != nil {
+		panic(err) // it is ours
+	}
+	return s
+})
 
 // prefixOf is what the tags embeddedPrefix: of the structs around f put before its column. GORM does it for fields that have a column already.
 func prefixOf(f *schema.Field) (prefix string) {

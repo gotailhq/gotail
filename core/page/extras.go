@@ -75,13 +75,20 @@ func deriveExtras(proto PageInterface) *extrasModel {
 	}
 	m := &extrasModel{table: extrasTable(proto.ContentType())}
 	fields := []reflect.StructField{{Name: "BaseID", Type: reflect.TypeFor[ownerID](), Tag: `gorm:"primaryKey"`}}
+	whole := (&extrasModel{proto: reflect.TypeOf(proto).Elem()}).schema()
 	for _, f := range own {
+		if whole != nil && whole.Relationships.Relations[f.Name] != nil && whole.Relationships.Relations[f.Name].Type != schema.BelongsTo {
+			continue // its rows are in a table of their own, and have the key of the page
+		}
 		tag := f.Tag
 		if f.Anonymous { // reflect cannot embed a struct with methods, but GORM can be told
 			tag = reflect.StructTag("gorm:" + strconv.Quote(strings.Trim(f.Tag.Get("gorm")+";embedded", ";")) + " " + string(tag))
 		}
 		fields = append(fields, reflect.StructField{Name: f.Name, Type: f.Type, Tag: tag})
 		m.index = append(m.index, f.Index)
+	}
+	if len(m.index) == 0 {
+		return nil
 	}
 	m.proto = reflect.StructOf(fields)
 	if s := m.schema(); s != nil {
@@ -251,6 +258,9 @@ func MigrateExtras(db *gorm.DB) error {
 	tables := func(db *gorm.DB) error {
 		if err := migrate.Tables(db, &pageDraft{}, &preview{}, &Review{}, &Schedule{}); err != nil {
 			return fmt.Errorf("page: migrating drafts, previews, reviews and schedules: %w", err)
+		}
+		for _, proto := range prototypes() { // a list of rows says with a tag what becomes of them, and GORM has to know that before it makes their table
+			_ = (&gorm.Statement{DB: db}).Parse(proto)
 		}
 		for ct, model := range AllExtrasModels() {
 			changed := func(tx *gorm.DB, c migrate.Changes) error { return changeStored(tx, ct, c) }

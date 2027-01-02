@@ -20,6 +20,8 @@ Fixes:
 - When a template shows an entry with `{{.Author.HTML}}` or a page with `{{.Related.Get}}`, the blocks inside know who visits which page. Before, a block that greets its visitor by name took everybody for a stranger there, and one that lists the newest stories took them from your first site.
 - A block that shows an entry which shows itself again appears without the repetition. Before, the whole block was missing.
 - Two pages that show each other through a block with a method `RenderPublic` no longer crash the program.
+- A page type can have rows of its own like any GORM model: `Comments []Comment`. Before, the program didn't start without the tag `gorm:"foreignKey:StoryID"`, and not at all with `constraint:OnDelete:CASCADE`.
+- A table of yours can refer to a story with `Story Story`, and needs no tag for that. Before, `db.AutoMigrate(&Comment{})` gave GoTail's table of all pages the fields of a story, unless you had written `gorm:"-:migration"`.
 - `db.Where("authors = ?", ada.ID)` is an error that says what to write, when `authors` is a list. Before, it found nothing.
 
 What to change in your code:

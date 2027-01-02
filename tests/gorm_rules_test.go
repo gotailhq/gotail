@@ -146,10 +146,10 @@ type footnote struct {
 	ID        uint
 	Text      string
 	SectionID uint
-	Section   section `gorm:"-:migration"`
+	Section   section `gorm:"constraint:OnDelete:CASCADE"`
 }
 
-// This is how guides/code.md writes a table that refers to a page. Without the tag, GORM gives the table of all pages the fields of this type.
+// This is how guides/code.md writes a table that refers to a page. GORM would give the table of all pages the fields of this type.
 func TestATableOfTheProjectRefersToAPage(t *testing.T) {
 	p := newProject(t, gotail.Config{}, map[string]string{"section.html": `{{.Title}}`}, &section{})
 	columns := func() (n int) {

@@ -96,9 +96,12 @@ func (s *Server) copyOf(ctx context.Context, p page.PageInterface) (*page.BasePa
 
 // fieldsOfCopy are the project's own fields that the form of p shows, but none that has to be unique.
 func (s *Server) fieldsOfCopy(p page.PageInterface) ([]reflect.StructField, error) {
-	alone, err := unique.Fields(s.DB, p)
-	if err != nil {
-		return nil, err
+	alone := map[string]bool{}
+	if own := page.AllExtrasModels()[p.ContentType()]; own != nil {
+		var err error
+		if alone, err = unique.Fields(s.DB, own); err != nil {
+			return nil, err
+		}
 	}
 	shown := map[string]bool{}
 	for _, f := range pageFormFields(p) {

@@ -29,16 +29,18 @@ A route of your own has no page, but it can have a [request](request.md#what-the
 
 A table that has nothing to do with the admin, such as a list of visits, needs no registration. It is a plain GORM model, and `db.AutoMigrate(&models.Visit{})` in `main.go` makes its table.
 
-If it refers to a story, as a list of comments does, tell GORM to leave the story alone. Otherwise it adds the fields of a story to a table of GoTail:
+It can refer to a story, as a list of comments does:
 
 ```go
 type Comment struct {
 	ID      uint
 	Text    string
 	StoryID uint
-	Story   Story `gorm:"-:migration"`
+	Story   Story `gorm:"constraint:OnDelete:CASCADE"`
 }
 ```
+
+With `OnDelete:CASCADE`, PostgreSQL deletes the comments together with their story, once that has left the trash bin for good.
 
 If a page shows what is in such a table, call `app.ReloadSite()` after a change. Otherwise it may take a minute until visitors see it.
 
