@@ -18,6 +18,7 @@ import (
 	"gotail.org/core/snippet"
 	"gotail.org/core/versioning"
 	"gotail.org/internal/migrate"
+	"gotail.org/internal/references"
 	"gotail.org/internal/rename"
 	"gotail.org/internal/trash"
 )
@@ -26,7 +27,7 @@ import (
 func Own() []string {
 	return []string{
 		"gotail_audit_log", "gotail_changes", "gotail_content_index", "gotail_former_files", "gotail_pages", "gotail_page_drafts", "gotail_page_previews",
-		"gotail_page_reviews", "gotail_page_schedules", "gotail_redirects",
+		"gotail_page_reviews", "gotail_page_schedules", "gotail_redirects", "gotail_references",
 		"gotail_renditions", "gotail_revisions", "gotail_role_permissions", "gotail_role_seed_state", "gotail_roles", "gotail_sessions",
 		"gotail_sites", "gotail_trash", media.ImageTable(), media.DocumentTable(), auth.UserTable(),
 	}
@@ -48,6 +49,29 @@ func Of(t reflect.Type) string {
 		return page.BasePage{}.TableName()
 	}
 	return ""
+}
+
+// Lists are the lists of everything that editors can work with.
+func Lists(db *gorm.DB) (all []*references.Lists, err error) {
+	add := func(model any, table, owner string) {
+		l, failed := references.ListsOf(db, model, table, owner)
+		if err = errors.Join(err, failed); l != nil {
+			all = append(all, l)
+		}
+	}
+	for contentType, model := range page.AllExtrasModels() {
+		add(model, page.ExtrasTableName(contentType), page.BasePage{}.TableName())
+	}
+	for _, reg := range snippet.AllSnippets() {
+		add(reg.New(), "", "")
+	}
+	for _, reg := range setting.AllSettings() {
+		add(reg.New(), "", "")
+	}
+	for _, model := range replaceable() {
+		add(model, "", "")
+	}
+	return all, err
 }
 
 // Check refuses a table that two kinds of content would share.
@@ -92,7 +116,7 @@ func Migrate(db *gorm.DB) error {
 	if trash.IsOlder(db) {
 		return errors.New("this database is from GoTail v0.1.3 or older: start your site once with v0.1.4 (go get gotail.org@v0.1.4), and then with this version")
 	}
-	models := []any{&versioning.Revision{}, &search.ContentIndex{}}
+	models := []any{&versioning.Revision{}, &search.ContentIndex{}, &references.Reference{}}
 	for _, m := range replaceable() {
 		if !db.Migrator().HasTable(m) {
 			models = append(models, m)

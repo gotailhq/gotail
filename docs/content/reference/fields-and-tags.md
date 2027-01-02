@@ -63,7 +63,7 @@ For several values, make it a list: `Topics []Section`. An editor ticks as many 
 
 ![Three boxes, two of them ticked.](pictures/fields/several.webp)
 
-In a template: `{{range .Topics}}{{.}} {{end}}`. In Go, ``db.Where("topics LIKE ?", `%"News"%`)`` finds all stories with that topic.
+In a template: `{{range .Topics}}{{.}} {{end}}`. In Go, `db.Where("topics", "News")` finds all stories with that topic.
 
 This works in page types and blocks as it is. In a snippet, a setting or an account of yours, GORM needs a tag to store a list: `gorm:"json"`. Change it there with `Save`, or with `Updates` and a struct. With a map, or with `Update`, GORM forgets that tag.
 
@@ -109,7 +109,7 @@ A document from the library. `{{.Menu.HTML}}` is a link to it, and `{{.Menu.Get.
 
 ### snippet.Ref[Author]
 
-One entry of a snippet type of yours. `{{.Author.Get.Name}}` prints one of its fields. `{{.Author.HTML}}` prints the whole entry, with the template that a method `TemplatePath() string` of `Author` names. There `{{.}}` is the entry.
+One entry of a snippet type of yours. `{{.Author.Get.Name}}` prints one of its fields. `{{.Author.HTML}}` prints the whole entry, with the template that a method `TemplatePath() string` of `Author` names. There `{{.}}` is the entry. In Go, `db.Where("author", ada)` finds all stories by an author.
 
 ![The chosen author and a button to change it.](pictures/fields/snippet.webp)
 
@@ -167,15 +167,12 @@ In a template, go through the list:
 In Go, this finds all stories by one author:
 
 ```go
-db.Where("authors LIKE ?", fmt.Sprintf(`%%"%d"%%`, author.ID)).Find(&stories)
+db.Where("authors", ada).Find(&stories)
 ```
 
-This works in page types and blocks as it is. In a snippet, a setting or an account of yours, a list needs the tag `gorm:"json"`, just like [a list of choices](#a-type-with-choices). The IDs have no quotes in such a column, so look for one like this:
+`ada` is an `Author` from your database, or only its ID. With `[]Author{ada, bo}` you get the stories by any of them, and with `db.Not("authors", ada)` all others. Together with the rest of GORM, it can be as long as you like: `db.Where("authors", ada).Where("live").Order("date DESC").Limit(10)`.
 
-```go
-has := "',' || trim(authors, '[]') || ',' LIKE ?"
-db.Where(has, fmt.Sprintf("%%,%d,%%", author.ID)).Find(&books)
-```
+Lists work in snippets, settings, accounts, pictures and documents as well. There, they need the tag `gorm:"json"`, just like [a list of choices](#a-type-with-choices).
 
 ### gorm.DeletedAt
 

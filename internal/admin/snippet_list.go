@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -19,6 +18,7 @@ import (
 	"gotail.org/core/snippet"
 	"gotail.org/internal/formfield"
 	"gotail.org/internal/lookup"
+	"gotail.org/internal/references"
 )
 
 // apiSnippetList returns the table headers and one page of rows that match q, or those with some ids. q is looked for in the columns and in
@@ -204,12 +204,6 @@ func cellText(f reflect.StructField, v reflect.Value) string {
 	return valueText(f, v)
 }
 
-// listed is ,7,12, for a column with a list, [7,12] or ["7", "12"], and ,7, for one with a single value.
-const listed = `',' || REPLACE(REPLACE(REPLACE(REPLACE(CAST(? AS TEXT), '"', ''), '[', ''), ']', ''), ', ', ',') || ','`
-
-// inList finds an ID in a column with a list of them.
-const inList = `EXISTS (SELECT 1 FROM (?) AS found WHERE ` + listed + ` LIKE '%,' || CAST(found.id AS TEXT) || ',%')`
-
 // searchIn looks for text in the fields with these names.
 func (s *Server) searchIn(reg *snippet.Registration, names []string, text string) *gorm.DB {
 	found := s.DB.Where("1 = 0")
@@ -233,7 +227,7 @@ func (s *Server) searchIn(reg *snippet.Registration, names []string, text string
 				continue
 			}
 			if formfield.IsList(f.Type) {
-				found = found.Or(inList, matching, clause.Column{Table: stmt.Schema.Table, Name: col.DBName})
+				found = found.Or(references.HasOneOf(stmt.Schema, col, matching))
 			} else {
 				found = found.Or("? IN (?)", clause.Column{Name: col.DBName}, matching)
 			}
@@ -248,7 +242,9 @@ func (s *Server) searchIn(reg *snippet.Registration, names []string, text string
 			found = found.Or(lookup.Contains(text, col.DBName))
 			for _, c := range formfield.ChoicesOf(formfield.One(f.Type)) { // the list shows their labels
 				if strings.Contains(strings.ToLower(c.Label), strings.ToLower(text)) {
-					found = found.Or(s.hasValue(f, col.DBName, c.Value))
+					if value, err := choiceOf(f, c.Value); err == nil {
+						found = found.Or(clause.Eq{Column: clause.Column{Table: clause.CurrentTable, Name: col.DBName}, Value: value})
+					}
 				}
 			}
 		}
@@ -256,20 +252,11 @@ func (s *Server) searchIn(reg *snippet.Registration, names []string, text string
 	return found
 }
 
-// hasValue finds a value in the column of a field with a list of them, or with this one alone.
-func (s *Server) hasValue(f reflect.StructField, column, value string) *gorm.DB {
-	at := clause.Column{Name: column}
-	between := s.DB.Where(listed+" LIKE ?", at, "%,"+value+",%")
-	if formfield.One(f.Type).Kind() != reflect.String {
-		return between
+func anys[T any](list []T) (all []any) {
+	for _, v := range list {
+		all = append(all, v)
 	}
-	found := s.DB.Where("CAST(? AS TEXT) = ?", at, value)
-	if formfield.IsList(f.Type) && !formfield.NeedsColumn(f.Type) { // the project stores it itself, such as News,Sport
-		found = between
-	}
-	escaped, _ := json.Marshal(value) // "Sea \u0026 sun"
-	plain := strings.Trim(formfield.ListText(reflect.ValueOf([]string{value})), "[]")
-	return found.Or(lookup.Contains(string(escaped), column)).Or(lookup.Contains(plain, column))
+	return all
 }
 
 // timeSpan is the month, day or minute that text names the way a list writes it.

@@ -34,7 +34,9 @@ import (
 	"gotail.org/core/versioning"
 	"gotail.org/internal/admin"
 	"gotail.org/internal/cleancommit"
+	"gotail.org/internal/references"
 	"gotail.org/internal/registered"
+	"gotail.org/internal/tables"
 	"gotail.org/internal/testutil"
 	"gotail.org/internal/trash"
 )
@@ -226,11 +228,17 @@ func (e *testEnv) setMaxUploadSize(n int64) {
 func newEnv(t *testing.T) *testEnv {
 	t.Helper()
 	t.Parallel()
-	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &search.ContentIndex{}, &redirect.Redirect{}, &trash.Entry{}, &author{}, &testDirectSnippet{}, &testProduct{}, &testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{}, &fieldSettings{}, &clubSettings{}, &shelf{}, &book{}, &event{}, &letter{}, &poster{}, &loan{}, &receipt{})
+	db := testutil.NewTestDB(t, &page.BasePage{}, &page.Site{}, &media.Image{}, &media.StoredRendition{}, &media.FormerFile{}, &media.Document{}, &auth.User{}, &versioning.Revision{}, &search.ContentIndex{}, &redirect.Redirect{}, &trash.Entry{}, &author{}, &testDirectSnippet{}, &testProduct{}, &testSiteSettings{}, &testIconSettings{}, &testNoIconSettings{}, &testDirectSettings{}, &fieldSettings{}, &clubSettings{}, &shelf{}, &book{}, &event{}, &letter{}, &poster{}, &loan{}, &receipt{}, &references.Reference{})
 	cleancommit.Use(db)
 	if err := errors.Join(page.MigrateExtras(db), page.CreateViews(db), page.ReadTypes(db), audit.Migrate(db), auth.Migrate(db)); err != nil {
 		t.Fatal(err)
 	}
+	lists, err := references.Use(db, registered.IDsOf, tables.Of)
+	known, failed := tables.Lists(db)
+	if err := errors.Join(err, failed); err != nil {
+		t.Fatal(err)
+	}
+	lists.Know(known)
 
 	sessions := auth.NewStore(db, testutil.SecretKey, 0)
 	enforcer := rbac.NewEnforcer()

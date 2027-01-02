@@ -101,6 +101,14 @@ func (a *App) setup() error {
 	if err := migrate.AllOrNothing(a.db, migrateRegistered); err != nil {
 		return err
 	}
+	lists, err := tables.Lists(a.db)
+	if err != nil {
+		return err
+	}
+	a.references.Know(lists)
+	if err := a.references.Fill(a.open); err != nil {
+		return err
+	}
 	if err := a.ensureRootAndSite(); err != nil {
 		return err
 	}

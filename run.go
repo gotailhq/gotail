@@ -207,6 +207,9 @@ func (a *App) refreshSearch(ctx context.Context) {
 	if err := a.search.Refresh(ctx); err != nil && ctx.Err() == nil {
 		a.logger.Error("gotail: bringing the search index up to date", "error", err)
 	}
+	if err := a.references.Refresh(ctx); err != nil && ctx.Err() == nil {
+		a.logger.Error("gotail: bringing the index of lists up to date", "error", err)
+	}
 }
 
 // countRows lets SQLite know which index is worth it. PostgreSQL does that by itself.

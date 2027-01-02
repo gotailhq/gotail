@@ -77,23 +77,26 @@ func (s *Server) hasOneOf(f reflect.StructField, column string, values []string)
 			return nil, err
 		}
 		return s.between(f, named, from, to), nil
-	case kindChoices, kindList:
-		found := s.DB.Where("1 = 0")
-		for _, value := range values {
-			found = found.Or(s.hasValue(f, column, value))
-		}
-		return found, nil
+	case kindChoices, kindList: // see package references
+		return clause.IN{Column: named, Values: anys(values)}, nil
 	}
 	var all []any
 	for _, value := range values {
-		one, text := reflect.New(formfield.One(f.Type)).Elem(), json.RawMessage{}
-		text, _ = json.Marshal(value)
-		if err := formfield.SetChoice(one, text); err != nil {
+		one, err := choiceOf(f, value)
+		if err != nil {
 			return nil, err
 		}
-		all = append(all, one.Interface())
+		all = append(all, one)
 	}
 	return clause.IN{Column: named, Values: all}, nil
+}
+
+// choiceOf is a value of the type of a field, or of one in its list.
+func choiceOf(f reflect.StructField, text string) (any, error) {
+	one := reflect.New(formfield.One(f.Type)).Elem()
+	value, _ := json.Marshal(text)
+	err := formfield.SetChoice(one, value)
+	return one.Interface(), err
 }
 
 // between finds the times of a field from one moment to another, and that no more. Each of them may be empty.

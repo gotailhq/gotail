@@ -123,6 +123,12 @@ const (
 // that were there already.
 func Count(save *gorm.DB, rows int64) { save.InstanceSet(counted, rows) }
 
+// IsCounted reports whether GoTail has done what a statement is about with others of its own.
+func IsCounted(db *gorm.DB) bool {
+	_, is := db.InstanceGet(counted)
+	return is
+}
+
 // UseGuard is the part of Use about the steps of a save. It also lets the clauses of GoTail do something before all of them, see Early.
 func UseGuard(db *gorm.DB) { _ = db.Use(guard{}) } // the only error is that it was there already
 

@@ -35,6 +35,7 @@ import (
 	"gotail.org/internal/formfield"
 	"gotail.org/internal/logs"
 	"gotail.org/internal/migrate"
+	"gotail.org/internal/references"
 	"gotail.org/internal/registered"
 	"gotail.org/internal/spa"
 	"gotail.org/internal/tables"
@@ -53,6 +54,7 @@ type App struct {
 	pages      *page.Store
 	mediaStore *media.Store
 	search     *search.Indexer
+	references *references.Book
 	appCache   cache.Cache
 	react      *spa.App
 	adminSrv   *admin.Server
@@ -198,6 +200,9 @@ func New(cfg Config) (*App, error) {
 	app.search.Use(db)
 	app.open, app.close = context.WithCancel(context.Background())
 	if err := registered.Use(own, app.rowsChanged); err != nil {
+		return nil, fmt.Errorf("gotail: %w", err)
+	}
+	if app.references, err = references.Use(own, registered.IDsOf, tables.Of); err != nil {
 		return nil, fmt.Errorf("gotail: %w", err)
 	}
 	app.stopJobs = func() {}

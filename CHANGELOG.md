@@ -4,11 +4,20 @@ What is new in each version of GoTail, and what you have to change in your code 
 
 ## v0.1.6
 
+New for developers:
+
+- `db.Where("authors", ada).Find(&stories)` finds all stories with Ada in their list of authors. With `[]models.Author{ada, bo}` it finds those by one of the two, and with `db.Not("authors", ada)` all others. A list of choices works the same way, `db.Where("topics", "News")`, and so does a single author, `db.Where("author", ada)`. You can ask like this for pages, snippets, settings, accounts, pictures and documents.
+
+Faster:
+
+- To find the stories of an author, the database no longer reads all of them, neither for a list of authors nor for a single one. The filters in the admin gain from that, too.
+
 Fixes:
 
 - `BeforeSave` comes before anything is locked now, also when you save a page together with its author or with other rows. Before, a signal that saved something itself got "database is locked" on SQLite, and with few connections the site could stand still.
 - When your code uploads a picture with `db.Create`, it no longer keeps a connection to the database busy until the file is stored.
 - `db.Save` with a new account that has an ID already calls `BeforeSave` once, and no longer twice.
+- `db.Where("authors = ?", ada.ID)` is an error that says what to write, when `authors` is a list. Before, it found nothing.
 
 ## v0.1.5
 

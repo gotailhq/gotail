@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -130,6 +131,7 @@ func tables(db *gorm.DB, models []any) (changed map[string][]Day, err error) {
 		for _, f := range stmt.Schema.Fields {
 			f.DataType = columnType(f, postgres)
 		}
+		indexRefs(stmt.Schema)
 		if changed[stmt.Schema.Table], err = days(db, model, stmt.Schema); err != nil {
 			if reason := unreadableName(db, stmt.Schema); reason != "" {
 				err = fmt.Errorf("%w: %s", err, reason)
@@ -178,6 +180,21 @@ func tables(db *gorm.DB, models []any) (changed map[string][]Day, err error) {
 		}
 	}
 	return changed, nil
+}
+
+// indexRefs gives every reference an index, or the database would read all stories to find those of an author.
+func indexRefs(s *schema.Schema) {
+	first := map[*schema.Field]bool{}
+	for _, index := range s.ParseIndexes() {
+		first[index.Fields[0].Field] = true
+	}
+	for _, f := range s.Fields {
+		if f.DBName == "" || f.IgnoreMigration || first[f] || !formfield.IsRef(formfield.Base(f.FieldType)) {
+			continue
+		}
+		options := strings.TrimPrefix(f.Tag.Get("gorm")+";index", ";") // GORM looks at both for that, and in a tag the first one counts
+		f.Tag, f.TagSettings["INDEX"] = reflect.StructTag("gorm:"+strconv.Quote(options)+" "+string(f.Tag)), "INDEX"
+	}
 }
 
 const longest = 63 // bytes of a name in PostgreSQL

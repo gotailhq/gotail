@@ -715,23 +715,45 @@ func logNow(db *gorm.DB, took time.Duration) {
 	stmt.SQL.Reset()
 }
 
+// newID is the ID of a row of a Create, as soon as GORM has done that.
+func (w *work) newID(v reflect.Value) (id uint) {
+	if values, isMap := reflect.Indirect(v).Interface().(map[string]any); isMap {
+		given := reflect.ValueOf(values[w.key().Name])
+		if w.stmt.Schema == nil {
+			given = reflect.ValueOf(values["@id"]) // where GORM puts it
+		}
+		if given.IsValid() && given.CanConvert(reflect.TypeFor[uint]()) {
+			id = uint(given.Convert(reflect.TypeFor[uint]()).Uint())
+		}
+	} else if v.Kind() == reflect.Struct {
+		id = w.idOf(w.of, v)
+	}
+	return id
+}
+
+// IDsOf says which rows of a registered table a statement has written, as soon as GORM has done that and before it ends its transaction.
+func IDsOf(db *gorm.DB) (ids []uint) {
+	w := workOf(db)
+	if w == nil || !w.isCreate {
+		if w != nil {
+			ids = w.ids
+		}
+		return ids
+	}
+	for v := range instead.RowsIn(w.rows) {
+		if id := w.newID(v); id != 0 {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
 // noteNew finds the IDs of a Create.
 func (w *work) noteNew() {
 	w.ids = nil
 	areOurs := true
 	for v := range instead.RowsIn(w.rows) {
-		var id uint
-		if values, isMap := reflect.Indirect(v).Interface().(map[string]any); isMap {
-			given := reflect.ValueOf(values[w.key().Name])
-			if w.stmt.Schema == nil {
-				given = reflect.ValueOf(values["@id"]) // where GORM puts it
-			}
-			if given.IsValid() && given.CanConvert(reflect.TypeFor[uint]()) {
-				id = uint(given.Convert(reflect.TypeFor[uint]()).Uint())
-			}
-		} else if v.Kind() == reflect.Struct {
-			id = w.idOf(w.of, v)
-		}
+		id := w.newID(v)
 		if id == 0 || w.isThere[id] {
 			continue // it was there already, and GORM has passed over it
 		}
