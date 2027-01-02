@@ -401,6 +401,26 @@ func TestUpdateAndDeleteWithGORM(t *testing.T) {
 	}
 }
 
+// Live is false in such a struct, because nobody has read it.
+func TestUpdatesWithoutTheWholePage(t *testing.T) {
+	e := newPlain(t)
+	p := newArticle("One", new(time.Now()))
+	e.must(e.db.Create(p))
+	var part article
+	e.must(e.db.Select("id", "title").First(&part, p.ID))
+	part.Title = "Read in part"
+	for title, update := range map[string]func() *gorm.DB{
+		"By its ID":    func() *gorm.DB { return e.db.Updates(&article{BasePage: page.BasePage{ID: p.ID, Title: "By its ID"}}) },
+		"As any type":  func() *gorm.DB { return e.db.Updates(&page.BasePage{ID: p.ID, Title: "As any type"}) },
+		"Read in part": func() *gorm.DB { return e.db.Select("title").Updates(&part) },
+	} {
+		e.must(update())
+		if got := e.read(p.ID); got.Title != title || got.Excerpt != "About One" || !got.Live {
+			t.Errorf("%s: it is %+v", title, got)
+		}
+	}
+}
+
 // Code counts or reads some pages first, and goes on with the same handle.
 func TestAHandleThatHasReadChangesThePagesToo(t *testing.T) {
 	e := newPlain(t)

@@ -319,7 +319,7 @@ func (s *Store) changeOf(stmt *gorm.Statement) (values map[*schema.Field]any, ch
 		if s.end.IsLater { // the project may use its values for something else until then
 			instead.Separate(stmt.Schema, into)
 		}
-		if base := p.GetBasePage(); read != nil && read.ID == base.ID {
+		if base := p.GetBasePage(); read != nil && read.ID == base.ID && read.Path != "" { // or nobody has read where it is, and whether it is online
 			base.Path, base.Live = read.Path, read.Live
 		}
 		return nil
