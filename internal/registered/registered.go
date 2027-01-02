@@ -577,8 +577,10 @@ func (w *work) name() error {
 		return err
 	}
 	key := w.stmt.Quote(clause.Column{Table: w.stmt.Table, Name: w.key().Name})
-	if err := rows.Distinct(key).Order(key).Scan(&w.ids).Error; err != nil { // the statement itself may still work
-		logs.Default().Warn("gotail: the search and the signals do not hear of a change", "table", w.stmt.Table, "error", err)
+	if err := rows.Distinct(key).Order(key).Scan(&w.ids).Error; err != nil {
+		if w.stmt.Context.Err() == nil { // or the statement fails as well, and there is no change
+			logs.Default().Warn("gotail: the search and the signals do not hear of a change", "table", w.stmt.Table, "error", err)
+		}
 		w.ids = nil
 	}
 	return nil

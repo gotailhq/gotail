@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/search"
+	"gotail.org/internal/logs"
 )
 
 func TestTwoPeopleSignUpAtTheSameTime(t *testing.T) {
@@ -88,6 +90,33 @@ func TestEverybodyHearsOfAChangeWhenTheVisitorHasLeft(t *testing.T) {
 	var found []ware
 	if ok(t, db.Scopes(search.For("anchor")).Find(&found).Error); len(found) != len(wares) {
 		t.Errorf("the search finds %d, want %d", len(found), len(wares))
+	}
+}
+
+// The log warns of a change that the search did not hear of, but not when the visitor has left before there was any.
+func TestTheLogWarnsOnlyOfAChange(t *testing.T) {
+	db := shop(t, gotail.Config{}).DB()
+	ok(t, db.Create(&ware{Name: "Rope"}).Error)
+	var log bytes.Buffer
+	logs.UseDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer logs.UseDefault(nil)
+	gone, leave := context.WithCancel(t.Context())
+	leave()
+	for what, change := range map[string]func(db *gorm.DB) error{
+		"Update": func(db *gorm.DB) error { return db.Model(&ware{}).Where("stock = ?", 0).Update("name", "Anchor").Error },
+		"Delete": func(db *gorm.DB) error { return db.Where("stock = ?", 7).Delete(&ware{}).Error },
+	} {
+		if err := change(db.WithContext(gone)); !errors.Is(err, context.Canceled) || log.Len() > 0 {
+			t.Errorf("%s for a visitor who has left: %v, and the log says %q", what, err, &log)
+		}
+		log.Reset()
+	}
+
+	broken := errors.New("the network has gone")
+	ok(t, db.Callback().Row().Before("gorm:row").Register("test:broken", func(q *gorm.DB) { _ = q.AddError(broken) }))
+	ok(t, db.Model(&ware{}).Where("stock = ?", 0).Update("name", "Anchor").Error)
+	if !strings.Contains(log.String(), "do not hear of a change") || !strings.Contains(log.String(), broken.Error()) {
+		t.Errorf("the log says %q of a change that nobody heard of", &log)
 	}
 }
 
