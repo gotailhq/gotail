@@ -54,7 +54,7 @@ func (asker) GetContext(request *gotail.Request) (any, error) {
 	if user := request.User(); user != nil {
 		name = user.Base().FirstName
 	}
-	return fmt.Sprint(request.HTTP().URL.Path, " ", name), nil
+	return fmt.Sprint(request.Site().Hostname, request.HTTP().URL.Path, " ", name), nil
 }
 
 func TestWhatAReferenceShowsKnowsTheVisitor(t *testing.T) {
@@ -96,6 +96,11 @@ func TestWhatAReferenceShowsKnowsTheVisitor(t *testing.T) {
 		t.Fatal(err)
 	}
 	project.publish(project.home, "attic", attic)
+	sea := &lobby{Teaser: one}
+	project.publish(project.home, "sea", sea)
+	if err := project.DB().Create(&page.Site{Hostname: "sea.example", RootPageID: sea.ID}).Error; err != nil {
+		t.Fatal(err)
+	}
 	project.Mux().HandleFunc("GET /own", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", r.FormValue("cache"))
 		gotail.Render(w, r, "templates/one.html", one)
@@ -109,15 +114,15 @@ func TestWhatAReferenceShowsKnowsTheVisitor(t *testing.T) {
 		}
 	}
 	for _, who := range []string{"stranger", "Ada", "stranger"} {
-		for path, times := range map[string]int{"/attic": 10, "/hall": 2, "/own": 1} {
-			r := httptest.NewRequest("GET", path, nil)
+		for path, times := range map[string]int{"localhost/attic": 10, "localhost/hall": 2, "localhost/own": 1, "sea.example/": 6} {
+			r := httptest.NewRequest("GET", "http://"+path, nil)
 			if who == "Ada" {
 				r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: cookie})
 			}
 			w := httptest.NewRecorder()
 			project.Handler().ServeHTTP(w, r)
 			want := fmt.Sprintf("[%s %s]", path, who)
-			if got := w.Body.String(); w.Code != 200 || strings.Count(got, want) != times || strings.Count(got, "[") != times || path == "/attic" && !strings.HasSuffix(got, " Editor") {
+			if got := w.Body.String(); w.Code != 200 || strings.Count(got, want) != times || strings.Count(got, "[") != times || path == "localhost/attic" && !strings.HasSuffix(got, " Editor") {
 				t.Errorf("%s gets %d %s, want %s %d times", who, w.Code, got, want, times)
 			}
 			if w.Header().Get("Cache-Control") != "private, no-cache" || w.Header().Get("Vary") != "Cookie" { // nobody else may get it

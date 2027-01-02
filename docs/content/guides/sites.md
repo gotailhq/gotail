@@ -76,7 +76,7 @@ Every page knows its site, in its own template and in the frame around it:
 {{if eq .Site.Hostname "sea.harbour.example"}}<p>High tide at 14:20</p>{{end}}
 ```
 
-`.Site` also has the `SiteName` from the admin, and `Origin`, the whole address such as `https://sea.harbour.example`. In a method it is `request.Site()`, and that is also how a block finds out. A block in a snippet that was chosen in a field is the exception: it knows nothing of the visit, and gets the default site.
+`.Site` also has the `SiteName` from the admin, and `Origin`, the whole address such as `https://sea.harbour.example`. In a method it is `request.Site()`, and that is also how a block finds out.
 
 ## Find only its pages
 
