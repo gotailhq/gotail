@@ -28,6 +28,15 @@ Fixes:
 - On SQLite, a transaction that your signal begins with its own `ctx` waits for its turn. Before, it could end with "database is locked" when somebody else saved at the same moment.
 - When two people save the same entry at the same moment, the search finds the newer text. Before, it could have the older one for up to an hour.
 - `db.Where("authors = ?", ada.ID)` is an error that says what to write, when `authors` is a list. Before, it found nothing.
+- When your code changes a field that isn't in the form, such as the tickets that are left, that stays, also when somebody saves or publishes the page in the admin at the same moment. Before, the older value could come back.
+- A planned page goes online with what your code has changed in it right before. Before, the older content could come back.
+- When `BeforeSave` changes something during a `db.Update` and the database refuses it, nothing is stored. Before, the half of it was: the new name of a product, but not the code that your signal makes of it.
+- `db.Updates(&story)` works with a story that has only its ID and the fields to change, also when the page is online. Before, it ended with an error about `Live`.
+- A story and its author can know each other, with `Author *Author` in the story and `Stories []Story` in the author. Before, `db.AutoMigrate` ended with an error on SQLite.
+- With `constraint:OnDelete:CASCADE` in a comment, PostgreSQL deletes the comments together with their story also when the story has a list of them. Before, they stayed.
+- When the content of a block no longer fits its struct, visitors don't see the block. Before, it stood there with empty fields. Editors can save such a page as a draft, and read what to do when they publish it. Before, they could not even save a new title.
+- When the connection breaks just while a page is saved, the next save simply works, also with a new block. Before, a dialog could say that you had changed the page in another window, and "Keep my edits" gave you the new block twice.
+- On a narrow phone, a date with a time shows all of its parts and the button for the calendar, in a block and when you publish a page later. Before, AM or PM was cut off and the button was gone.
 
 What to change in your code:
 
@@ -48,7 +57,7 @@ What to change in your code:
 
   It needs a template now, in which `{{.}}` becomes `{{.Given}}`. Editors have to fill in such a field. If it may stay empty, make it a `*int`. [Blocks](https://gotail.org/reference/blocks/#struct) shows one with an author, a menu and a logo.
 
-  What editors have entered in such a block isn't carried over: fill it in again, or remove the block.
+  What editors have entered in such a block isn't carried over, and visitors don't see the block until somebody has filled it in again.
 - `blocks.RegexBlock` is gone as well. Use a text, and [check it in Go](https://gotail.org/guides/blocks/#say-what-is-wrong).
 - `richtext.Only` and `richtext.Without` are gone. For a field there are the tags `gotail:"features=bold|link"` and `gotail:"without=table"`.
 - The program doesn't start when a tag asks for something that is no extension, such as `gotail:"formats=*.pdf"`. Write `formats=pdf`. Before, editors could choose nothing in such a field.
