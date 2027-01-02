@@ -124,7 +124,7 @@ func (s *Server) apiSnippetNew(w http.ResponseWriter, r *http.Request) {
 		s.saveError(w, r, err)
 		return
 	}
-	if err := s.saveSnippet(r, reg, inst, "", "Created"); err != nil {
+	if err := s.saveSnippet(r, reg, inst, nil, "Created"); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
@@ -168,8 +168,13 @@ func snippetName(reg *snippet.Registration, inst any) string {
 	return strings.TrimSuffix(reg.DisplayName+": "+snippetTitle(reg, inst), ": ")
 }
 
-// saveSnippet stores inst. read is the version that a snippet had before the request changed it.
-func (s *Server) saveSnippet(r *http.Request, reg *snippet.Registration, inst any, read, comment string) error {
+// snippetAsSeen is asRead for a snippet.
+func (s *Server) snippetAsSeen(r *http.Request, reg *snippet.Registration, inst any) func(stored any) error {
+	return asRead(s.DB, r, inst, func(inst any) []FieldView { return snippetFormFields(reg, inst) })
+}
+
+// saveSnippet stores inst. A snippet that is there already needs seen, from snippetAsSeen.
+func (s *Server) saveSnippet(r *http.Request, reg *snippet.Registration, inst any, seen func(stored any) error, comment string) error {
 	ctx := r.Context()
 	if err := hooks.Fire(ctx, hooks.HookBeforeSave, inst); err != nil {
 		return err
@@ -181,7 +186,7 @@ func (s *Server) saveSnippet(r *http.Request, reg *snippet.Registration, inst an
 			if err := lookup.First(tx, stored, id); err != nil {
 				return err
 			}
-			if err := unchanged(r, read, snippetFormFields(reg, stored)); err != nil {
+			if err := seen(stored); err != nil {
 				return err
 			}
 		} else if err := leaveNumbers(tx, reg, inst); err != nil {
@@ -235,11 +240,11 @@ func (s *Server) apiSnippetUpdate(w http.ResponseWriter, r *http.Request) {
 	if !s.readJSON(w, r, &vals) {
 		return
 	}
-	read := versionOf(snippetFormFields(reg, inst))
+	seen := s.snippetAsSeen(r, reg, inst)
 	s.referToImages(r, inst, vals)
 	err := bindForm(inst, vals, nil, false)
 	if err == nil {
-		err = s.saveSnippet(r, reg, inst, read, "")
+		err = s.saveSnippet(r, reg, inst, seen, "")
 	}
 	if err != nil {
 		s.saveError(w, r, err)

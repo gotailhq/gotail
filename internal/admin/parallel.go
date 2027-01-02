@@ -27,6 +27,7 @@ import (
 // Several people may have the same page or snippet open. The answers with its content name
 // a version, and a request about another one, as in ?version=, is refused. Also without that, a
 // request changes only what it has read itself, or it would take back what somebody saves meanwhile.
+// What code changes meanwhile in a field that is not in the form stays as well.
 
 var errOutdated = errors.New("admin: the content has changed since it was read")
 
@@ -36,17 +37,25 @@ func versionOf(fields []FieldView) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-func unchanged(r *http.Request, read string, stored []FieldView) error {
-	if now := versionOf(stored); now != read || now != cmp.Or(r.URL.Query().Get("version"), read) {
-		return errOutdated
+// asRead is for a change of item, and comes before item gets other values. Call what it returns with the stored item, right before that is
+// replaced.
+func asRead[T any](db *gorm.DB, r *http.Request, item T, form func(T) []FieldView) func(stored T) error {
+	version := versionOf(form(item))
+	read, err := columnValues(db, item)
+	return func(stored T) error {
+		if err != nil {
+			return err
+		}
+		if now := versionOf(form(stored)); now != version || now != cmp.Or(r.URL.Query().Get("version"), version) {
+			return errOutdated
+		}
+		return keepOthers(db, item, stored, read)
 	}
-	return nil
 }
 
-// asSeen is for a change of p, and comes before p gets other values.
-func asSeen(r *http.Request, p page.PageInterface) page.Condition {
-	read := versionOf(pageFormFields(p))
-	return func(stored page.PageInterface) error { return unchanged(r, read, pageFormFields(stored)) }
+// asSeen is asRead for a page.
+func (s *Server) asSeen(r *http.Request, p page.PageInterface) page.Condition {
+	return asRead(s.DB, r, p, pageFormFields)
 }
 
 // The forms of settings, images, documents and accounts send only what was edited. So they need no version: a request puts what it has

@@ -299,7 +299,7 @@ func (s *Server) recordSnippetRevision(ctx context.Context, tx *gorm.DB, reg *sn
 
 // restorePage returns the slug that the page keeps when another page has the one of that revision.
 func (s *Server) restorePage(r *http.Request, obj page.PageInterface, data map[string]any, comment string) (keptSlug string, err error) {
-	b, seen := obj.GetBasePage(), asSeen(r, obj)
+	b, seen := obj.GetBasePage(), s.asSeen(r, obj)
 	slug := b.Slug
 	vals := snapshotStrings(data)
 	// A revision without a title or slug keeps the page's current one.
@@ -328,11 +328,11 @@ func (s *Server) restorePage(r *http.Request, obj page.PageInterface, data map[s
 }
 
 func (s *Server) restoreSnippet(r *http.Request, reg *snippet.Registration, inst any, data map[string]any, comment string) error {
-	read := versionOf(snippetFormFields(reg, inst))
+	seen := s.snippetAsSeen(r, reg, inst)
 	if err := setFields(inst, snapshotStrings(data), nil, toPublish); err != nil {
 		return err
 	}
-	return s.saveSnippet(r, reg, inst, read, comment)
+	return s.saveSnippet(r, reg, inst, seen, comment)
 }
 
 func (s *Server) revisionAuthors(ctx context.Context, revs []versioning.Revision) (map[uint]string, error) {

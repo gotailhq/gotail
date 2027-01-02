@@ -69,7 +69,7 @@ func (s *Server) apiPageSubmit(w http.ResponseWriter, r *http.Request) {
 		if err := checkPublishable(obj); err != nil {
 			return err
 		}
-		return s.Pages.Submit(ctx, obj, accountID(ctx), in.Note, asSeen(r, obj))
+		return s.Pages.Submit(ctx, obj, accountID(ctx), in.Note, s.asSeen(r, obj))
 	})
 }
 
@@ -87,7 +87,7 @@ func (s *Server) apiPageSendBack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.reviewAction(w, r, func(ctx context.Context, obj page.PageInterface) error {
-		return s.Pages.SendBack(ctx, obj, accountID(ctx), in.Comment, asSeen(r, obj))
+		return s.Pages.SendBack(ctx, obj, accountID(ctx), in.Comment, s.asSeen(r, obj))
 	})
 }
 
@@ -100,7 +100,7 @@ func (s *Server) apiPageApprove(w http.ResponseWriter, r *http.Request) {
 		if err := checkPublishable(obj); err != nil {
 			return err
 		}
-		return s.publishing(ctx).Approve(ctx, obj, accountID(ctx), asSeen(r, obj))
+		return s.publishing(ctx).Approve(ctx, obj, accountID(ctx), s.asSeen(r, obj))
 	})
 }
 

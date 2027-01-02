@@ -35,6 +35,7 @@ type concertPage struct {
 	Maker  *snippet.Ref[author]             `json:"maker"`
 	Body   streamfield.Schema[posterBlocks] `json:"body"`
 	Plan   *string                          `json:"plan" gorm:"type:jsonb"`
+	Buyers []string                         `json:"buyers" gorm:"serializer:json"` // not in the form
 }
 
 func (concertPage) ContentType() string          { return "test.ConcertPage" }
@@ -310,6 +311,69 @@ func TestWhatIsSavedMeanwhileStaysInASnippet(t *testing.T) {
 		meanwhile(t, env, "test_authors", func() { ask(t, env, "PUT", path, map[string]string{"name": newer}) }, func() { answer = do() })
 		if got := fieldByName(t, ask(t, env, "GET", path, nil), "name")["value"]; !strings.HasPrefix(answer, "This has changed since you opened it.") || got != newer {
 			t.Errorf("%s: the answer is %q, and the name %v", name, answer, got)
+		}
+	}
+}
+
+// A shop notes who has bought a ticket, which is not in the form, while somebody in the admin does something with the concert.
+func TestWhatCodeChangesMeanwhileStays(t *testing.T) {
+	env := newEnv(t)
+	editor, pages := addAccount(t, env, "writer@test.dev", "editor"), page.NewStore(env.db)
+	path := fmt.Sprint("/admin/api/pages/", ask(t, env, "POST", "/admin/api/pages", map[string]string{
+		"parent": fmt.Sprint(homePageID(t, env)), "content_type": "test.ConcertPage", "title": "Concert", "slug": "concert"})["id"])
+	id := mustID(t, strings.TrimPrefix(path, "/admin/api/pages/"))
+	form := func(text string) map[string]string {
+		return map[string]string{"title": "Concert", "slug": "concert", "text": text, "price": "5", "starts": "2026-03-14T19:30", "day": "2026-03-14"}
+	}
+	var buyers []string
+	during := func(method, path string, body any) {
+		t.Helper()
+		buyers = append(buyers, fmt.Sprint("Buyer ", len(buyers)))
+		meanwhile(t, env, page.ExtrasTableName("test.ConcertPage"), func() {
+			if err := env.db.Model(&concertPage{}).Where("id = ?", id).Updates(&concertPage{Buyers: buyers}).Error; err != nil {
+				t.Error(err)
+			}
+		}, func() { ask(t, env, method, path, body) })
+		for who, read := range map[string]func(context.Context, uint) (page.PageInterface, error){"visitors": pages.GetMaterialized, "editors": pages.GetDraft} {
+			p, err := read(t.Context(), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := p.(*concertPage).Buyers; !slices.Equal(got, buyers) {
+				t.Errorf("after %s %s, %s get the buyers %q, want %q", method, path, who, got, buyers)
+			}
+		}
+	}
+	during("PUT", path, form("One"))
+	during("POST", path+"/publish", nil)
+	during("PUT", path, form("Two"))
+	during("POST", fmt.Sprintf("%s/revisions/%v/restore", path, revisionsOf(t, env, path)[0]["id"]), nil)
+	during("POST", path+"/discard", nil)
+	during("PUT", path, form("Three"))
+	if w, out := doJSON(t, env, "POST", path+"/submit", editor, map[string]string{}); w.Code != http.StatusOK {
+		t.Fatalf("submit: %d %v", w.Code, out)
+	}
+	during("POST", fmt.Sprintf("%s/approve?version=%v", path, ask(t, env, "GET", path, nil)["version"]), nil)
+}
+
+func TestWhatCodeChangesMeanwhileStaysInASnippet(t *testing.T) {
+	env := newEnv(t)
+	path := fmt.Sprint("/admin/api/snippets/test_authors/", ask(t, env, "POST", "/admin/api/snippets/test_authors", map[string]string{"name": "Ines"})["id"])
+	older := fmt.Sprintf("%s/revisions/%v/restore", path, revisionsOf(t, env, path)[0]["id"])
+	for request, do := range map[string]func(){
+		"saving it":                func() { ask(t, env, "PUT", path, map[string]string{"name": "Ines Crane"}) },
+		"restoring an old version": func() { ask(t, env, "POST", older, nil) },
+	} {
+		set := func(active bool) {
+			if err := env.db.Model(&author{}).Where("name <> ''").Update("active", active).Error; err != nil {
+				t.Error(err)
+			}
+		}
+		set(false)
+		meanwhile(t, env, "test_authors", func() { set(true) }, do)
+		var stored author
+		if err := env.db.First(&stored).Error; err != nil || !stored.Active {
+			t.Errorf("%s: %+v is stored (%v), and code had made it active", request, stored, err)
 		}
 	}
 }

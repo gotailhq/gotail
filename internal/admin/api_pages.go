@@ -183,7 +183,7 @@ func (s *Server) apiPageUpdate(w http.ResponseWriter, r *http.Request) {
 	if !s.readJSON(w, r, &vals) {
 		return
 	}
-	b, seen := obj.GetBasePage(), asSeen(r, obj)
+	b, seen := obj.GetBasePage(), s.asSeen(r, obj)
 	slug, isMade := b.Slug, b.Slug == slugs.OfTitle(b.Title)
 	s.referToImages(r, obj, vals)
 	applyBaseFields(b, vals)
@@ -250,7 +250,7 @@ func (s *Server) publish(r *http.Request, obj page.PageInterface) error {
 		return err
 	}
 	ctx := r.Context()
-	return s.publishing(ctx).PublishBy(ctx, obj, accountID(ctx), asSeen(r, obj))
+	return s.publishing(ctx).PublishBy(ctx, obj, accountID(ctx), s.asSeen(r, obj))
 }
 
 func (s *Server) unpublish(ctx context.Context, obj page.PageInterface) error {

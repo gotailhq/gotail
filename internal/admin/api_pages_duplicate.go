@@ -24,7 +24,7 @@ func (s *Server) apiPageDuplicate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := asSeen(r, obj)(obj); err != nil { // the copy would have something that nobody has seen
+	if err := s.asSeen(r, obj)(obj); err != nil { // the copy would have something that nobody has seen
 		s.saveError(w, r, err)
 		return
 	}

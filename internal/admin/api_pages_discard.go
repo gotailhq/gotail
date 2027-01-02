@@ -26,7 +26,7 @@ func (s *Server) apiPageDiscard(w http.ResponseWriter, r *http.Request) {
 		}
 		return s.recordPageRevision(ctx, tx, p, "Draft discarded")
 	})
-	if err := pages.DiscardDraft(ctx, obj, accountID(ctx), asSeen(r, obj)); err != nil {
+	if err := pages.DiscardDraft(ctx, obj, accountID(ctx), s.asSeen(r, obj)); err != nil {
 		s.saveError(w, r, err)
 		return
 	}
