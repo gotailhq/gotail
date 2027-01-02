@@ -3,7 +3,6 @@ package streamfield
 import (
 	"cmp"
 	"fmt"
-	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -152,17 +151,6 @@ func LookupBlock(blockType string) (Block, bool) {
 		return nil, false
 	}
 	return cloneBlock(b), true
-}
-
-// RegisteredBlocks returns copies of all of them, by their Type().
-func RegisteredBlocks() []Block {
-	regMu.RLock()
-	defer regMu.RUnlock()
-	all := make([]Block, 0, len(blockReg))
-	for _, typeID := range slices.Sorted(maps.Keys(blockReg)) {
-		all = append(all, cloneBlock(blockReg[typeID]))
-	}
-	return all
 }
 
 // ResetBlocks clears the registry. Intended for tests.

@@ -600,7 +600,7 @@ func TestBlocksWithTemplates(t *testing.T) {
 	}
 }
 
-// wave is a block of a project, and has forgotten to say how it looks. The others have not.
+// wave is a block of a project, and doesn't say how it looks. The others do.
 type (
 	wave struct {
 		Height int `json:"height"`
@@ -636,6 +636,22 @@ func (lostWave) TemplatePath() string { return "templates/typo.html" }
 func (shippedWave) TemplatePath() string { return "templates/blocks/shipped.html" }
 func (shippedWave) Type() string         { return "shipped" }
 
+// A page may draw its blocks itself, such as in another way than the next page does.
+func TestAPageDrawsABlockWithoutATemplate(t *testing.T) {
+	longreadBlocks = []streamfield.Block{wave{}, namedWave{}}
+	var log bytes.Buffer
+	defer captureDefaultLog(&log)()
+	project := newProject(t, gotail.Config{}, map[string]string{
+		"longread.html": `{{range .Body.Blocks}}{{if eq .Type "wave"}}~{{.Height}}{{end}}{{end}}`,
+	}, &longread{})
+	story := &longread{}
+	story.Body.SetBlocks([]streamfield.Block{&wave{Height: 3}, &namedWave{}})
+	project.publish(project.home, "waves", story)
+	if code, body := project.visit("/waves"); code != 200 || body != "~3" || strings.Contains(log.String(), "block") {
+		t.Errorf("a visitor gets %d %s, want ~3, and the log says:\n%s", code, body, &log)
+	}
+}
+
 func TestABlockNamesItsTemplate(t *testing.T) {
 	streamfield.ResetBlocks()
 	defer streamfield.ResetBlocks()
@@ -652,8 +668,8 @@ func TestABlockNamesItsTemplate(t *testing.T) {
 		"low.html":         `<i>{{.Height}}</i>`,
 		"blocks/wave.html": `Nobody has named this.`,
 	}, &longread{})
-	if want := `level=WARN msg="gotail: a block is not on the site, because it has neither a method TemplatePath nor RenderPublic" block=wave`; !strings.Contains(log.String(), want) || strings.Count(log.String(), "gotail: a block") != 1 {
-		t.Errorf("the start does not say %s, and nothing else:\n%s", want, &log)
+	if strings.Contains(log.String(), "block") {
+		t.Errorf("a block needs no template, and the start says:\n%s", &log)
 	}
 	story := &longread{}
 	if err := json.Unmarshal([]byte(`{"items":[{"type":"named","value":{"height":4}},{"type":"named","value":{"height":1}},{"type":"drawn","value":{"height":2}},

@@ -55,7 +55,7 @@ What to change in your code:
   func (Stars) TemplatePath() string { return "templates/blocks/stars.html" }
   ```
 
-  It needs a template now, in which `{{.}}` becomes `{{.Given}}`. Editors have to fill in such a field. If it may stay empty, make it a `*int`. [Blocks](https://gotail.org/reference/blocks/#struct) shows one with an author, a menu and a logo.
+  In its template, `{{.}}` becomes `{{.Given}}`. Without a template, `{{.Body.HTML}}` leaves the block out. In an API, or when your page draws its blocks itself, you don't need one. Editors have to fill in such a field. If it may stay empty, make it a `*int`. [Blocks](https://gotail.org/reference/blocks/#struct) shows one with an author, a menu and a logo.
 
   What editors have entered in such a block isn't carried over, and visitors don't see the block until somebody has filled it in again.
 - `blocks.RegexBlock` is gone as well. Use a text, and [check it in Go](https://gotail.org/guides/blocks/#say-what-is-wrong).

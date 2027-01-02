@@ -74,7 +74,6 @@ func New(o Options) *Handler {
 
 // Register mounts the public site on mux. Pages answer every path nothing else claims.
 func (h *Handler) Register(mux *http.ServeMux) {
-	h.warnOfBlocks()
 	h.RegisterAssets(mux)
 	mux.HandleFunc("GET /sitemap.xml", h.sitemap)
 	mux.HandleFunc("GET /robots.txt", h.robots)

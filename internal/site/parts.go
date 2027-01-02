@@ -32,17 +32,6 @@ func pathOf(row any) string {
 	return ""
 }
 
-// warnOfBlocks names the blocks that visitors would not see. Whether a template is there can depend on what is in the block.
-func (h *Handler) warnOfBlocks() {
-	for _, b := range streamfield.RegisteredBlocks() {
-		_, hasTemplate := b.(streamfield.WithTemplate)
-		_, hasHTML := b.(streamfield.WithHTML)
-		if !hasTemplate && !hasHTML {
-			h.Logger.Warn("gotail: a block is not on the site, because it has neither a method TemplatePath nor RenderPublic", "block", b.Type())
-		}
-	}
-}
-
 func (h *Handler) renderPart(ctx context.Context, file templateFile, data func() (any, error)) (template.HTML, bool, error) {
 	if file.path == "" {
 		return "", false, nil
