@@ -3,6 +3,7 @@ package references
 import (
 	"database/sql/driver"
 	"fmt"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -32,6 +33,9 @@ func (b *Book) find(db *gorm.DB) {
 	if stmt.Schema == nil || db.Error != nil || stmt.SQL.Len() > 0 || !b.isKnown(stmt) {
 		return
 	}
+	if slices.Contains(stmt.BuildClauses, "SET") && db.AddError(b.store(stmt)) != nil {
+		return
+	}
 	c := stmt.Clauses["WHERE"]
 	where, ok := c.Expression.(clause.Where)
 	if !ok {
@@ -46,6 +50,35 @@ func (b *Book) find(db *gorm.DB) {
 	}
 	c.Expression = clause.Where{Exprs: exprs}
 	stmt.Clauses["WHERE"] = c
+}
+
+// store turns a list in db.Model(&story).Update("authors", list) into JSON, as Create and Save do. GORM would write each of its values there.
+func (b *Book) store(stmt *gorm.Statement) error {
+	values, isMap := stmt.Dest.(map[string]any)
+	if at, ok := stmt.Dest.(*map[string]any); ok && at != nil {
+		values, isMap = *at, true
+	}
+	if !isMap {
+		return nil
+	}
+	own := maps.Clone(values) // the project may use its map again
+	for name, value := range values {
+		f, v := stmt.Schema.LookUpField(name), reflect.ValueOf(value)
+		if f == nil || f.Serializer == nil || b.listOf(stmt, f.DBName) == nil || !v.IsValid() {
+			continue
+		}
+		if _, isExpression := value.(clause.Expression); isExpression || isStored(v) || v.Kind() == reflect.String && formfield.IsListText(v.String()) {
+			continue
+		}
+		if v.Kind() != reflect.Slice || !v.CanConvert(f.FieldType) {
+			return cannotHave(stmt, f, v.Type())
+		}
+		row := reflect.New(stmt.Schema.ModelType).Elem()
+		f.ReflectValueOf(stmt.Context, row).Set(v.Convert(f.FieldType))
+		own[name], _ = f.ValueOf(stmt.Context, row) // which writes itself as JSON, and GORM can give it to the struct of the project
+	}
+	stmt.Dest = own
+	return nil
 }
 
 // wrong is a value that the database never gets.

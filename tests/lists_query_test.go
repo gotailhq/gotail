@@ -634,3 +634,52 @@ func TestAReferenceHasAnIndex(t *testing.T) {
 		}
 	}
 }
+
+// GORM writes what Updates has in a map as it is, and a list would become each of its values.
+func TestAnUpdateStoresAList(t *testing.T) {
+	db := listsProject(t)
+	ada, bo := &scribe{Name: "Ada"}, &scribe{Name: "Bo"}
+	ok(t, db.Create([]*scribe{ada, bo}).Error)
+	b := testutil.Stored(t, db, tome{Name: "One", Authors: refs(ada), Topics: []deck{"News"}})
+	heard := ""
+	t.Cleanup(hooks.Reset)
+	hooks.BeforeSave(func(_ context.Context, b *tome) error {
+		b.Name = fmt.Sprint("by ", b.Authors, " about ", b.Topics)
+		return nil
+	})
+	hooks.AfterSave(func(_ context.Context, b *tome) error { heard = b.Name; return nil })
+	given := map[string]any{"Authors": refs(bo), "topics": []deck{"Sport", "News"}}
+	for _, step := range []struct {
+		do   func() *gorm.DB
+		want string
+	}{
+		{func() *gorm.DB { return db.Model(b).Update("authors", refs(bo, ada)) }, "by [2 1] about [News]"},
+		{func() *gorm.DB { return db.Model(b).Update("topics", []deck{"Sport"}) }, "by [2 1] about [Sport]"},
+		{func() *gorm.DB { return db.Model(&tome{}).Where("topics", "Sport").Updates(given) }, "by [2] about [Sport News]"},
+		{func() *gorm.DB { return db.Model(b).Updates(&map[string]any{"authors": nil, "topics": []deck{}}) }, "by [] about []"},
+	} {
+		done := step.do()
+		ok(t, done.Error)
+		var is tome
+		ok(t, db.First(&is, b.ID).Error)
+		if is.Name != step.want || heard != step.want || done.RowsAffected != 1 {
+			t.Errorf("%d rows, it is %s, and the signal has heard of %s, want %s", done.RowsAffected, is.Name, heard, step.want)
+		}
+	}
+	if fmt.Sprint(given) != fmt.Sprint(map[string]any{"Authors": refs(bo), "topics": []deck{"Sport", "News"}}) {
+		t.Errorf("the project has given %v by now", given)
+	}
+	for column, wrong := range map[string]any{"topics": "News", "authors": 2} {
+		if err := db.Model(b).Update(column, wrong).Error; err == nil || !strings.Contains(strings.ToLower(err.Error()), column) {
+			t.Errorf("%v in %s: %v", wrong, column, err)
+		}
+	}
+	hooks.Reset()
+	if err := db.Model(b).Update("topics", "News").Error; err == nil || err.Error() != "gotail: tests.tome cannot have a string in topics" {
+		t.Errorf("without a signal: %v", err)
+	}
+	ok(t, db.Model(b).Update("topics", gorm.Expr("?", `["Sport"]`)).Error)
+	if got := named(t, db.Where("topics", "Sport"), &tome{}, "name"); got != "by [] about []" {
+		t.Errorf("written by the database itself: %q", got)
+	}
+}
