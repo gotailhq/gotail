@@ -41,7 +41,7 @@ test("an address that is taken is refused where one can change it", async ({ pag
   await page.goto(`.${await cms.page({ title: "Rain", slug: "rain" }, "2")}`);
   await titleOf(page).fill("Fog");
   await page.getByRole("button", { name: "Save draft" }).click();
-  await expect(page.getByRole("alert").first()).toContainText("Another page here already uses this slug.");
+  await expect(page.getByRole("alert").first()).toContainText('Another page here already uses the "fog" slug.');
   await expect(slugOf(page)).toBeFocused();
   await slugOf(page).fill("fog-again");
   await saveDraft(page);

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"gorm.io/gorm"
+
 	"gotail.org/core/hooks"
 	"gotail.org/core/page"
 )
@@ -42,8 +44,9 @@ func TestSlugIsUniqueAmongSiblings(t *testing.T) {
 	child := mustCreate(t, s, news.GetBasePage(), "archive")
 	mustCreate(t, s, blog.GetBasePage(), "archive")
 
-	if err := s.CreatePage(ctx, root, newSection("news")); !errors.Is(err, page.ErrSlugTaken) {
-		t.Errorf("creating a second news: %v, want ErrSlugTaken", err)
+	err := s.CreatePage(ctx, root, newSection("news"))
+	if !errors.Is(err, page.ErrSlugTaken) || !errors.Is(err, gorm.ErrDuplicatedKey) || err.Error() != `Another page here already uses the "news" slug.` {
+		t.Errorf("creating a second news: %v, want ErrSlugTaken with the slug", err)
 	}
 
 	blog.Slug = "news"
@@ -85,7 +88,7 @@ func TestTheSlugOfADraftIsTaken(t *testing.T) {
 	}
 	refused := func(what string, err error) {
 		t.Helper()
-		if !errors.Is(err, page.ErrSlugTaken) || !strings.Contains(err.Error(), "The draft of “news” already uses this slug.") {
+		if !errors.Is(err, page.ErrSlugTaken) || !errors.Is(err, gorm.ErrDuplicatedKey) || err.Error() != "The draft of “news” already uses this slug." {
 			t.Errorf("%s: %v", what, err)
 		}
 	}

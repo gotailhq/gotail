@@ -170,7 +170,7 @@ func TestTakenSlugBlamesTheSlugField(t *testing.T) {
 		code int
 		text string
 	}{
-		"taken":      {http.StatusConflict, "Another page here already uses this slug."},
+		"taken":      {http.StatusConflict, `Another page here already uses the "taken" slug.`},
 		"wanted":     {http.StatusConflict, "The draft of “A page” already uses this slug."},
 		"Not A Slug": {http.StatusBadRequest, "A slug may have only lowercase letters, digits, hyphens and underscores."},
 	} {

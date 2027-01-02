@@ -149,7 +149,7 @@ func TestCreateWithGORM(t *testing.T) {
 	e.signals = nil
 	again := newArticle("Below", nil)
 	again.ParentID = p.ID
-	e.refuses(e.db.Create(again), "Another page here already uses this slug")
+	e.refuses(e.db.Create(again), `Another page here already uses the "below" slug.`)
 	if again.ID != 0 {
 		t.Errorf("a page that is not there has the ID %d", again.ID)
 	}
@@ -224,7 +224,7 @@ func TestSaveWithGORM(t *testing.T) {
 	draft := newArticle("Other", nil)
 	e.must(e.db.Create(draft))
 	draft.Slug, draft.PublishedAt = p.Slug, new(time.Now())
-	e.refuses(e.db.Save(draft), "already uses this slug")
+	e.refuses(e.db.Save(draft), `Another page here already uses the "port" slug.`)
 	draft.Slug = "free"
 	e.must(e.db.Save(draft))
 	if !draft.Live || !e.read(draft.ID).Live || draft.URL() != "/free" {

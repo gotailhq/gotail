@@ -695,7 +695,7 @@ func TestAPageCannotHideBehindGoTail(t *testing.T) {
 		return store.CreatePage(ctx, parent, p)
 	}
 	for _, slug := range []string{"admin", "media", "static"} {
-		if err := below(project.home, slug); !errors.Is(err, page.ErrSlugTaken) {
+		if err := below(project.home, slug); !errors.Is(err, page.ErrSlugTaken) || !errors.Is(err, gorm.ErrDuplicatedKey) || err.Error() != "GoTail itself is at /"+slug+". Please choose another slug." {
 			t.Errorf("a page at /%s: %v", slug, err)
 		}
 	}

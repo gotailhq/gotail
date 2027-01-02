@@ -2,6 +2,7 @@ package page_test
 
 import (
 	"database/sql/driver"
+	"errors"
 	"strings"
 	"testing"
 
@@ -87,6 +88,9 @@ func TestValidateSlug(t *testing.T) {
 		if err := page.ValidateSlug(s); err == nil {
 			t.Errorf("ValidateSlug(%q) should fail", s)
 		}
+	}
+	if err := page.ValidateSlug(strings.Repeat("a", 256)); !errors.Is(err, page.ErrInvalidSlug) || err.Error() != "The slug must be at most 255 characters." {
+		t.Errorf("a slug that is too long: %v", err)
 	}
 }
 

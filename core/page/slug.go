@@ -23,7 +23,7 @@ func ValidateSlug(slug string) error {
 		return fmt.Errorf("%w: slug must not be empty", ErrInvalidSlug)
 	}
 	if len(slug) > maxSlugLength {
-		return fmt.Errorf("%w (%w)", refusal.On("slug", "The slug must be at most %d characters.", maxSlugLength), ErrInvalidSlug)
+		return refusal.Like(ErrInvalidSlug, "The slug must be at most %d characters.", maxSlugLength)
 	}
 	for _, r := range slug {
 		switch {
@@ -35,7 +35,9 @@ func ValidateSlug(slug string) error {
 	return nil
 }
 
-func slugTaken(slug string) error { return fmt.Errorf("%w: %q", ErrSlugTaken, slug) }
+func slugTaken(slug string) error {
+	return refusal.Like(ErrSlugTaken, "Another page here already uses the %q slug.", slug)
+}
 
 // ownNames are what GoTail answers itself, right below the front page of a site.
 var ownNames = []string{"admin", "media", "static"}
@@ -49,7 +51,7 @@ func checkPathFree(tx *gorm.DB, path Path, id uint) error {
 			return err
 		}
 		if n > 0 {
-			return fmt.Errorf("%w (%w)", refusal.On("slug", "GoTail itself is at /%s. Please choose another slug.", path.Slug()), ErrSlugTaken)
+			return refusal.Like(ErrSlugTaken, "GoTail itself is at /%s. Please choose another slug.", path.Slug())
 		}
 	}
 	if err := tx.Model(&BasePage{}).Where("path = ?", string(path)).Count(&n).Error; err != nil {
@@ -64,7 +66,7 @@ func checkPathFree(tx *gorm.DB, path Path, id uint) error {
 		return err
 	}
 	if len(waiting) > 0 {
-		return fmt.Errorf("%w (%w)", refusal.Taken("slug", "The draft of “%s” already uses this slug.", waiting[0].Title), ErrSlugTaken)
+		return refusal.Like(ErrSlugTaken, "The draft of “%s” already uses this slug.", waiting[0].Title)
 	}
 	return nil
 }
