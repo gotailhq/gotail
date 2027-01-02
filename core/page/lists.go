@@ -28,8 +28,8 @@ func giveColumns(s *schema.Schema) {
 		sayTables(s)
 	}
 	for _, f := range s.Fields {
-		if isList := f.IndirectFieldType.Kind() == reflect.Slice; f.DataType == "" && (isPage || isList) && f.TagSettings["CONSTRAINT"] == "" {
-			f.TagSettings["CONSTRAINT"] = "-" // a story that is gone for good leaves its comments alone, unless a tag says what becomes of them
+		if isList := f.IndirectFieldType.Kind() == reflect.Slice; f.DataType == "" && (isPage || isList) {
+			f.TagSettings["CONSTRAINT"] = constraintOf(s, f)
 		}
 		if f.Serializer != nil || !f.Creatable && !f.Updatable && !f.Readable || !formfield.NeedsColumn(f.FieldType) {
 			continue
@@ -84,6 +84,38 @@ func sayTables(s *schema.Schema) {
 			}
 		}
 	}
+}
+
+// constraintOf says what becomes of the rows in f when their page is gone for good: nothing, unless a tag says more. That may also be the one
+// in the rows, such as Story Story `gorm:"constraint:OnDelete:CASCADE"` in a comment, which GORM does not ask when the story has a list of them.
+func constraintOf(s *schema.Schema, f *schema.Field) string {
+	constraint := cmp.Or(f.TagSettings["CONSTRAINT"], constraintInRows(s, f), "-")
+	first, _, _ := strings.Cut(constraint, ",")
+	if isNamed := !strings.Contains(first, ":"); isNamed || f.TagSettings["MANY2MANY"] != "" {
+		return constraint
+	}
+	// All pages are in one table, so GORM has the same name for the comments of a story and for those of an event.
+	return schema.NamingStrategy{}.ColumnName("", "fk_"+s.Name+f.Name) + "," + constraint
+}
+
+func constraintInRows(s *schema.Schema, f *schema.Field) string {
+	rows := f.IndirectFieldType
+	if rows.Kind() == reflect.Slice {
+		rows = formfield.Base(rows.Elem())
+	}
+	if rows.Kind() != reflect.Struct {
+		return ""
+	}
+	keyOf := func(tag map[string]string, name string) string {
+		return schema.NamingStrategy{}.ColumnName("", cmp.Or(tag["FOREIGNKEY"], name+"ID"))
+	}
+	for _, back := range reflect.VisibleFields(rows) {
+		tag := schema.ParseTagSetting(back.Tag.Get("gorm"), ";")
+		if formfield.Base(back.Type) == s.ModelType && keyOf(tag, back.Name) == keyOf(f.TagSettings, s.Name) {
+			return tag["CONSTRAINT"]
+		}
+	}
+	return ""
 }
 
 // hasKeyOf reports whether a page type has the key of a row that it refers to, such as AuthorID for the field Author.

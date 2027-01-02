@@ -24,11 +24,21 @@ type harbour struct {
 	Ferries []ferryBoat  `json:"-" gorm:"many2many:harbour_ferries"`
 	Tides   []tideTable  `json:"-" gorm:"constraint:OnDelete:CASCADE"`
 	Notices []noticeBack `json:"-"`
+	Alarms  []alarmBell  `json:"-"`
 	Decks   []deck       `json:"decks"` // a list of choices, which are no rows
 }
 
 func (harbour) ContentType() string  { return "tests.Harbour" }
 func (harbour) TemplatePath() string { return "templates/harbour.html" }
+
+// cove has alarm bells as well, in the same table.
+type cove struct {
+	page.BasePage
+	Alarms []alarmBell `json:"-"`
+}
+
+func (cove) ContentType() string  { return "tests.Cove" }
+func (cove) TemplatePath() string { return "templates/harbour.html" }
 
 type (
 	pilot struct {
@@ -61,6 +71,14 @@ type (
 		HarbourID uint
 		Harbour   *harbour
 	}
+	// alarmBell says itself what becomes of it, and not the lists of its harbour and its cove.
+	alarmBell struct {
+		ID        uint
+		HarbourID *uint
+		Harbour   *harbour `gorm:"constraint:OnDelete:CASCADE"`
+		CoveID    *uint
+		Cove      *cove `gorm:"constraint:OnDelete:CASCADE"`
+	}
 	// rumour refers to a harbour that knows nothing of it.
 	rumour struct {
 		ID        uint
@@ -76,7 +94,7 @@ func harbours(t *testing.T) (db *gorm.DB, columns func() string) {
 	db = testutil.NewTestDB(t)
 	testutil.KeepForeignKeys(t, db)
 	ok(t, db.AutoMigrate(&pilot{}))
-	db = startProject(t, gotail.Config{DB: db, SecretKey: testutil.SecretKey}, map[string]string{"harbour.html": "{{.Title}}"}, &harbour{}).DB()
+	db = startProject(t, gotail.Config{DB: db, SecretKey: testutil.SecretKey}, map[string]string{"harbour.html": "{{.Title}}"}, &harbour{}, &cove{}).DB()
 	columns = func() string {
 		t.Helper()
 		found, err := db.Migrator().ColumnTypes("gotail_pages")
@@ -90,7 +108,7 @@ func harbours(t *testing.T) (db *gorm.DB, columns func() string) {
 		return fmt.Sprint(len(found), " columns, ", len(indexes), " indexes")
 	}
 	before := columns()
-	ok(t, db.AutoMigrate(&mooring{}, &lighthouse{}, &ferryBoat{}, &tideTable{}, &noticeBack{}, &rumour{}))
+	ok(t, db.AutoMigrate(&mooring{}, &lighthouse{}, &ferryBoat{}, &tideTable{}, &noticeBack{}, &alarmBell{}, &rumour{}))
 	ok(t, db.AutoMigrate(&pilot{}, &harbour{})) // makes the table between harbours and ferries
 	if after := columns(); after != before {
 		t.Errorf("the table of all pages had %s, and has %s", before, after)
@@ -136,23 +154,30 @@ func TestAPageTypeHasRowsLikeAnyModel(t *testing.T) {
 
 func TestWhatBecomesOfTheRowsOfAPage(t *testing.T) {
 	db, _ := harbours(t)
-	one := &harbour{BasePage: page.BasePage{Title: "One"}, Berths: []mooring{{Number: 1}}, Tides: []tideTable{{Level: 3}}}
+	one := &harbour{BasePage: page.BasePage{Title: "One"}, Berths: []mooring{{Number: 1}}, Tides: []tideTable{{Level: 3}}, Alarms: []alarmBell{{}}}
+	other := &cove{BasePage: page.BasePage{Title: "Other"}, Alarms: []alarmBell{{}}}
 	ok(t, db.Create(one).Error)
+	ok(t, db.Create(other).Error)
 	ok(t, db.Create(&rumour{Text: "It is haunted", HarbourID: one.ID}).Error)
 	left := func() string {
 		t.Helper()
-		var berths, tides, rumours int64
+		var berths, tides, alarms, rumours int64
 		ok(t, db.Model(&mooring{}).Count(&berths).Error)
 		ok(t, db.Model(&tideTable{}).Count(&tides).Error)
+		ok(t, db.Model(&alarmBell{}).Count(&alarms).Error)
 		ok(t, db.Model(&rumour{}).Count(&rumours).Error)
-		return fmt.Sprint(berths, tides, rumours)
+		return fmt.Sprint(berths, tides, alarms, rumours)
 	}
 	ok(t, db.Delete(one).Error)
-	if got := left(); got != "1 1 1" {
+	if got := left(); got != "1 1 2 1" {
 		t.Errorf("with the page in the trash bin there are %s", got)
 	}
 	ok(t, db.Unscoped().Delete(one).Error)
-	if got := left(); got != "1 0 0" {
+	if got := left(); got != "1 0 1 0" {
 		t.Errorf("with the page gone for good there are %s", got)
+	}
+	ok(t, db.Unscoped().Delete(other).Error)
+	if got := left(); got != "1 0 0 0" {
+		t.Errorf("with the other one gone for good there are %s", got)
 	}
 }
