@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -249,6 +250,9 @@ func meantFor(option string, t reflect.Type) (other string) {
 	return ""
 }
 
+// extension is what an upload can have as its own. Any other is stored as .bin, so a field for "*.pdf" or "image/png" would stay empty.
+var extension = regexp.MustCompile(`^[a-z0-9]{1,9}$`)
+
 func ignored(tag string) (option string, wrong bool) {
 	if tag == "" {
 		return "", false
@@ -265,7 +269,8 @@ func ignored(tag string) (option string, wrong bool) {
 		case "features", "without":
 			wrong = isTime
 		case "formats":
-			wrong = isTime || strings.Trim(value, "| ") == ""
+			formats := Formats(reflect.StructTag("gotail:" + strconv.Quote(option)))
+			wrong = isTime || len(formats) == 0 || slices.ContainsFunc(formats, func(format string) bool { return !extension.MatchString(format) })
 		case "tagby": // see checkTagBy
 		case "nosearch":
 			wrong = hasValue

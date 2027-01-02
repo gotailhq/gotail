@@ -48,6 +48,7 @@ What to change in your code:
   What editors have entered in such a block isn't carried over: fill it in again, or remove the block.
 - `blocks.RegexBlock` is gone as well. Use a text, and [check it in Go](https://gotail.org/guides/blocks/#say-what-is-wrong).
 - `richtext.Only` and `richtext.Without` are gone. For a field there are the tags `gotail:"features=bold|link"` and `gotail:"without=table"`.
+- The program doesn't start when a tag asks for something that is no extension, such as `gotail:"formats=*.pdf"`. Write `formats=pdf`. Before, editors could choose nothing in such a field.
 
 ## v0.1.5
 

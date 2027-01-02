@@ -142,6 +142,15 @@ func TestCheckFields(t *testing.T) {
 			Until time.Time `gotail:"date,min=1"`
 		}{}, `does not know "min=1"`},
 		{struct {
+			Menu media.DocumentRef `gotail:"formats=pdf|*.txt"`
+		}{}, `does not know "formats=pdf|*.txt"`},
+		{struct {
+			Logo media.ImageRef `gotail:"formats=image/png"`
+		}{}, `does not know "formats=image/png"`},
+		{struct {
+			Backup media.DocumentRef `gotail:"formats=tar.gz"`
+		}{}, `does not know "formats=tar.gz"`},
+		{struct {
 			Notes string `gotail:"nosearch=yes"`
 		}{}, `does not know "nosearch=yes"`},
 		{struct {
