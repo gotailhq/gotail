@@ -63,8 +63,10 @@ func giveColumns(s *schema.Schema) {
 // sayTables tells GORM what of a page type is in the table of all pages. When the comments of a project refer to a story, its AutoMigrate for
 // them sees to the table of the story as well, and would give that of all pages the own fields of a story.
 func sayTables(s *schema.Schema) {
+	own := schema.Schema{Name: s.Name, Table: s.Table, ModelType: s.ModelType}
 	for _, f := range s.Fields {
-		isRow := f.DataType == "" && (f.IndirectFieldType.Kind() == reflect.Slice || f.IndirectFieldType.Kind() == reflect.Struct && !hasKeyOf(s, f))
+		isRow := f.DataType == "" && !formfield.IsList(f.FieldType) &&
+			(f.IndirectFieldType.Kind() == reflect.Slice || f.IndirectFieldType.Kind() == reflect.Struct && !hasKeyOf(s, f))
 		switch {
 		case slices.Contains(f.BindNames, basePageType.Name()):
 			if f.PrimaryKey { // whoever refers to a story refers to a page
@@ -72,6 +74,11 @@ func sayTables(s *schema.Schema) {
 			}
 		case !isRow: // the key of such a list is in the table of the rows, which GORM may make
 			f.IgnoreMigration = true
+			// A writer with Stories []Story would get a foreign key for writer_id in the table of all pages, which does not have it. Only
+			// columns are said to be elsewhere, or GORM would take a field such as Next *Story for the other side of its relation.
+			if f.DBName != "" {
+				f.Schema = &own
+			}
 			for _, setting := range []string{"INDEX", "UNIQUEINDEX", "CHECK"} {
 				delete(f.TagSettings, setting)
 			}

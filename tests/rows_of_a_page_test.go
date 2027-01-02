@@ -17,11 +17,14 @@ type harbour struct {
 	Metres  int          `json:"metres" gorm:"index;check:metres >= 0"`
 	PilotID *uint        `json:"pilot_id"`
 	Pilot   *pilot       `json:"-"`
+	TwinID  *uint        `json:"twin_id"`
+	Twin    *harbour     `json:"-" gorm:"foreignKey:TwinID"`
 	Berths  []mooring    `json:"-"`
 	Light   *lighthouse  `json:"-"`
 	Ferries []ferryBoat  `json:"-" gorm:"many2many:harbour_ferries"`
 	Tides   []tideTable  `json:"-" gorm:"constraint:OnDelete:CASCADE"`
 	Notices []noticeBack `json:"-"`
+	Decks   []deck       `json:"decks"` // a list of choices, which are no rows
 }
 
 func (harbour) ContentType() string  { return "tests.Harbour" }
@@ -29,8 +32,9 @@ func (harbour) TemplatePath() string { return "templates/harbour.html" }
 
 type (
 	pilot struct {
-		ID   uint
-		Name string
+		ID       uint
+		Name     string
+		Harbours []harbour
 	}
 	mooring struct {
 		ID        uint
@@ -87,7 +91,7 @@ func harbours(t *testing.T) (db *gorm.DB, columns func() string) {
 	}
 	before := columns()
 	ok(t, db.AutoMigrate(&mooring{}, &lighthouse{}, &ferryBoat{}, &tideTable{}, &noticeBack{}, &rumour{}))
-	ok(t, db.AutoMigrate(&harbour{})) // makes the table between harbours and ferries
+	ok(t, db.AutoMigrate(&pilot{}, &harbour{})) // makes the table between harbours and ferries
 	if after := columns(); after != before {
 		t.Errorf("the table of all pages had %s, and has %s", before, after)
 	}
@@ -99,17 +103,18 @@ func TestAPageTypeHasRowsLikeAnyModel(t *testing.T) {
 	one := &harbour{
 		BasePage: page.BasePage{Title: "One"}, Metres: 7, Pilot: &pilot{Name: "Ada"}, Berths: []mooring{{Number: 1}, {Number: 2}}, Light: &lighthouse{Height: 30},
 		Ferries: []ferryBoat{{Name: "Marie"}}, Tides: []tideTable{{Level: 3}}, Notices: []noticeBack{{Text: "Closed"}},
+		Twin: &harbour{BasePage: page.BasePage{Title: "Two"}, Metres: 8},
 	}
 	ok(t, db.Create(one).Error)
 	read := func() (h harbour) {
 		t.Helper()
-		all := db.Preload("Pilot").Preload("Berths").Preload("Light").Preload("Ferries").Preload("Tides").Preload("Notices.Harbour")
+		all := db.Preload("Pilot").Preload("Twin").Preload("Berths").Preload("Light").Preload("Ferries").Preload("Tides").Preload("Notices.Harbour")
 		ok(t, all.First(&h, one.ID).Error)
 		return h
 	}
 	h := read()
 	if h.Metres != 7 || h.Pilot == nil || h.Pilot.Name != "Ada" || len(h.Berths) != 2 || h.Light == nil || h.Light.Height != 30 || len(h.Ferries) != 1 || h.Ferries[0].Name != "Marie" ||
-		len(h.Tides) != 1 || len(h.Notices) != 1 || h.Notices[0].Harbour == nil || h.Notices[0].Harbour.Metres != 7 {
+		len(h.Tides) != 1 || len(h.Notices) != 1 || h.Notices[0].Harbour == nil || h.Notices[0].Harbour.Metres != 7 || h.Twin == nil || h.Twin.Metres != 8 {
 		t.Fatalf("it is read as %+v", h)
 	}
 	h.Title, h.Berths = "Another", append(h.Berths, mooring{Number: 3})
@@ -121,6 +126,11 @@ func TestAPageTypeHasRowsLikeAnyModel(t *testing.T) {
 	}
 	if err := db.Model(&h).Update("metres", -1).Error; err == nil {
 		t.Error("its check is not in the database")
+	}
+	var ada pilot
+	ok(t, db.Preload("Harbours").First(&ada).Error)
+	if len(ada.Harbours) != 1 || ada.Harbours[0].ID != h.ID || ada.Harbours[0].Metres != 9 {
+		t.Errorf("the harbours of its pilot are %+v", ada.Harbours)
 	}
 }
 
