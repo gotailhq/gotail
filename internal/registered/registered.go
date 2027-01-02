@@ -105,7 +105,7 @@ func (l *listener) Initialize(db *gorm.DB) error {
 		on.Create().Before("*").Register(name+":before", l.before(creating)),
 		on.Update().Before("*").Register(name+":before", l.before(updating)),
 		on.Delete().Before("*").Register(name+":before", l.before(deleting)),
-		on.Update().After("gorm:update").Register(name+":given", storeGiven),
+		on.Update().After("gorm:update").Before("gorm:commit_or_rollback_transaction").Register(name+":given", storeGiven),
 		on.Create().After("*").Register(name, l.after),
 		on.Update().After("*").Register(name, l.after),
 		on.Delete().After("*").Register(name, l.after),
@@ -500,7 +500,8 @@ func (w *work) assignments() clause.Set {
 	})
 }
 
-// storeGiven stores what BeforeSave has changed in the rows of an Update, after that and in the same transaction.
+// storeGiven stores what BeforeSave has changed in the rows of an Update, after that and in the same transaction. GORM would run a step that
+// only says After behind its COMMIT.
 func storeGiven(db *gorm.DB) {
 	w := workOf(db)
 	if w == nil || db.Error != nil || db.RowsAffected == 0 {

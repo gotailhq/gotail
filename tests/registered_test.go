@@ -265,6 +265,21 @@ func TestTheSignalOfASnippetSavesSomething(t *testing.T) {
 	}
 }
 
+// BeforeSave makes the code of a ware from its name, and another one has that already.
+func TestAnUpdateThatTheDatabaseRefusesStoresNothing(t *testing.T) {
+	db := shop(t, gotail.Config{}).DB()
+	hooks.BeforeSave(func(_ context.Context, w *ware) error { w.Code = new(strings.ToLower(w.Name)); return nil })
+	testutil.Stored(t, db, ware{Name: "Tea"})
+	rum := testutil.Stored(t, db, ware{Name: "Rum"})
+	if err := db.Model(&ware{}).Where("id = ?", rum.ID).Update("name", "Tea").Error; err == nil {
+		t.Error("two wares have the same code")
+	}
+	var stored ware
+	if ok(t, db.First(&stored, rum.ID).Error); stored.Name != "Rum" || *stored.Code != "rum" {
+		t.Errorf("stored is %s with the code %s", stored.Name, *stored.Code)
+	}
+}
+
 // The library does what has to do with files, and GORM the rest. Each change calls its signals once.
 func TestSignalsOfFilesThatCodeChanges(t *testing.T) {
 	p := shop(t, gotail.Config{})
