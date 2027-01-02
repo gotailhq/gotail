@@ -52,7 +52,8 @@ const NAMED = ["rich_text", "raw_html", "embed", "choice"]; // their control has
 const NONE = "__none__"; // an empty key is not possible
 
 function KindEditor({ view, value, onChange, field }: Props) {
-  const v = value ?? {};
+  const isOld = view.kind === "struct" && (typeof value !== "object" || Array.isArray(value)); // it was a text or a list, before the project had this struct
+  const v = isOld ? {} : (value ?? {});
   const newest = useLatest(v);
   const setPart = (part: Record<string, any>) => onChange((newest.current = { ...newest.current, ...part }));
   switch (view.kind) {

@@ -350,8 +350,8 @@ func TestWhatIsWrongInAStruct(t *testing.T) {
 			t.Errorf("%s: %s, want %s", payload, got, want)
 		}
 	}
-	if err := streamfield.ValidatePayload(teaser{}, json.RawMessage(`[1]`)); !streamfield.Unusable(err) {
-		t.Errorf("a list in place of a struct: %v", err)
+	if err := streamfield.ValidatePayload(teaser{}, json.RawMessage(`[1]`)); err == nil || streamfield.Unusable(err) {
+		t.Errorf("a list in place of a struct, which a draft may have: %v", err)
 	}
 	for payload, want := range map[string]string{
 		`{"event":"The parade","day":"2026-10-30"}`: "",

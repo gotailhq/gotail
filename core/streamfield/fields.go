@@ -501,8 +501,8 @@ func (f *field) isMissing(inner Block, value json.RawMessage) bool {
 // check is ValidatePayload.
 func (o *form) check(b Block, payload json.RawMessage) error {
 	values, _, err := o.split(payload)
-	if err != nil {
-		return unusable{errors.New("the value is of the wrong kind")}
+	if err != nil { // from before the project had this struct. The rest of the page can go on as a draft
+		return errors.New("its form has changed, and the old content doesn't fit any more. Fill it in again, or remove the block")
 	}
 	var unfinished error
 	for i := range o.fields {

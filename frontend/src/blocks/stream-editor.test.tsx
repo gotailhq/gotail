@@ -126,3 +126,14 @@ it("a button that nobody has filled in offers the words that it starts with, and
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(JSON.parse(sent[0].body.body).items[0].value).toEqual({ button: { words: "Read more", to: "/quay" } });
 });
+
+it("a block whose old content does not fit its form any more starts empty", async () => {
+  const mood = { type: "mood", label: "Mood", kind: "struct", fields: [{ name: "given", label: "Given", block: text("given", "Given") }] };
+  const sent = answer("put", "/pages/5", { version: "v2" });
+  await openStory([mood], [{ type: "mood", value: "calm" }, { type: "mood", value: ["calm"] }]);
+  const user = userEvent.setup();
+  for (const box of await screen.findAllByRole("textbox", { name: "Given" })) await user.type(box, "w");
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(JSON.parse(sent[0].body.body).items.map((item: StreamItem) => item.value)).toEqual([{ given: "w" }, { given: "w" }]);
+});
