@@ -18,3 +18,15 @@ it("every field of a new block starts with a value of its own kind", () => {
   ];
   expect(initialBlockValue({ kind: "struct", fields })).toEqual({ content: "", day: "", count: null, wide: false, color: "red", picture: 0 });
 });
+
+it("a block that may be missing in a new one is missing, as it is once the server has it", () => {
+  const button = { type: "button", label: "Button", kind: "struct", fields: [{ name: "words", label: "Words", kind: "text" }] };
+  const video = { type: "video", label: "Video", kind: "embed" };
+  const fields = [
+    { name: "button", label: "Button", optional: true, default: { words: "Read more" }, block: button },
+    { name: "video", label: "Video", optional: true, block: video },
+    { name: "trailer", label: "Trailer", optional: true, default: "https://vimeo.com/1", block: video },
+    { name: "link", label: "Link", block: button },
+  ];
+  expect(initialBlockValue({ kind: "struct", fields })).toEqual({ button: null, video: null, trailer: "https://vimeo.com/1", link: { words: "" } });
+});

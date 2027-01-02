@@ -42,13 +42,14 @@ export function defaultBlockValue(kind: string): any {
   }
 }
 
-// initialBlockValue is what a new block starts with, including the values that it has in Go in the list of blocks.
+// initialBlockValue is what a new block starts with, including the values that it has in Go in the list of blocks. A block in it that may be
+// missing is null, as the server has it, and its editor still offers what it starts with.
 export function initialBlockValue(view: { kind: string; fields?: BlockField[]; snippet_types?: string[] }): any {
   if (view.kind === "struct") {
     const v: Record<string, any> = {};
     for (const f of view.fields ?? []) {
-      if (f.default !== undefined && f.default !== null) v[f.name] = f.default;
-      else v[f.name] = f.block ? initialBlockValue(f.block) : defaultBlockValue(f.kind ?? "");
+      const isMissing = f.optional && (f.block?.kind === "struct" || (f.default ?? null) === null);
+      v[f.name] = isMissing ? null : (f.default ?? (f.block ? initialBlockValue(f.block) : defaultBlockValue(f.kind ?? "")));
     }
     return v;
   }
@@ -85,5 +86,8 @@ export const inOrder = (_: string, v: unknown) => {
 
 // textOf is the JSON of a value. The server has the keys of a block in order, and here a new block has not.
 export const textOf = (value: unknown): string => JSON.stringify(value, inOrder);
+
+// alikeOf is for comparing only: a menu of numbers sends "2", and the server stores 2.
+export const alikeOf = (value: unknown): string => JSON.stringify(value, (key, v) => (typeof v === "number" || typeof v === "bigint" ? String(v) : inOrder(key, v)));
 
 export const serializeStreamItems = (items: StreamItem[]) => textOf({ items });

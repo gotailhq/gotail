@@ -6,6 +6,17 @@ async function passes(page: Page) {
   await page.clock.fastForward(21_000);
 }
 
+// saveWithoutAnswer stores the page, but the admin does not hear of it.
+async function saveWithoutAnswer(page: Page) {
+  const lose = async (route: Route) => {
+    await route.fetch();
+    await route.abort();
+  };
+  await page.route("**/api/pages/*", lose, { times: 1 });
+  await saveKey(page);
+  await expect(page.getByRole("region", { name: "Actions" }).getByRole("alert")).toContainText("The server does not answer.");
+}
+
 test("two people at one page: the second one is told, and keeps what both have written", async ({ page, browser, site, cms, baseURL }) => {
   const path = await cms.page({ headline: "Times", parts: parts({ type: "char", value: "one" }, { type: "char", value: "two" }) });
   await cms.send("POST", "/users", { email: "ines@parallel.example", password: "secret123", first_name: "Ines", role: "editor", is_active: "1" });
@@ -70,18 +81,47 @@ test("when the answer to a save gets lost, the next one just saves again", async
   const path = await cms.page();
   await page.goto(`.${path}`);
   await page.getByRole("textbox", { name: "Headline" }).fill("Fog in the harbour");
-  const lose = async (route: Route) => {
-    await route.fetch();
-    await route.abort();
-  };
-  await page.route("**/api/pages/*", lose, { times: 1 });
-  await saveKey(page);
-  await expect(page.getByRole("alert")).toContainText("The server does not answer.");
+  await saveWithoutAnswer(page);
   expect(await cms.field(path, "headline")).toBe("Fog in the harbour");
   await saveKey(page);
   await expect(page.getByText("Draft saved")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByText("Unsaved edits", { exact: true })).toBeHidden();
+});
+
+// The server writes a chosen number as 6, and here it is "6". A new button without words is nothing there.
+test("when the answer to a save gets lost, nobody else has changed the blocks, and a new one is not there twice", async ({ page, cms }) => {
+  const path = await cms.page({ parts: parts({ type: "struct.columns", value: { left: { items: [] }, right: { items: [] }, days: [] } }) });
+  const count = async () => JSON.parse(await cms.field(path, "parts")).items.length;
+  const cards = page.locator("[data-block-card]");
+  const addColumns = async () => {
+    await page.getByRole("button", { name: "Add block", exact: true }).last().click();
+    await page.getByRole("option", { name: /^Columns/ }).click();
+  };
+  await page.goto(`.${path}`);
+  await page.getByRole("group", { name: "Days" }).getByText("Saturday").click();
+  await page.getByRole("button", { name: /Opens/ }).click();
+  await page.getByRole("option", { name: "Sunday" }).click();
+  await addColumns();
+  await expect(cards).toHaveCount(2);
+  await saveWithoutAnswer(page);
+  await saveKey(page);
+  await expect(page.getByText("Draft saved")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await count()).toBe(2);
+
+  await cards.first().getByRole("group", { name: "Days" }).getByText("Sunday").click();
+  await addColumns();
+  await expect(cards).toHaveCount(3);
+  await saveWithoutAnswer(page);
+  const { fields } = await cms.send("GET", path);
+  await cms.send("PUT", path, { ...Object.fromEntries(fields.map((f: { name: string; value?: string }) => [f.name, f.value ?? ""])), headline: "From another window" });
+  await saveKey(page);
+  await page.getByRole("dialog").getByRole("button", { name: "Keep my edits" }).click();
+  await expect(page.getByRole("textbox", { name: "Headline" })).toHaveValue("From another window");
+  await expect(cards).toHaveCount(3);
+  await saveDraft(page);
+  expect(await count()).toBe(3);
 });
 
 test("a page that was deleted does not open from the browser's memory", async ({ page, cms }) => {

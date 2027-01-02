@@ -1,4 +1,4 @@
-import { parseStreamValue, serializeStreamItems, textOf, type StreamItem } from "./blocks/streamfield";
+import { alikeOf, parseStreamValue, serializeStreamItems, textOf, type StreamItem } from "./blocks/streamfield";
 import { commonOf } from "./worddiff";
 
 // trace tells which block of was each block of next is, or -1 for a new one, and which have moved. Those
@@ -32,7 +32,7 @@ export const originsOf = (was: StreamItem[], next: StreamItem[]) => trace(was.ma
 
 // mergeBlocks takes the changes of both. Where both did something to a block, mine wins and clash is true.
 export function mergeBlocks(base: string, mine: string, theirs: string): { value: string; clash: boolean } {
-  const [was, ours, others] = [base, mine, theirs].map((v) => parseStreamValue(v).map((item) => ({ item, text: textOf(item) })));
+  const [was, ours, others] = [base, mine, theirs].map((v) => parseStreamValue(v).map((item) => ({ item, text: alikeOf(item) })));
   const texts = (list: typeof was) => list.map((b) => b.text);
   const same = (a: typeof was, b: typeof was) => a.length === b.length && a.every((block, i) => block.text === b[i].text);
   if (same(ours, was)) return { value: theirs, clash: false };

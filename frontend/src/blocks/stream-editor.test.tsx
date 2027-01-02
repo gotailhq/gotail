@@ -114,7 +114,11 @@ it("a button that nobody has filled in offers the words that it starts with, and
     type: "teaser",
     label: "Teaser",
     kind: "struct",
-    fields: [{ name: "button", label: "Button", optional: true, default: button, block }, { name: "title", label: "Title", default: title, block }],
+    fields: [
+      { name: "button", label: "Button", optional: true, default: button, block },
+      { name: "title", label: "Title", default: title, block },
+      { name: "tour", label: "Tour", optional: true, block: { type: "tour", label: "Tour", kind: "struct", fields: [{ name: "guide", label: "Guide", block: text("guide", "Guide") }, { name: "seats", label: "Seats", default: 0, block: { type: "seats", label: "Seats", kind: "number" } }] } },
+    ],
   };
   const sent = answer("put", "/pages/5", { version: "v2" });
   await openStory([teaser], [{ type: "teaser", value: { button: null } }]);
@@ -122,9 +126,10 @@ it("a button that nobody has filled in offers the words that it starts with, and
   expect(words.map((box) => (box as HTMLInputElement).value)).toEqual(["Read more", ""]);
   const user = userEvent.setup();
   await user.type(screen.getAllByRole("textbox", { name: "To" })[0], "/quay");
+  await user.type(screen.getByRole("textbox", { name: "Guide" }), "I");
   await user.click(screen.getByRole("button", { name: "Save draft" }));
   await waitFor(() => expect(sent).toHaveLength(1));
-  expect(JSON.parse(sent[0].body.body).items[0].value).toEqual({ button: { words: "Read more", to: "/quay" } });
+  expect(JSON.parse(sent[0].body.body).items[0].value).toEqual({ button: { words: "Read more", to: "/quay" }, tour: { guide: "I", seats: 0 } });
 });
 
 it("a block whose old content does not fit its form any more starts empty", async () => {

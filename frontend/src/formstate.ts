@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { ApiError } from "./api";
-import { parseStreamValue, serializeStreamItems } from "./blocks/streamfield";
+import { alikeOf, parseStreamValue, serializeStreamItems } from "./blocks/streamfield";
 import { count } from "./format";
 import { afterPaint, Stopped } from "./hooks";
 import type { FieldView } from "./types";
@@ -130,8 +130,11 @@ export class FormState {
 
   // isIn tells whether a version has all that is in the form.
   isIn(version: FieldView[]) {
-    const [mine, theirs] = [this.values, valuesOf(version)];
-    return Object.keys(theirs).every((name) => theirs[name].trim() === mine[name]?.trim());
+    const next = valuesOf(version);
+    return version.every(({ name, kind }) => {
+      const [mine, theirs] = [this.values[name], next[name]].map((v) => (kind === "stream" ? alikeOf(parseStreamValue(v)) : v?.trim()));
+      return mine === theirs;
+    });
   }
 
   join(newer: FieldView[]) { this.store.set(load(this.store.state, newer, true)); }

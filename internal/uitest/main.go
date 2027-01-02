@@ -64,7 +64,13 @@ type columns struct {
 	Days        []day
 	Pictures    []media.ImageRef
 	Tags        []snippet.Ref[tag] `gotail:"tagby=Title,max=3"`
+	Opens       *day
+	Button      *button
 }
+
+type button struct{ Words, Address string }
+
+func (button) Type() string { return "struct.button" }
 
 type day int
 

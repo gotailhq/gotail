@@ -8,7 +8,7 @@ import { RefList } from "./ref-list";
 import { RichTextEditor } from "./richtext";
 import { SnippetChooser } from "./snippet-chooser";
 import { RefusedPart, StreamEditor } from "./stream-editor";
-import { defaultBlockValue } from "./streamfield";
+import { defaultBlockValue, initialBlockValue } from "./streamfield";
 import { ExtensionEditor, useBlockEditor } from "../extension-hosts";
 import { FieldName, SelectList, Ticks } from "../form-layout";
 import { useLatest } from "../hooks";
@@ -138,7 +138,7 @@ function KindEditor({ view, value, onChange, field }: Props) {
                 field={f}
                 view={{ ...(f.block ?? { type: "", kind: f.kind ?? "" }), label: f.label }}
                 // Not the declared default: it is for new blocks, and is not what the site shows. Of a block that may be missing it shows neither.
-                value={v[f.name] ?? (f.optional ? f.default : undefined) ?? (f.block ? defaultBlockValue(f.block.kind) : undefined)}
+                value={v[f.name] ?? (f.block && (f.optional ? (f.default ?? initialBlockValue(f.block)) : defaultBlockValue(f.block.kind)))}
                 onChange={(nv) => setPart({ [f.name]: nv })}
               />
             </RefusedPart>

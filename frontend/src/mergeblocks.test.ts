@@ -50,6 +50,14 @@ it("does not take another order of the keys for a change", () => {
   expect(clash).toBe(false);
 });
 
+it("does not take a chosen number that the server has stored for a change, but an empty one", () => {
+  const menus = (...levels: unknown[]) => JSON.stringify({ items: levels.map((level) => ({ type: "menu", value: { level, days: [level] } })) });
+  const levelsOf = (value: string) => JSON.parse(value).items.map((b: { value: any }) => String(b.value.level)).join(" ");
+  const { value, clash } = mergeBlocks(menus(1, 5), menus("2", 5, "3"), menus(2, 5, 3, 4)); // I have chosen the 2 and added the 3, and then they came with the 4
+  expect([levelsOf(value), clash]).toEqual(["2 5 3 4", false]);
+  expect(levelsOf(mergeBlocks(menus(null, 1), menus(0, 1), menus(null, 2)).value)).toEqual("0 2");
+});
+
 it("knows a block again after it was edited or moved", () => {
   const items = (words: string) => JSON.parse(blocks(words)).items;
   expect(originsOf(items("a b c d"), items("b C d a new"))).toEqual([1, 2, 3, 0, -1]);
