@@ -22,7 +22,7 @@ import (
 func (s *Server) snippetReg(w http.ResponseWriter, r *http.Request) (*snippet.Registration, bool) {
 	reg, ok := snippet.LookupSnippet(r.PathValue("table"))
 	if !ok {
-		apiError(w, http.StatusNotFound, "unknown snippet type")
+		apiError(w, http.StatusNotFound, "This kind of entry no longer exists.")
 		return nil, false
 	}
 	return reg, true
@@ -137,13 +137,13 @@ func (s *Server) loadSnippet(w http.ResponseWriter, r *http.Request) (*snippet.R
 	if !ok {
 		return nil, nil, false
 	}
-	id, ok := routeID(w, r, "snippet")
+	id, ok := routeID(w, r, "entry")
 	if !ok {
 		return nil, nil, false
 	}
 	inst, err := s.snippetInstance(r.Context(), reg, id)
 	if err != nil {
-		s.loadError(w, r, err, "snippet")
+		s.loadError(w, r, err, "entry")
 		return nil, nil, false
 	}
 	auditObject(r, "snippet", id, snippetName(reg, inst))

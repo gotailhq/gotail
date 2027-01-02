@@ -8,6 +8,7 @@ import { api, ApiError, SIGNED_OUT } from "../api";
 import { PERM, useCan } from "../auth";
 import { NEW_TAB } from "../buttons";
 import { useTyped } from "../confirm";
+import { MayNotSee } from "./chooser-card";
 import { snippetChoices, tagsPath } from "./chooserdata";
 import { type RefListProps, useItems } from "./ref-list";
 import { ReadOnly } from "./richtext";
@@ -267,7 +268,7 @@ export function TagField({ ids, onChange, label, limits, table, by }: RefListPro
       <p className={`mt-1.5 text-xs wrap-anywhere first-letter:uppercase empty:hidden ${refused ? "text-danger-soft-foreground" : "text-muted"}`}>
         {refused || (words && !isOpen ? `Press Enter to add “${words}”.` : howMany(limits.min, limits.max))}
       </p>
-      {!mayView && <p className="mt-1.5 text-xs text-muted">Your group may not see snippets.</p>}
+      {!mayView && <MayNotSee noun="entry" />}
       <p role="status" className="sr-only">
         {said || (isShown ? `${offered.length} to choose from` : words && isCurrent && isOpen ? "Nothing like that" : "")}
       </p>

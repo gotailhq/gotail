@@ -4,7 +4,7 @@ import { type KeyboardEvent, type ReactNode, useContext, useMemo, useRef, useSta
 import { Link } from "react-router-dom";
 import { useCan } from "../auth";
 import { IconAction, NEW_TAB } from "../buttons";
-import type { Choices } from "./chooser-card";
+import { type Choices, MayNotSee } from "./chooser-card";
 import { ChooseModal } from "./chooser-modal";
 import { type ChooserItem, itemsPath, permFor } from "./chooserdata";
 import { useMediaToChoose } from "./media-chooser";
@@ -77,6 +77,7 @@ function Sorted({ of, ids, onChange, label, limits, table = "", nouns, choices, 
   const [said, say] = useState("");
   const isReadOnly = useContext(ReadOnly);
   const { mayView, itemOf, isGone } = useItems(of, table, ids, choices.list.items);
+  const { noun } = choices; // one reads of an entry, and not of a snippet
   const isGrid = of === "image";
   const room = (limits.max ?? Infinity) - ids.length;
   const latest = useLatest(ids);
@@ -84,7 +85,7 @@ function Sorted({ of, ids, onChange, label, limits, table = "", nouns, choices, 
   const list = useRef<HTMLUListElement | null>(null);
 
   const send = (next: number[]) => onChange((latest.current = next));
-  const nameOf = (id: number) => (isGone(id) ? `This ${of} was deleted` : (itemOf(id)?.title ?? (mayView ? "…" : `${of[0].toUpperCase()}${of.slice(1)} #${id}`)));
+  const nameOf = (id: number) => (isGone(id) ? `This ${noun} was deleted` : (itemOf(id)?.title ?? (mayView ? "…" : `${noun[0].toUpperCase()}${noun.slice(1)} #${id}`)));
   const sayPlace = (id: number) => say(`${nameOf(id)}, ${latest.current.indexOf(id) + 1} of ${latest.current.length}`);
   const sorting = useSorting({
     ids,
@@ -194,7 +195,7 @@ function Sorted({ of, ids, onChange, label, limits, table = "", nouns, choices, 
         </div>
       )}
       <p className="mt-1.5 text-xs text-muted first-letter:uppercase empty:hidden">{howMany(limits.min, limits.max)}</p>
-      {!mayView && <p className="mt-2 text-xs text-muted">Your group may not see {of}s.</p>}
+      {!mayView && <MayNotSee noun={noun} />}
       {isReadOnly && ids.length === 0 && <p className="text-sm text-muted">None yet.</p>}
       <p role="status" className="sr-only">
         {said}
@@ -208,7 +209,7 @@ function Sorted({ of, ids, onChange, label, limits, table = "", nouns, choices, 
         onPick={(_, chosen) => {
           const fresh = chosen.filter((id) => !latest.current.includes(id));
           sorting.remember();
-          say(`${count(fresh.length, of)} added`);
+          say(`${count(fresh.length, noun, choices.nouns)} added`);
           send([...latest.current, ...fresh]);
         }}
       />

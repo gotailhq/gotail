@@ -13,6 +13,7 @@ import { type Thumb, Thumbnail } from "../ui";
 
 export function ChooserCard({
   noun,
+  choose = `Choose ${noun}`,
   icon,
   thumbnail,
   title,
@@ -24,7 +25,8 @@ export function ChooserCard({
   onOpen,
   onClear,
 }: {
-  noun: string; // "image", "page"
+  noun: string; // "image", "page", or "entry" of a snippet
+  choose?: string;
   icon: React.ReactNode;
   thumbnail?: Thumb;
   title: string;
@@ -66,16 +68,18 @@ export function ChooserCard({
             </span>
           ) : (
             <Button size="sm" variant="secondary" aria-describedby={chosen} isDisabled={!mayChoose} onPress={onOpen}>
-              Choose {noun}
+              {choose}
             </Button>
           )}
           {onClear && <IconAction label="Clear selection" icon={<CloseIcon className="size-4" />} onPress={onClear} />}
         </div>
       </div>
-      {!mayChoose && <p className="mt-2 text-xs text-muted">Your group may not see {noun}s.</p>}
+      {!mayChoose && <MayNotSee noun={noun} />}
     </div>
   );
 }
+
+export const MayNotSee = ({ noun }: { noun: string }) => <p className="mt-2 text-xs text-muted">Your group may not see {noun === "entry" ? "entries" : `${noun}s`}.</p>;
 
 // On a narrow card there is only room for the icons.
 const ONLY_ICON = "@max-[400px]:size-8 @max-[400px]:min-w-8 @max-[400px]:p-0";

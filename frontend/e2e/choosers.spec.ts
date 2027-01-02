@@ -7,10 +7,10 @@ test("a snippet made two choosers deep is the one that is saved", async ({ page,
   await page.goto(`.${await cms.page({ parts: parts({ type: "struct.screening", value: {} }) })}`);
   const dialog = page.getByRole("dialog").last();
   const add = dialog.getByRole("button", { name: "New entry" });
-  await page.getByRole("button", { name: "Choose snippet" }).click();
+  await page.getByRole("button", { name: "Choose", exact: true }).click();
   await add.click();
   await dialog.getByLabel("Name").fill("Outer movie");
-  await dialog.getByRole("button", { name: "Choose snippet" }).click();
+  await dialog.getByRole("button", { name: "Choose", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(2);
   await add.click();
   await dialog.getByLabel("Name").fill("Inner author");
@@ -25,7 +25,7 @@ test("a snippet made in a chooser is chosen, and does not send the form behind i
   await page.goto("./snippets/movies/new");
   const dialog = page.getByRole("dialog");
   await page.getByLabel("Name").fill("Half done");
-  await page.getByRole("button", { name: "Choose snippet" }).click();
+  await page.getByRole("button", { name: "Choose", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Choose from authors" })).toBeVisible();
   await dialog.getByRole("searchbox", { name: "Search authors" }).fill("Ann");
   await expect(dialog.getByText("No authors match “Ann”.")).toBeVisible();
@@ -44,7 +44,7 @@ test("a click beside a chooser leaves what was typed in it, and Escape asks firs
   await page.goto(`.${await cms.page({ parts: parts({ type: "struct.byline", value: {} }) })}`);
   const [dialog, question] = [page.getByRole("dialog"), page.getByRole("alertdialog", { name: "Discard what you have typed?" })];
   const beside = () => page.mouse.click(5, 5);
-  await page.getByRole("button", { name: "Choose snippet" }).click();
+  await page.getByRole("button", { name: "Choose", exact: true }).click();
   const [add, back] = [dialog.getByRole("button", { name: "New entry" }), dialog.getByRole("button", { name: "Back" })];
   await add.click();
   const name = dialog.getByLabel("Name");
@@ -69,7 +69,7 @@ test("a click beside a chooser leaves what was typed in it, and Escape asks firs
   await expect(dialog).toHaveCount(0);
 
   // With nothing typed there both close it at once.
-  await page.getByRole("button", { name: "Choose snippet" }).click();
+  await page.getByRole("button", { name: "Choose", exact: true }).click();
   await add.click();
   await expect(name).toHaveValue("");
   await beside();
@@ -107,10 +107,10 @@ test("Ctrl+S saves a new entry also from the button of its dialog, and after som
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Ines Mor" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Choose snippet" }).click();
+  await page.getByRole("button", { name: "Choose", exact: true }).click();
   await dialog.getByRole("button", { name: "New entry" }).click();
   await dialog.getByLabel("Name").fill("Mirror");
-  await dialog.getByRole("button", { name: "Choose snippet" }).click();
+  await dialog.getByRole("button", { name: "Choose", exact: true }).click();
   await dialog.getByRole("option", { name: "Ada" }).dblclick();
   await expect(page.getByRole("dialog")).toHaveCount(1);
   await saveKey(page);
@@ -158,9 +158,9 @@ test("what was pasted or chosen in the form of a new entry is not lost without a
   await question.getByRole("button", { name: "Discard" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Choose snippet" }).click();
+  await page.getByRole("button", { name: "Choose", exact: true }).click();
   await dialog.getByRole("button", { name: "New entry" }).click();
-  await dialog.getByRole("button", { name: "Choose snippet" }).click();
+  await dialog.getByRole("button", { name: "Choose", exact: true }).click();
   await dialog.getByRole("option", { name: "Ines Mor" }).dblclick();
   await expect(page.getByRole("dialog")).toHaveCount(1);
   await dialog.getByRole("button", { name: "Back" }).click();
@@ -223,7 +223,7 @@ test("cancelling a chooser keeps the choice", async ({ page, cms }) => {
   await cms.snippet("authors", { Name: "Another" });
   const id = Number((await cms.snippet("authors", { Name: "Kept" })).split("/").pop());
   await page.goto(`.${await cms.page({ parts: parts({ type: "struct.byline", value: { author: id } }) })}`);
-  await page.getByRole("button", { name: "Change snippet" }).click();
+  await page.getByRole("button", { name: "Change entry" }).click();
   const dialog = page.getByRole("dialog", { name: "Choose from authors" });
   await dialog.getByRole("option", { name: "Another" }).click();
   await expect(dialog.getByRole("option", { name: "Another" })).toHaveAttribute("aria-selected", "true");
@@ -240,8 +240,8 @@ for (const width of [1280, 320])
     await cms.image("quay.png", WIDE);
     await page.goto(`.${await cms.page({ parts: parts({ type: "struct.byline", value: {} }) })}`);
     const dialog = page.getByRole("dialog");
-    for (const [what, row] of [["snippet", "option"], ["image", "option"], ["page", "row"]] as const) {
-      await page.getByRole("button", { name: `Choose ${what}` }).first().click();
+    for (const [what, row] of [["Choose", "option"], ["Choose image", "option"], ["Choose page", "row"]] as const) {
+      await page.getByRole("button", { name: what, exact: true }).first().click();
       await expect(dialog.getByRole(row).first()).toBeVisible();
       const tooLarge = await dialog.evaluate((d) =>
         [...d.querySelectorAll("*")].filter((el) => /auto|scroll/.test(getComputedStyle(el).overflow) && (el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight)).map((el) => el.className),
@@ -259,8 +259,8 @@ test("of many only the list scrolls, also in a low window, and pictures keep the
   for (let i = 0; i < 21; i++) await Promise.all([cms.snippet("authors", { Name: `Author ${i}` }), cms.image(`quay-${i}.png`, WIDE)]);
   await page.goto(`.${await cms.page({ parts: parts({ type: "struct.byline", value: {} }) })}`);
   const dialog = page.getByRole("dialog");
-  for (const [what, height] of [["snippet", 38], ["image", 150]] as const) {
-    await page.getByRole("button", { name: `Choose ${what}` }).first().click();
+  for (const [what, height] of [["Choose", 38], ["Choose image", 150]] as const) {
+    await page.getByRole("button", { name: what, exact: true }).first().click();
     await expect(dialog.getByRole("option")).toHaveCount(20);
     expect(await dialog.getByRole("option").first().evaluate((el) => (el as HTMLElement).offsetHeight), what).toBeGreaterThanOrEqual(height); // without the scale that the dialog has while it opens
     const scrolling = await dialog.evaluate((d) =>
@@ -279,8 +279,8 @@ test("on a phone a long name stays on one line, and what is chosen can be opened
   const name = page.getByText("Wilhelmina Vandenberg", { exact: true });
   await expect(name).toBeVisible();
   expect(await name.evaluate((e) => e.clientHeight / parseFloat(getComputedStyle(e).lineHeight))).toBe(1);
-  await expect(page.getByRole("button", { name: "Change snippet" })).toBeVisible();
-  const [tab] = await Promise.all([page.waitForEvent("popup"), page.getByRole("link", { name: "View snippet in a new tab" }).click()]);
+  await expect(page.getByRole("button", { name: "Change entry" })).toBeVisible();
+  const [tab] = await Promise.all([page.waitForEvent("popup"), page.getByRole("link", { name: "View entry in a new tab" }).click()]);
   await expect(tab.getByLabel("Name")).toHaveValue("Wilhelmina Vandenberg");
 });
 
@@ -328,7 +328,7 @@ test("a double click takes an image, and an entry of a list", async ({ page, cms
   await dialog.getByRole("option", { name: "quay" }).dblclick({ position: { x: 30, y: 20 } }); // on the picture
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText("quay.png", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Choose snippet" }).click();
+  await page.getByRole("button", { name: "Choose", exact: true }).click();
   await dialog.getByRole("option", { name: "Ada" }).dblclick({ position: { x: 4, y: 4 } });
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText("Ada", { exact: true })).toBeVisible();

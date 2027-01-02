@@ -25,9 +25,10 @@ export function SnippetChooser({ value, onChange, table }: { value: number; onCh
   return (
     <div>
       <ChooserCard
-        noun="snippet"
+        noun="entry"
+        choose="Choose"
         icon={<SnippetIcon className="size-5" />}
-        title={sel?.title ?? (value ? `Snippet #${value}` : "No snippet chosen")}
+        title={sel?.title ?? (value ? `Entry #${value}` : "None chosen")}
         isChosen={!!value}
         isGone={isGone}
         mayChoose={mayChoose}
@@ -43,7 +44,7 @@ export function SnippetChooser({ value, onChange, table }: { value: number; onCh
 
 export function useSnippetsToChoose(table: string): Choices {
   const canAdd = useCan()(PERM.snippetCreate);
-  const name = useSnippetTypes().find((t) => t.table === table)?.display_name ?? "Snippets";
+  const name = useSnippetTypes().find((t) => t.table === table)?.display_name ?? "Entries";
   return {
     noun: "entry",
     nouns: "entries",

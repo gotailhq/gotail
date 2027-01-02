@@ -24,7 +24,7 @@ it("a field says that what it refers to was deleted", async () => {
   answer("get", "/pages", { rows: [], total: 0 });
   answer("get", "/snippets/authors", { rows: [], total: 0 });
   await openPage();
-  for (const what of ["image", "document", "page", "snippet"]) expect(await screen.findByText(`This ${what} was deleted`)).toBeInTheDocument();
+  for (const what of ["image", "document", "page", "entry"]) expect(await screen.findByText(`This ${what} was deleted`)).toBeInTheDocument();
 });
 
 it("what a field refers to opens in a new tab, if it is still there", async () => {
@@ -33,7 +33,7 @@ it("what a field refers to opens in a new tab, if it is still there", async () =
   answer("get", "/pages", { rows: [{ id: 7, title: "Imprint", type: "models.Page", type_label: "Page", live: true, numchild: 0 }], total: 1 });
   answer("get", "/snippets/authors", { rows: [{ id: 7, cells: ["Ada"] }], total: 1 });
   await openPage();
-  for (const [what, where] of [["image", "/media/7"], ["page", "/pages/7"], ["snippet", "/snippets/authors/7"]]) {
+  for (const [what, where] of [["image", "/media/7"], ["page", "/pages/7"], ["entry", "/snippets/authors/7"]]) {
     const link = await screen.findByRole("link", { name: `View ${what} in a new tab` });
     expect(link).toHaveAttribute("target", "_blank");
     expect(link.getAttribute("href")).toMatch(new RegExp(`${where}$`));
@@ -48,13 +48,13 @@ it("a field does not ask for what the account may not see, and offers no other o
   await openPage({ ...superuser, is_superuser: false, permissions: ["admin:access", "page:view", "page:edit"] });
   expect(await screen.findByText("Imprint")).toBeInTheDocument();
   expect(screen.getByText("Image #7")).toBeInTheDocument();
-  expect(screen.getByText("Snippet #7")).toBeInTheDocument();
+  expect(screen.getByText("Entry #7")).toBeInTheDocument();
   expect(asked.flat()).toEqual([]);
   expect(screen.getAllByRole("link", { name: /in a new tab$/ })).toHaveLength(1);
   expect(screen.getByRole("button", { name: "Change page" })).toBeEnabled();
-  for (const what of ["image", "document", "snippet"]) {
+  for (const [what, all] of [["image", "images"], ["document", "documents"], ["entry", "entries"]]) {
     expect(screen.getByRole("button", { name: `Change ${what}` })).toBeDisabled();
-    expect(screen.getByText(`Your group may not see ${what}s.`)).toBeInTheDocument();
+    expect(screen.getByText(`Your group may not see ${all}.`)).toBeInTheDocument();
   }
 });
 
@@ -89,7 +89,7 @@ it("an entry is called by its first column, and the others stand below it in the
   answer("get", "/snippets/authors", { rows: [{ id: 7, cells: ["Ada", "", "Harbour desk", "Yes"] }], total: 1 });
   await openPage();
   expect(await screen.findByText("Ada")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Change snippet" }));
+  await userEvent.click(screen.getByRole("button", { name: "Change entry" }));
   expect(within(await screen.findByRole("dialog")).getByText("Ada")).toBeInTheDocument();
   expect(screen.getByText("Harbour desk · Yes")).toBeInTheDocument();
 });
@@ -101,7 +101,7 @@ it("an entry with a name of its own has all of its columns below it", async () =
   answer("get", "/snippets/authors", { rows: [{ id: 7, name: "Ada Lovelace", cells: ["Ada", "Harbour desk"] }], total: 1 });
   await openPage();
   expect(await screen.findByText("Ada Lovelace")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Change snippet" }));
+  await userEvent.click(screen.getByRole("button", { name: "Change entry" }));
   expect(within(await screen.findByRole("dialog")).getByText("Ada Lovelace")).toBeInTheDocument();
   expect(screen.getByText("Ada · Harbour desk")).toBeInTheDocument();
 });
@@ -112,10 +112,10 @@ it("a search that finds nothing does not say that there is nothing at all", asyn
   answer("get", "/pages", { rows: [], total: 0 });
   answer("get", "/snippets/authors", ({ query }) => (query.includes("q=x") ? { rows: [], total: 0 } : { rows: [{ id: 7, cells: ["Ada"] }], total: 1 }));
   await openPage();
-  await userEvent.click(await screen.findByRole("button", { name: "Change snippet" }));
-  await userEvent.type(await screen.findByRole("searchbox", { name: "Search snippets" }), "x");
-  expect(await screen.findByText("No snippets match “x”.")).toBeInTheDocument();
-  expect(screen.queryByText("No snippets yet.")).not.toBeInTheDocument();
+  await userEvent.click(await screen.findByRole("button", { name: "Change entry" }));
+  await userEvent.type(await screen.findByRole("searchbox", { name: "Search entries" }), "x");
+  expect(await screen.findByText("No entries match “x”.")).toBeInTheDocument();
+  expect(screen.queryByText("No entries yet.")).not.toBeInTheDocument();
 });
 
 it("the same file can be chosen again after an upload, and after a refusal", async () => {
@@ -219,7 +219,10 @@ it("a snippet that is made for a page can point at it", async () => {
   answer("get", "/snippets/authors/new", { type_name: "Authors", fields: [{ name: "best", label: "Best", kind: "page", live_only: true }] });
   const { asked, admin } = openNews({ name: "author", label: "Author", kind: "snippet", snippet_table: "authors" });
   const user = await admin;
-  await user.click(await screen.findByRole("button", { name: "Choose snippet" }));
+  // A screen reader says for which field the button is.
+  const choose = await within(await screen.findByRole("group", { name: "Author" })).findByRole("button", { name: "Choose" });
+  expect(choose).toHaveAccessibleDescription("None chosen");
+  await user.click(choose);
   await user.click(await screen.findByRole("button", { name: "New entry" }));
   await user.click(await screen.findByRole("button", { name: "Choose page" }));
   expect(await screen.findByRole("button", { name: "News" })).not.toHaveAttribute("aria-disabled");

@@ -178,7 +178,7 @@ test("a block that is moved to the end keeps the keyboard on its arrows", async 
 test("a new block has the keyboard, also when there is something to choose in it", async ({ page, cms }) => {
   await page.goto(`.${await cms.page()}`);
   await page.getByRole("option", { name: "Byline" }).press("Enter");
-  await expect(page.getByRole("button", { name: "Choose snippet" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Choose", exact: true })).toBeFocused();
   await page.getByRole("button", { name: "Add block", exact: true }).press("Enter");
   await expect(page.getByRole("option").first()).toBeFocused();
   await page.keyboard.type("quote");
@@ -376,7 +376,7 @@ test("in the chooser of a page the keyboard goes along, level by level and from 
 test("a new entry in a chooser begins in its first field", async ({ page, cms }) => {
   await cms.snippet("authors", { Name: "Ada" });
   await page.goto("./snippets/movies/new");
-  await page.getByRole("button", { name: "Choose snippet" }).press("Enter");
+  await page.getByRole("button", { name: "Choose", exact: true }).press("Enter");
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "New entry" }).press("Enter");
   await expect(dialog.getByRole("textbox", { name: /^Name/ })).toBeFocused();

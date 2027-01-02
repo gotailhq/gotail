@@ -436,7 +436,7 @@ test("only the list that a refusal names is red, and a block that shows no other
   await expect(cards.nth(2).getByRole("textbox")).toBeFocused();
   await expect.poll(red).toEqual([2]);
   await refuse("Parts is not valid: block 2 (Byline): block 1 (Short text): a script draws what is in it.");
-  await expect(cards.nth(5).getByRole("button", { name: "Choose snippet" })).toBeFocused(); // and not what folds the block
+  await expect(cards.nth(5).getByRole("button", { name: "Choose", exact: true })).toBeFocused(); // and not what folds the block
   await expect.poll(red).toEqual([5]);
 
   await cards.first().getByTitle("Collapse block").first().click();

@@ -166,7 +166,7 @@ test("an open dialog in a block stays when somebody else adds a block", async ({
   const values = Object.fromEntries(fields.map((f: { name: string; value?: string }) => [f.name, f.value ?? ""]));
   await page.clock.install();
   await page.goto(`.${path}`);
-  await page.getByRole("button", { name: "Choose snippet" }).click();
+  await page.getByRole("button", { name: "Choose", exact: true }).click();
   const search = page.getByRole("dialog").getByRole("searchbox");
   await search.fill("Ferry");
   await cms.send("PUT", path, { ...values, parts: parts({ type: "char", value: "new" }, first, second) });

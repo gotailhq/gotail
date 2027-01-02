@@ -18,7 +18,7 @@ test("each entry that is added to a list is said, also when it is one again", as
     await expect(authors.locator("[role=status]")).toHaveText(""); // or nothing would change in there, and nobody would hear of it
     await page.getByRole("dialog").getByRole("option", { name }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Add 1 entry" }).click();
-    await expect(authors.locator("[role=status]")).toHaveText("1 snippet added");
+    await expect(authors.locator("[role=status]")).toHaveText("1 entry added");
   }
 });
 
@@ -226,7 +226,9 @@ test("a block says its place, and one hears what has become of it", async ({ pag
   await expect(page.getByRole("listbox", { name: "Add block" }).getByRole("option").first()).toBeFocused();
   await page.getByRole("option", { name: "Byline" }).click();
   await expect(said("Byline added, 3 of 3")).toBeAttached();
-  await expect(page.getByRole("group", { name: "Byline" }).getByRole("button", { name: "Choose snippet" })).toBeFocused();
+  const choose = page.getByRole("group", { name: "Byline" }).getByRole("group", { name: "Author" }).getByRole("button", { name: "Choose" });
+  await expect(choose).toBeFocused();
+  await expect(choose).toHaveAccessibleDescription("None chosen");
 });
 
 test("a screen that takes long says so, and its title when it is there", async ({ page, cms }) => {
