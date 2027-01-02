@@ -11,6 +11,7 @@ import (
 	"gotail.org/core/cache"
 	"gotail.org/core/streamfield"
 	"gotail.org/internal/plain"
+	"gotail.org/internal/references"
 	"gotail.org/internal/together"
 )
 
@@ -79,4 +80,17 @@ func defaultURLBase(path Path) urlBase {
 		return urlBase{}
 	}
 	return sites.urlBaseOf(path)
+}
+
+// askPlain lets such a program ask for a list of its pages. The site has a plugin for that.
+func askPlain(db *gorm.DB) {
+	references.Ask(db, func(stmt *gorm.Statement) (all []*references.Lists) {
+		for contentType, own := range AllExtrasModels() {
+			l, err := references.ListsOf(db, own, ExtrasTableName(contentType), stmt.Schema.Table)
+			if _ = db.AddError(err); l != nil {
+				all = append(all, l)
+			}
+		}
+		return all
+	})
 }

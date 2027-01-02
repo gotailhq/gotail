@@ -78,6 +78,13 @@ func (s *Server) hasOneOf(f reflect.StructField, column string, values []string)
 		}
 		return s.between(f, named, from, to), nil
 	case kindChoices, kindList: // see package references
+		if formfield.IsOwnList(f) {
+			found := s.DB.Where("1 = 0")
+			for _, value := range values {
+				found = found.Or("',' || CAST(? AS TEXT) || ',' LIKE ?", named, "%,"+value+",%")
+			}
+			return found, nil
+		}
 		return clause.IN{Column: named, Values: anys(values)}, nil
 	}
 	var all []any

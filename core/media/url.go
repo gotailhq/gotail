@@ -14,6 +14,7 @@ import (
 
 	"gotail.org/core/streamfield"
 	"gotail.org/internal/plain"
+	"gotail.org/internal/references"
 	"gotail.org/internal/slugs"
 	"gotail.org/internal/together"
 )
@@ -61,6 +62,8 @@ func (ImageRef) QueryClauses(*schema.Field) []clause.Interface    { return plain
 func (DocumentRef) QueryClauses(*schema.Field) []clause.Interface { return plain.Clauses() }
 
 func init() {
+	references.Refers[ImageRef](ImageTable)
+	references.Refers[DocumentRef](DocumentTable)
 	streamfield.WithoutApp(func(r *streamfield.Resolvers) {
 		s := library()
 		r.Media, r.Document = s.Shown, s.document

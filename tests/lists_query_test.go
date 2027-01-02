@@ -4,14 +4,20 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/glebarez/sqlite"
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"gotail.org"
+	"gotail.org/core"
 	"gotail.org/core/auth"
 	"gotail.org/core/media"
 	"gotail.org/core/page"
@@ -143,25 +149,28 @@ func TestAQueryAsksForAList(t *testing.T) {
 		q    func(db *gorm.DB) *gorm.DB
 		want string
 	}{
-		"an author":                {where("authors", *ada), "A"},
-		"a pointer to one":         {where("authors", bo), "A B"},
-		"an ID":                    {where("authors", ada.ID), "A"},
-		"a reference":              {where("authors", refs(ada)[0]), "A"},
-		"one of two":               {where("authors", []scribe{*ada, *cy}), "A"},
-		"one of two, by ID":        {where("authors", []uint{ada.ID, bo.ID}), "A B"},
-		"nobody of these":          {where("authors", []scribe{}), ""},
-		"somebody without a story": {where("authors", cy), ""},
-		"none at all":              {where("authors", nil), "C"},
-		"a choice":                 {where("topics", "Sport"), "A"},
-		"a choice of the type":     {where("topics", deck("News")), "A B"},
-		"two choices":              {where("topics", []deck{"Sport", "Weather"}), "A"},
-		"a part of a word":         {where("topics", "New"), ""},
-		"one editor":               {where("editor", ada), "A"},
-		"two editors":              {where("editor", []*scribe{ada, bo}), "A B"},
-		"an editor by ID":          {where("editor", bo.ID), "B"},
-		"not":                      {func(db *gorm.DB) *gorm.DB { return db.Not("authors", ada) }, "B C"},
-		"or":                       {func(db *gorm.DB) *gorm.DB { return db.Where("authors", ada).Or("topics", "News") }, "A B"},
-		"both":                     {func(db *gorm.DB) *gorm.DB { return db.Where("authors", bo).Where("topics", "Sport") }, "A"},
+		"an author":                 {where("authors", *ada), "A"},
+		"a pointer to one":          {where("authors", bo), "A B"},
+		"an ID":                     {where("authors", ada.ID), "A"},
+		"a reference":               {where("authors", refs(ada)[0]), "A"},
+		"one of two":                {where("authors", []scribe{*ada, *cy}), "A"},
+		"one of two, by ID":         {where("authors", []uint{ada.ID, bo.ID}), "A B"},
+		"nobody of these":           {where("authors", []scribe{}), ""},
+		"somebody without a story":  {where("authors", cy), ""},
+		"none at all":               {where("authors", nil), "C"},
+		"a choice":                  {where("topics", "Sport"), "A"},
+		"a choice of the type":      {where("topics", deck("News")), "A B"},
+		"two choices":               {where("topics", []deck{"Sport", "Weather"}), "A"},
+		"a part of a word":          {where("topics", "New"), ""},
+		"one editor":                {where("editor", ada), "A"},
+		"two editors":               {where("editor", []*scribe{ada, bo}), "A B"},
+		"two references":            {where("editor", refs(ada, bo)), "A B"},
+		"two editors in a map":      {func(db *gorm.DB) *gorm.DB { return db.Where(map[string]any{"editor": []scribe{*ada, *bo}}) }, "A B"},
+		"an editor by ID":           {where("editor", bo.ID), "B"},
+		"not":                       {func(db *gorm.DB) *gorm.DB { return db.Not("authors", ada) }, "B C"},
+		"not one and not the other": {func(db *gorm.DB) *gorm.DB { return db.Not(map[string]any{"authors": ada, "topics": "News"}) }, "C"},
+		"or":                        {func(db *gorm.DB) *gorm.DB { return db.Where("authors", ada).Or("topics", "News") }, "A B"},
+		"both":                      {func(db *gorm.DB) *gorm.DB { return db.Where("authors", bo).Where("topics", "Sport") }, "A"},
 		"a map": {func(db *gorm.DB) *gorm.DB {
 			return db.Where(map[string]any{"authors": bo.ID, "topics": []string{"Sport"}})
 		}, "A"},
@@ -176,13 +185,28 @@ func TestAQueryAsksForAList(t *testing.T) {
 			t.Errorf("snippets with %s: %q, want %q", what, got, check.want)
 		}
 	}
+	if a, b := named(t, db.Where(&tale{Authors: refs(ada)}), &tale{}, "title"), named(t, db.Where(&tome{Authors: refs(ada), Topics: []deck{"Sport"}}), &tome{}, "name"); a != "A" || b != "A" {
+		t.Errorf("a struct: pages %q, snippets %q", a, b)
+	}
+	inside := db.Model(&tale{}).Select("id").Where("authors = ?", ada.ID)
+	if err := db.Where("id IN (?)", inside).Find(&[]tale{}).Error; err == nil || !strings.Contains(err.Error(), `write db.Where("authors", …)`) {
+		t.Errorf("a mistake in a query inside of another one: %v", err)
+	}
+	for _, right := range []*gorm.DB{ // SQL that speaks of something else
+		db.Where("name <> 'topics = x'"), db.Where("EXISTS (SELECT 1 FROM tomes other WHERE other.topics = ?)", "x").Or("name = 'B'"),
+		db.Joins("JOIN tomes AS other ON other.id = tomes.id").Where("other.topics <> ? OR other.topics IS NULL", "x"),
+	} {
+		if err := right.Find(&[]tome{}).Error; err != nil {
+			t.Errorf("SQL of the project: %v", err)
+		}
+	}
 	if got := named(t, db.Where("related", first), &tale{}, "title"); got != "B" {
 		t.Errorf("a page: %q", got)
 	}
 	if got := named(t, db.Where("authors", ada), &page.BasePage{}, "title"); got != "A L" {
 		t.Errorf("pages of all types: %q", got)
 	}
-	if got := named(t, db.Where("own", "News"), &tome{}, "name"); got != "A B" {
+	if got := named(t, db.Where("own", "News"), &tome{}, "name"); got != "B" { // stored is News,Sport for A
 		t.Errorf("a list that the project stores itself: %q", got)
 	}
 	var some []tale
@@ -254,9 +278,8 @@ func TestAListIsFoundAfterEveryChange(t *testing.T) {
 	ok(t, errors.Join(db.Where("authors", ada).Delete(&tome{}).Error, db.Unscoped().Where("authors", ada).Delete(&tale{}).Error))
 	expect("Delete by a list", "|", "|")
 	ok(t, db.Unscoped().Where("1 = 1").Delete(&tome{}).Error)
-	ok(t, db.Plugins["gotail:references"].(*references.Book).Refresh(t.Context()))
 	var left int64
-	if ok(t, db.Table("gotail_references").Where("owner_table <> ?", "gotail:built").Count(&left).Error); left != 0 {
+	if ok(t, db.Table("gotail_references").Count(&left).Error); left != 0 {
 		t.Errorf("%d lines are left of what is gone", left)
 	}
 
@@ -269,23 +292,185 @@ func TestAListIsFoundAfterEveryChange(t *testing.T) {
 	}
 }
 
-// The lines are made once for what was there before, and put right when somebody has changed a list without GORM.
-func TestTheIndexOfListsIsMadeAnew(t *testing.T) {
+// The database keeps the lines itself, whoever changes a list, and with one statement for many rows.
+func TestSQLChangesAList(t *testing.T) {
 	db := listsProject(t)
 	ada, bo := testutil.Stored(t, db, scribe{Name: "Ada"}), testutil.Stored(t, db, scribe{Name: "Bo"})
 	p := tale{BasePage: page.BasePage{Title: "P"}, Authors: refs(ada)}
-	ok(t, errors.Join(db.Create(&p).Error, db.Create(&tome{Name: "S", Authors: refs(ada)}).Error))
-	ok(t, db.Exec("UPDATE tests_tale SET authors = ? WHERE base_id = ?", fmt.Sprintf(`["%d"]`, bo.ID), p.ID).Error)
-	ok(t, db.Exec("UPDATE tomes SET authors = ?", fmt.Sprintf("[%d]", bo.ID)).Error)
-	ok(t, db.Exec("INSERT INTO gotail_references (owner_table, field, value, owner_id) VALUES ('tomes', 'authors', '1', 999), ('nothing', 'x', '1', 1)").Error)
-	ok(t, db.Plugins["gotail:references"].(*references.Book).Refresh(t.Context()))
-	if a, b := named(t, db.Where("authors", ada), &tale{}, "title"), named(t, db.Where("authors", bo), &tome{}, "name"); a != "" || b != "S" {
-		t.Errorf("of Ada %q, and of Bo %q", a, b)
+	ok(t, errors.Join(db.Create(&p).Error, db.Create(&[]tome{{Name: "S", Authors: refs(ada)}, {Name: "T", Authors: refs(ada, bo)}}).Error))
+	by := func(who *scribe) string {
+		t.Helper()
+		return named(t, db.Where("authors", who), &tale{}, "title") + "|" + named(t, db.Where("authors", who), &tome{}, "name")
 	}
-	var lines []string
-	ok(t, db.Table("gotail_references").Where("owner_table <> ?", "gotail:built").Order("owner_table").Pluck("owner_table", &lines).Error)
-	if want := []string{"gotail_pages", "tomes"}; !slices.Equal(lines, want) {
-		t.Errorf("the lines are of %q, want %q", lines, want)
+	for _, step := range []struct{ sql, ofAda, ofBo string }{
+		{fmt.Sprintf(`UPDATE tests_tale SET authors = '["%d"]' WHERE base_id = %d`, bo.ID, p.ID), "|S T", "P|T"},
+		{fmt.Sprintf(`UPDATE tomes SET authors = '[%d, %[1]d]' WHERE name = 'S'`, bo.ID), "|T", "P|S T"},
+		{`UPDATE tomes SET name = name`, "|T", "P|S T"},
+		{fmt.Sprintf(`INSERT INTO tomes (id, name, authors) VALUES (70, 'U', '[%d]'), (71, 'V', NULL), (72, 'W', '[]')`, ada.ID), "|T U", "P|S T"},
+		{`UPDATE tomes SET id = 80 WHERE id = 70`, "|T U", "P|S T"},
+		{`UPDATE tomes SET authors = NULL WHERE name = 'T'`, "|U", "P|S"},
+		{`DELETE FROM tomes`, "|", "P|"},
+	} {
+		if ok(t, db.Exec(step.sql).Error); by(ada) != step.ofAda || by(bo) != step.ofBo {
+			t.Errorf("after %s: of Ada %q, of Bo %q, want %q and %q", step.sql, by(ada), by(bo), step.ofAda, step.ofBo)
+		}
+	}
+	ok(t, db.Transaction(func(tx *gorm.DB) error { // no list any more, and the database must not refuse that
+		return tx.Exec(`INSERT INTO tomes (name, topics) VALUES ('X', 'News'), ('Y', '{"a": 1}'), ('Z', '"News"')`).Error
+	}))
+	if got := named(t, db.Where("topics", "News"), &tome{}, "name"); got != "" {
+		t.Errorf("something that is no list has News in %q", got)
+	}
+	ok(t, db.Exec("DELETE FROM tomes").Error)
+
+	many := make([]tome, 1000)
+	for i := range many {
+		many[i] = tome{Name: "many", Authors: refs(ada, bo), Topics: []deck{"News"}}
+	}
+	ok(t, db.Create(&many).Error)
+	statements := 0
+	count := func(*gorm.DB) { statements++ }
+	ok(t, errors.Join(db.Callback().Raw().After("*").Register("test:count", count), db.Callback().Query().After("*").Register("test:count", count), db.Callback().Delete().After("*").Register("test:count", count)))
+	if ok(t, db.Where("name = ?", "many").Delete(&tome{}).Error); statements > 20 {
+		t.Errorf("deleting 1,000 tomes takes %d statements", statements)
+	}
+}
+
+// An API of its own has the models and the database, and no gotail.New. What it saves the site finds at once, and the other way round.
+func TestAnotherProgramAsksForLists(t *testing.T) {
+	if address := os.Getenv("GOTAIL_TEST_LISTS"); address != "" {
+		theOtherAPI(t, address)
+		return
+	}
+	db := listsProject(t)
+	ada, bo := testutil.Stored(t, db, scribe{Name: "Ada"}), testutil.Stored(t, db, scribe{Name: "Bo"})
+	ok(t, db.Create(&tale{BasePage: page.BasePage{Title: "Here", PublishedAt: new(time.Now())}, Authors: refs(ada, bo), Topics: []deck{"Sport"}, Editor: &refs(bo)[0]}).Error)
+	ok(t, db.Create(&[]tome{{Name: "Here", Authors: refs(ada)}, {Name: "Moved", Authors: refs(bo)}}).Error)
+	api := exec.Command(os.Args[0], "-test.run=^TestAnotherProgramAsksForLists$", "-test.v")
+	api.Env = append(os.Environ(), "GOTAIL_TEST_LISTS="+addressOf(t, db))
+	if said, err := api.CombinedOutput(); err != nil {
+		t.Fatalf("the API: %v\n%s", err, said)
+	}
+	for who, want := range map[*scribe]string{ada: "Here There|Here Moved There", bo: "Here|"} {
+		if got := named(t, db.Where("authors", who), &tale{}, "title") + "|" + named(t, db.Where("authors", who), &tome{}, "name"); got != want {
+			t.Errorf("the site finds %q of %s, want %q", got, who.Name, want)
+		}
+	}
+}
+
+func theOtherAPI(t *testing.T, address string) {
+	open := sqlite.Open(address)
+	if strings.HasPrefix(address, "postgres") {
+		open = postgres.Open(address)
+	}
+	db, err := gorm.Open(open, &gorm.Config{Logger: logger.Discard})
+	ok(t, err)
+	var ada, bo scribe
+	ok(t, errors.Join(db.First(&ada, "name = ?", "Ada").Error, db.First(&bo, "name = ?", "Bo").Error))
+	is := func(what, got, want string) {
+		t.Helper()
+		if got != want {
+			t.Errorf("%s: %q, want %q", what, got, want)
+		}
+	}
+	is("the first question of all is about a list", named(t, db.Where("authors", ada), &tale{}, "title"), "Here")
+	ok(t, db.Create(&tale{BasePage: page.BasePage{Title: "There", PublishedAt: new(time.Now())}, Authors: refs(&ada), Topics: []deck{"News"}}).Error)
+	is("pages by an author", named(t, db.Where("authors", ada), &tale{}, "title"), "Here There")
+	is("by an ID", named(t, db.Where("authors", bo.ID), &tale{}, "title"), "Here")
+	is("by none", named(t, db.Not("authors", bo).Where("authors", ada), &tale{}, "title"), "There")
+	is("with a choice", named(t, db.Where("topics", "News"), &tale{}, "title"), "There")
+	is("with an editor", named(t, db.Where("editor", bo), &tale{}, "title"), "Here")
+	ok(t, db.Model(&tale{}).Where("authors", bo).Update("summary", "by both").Error)
+	is("changed by a list", named(t, db.Where("summary = ?", "by both"), &tale{}, "title"), "Here")
+
+	ok(t, db.Use(core.Plugin{}))
+	ok(t, db.Create(&tome{Name: "There", Authors: refs(&ada), Topics: []deck{"News"}}).Error)
+	ok(t, db.Model(&tome{}).Where("authors", bo).Updates(&tome{Name: "Moved", Authors: refs(&ada)}).Error)
+	is("snippets by an author", named(t, db.Where("authors", ada), &tome{}, "name"), "Here Moved There")
+	is("with a choice", named(t, db.Where("topics", []deck{"News", "Sport"}), &tome{}, "name"), "There")
+	if err := db.Where("authors = ?", ada.ID).Find(&[]tome{}).Error; err == nil || !strings.HasPrefix(err.Error(), "gotail: ") {
+		t.Errorf("a comparison that finds nothing: %v", err)
+	}
+}
+
+// rulesOf returns the rules that the database has for lists, and the lines that they have made.
+func rulesOf(t *testing.T, db *gorm.DB) (rules, lines []string) {
+	t.Helper()
+	query := "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'gotail_references%' ORDER BY name"
+	if db.Dialector.Name() == "postgres" {
+		query = "SELECT t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = current_schema() AND t.tgname LIKE 'gotail_references%' ORDER BY t.tgname"
+	}
+	ok(t, db.Raw(query).Scan(&rules).Error)
+	ok(t, db.Raw("SELECT owner_table || ' ' || field || ' ' || value FROM gotail_references ORDER BY 1").Scan(&lines).Error)
+	return rules, lines
+}
+
+// early is the tome of a project before it had topics.
+type early struct {
+	ID      uint
+	Name    string                 `json:"name"`
+	Authors []snippet.Ref[*scribe] `json:"writers" gorm:"json;column:writers"`
+}
+
+func (early) TableName() string   { return "tomes" }
+func (early) DisplayName() string { return "Tomes" }
+
+type later struct {
+	ID      uint
+	Name    string                 `json:"name"`
+	Authors []snippet.Ref[*scribe] `json:"authors" gorm:"json" gotail:"was=writers"`
+	Topics  []deck                 `json:"topics" gorm:"json"`
+}
+
+func (later) TableName() string   { return "tomes" }
+func (later) DisplayName() string { return "Tomes" }
+
+func TestTheRulesForListsFollowTheProject(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Cleanup(snippet.ResetSnippets)
+	db := testutil.NewTestDB(t)
+	start := func(model snippet.SnippetInterface) *gorm.DB {
+		t.Helper()
+		snippet.ResetSnippets()
+		snippet.RegisterSnippet(&scribe{})
+		snippet.RegisterSnippet(model)
+		return startProject(t, gotail.Config{DB: db, SecretKey: testutil.SecretKey}, map[string]string{"section.html": "{{.Title}}"}, &section{}).DB()
+	}
+	now := start(&early{})
+	ada := testutil.Stored(t, now, scribe{Name: "Ada"})
+	ok(t, now.Create(&early{Name: "Old", Authors: refs(ada)}).Error)
+	first, _ := rulesOf(t, now)
+
+	now = start(&early{})
+	if again, lines := rulesOf(t, now); !slices.Equal(again, first) || !slices.Equal(lines, []string{"tomes writers 1"}) {
+		t.Errorf("the next start has the rules %q with %q, and the first had %q", again, lines, first)
+	}
+
+	now = start(&later{}) // the column has another name, and there is one more list
+	ok(t, now.Create(&later{Name: "New", Authors: refs(ada), Topics: []deck{"News"}}).Error)
+	second, lines := rulesOf(t, now)
+	if want := []string{"tomes authors 1", "tomes authors 1", "tomes topics News"}; !slices.Equal(lines, want) || len(second) != len(first) || slices.Equal(second, first) {
+		t.Errorf("after a change of the type the lines are %q, want %q, and the rules %q, before %q", lines, want, second, first)
+	}
+	if got := named(t, now.Where("authors", ada), &later{}, "name"); got != "New Old" {
+		t.Errorf("of Ada: %q", got)
+	}
+
+	ok(t, now.Exec("DROP TABLE tomes").Error) // while somebody builds a site, and the IDs begin again
+	now = start(&later{})
+	ok(t, now.Create(&later{Name: "Fresh", Topics: []deck{"Sport"}}).Error)
+	if _, lines := rulesOf(t, now); !slices.Equal(lines, []string{"tomes topics Sport"}) {
+		t.Errorf("after DROP TABLE the lines are %q", lines)
+	}
+
+	if now.Dialector.Name() == "sqlite" { // where GORM changes a table by making a copy, without its triggers
+		ok(t, now.Migrator().AlterColumn(&later{}, "Name"))
+		ok(t, now.Create(&later{Name: "Unseen", Topics: []deck{"News"}}).Error)
+		ok(t, now.Plugins["gotail:references"].(*references.Book).Keep(now)) // as every hour, and at the start
+		ok(t, now.Create(&later{Name: "Seen", Topics: []deck{"News"}}).Error)
+		if got := named(t, now.Where("topics", "News"), &later{}, "name"); got != "Seen Unseen" {
+			t.Errorf("after a copy of the table, News is in %q", got)
+		}
 	}
 }
 

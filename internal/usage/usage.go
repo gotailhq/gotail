@@ -26,7 +26,7 @@ import (
 	"gotail.org/core/snippet"
 	"gotail.org/core/streamfield"
 	"gotail.org/internal/formfield"
-	"gotail.org/internal/tables"
+	"gotail.org/internal/references"
 	"gotail.org/internal/together"
 )
 
@@ -200,7 +200,7 @@ func (c content) columns(db *gorm.DB, w wanted) (exact, rough []clause.Expressio
 		mayHold := holds(t, w.kind, true)
 		switch {
 		case f.DBName == "":
-		case mayHold && tables.Of(t) != "", w.kind == "image" && c.kind == "page" && f.Name == "OGImageID":
+		case mayHold && references.TargetOf(t) != "", w.kind == "image" && c.kind == "page" && f.Name == "OGImageID":
 			exact = append(exact, clause.Eq{Column: f.DBName, Value: w.ids}) // one of them
 		case mayHold:
 			rough = append(rough, w.mentionedIn(db, f.DBName, t))
@@ -278,8 +278,8 @@ var stream = reflect.TypeFor[streamfield.DescribableSchema]()
 // reference knows the types that refer to something by themselves.
 func reference(t reflect.Type) together.Collect {
 	switch {
-	case tables.Of(t) != "":
-		return func(v reflect.Value, add func(string, uint)) { add(kindOf(tables.Of(t)), uint(v.Uint())) }
+	case references.TargetOf(t) != "":
+		return func(v reflect.Value, add func(string, uint)) { add(kindOf(references.TargetOf(t)), uint(v.Uint())) }
 	case t == reflect.TypeFor[richtext.RichText]():
 		return func(v reflect.Value, add func(string, uint)) { richtext.References(v.String(), add) }
 	case t.Kind() != reflect.Pointer && t.Implements(stream):
@@ -378,7 +378,7 @@ func kindOf(table string) string {
 // the admin is not known, and counts if own is set.
 func holds(t reflect.Type, kind string, own bool) (found bool) {
 	together.CollectorOf(t, func(t reflect.Type) together.Collect {
-		switch table := tables.Of(t); {
+		switch table := references.TargetOf(t); {
 		case table != "":
 			found = found || kindOf(table) == kind
 		case t == reflect.TypeFor[richtext.RichText]():

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -27,7 +28,7 @@ import (
 // gets new ones.
 func (b *Book) find(db *gorm.DB) {
 	stmt := db.Statement
-	if stmt.Schema == nil || db.Error != nil || stmt.SQL.Len() > 0 || !b.isKnown(stmt.Schema) {
+	if stmt.Schema == nil || db.Error != nil || stmt.SQL.Len() > 0 || !b.isKnown(stmt) {
 		return
 	}
 	c := stmt.Clauses["WHERE"]
@@ -36,6 +37,9 @@ func (b *Book) find(db *gorm.DB) {
 		return
 	}
 	exprs, err := b.changeAll(stmt, where.Exprs)
+	if err != nil && db.DryRun { // GORM asks so for a query inside of another one, and forgets its errors, but not its values
+		exprs, err = []clause.Expression{clause.Expr{SQL: "1 = ?", Vars: []any{wrong{err}}}}, nil
+	}
 	if db.AddError(err) != nil || exprs == nil {
 		return
 	}
@@ -43,12 +47,17 @@ func (b *Book) find(db *gorm.DB) {
 	stmt.Clauses["WHERE"] = c
 }
 
+// wrong is a value that the database never gets.
+type wrong struct{ error }
+
+func (w wrong) Value() (driver.Value, error) { return nil, w.error }
+
 // isKnown reports whether a model has a field for which there is something to do.
-func (b *Book) isKnown(s *schema.Schema) bool {
-	if len(b.known.Load().owners[s.Table]) > 0 {
+func (b *Book) isKnown(stmt *gorm.Statement) bool {
+	if len(b.of(stmt)) > 0 {
 		return true
 	}
-	for _, f := range s.Fields {
+	for _, f := range stmt.Schema.Fields {
 		if f.DBName != "" && formfield.IsRef(formfield.Base(f.FieldType)) {
 			return true
 		}
@@ -125,7 +134,7 @@ func (b *Book) is(stmt *gorm.Statement, column, value any, e clause.Expression) 
 		}
 	}
 	name = strings.Trim(name, "`\"")
-	if f := b.listOf(stmt.Schema, name); f != nil {
+	if f := b.listOf(stmt, name); f != nil {
 		if value == nil {
 			return Has{key: keyOf(stmt.Schema), owner: stmt.Schema.Table, field: f.DBName, isEmpty: true}, nil
 		}
@@ -149,13 +158,13 @@ func keyOf(s *schema.Schema) clause.Column {
 }
 
 // listOf finds a list of a model. A page.BasePage stands for the pages of all types, and has those of every type.
-func (b *Book) listOf(s *schema.Schema, name string) *schema.Field {
-	all := b.known.Load().owners[s.Table]
+func (b *Book) listOf(stmt *gorm.Statement, name string) *schema.Field {
+	all := b.of(stmt)
 	if len(all) == 0 {
 		return nil
 	}
-	if f := s.LookUpField(name); f != nil {
-		if f.DBName != "" && formfield.IsList(f.FieldType) {
+	if f := stmt.Schema.LookUpField(name); f != nil {
+		if isList(f) {
 			return f
 		}
 		return nil
@@ -170,7 +179,7 @@ func (b *Book) listOf(s *schema.Schema, name string) *schema.Field {
 	return nil
 }
 
-// hasStructs reports whether v is a row of a model, or a list of them, and not the value of a column.
+// hasStructs reports whether v is a row of a model, or a list of rows or of references, and not the value of a column.
 func hasStructs(v reflect.Value) bool {
 	for v.Kind() == reflect.Pointer {
 		v = v.Elem()
@@ -180,6 +189,12 @@ func hasStructs(v reflect.Value) bool {
 	}
 	t := v.Type()
 	if t.Kind() == reflect.Slice || t.Kind() == reflect.Array {
+		if all, isAny := v.Interface().([]any); isAny { // what GORM makes of a list in a map
+			return slices.ContainsFunc(all, func(one any) bool { return hasStructs(reflect.ValueOf(one)) })
+		}
+		if formfield.IsRef(t.Elem()) { // story.Authors, which GORM would write as one value
+			return true
+		}
 		for t = t.Elem(); t.Kind() == reflect.Pointer; {
 			t = t.Elem()
 		}
@@ -196,8 +211,18 @@ func (b *Book) valuesOf(stmt *gorm.Statement, f *schema.Field, v reflect.Value) 
 		}
 		v = v.Elem()
 	}
+	if !v.IsValid() {
+		return nil, nil
+	}
 	refuse := func() ([]any, error) {
 		return nil, fmt.Errorf("gotail: %s cannot have a %s in %s", stmt.Schema.ModelType, v.Type(), f.DBName)
+	}
+	if given, ok := v.Interface().(driver.Valuer); ok && v.Kind() == reflect.Struct { // what GORM makes of a list with a tag for JSON in a struct
+		stored, err := given.Value()
+		if err != nil {
+			return nil, err
+		}
+		return b.valuesOf(stmt, f, reflect.ValueOf(stored))
 	}
 	switch {
 	case v.Kind() == reflect.Slice || v.Kind() == reflect.Array:
@@ -211,7 +236,7 @@ func (b *Book) valuesOf(stmt *gorm.Statement, f *schema.Field, v reflect.Value) 
 		return values, nil
 	case v.Kind() == reflect.Struct && hasStructs(v):
 		s, err := instead.SchemaOf(stmt.DB, reflect.New(v.Type()).Interface())
-		if err != nil || s.PrioritizedPrimaryField == nil || s.Table != b.targetOf(formfield.One(f.FieldType)) {
+		if err != nil || s.PrioritizedPrimaryField == nil || s.Table != TargetOf(formfield.One(f.FieldType)) {
 			return refuse()
 		}
 		id, _ := s.PrioritizedPrimaryField.ValueOf(stmt.Context, v)
@@ -223,27 +248,39 @@ func (b *Book) valuesOf(stmt *gorm.Statement, f *schema.Field, v reflect.Value) 
 		}
 		return b.valuesOf(stmt, f, list)
 	case v.Kind() == reflect.String || v.CanInt() || v.CanUint() || v.CanFloat():
-		return []any{formfield.ChoiceValue(v)}, nil
+		if !isList(f) {
+			return []any{formfield.ChoiceValue(v)}, nil
+		}
+		return []any{textOf(f, v)}, nil
 	}
 	return refuse()
 }
 
-var patterns sync.Map // by the column
+var (
+	patterns sync.Map // by the column
+	texts    = regexp.MustCompile("'[^']*'")
+	selects  = regexp.MustCompile("(?i)\\bselect\\b")
+)
 
 // refuse says what is wrong with "authors = ?", which GORM hands to the database as it is: that would find nothing, and nobody would know why.
-func (b *Book) refuse(stmt *gorm.Statement, query string) error {
-	for _, l := range b.known.Load().owners[stmt.Schema.Table] {
+func (b *Book) refuse(stmt *gorm.Statement, sql string) error {
+	query := texts.ReplaceAllString(sql, "''")
+	if selects.MatchString(query) { // it may speak of a column in another table
+		return nil
+	}
+	for _, l := range b.of(stmt) {
 		for _, f := range l.fields {
-			_, isJSON := f.Serializer.(schema.JSONSerializer)
-			if isOwn := !formfield.NeedsColumn(f.FieldType) || f.Serializer != nil && !isJSON; isOwn || !strings.Contains(query, f.DBName) || b.listOf(stmt.Schema, f.DBName) == nil {
-				continue // what the project stores in its own way it can also compare
+			if !strings.Contains(query, f.DBName) || b.listOf(stmt, f.DBName) == nil {
+				continue
 			}
 			pattern, ok := patterns.Load(f.DBName)
 			if !ok {
-				pattern, _ = patterns.LoadOrStore(f.DBName, regexp.MustCompile("(?i)(^|[^\\w])"+regexp.QuoteMeta(f.DBName)+"[\"`]?\\s*(=|<>|!=|(not\\s+)?in\\b)"))
+				pattern, _ = patterns.LoadOrStore(f.DBName, regexp.MustCompile("(?i)(?:^|[^\\w.\"`])(?:[\"`]?(\\w+)[\"`]?\\.)?[\"`]?"+regexp.QuoteMeta(f.DBName)+"[\"`]?\\s*(?:=|<>|!=|(?:not\\s+)?in\\b)"))
 			}
-			if pattern.(*regexp.Regexp).MatchString(query) {
-				return fmt.Errorf("gotail: %[1]s is a list, and the database cannot compare it with one value: write db.Where(%[1]q, …) instead of %[2]q", f.DBName, query)
+			for _, found := range pattern.(*regexp.Regexp).FindAllStringSubmatch(query, -1) {
+				if of := found[1]; of == "" || strings.EqualFold(of, stmt.Table) || strings.EqualFold(of, stmt.Schema.Table) {
+					return fmt.Errorf("gotail: %[1]s is a list, and the database cannot compare it with one value: write db.Where(%[1]q, …) instead of %[2]q, and db.Where(%[1]q, nil) for an empty one", f.DBName, sql)
+				}
 			}
 		}
 	}
@@ -262,6 +299,12 @@ type Has struct {
 // HasOneOf is the condition for a list that refers to something that a query finds. The query has a column id.
 func HasOneOf(s *schema.Schema, f *schema.Field, ids *gorm.DB) Has {
 	return Has{key: keyOf(s), owner: s.Table, field: f.DBName, ids: ids}
+}
+
+// NegationBuild is for db.Not with several conditions, which GORM turns around one by one.
+func (h Has) NegationBuild(b clause.Builder) {
+	_, _ = b.WriteString("NOT ")
+	h.Build(b)
 }
 
 func (h Has) Build(b clause.Builder) {

@@ -345,6 +345,12 @@ func CanFilter(f reflect.StructField) bool {
 	return hasColumn(f) && (HasChoices(One(t)) || IsRef(One(t)) || t.Kind() == reflect.Bool || isDay)
 }
 
+// IsOwnList reports whether the project stores a list in a way of its own, such as News,Sport, and not as JSON.
+func IsOwnList(f reflect.StructField) bool {
+	_, by, has := strings.Cut(strings.ToLower(f.Tag.Get("gorm")), "serializer:")
+	return !NeedsColumn(f.Type) || has && !strings.HasPrefix(by, "json")
+}
+
 // Name is the field's name in a form: its json name, or else its Go name.
 func Name(f reflect.StructField) string {
 	if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); name != "" && name != "-" {

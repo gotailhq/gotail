@@ -98,15 +98,22 @@ func (a *App) setup() error {
 	if err := tables.Check(); err != nil {
 		return err
 	}
-	if err := migrate.AllOrNothing(a.db, migrateRegistered); err != nil {
-		return err
-	}
-	lists, err := tables.Lists(a.db)
-	if err != nil {
-		return err
-	}
+	lists, badType := tables.Lists(a.db)
 	a.references.Know(lists)
-	if err := a.references.Fill(a.open); err != nil {
+	if err := migrate.AllOrNothing(a.db, func(db *gorm.DB) error {
+		if badType == nil {
+			if err := a.references.Stop(db); err != nil {
+				return err
+			}
+		}
+		if err := migrateRegistered(db); err != nil { // which says better what is wrong with a type
+			return err
+		}
+		if badType != nil {
+			return badType
+		}
+		return a.references.Keep(db)
+	}); err != nil {
 		return err
 	}
 	if err := a.ensureRootAndSite(); err != nil {

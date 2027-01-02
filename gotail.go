@@ -122,7 +122,7 @@ func New(cfg Config) (*App, error) {
 	useWAL(cfg.DB)
 	keepConnections(cfg.DB)
 	cleancommit.Use(cfg.DB)
-	if err := errors.Join(page.ReadTypes(cfg.DB), together.Use(cfg.DB, tables.Of)); err != nil {
+	if err := errors.Join(page.ReadTypes(cfg.DB), together.Use(cfg.DB, references.TargetOf)); err != nil {
 		return nil, fmt.Errorf("gotail: %w", err)
 	}
 	// PostgreSQL refuses a prepared SELECT * once a newer server has added a column.
@@ -202,7 +202,7 @@ func New(cfg Config) (*App, error) {
 	if err := registered.Use(own, app.rowsChanged); err != nil {
 		return nil, fmt.Errorf("gotail: %w", err)
 	}
-	if app.references, err = references.Use(own, registered.IDsOf, tables.Of); err != nil {
+	if app.references, err = references.Use(own); err != nil {
 		return nil, fmt.Errorf("gotail: %w", err)
 	}
 	app.stopJobs = func() {}

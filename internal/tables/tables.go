@@ -4,7 +4,6 @@ package tables
 import (
 	"errors"
 	"fmt"
-	"reflect"
 
 	"gorm.io/gorm"
 
@@ -31,24 +30,6 @@ func Own() []string {
 		"gotail_renditions", "gotail_revisions", "gotail_role_permissions", "gotail_role_seed_state", "gotail_roles", "gotail_sessions",
 		"gotail_sites", "gotail_trash", media.ImageTable(), media.DocumentTable(), auth.UserTable(),
 	}
-}
-
-// Of returns the table that a field of type t refers to, or "".
-func Of(t reflect.Type) string {
-	if t.Kind() != reflect.Uint {
-		return ""
-	}
-	switch ref := reflect.Zero(t).Interface().(type) {
-	case media.ImageRef:
-		return media.ImageTable()
-	case media.DocumentRef:
-		return media.DocumentTable()
-	case interface{ SnippetTable() string }:
-		return ref.SnippetTable()
-	case interface{ PageTypes() []string }:
-		return page.BasePage{}.TableName()
-	}
-	return ""
 }
 
 // Lists are the lists of everything that editors can work with.
@@ -116,13 +97,13 @@ func Migrate(db *gorm.DB) error {
 	if trash.IsOlder(db) {
 		return errors.New("this database is from GoTail v0.1.3 or older: start your site once with v0.1.4 (go get gotail.org@v0.1.4), and then with this version")
 	}
-	models := []any{&versioning.Revision{}, &search.ContentIndex{}, &references.Reference{}}
+	models := []any{&versioning.Revision{}, &search.ContentIndex{}}
 	for _, m := range replaceable() {
 		if !db.Migrator().HasTable(m) {
 			models = append(models, m)
 		}
 	}
-	if err := migrateAll(db, models); err != nil {
+	if err := errors.Join(migrateAll(db, models), references.Migrate(db, migrate.Tables)); err != nil {
 		return err
 	}
 	for _, tables := range []func(*gorm.DB) error{media.Migrate, page.Migrate, trash.Migrate, audit.Migrate, redirect.Migrate, auth.Migrate} {

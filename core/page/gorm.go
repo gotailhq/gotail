@@ -62,6 +62,9 @@ func (of part) ModifyStatement(stmt *gorm.Statement) {
 	} else {
 		usePlainType(db, contentType, stmt.Schema.ModelType)
 	}
+	if of != creates {
+		askPlain(db)
+	}
 	if of == reads && db.Plugins[typeReader{}.Name()] == nil {
 		if (typeReader{}).read(db); !db.DryRun {
 			stmt.ConnPool = &lent{stmt.ConnPool, stmt}

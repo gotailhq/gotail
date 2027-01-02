@@ -233,12 +233,15 @@ func newEnv(t *testing.T) *testEnv {
 	if err := errors.Join(page.MigrateExtras(db), page.CreateViews(db), page.ReadTypes(db), audit.Migrate(db), auth.Migrate(db)); err != nil {
 		t.Fatal(err)
 	}
-	lists, err := references.Use(db, registered.IDsOf, tables.Of)
+	lists, err := references.Use(db)
 	known, failed := tables.Lists(db)
 	if err := errors.Join(err, failed); err != nil {
 		t.Fatal(err)
 	}
 	lists.Know(known)
+	if err := lists.Keep(db); err != nil {
+		t.Fatal(err)
+	}
 
 	sessions := auth.NewStore(db, testutil.SecretKey, 0)
 	enforcer := rbac.NewEnforcer()

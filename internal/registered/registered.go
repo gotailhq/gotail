@@ -731,23 +731,6 @@ func (w *work) newID(v reflect.Value) (id uint) {
 	return id
 }
 
-// IDsOf says which rows of a registered table a statement has written, as soon as GORM has done that and before it ends its transaction.
-func IDsOf(db *gorm.DB) (ids []uint) {
-	w := workOf(db)
-	if w == nil || !w.isCreate {
-		if w != nil {
-			ids = w.ids
-		}
-		return ids
-	}
-	for v := range instead.RowsIn(w.rows) {
-		if id := w.newID(v); id != 0 {
-			ids = append(ids, id)
-		}
-	}
-	return ids
-}
-
 // noteNew finds the IDs of a Create.
 func (w *work) noteNew() {
 	w.ids = nil

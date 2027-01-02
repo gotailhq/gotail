@@ -172,7 +172,7 @@ In Go, this finds all stories by one author:
 db.Where("authors", ada).Find(&stories)
 ```
 
-`ada` is an `Author` from your database, or only its ID. With `[]Author{ada, bo}` you get the stories by any of them, and with `db.Not("authors", ada)` all others. Together with the rest of GORM, it can be as long as you like: `db.Where("authors", ada).Where("live").Order("date DESC").Limit(10)`.
+`ada` is an `Author` from your database, or only its ID. With `[]Author{ada, bo}` you get the stories by any of them, and with `db.Not("authors", ada)` all others. `db.Where("authors", nil)` finds the stories without an author. Together with the rest of GORM, it can be as long as you like: `db.Where("authors", ada).Where("live").Order("date DESC").Limit(10)`.
 
 Lists work in snippets, settings, accounts, pictures and documents as well. There, they need the tag `gorm:"json"`, just like [a list of choices](#a-type-with-choices).
 
