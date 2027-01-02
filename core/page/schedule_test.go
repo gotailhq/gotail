@@ -239,6 +239,9 @@ func TestTheJobNeverPublishesAnOlderVersion(t *testing.T) {
 	}
 	for _, again := range []bool{false, true} {
 		if again {
+			for before := time.Now(); !time.Now().Round(0).After(before.Round(0)); { // the clock of Windows moves in steps
+				time.Sleep(time.Millisecond)
+			}
 			schedule()
 		}
 		if err := s.PublishScheduled(ctx, read, due); !errors.Is(err, page.ErrNotScheduled) {
