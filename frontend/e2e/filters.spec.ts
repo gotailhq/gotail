@@ -106,7 +106,9 @@ test("on a phone, one filter can go and the others stay", async ({ page }) => {
   await page.goto("./snippets/boats?kind=Ferry&owner=1");
   await page.getByRole("button", { name: "Filters (2)" }).click();
   await expect(control(page, "Owner").getByRole("button", { name: "Ada" })).toBeVisible();
-  await control(page, "Owner").getByRole("button", { name: "Clear Owner" }).click();
+  const clear = control(page, "Owner").getByRole("button", { name: "Clear Owner" });
+  await clear.click();
+  await expect(clear).toHaveCount(0); // or there are two buttons for a moment, and Playwright gives up at once
   await expect(control(page, "Owner").getByRole("button")).toHaveText("Any");
   expect(new URL(page.url()).search).toBe("?kind=Ferry");
 });
