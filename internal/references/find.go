@@ -59,7 +59,7 @@ func (b *Book) isKnown(stmt *gorm.Statement) bool {
 		return true
 	}
 	for _, f := range stmt.Schema.Fields {
-		if f.DBName != "" && formfield.IsRef(formfield.Base(f.FieldType)) {
+		if isList(f) || f.DBName != "" && formfield.IsRef(formfield.Base(f.FieldType)) {
 			return true
 		}
 	}
@@ -147,8 +147,11 @@ func (b *Book) is(stmt *gorm.Statement, column, value any, e clause.Expression) 
 		values, err := b.valuesOf(stmt, f, reflect.ValueOf(value))
 		return Has{key: keyOf(stmt.Schema), owner: stmt.Schema.Table, field: f.DBName, values: values}, err
 	}
-	// One reference is a column as any other, but it has a number and not a whole author.
 	f := stmt.Schema.LookUpField(name)
+	if f != nil && isList(f) && b.known.Load() != nil && value != nil && !isStored(reflect.ValueOf(value)) {
+		return nil, fmt.Errorf("gotail: %s isn't registered, so GoTail can't look into its list %s: register it, for example with app.RegisterSnippet", stmt.Schema.ModelType, f.DBName)
+	}
+	// One reference is a column as any other, but it has a number and not a whole author.
 	if f == nil || f.DBName == "" || !formfield.IsRef(formfield.Base(f.FieldType)) || !isQuery && !hasStructs(reflect.ValueOf(value)) {
 		return nil, nil
 	}
@@ -240,6 +243,12 @@ func hasStructs(v reflect.Value) bool {
 		t != reflect.TypeFor[gorm.DB]()
 }
 
+// isStored reports whether v is what GORM makes of a list with a tag for JSON in a struct: db.Where(&Story{Topics: topics}).
+func isStored(v reflect.Value) bool {
+	_, hasValue := v.Interface().(driver.Valuer)
+	return hasValue && reflect.Indirect(v).Kind() == reflect.Struct
+}
+
 // valuesOf writes what somebody looks for as the table has it: an author by their ID, a choice by its value.
 func (b *Book) valuesOf(stmt *gorm.Statement, f *schema.Field, v reflect.Value) (values []any, err error) {
 	for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
@@ -252,8 +261,8 @@ func (b *Book) valuesOf(stmt *gorm.Statement, f *schema.Field, v reflect.Value) 
 		return nil, nil
 	}
 	refuse := func() ([]any, error) { return nil, cannotHave(stmt, f, v.Type()) }
-	if given, ok := v.Interface().(driver.Valuer); ok && v.Kind() == reflect.Struct { // what GORM makes of a list with a tag for JSON in a struct
-		stored, err := given.Value()
+	if isStored(v) {
+		stored, err := v.Interface().(driver.Valuer).Value()
 		if err != nil {
 			return nil, err
 		}

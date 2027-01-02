@@ -318,6 +318,43 @@ func TestAQueryAsksForWhatAnotherOneFinds(t *testing.T) {
 	}
 }
 
+// vote is a model of the project that GoTail knows nothing about, so its lists are in no index.
+type vote struct {
+	ID     uint
+	Name   string
+	Topics []deck     `gorm:"json"`
+	Own    plainDecks `gorm:"type:text"`
+}
+
+func TestAListOfAnUnknownModelSaysWhatToDo(t *testing.T) {
+	db := listsProject(t)
+	ok(t, db.AutoMigrate(&vote{}))
+	ok(t, db.Create(&[]vote{{Name: "A", Topics: []deck{"News"}, Own: plainDecks{"News"}}, {Name: "B"}}).Error)
+	for what, q := range map[string]*gorm.DB{
+		"a choice": db.Where("topics", "News"), "two": db.Where("topics", []deck{"News", "Sport"}), "a map": db.Where(map[string]any{"topics": "News"}),
+		"Not": db.Not("topics", "News"), "in brackets": db.Where(db.Where("name", "A").Or("topics", "News")), "a query": db.Where("topics", db.Model(&tome{}).Select("name")),
+		"in a query inside of another one": db.Where("id IN (?)", db.Model(&vote{}).Select("id").Where("topics", "News")),
+	} {
+		if err := q.Find(&[]vote{}).Error; err == nil || !strings.Contains(err.Error(), "gotail: tests.vote isn't registered, so GoTail can't look into its list topics: register it") {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	for what, check := range map[string]struct { // what GORM does by itself
+		q    *gorm.DB
+		want string
+	}{
+		"another field":       {db.Where("name", "A"), "A"},
+		"a list of its own":   {db.Where("own", "News"), "A"},
+		"nothing in the list": {db.Where("topics", nil), "B"},
+		"the same list":       {db.Where(&vote{Topics: []deck{"News"}}), "A"},
+		"its text":            {db.Where("topics LIKE ?", `%"News"%`), "A"},
+	} {
+		if got := named(t, check.q, &vote{}, "name"); got != check.want {
+			t.Errorf("%s: %q, want %q", what, got, check.want)
+		}
+	}
+}
+
 func withError(db *gorm.DB) *gorm.DB {
 	_ = db.AddError(gorm.ErrInvalidTransaction)
 	return db
