@@ -3,6 +3,7 @@ package page
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"time"
 
@@ -140,9 +141,14 @@ func (due Schedule) same(tx *gorm.DB) *gorm.DB {
 }
 
 // PublishScheduled is PublishBy for the account that has set the time. Of several servers only
-// one publishes the page, and the others get ErrNotScheduled.
+// one publishes the page, and the others get ErrNotScheduled. Code may have changed the page since
+// p was read, which leaves the plan as it is. So p gets what is stored by now, and that goes online.
 func (s *Store) PublishScheduled(ctx context.Context, p PageInterface, due Schedule) error {
-	return s.publish(ctx, p, nil, func(tx *gorm.DB) error {
+	asStored := func(stored PageInterface) error {
+		reflect.ValueOf(p).Elem().Set(reflect.ValueOf(stored).Elem())
+		return nil
+	}
+	return s.publish(ctx, p, []Condition{asStored}, func(tx *gorm.DB) error {
 		taken := due.same(tx).Delete(&Schedule{})
 		if taken.Error == nil && taken.RowsAffected == 0 {
 			return ErrNotScheduled

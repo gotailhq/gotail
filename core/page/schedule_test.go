@@ -253,6 +253,39 @@ func TestTheJobNeverPublishesAnOlderVersion(t *testing.T) {
 	}
 }
 
+// A shop sells a ticket when the job has read the page and has not locked it yet. That leaves the plan as it is.
+func TestWhatCodeSavesRightBeforeAPageGoesOnlineStays(t *testing.T) {
+	s, root := newTestStore(t)
+	ctx := context.Background()
+	defer hooks.Reset()
+	var heard string
+	hooks.AfterPublish(func(_ context.Context, p *SectionPage) error { heard = p.Intro; return nil })
+	hooks.AfterUpdate(func(_ context.Context, p *SectionPage) error { heard = p.Intro; return nil })
+	first, again := mustCreate(t, s, root, "first"), mustCreate(t, s, root, "again")
+	if err := s.Publish(ctx, again); err != nil {
+		t.Fatal(err)
+	}
+	again.Title = "With another title"
+	if err := s.SavePage(ctx, again); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []*SectionPage{first, again} {
+		if err := s.SchedulePublish(ctx, p, time.Now().Add(time.Hour), 4); err != nil {
+			t.Fatal(err)
+		}
+		due, read := comeDue(t, s)[0], section(t, s.GetDraft, p.ID)
+		if err := s.DB().Model(&SectionPage{}).Where("id = ?", p.ID).Update("intro", "31 tickets").Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := s.PublishScheduled(ctx, read, due); err != nil {
+			t.Fatal(err)
+		}
+		if got := section(t, s.GetMaterialized, p.ID); !got.Live || got.Title != p.Title || got.Intro != "31 tickets" || heard != got.Intro {
+			t.Errorf("%s: online is %q with %q (%v), and a signal hears of %q", p.Slug, got.Title, got.Intro, got.Live, heard)
+		}
+	}
+}
+
 func TestTwoServersPublishAPageOnce(t *testing.T) {
 	s, root := newTestStore(t)
 	ctx := context.Background()
