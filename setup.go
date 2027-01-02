@@ -123,6 +123,9 @@ func (a *App) setup() error {
 	if err := a.warnUnregistered(); err != nil {
 		return err
 	}
+	if err := admin.TryFilters(a.db); err != nil {
+		return err
+	}
 	trash.UseDefault(!a.cfg.DisableTrash && a.hasTrash())
 
 	a.search.Watch(a.open)

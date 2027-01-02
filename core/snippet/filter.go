@@ -25,7 +25,7 @@ type Filter struct {
 	Field string
 	// Name is what editors read. By default, that is the label of the field.
 	Name string
-	// Where is a scope of GORM, which an editor turns on and off.
+	// Where is a scope of GORM, which an editor turns on and off. The program tries it at the start, and stops when the database refuses it.
 	Where func(db *gorm.DB) *gorm.DB
 }
 

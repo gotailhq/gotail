@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"gotail.org"
+	"gotail.org/core/auth"
 	"gotail.org/core/page"
 	"gotail.org/core/search"
 	"gotail.org/core/snippet"
@@ -245,5 +246,71 @@ func TestAListDoesNotShowABareID(t *testing.T) {
 	gone := fmt.Sprint("#", ada.ID)
 	if got, want := fmt.Sprintf("%q", list("")), fmt.Sprintf("%q", [][]any{{"Ropes", gone, gone + ", Bo", ""}, {"Nobody", "", "", ""}}); got != want {
 		t.Errorf("the list shows %s, want %s", got, want)
+	}
+}
+
+// quay has whatever filters a test gives it.
+type quay struct {
+	ID      uint
+	Name    string
+	Topics  []talkTopic `gorm:"json"`
+	Since   time.Time
+	filters func() []snippet.Filter
+}
+
+func (quay) TableName() string           { return "quays" }
+func (quay) DisplayName() string         { return "Quays" }
+func (q quay) Filters() []snippet.Filter { return q.filters() }
+
+func TestAMistakeInAFilterStopsTheStart(t *testing.T) {
+	defer snippet.ResetSnippets()
+	start := func(filters func() []snippet.Filter) (said string) {
+		defer func() {
+			if why := recover(); why != nil {
+				said = fmt.Sprint(why)
+			}
+		}()
+		snippet.ResetSnippets()
+		page.ResetPageTypes()
+		app, err := gotail.New(gotail.Config{DB: testutil.NewTestDB(t), SecretKey: testutil.SecretKey})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer app.Close()
+		app.RegisterSnippet(quay{filters: filters})
+		app.Setup()
+		return "nothing"
+	}
+	where := func(query string, values ...any) func() []snippet.Filter {
+		return func() []snippet.Filter {
+			return []snippet.Filter{{Field: "Since"}, {Name: "Without a name", Where: func(db *gorm.DB) *gorm.DB { return db.Where(query, values...) }}}
+		}
+	}
+	for _, c := range []struct {
+		filters func() []snippet.Filter
+		want    []string
+	}{
+		{where("name IS NULL OR name = ''"), []string{"nothing"}},
+		{where("topics", "Sea"), []string{"nothing"}},
+		{func() []snippet.Filter {
+			return []snippet.Filter{{Name: "Mine", Where: func(db *gorm.DB) *gorm.DB {
+				return db.Where("name = ?", auth.SessionFrom(db.Statement.Context).Email)
+			}}}
+		}, []string{"nothing"}},
+		{where("nmae IS NULL"), []string{"gotail: the filter “Without a name” of tests.quay: ", "nmae"}},
+		{where("topics = ?", "Sea"), []string{"gotail: the filter “Without a name” of tests.quay: ", "topics is a list"}},
+		{func() []snippet.Filter { // a list of filters that is made from what is in the table, which is not there when the type is registered
+			if gotail.GetApp().DB().Find(&[]quay{}).Error != nil {
+				return nil
+			}
+			return where("nmae IS NULL")()
+		}, []string{"gotail: the filter “Without a name” of tests.quay: "}},
+	} {
+		said := start(c.filters)
+		for _, want := range c.want {
+			if !strings.Contains(said, want) {
+				t.Errorf("the start says %s, want %s", said, want)
+			}
+		}
 	}
 }

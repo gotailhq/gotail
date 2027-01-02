@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/schema"
 
+	"gotail.org/core/auth"
 	"gotail.org/core/snippet"
 	"gotail.org/internal/formfield"
 )
@@ -35,8 +36,8 @@ func (s *Server) narrowed(r *http.Request, reg *snippet.Registration, of *schema
 		if len(values) == 0 {
 			continue
 		}
-		if !hasField { // in a query of its own, where it may have an Or or a Joins
-			*query = (*query).Where("? IN (?)", clause.PrimaryColumn, s.DB.WithContext(r.Context()).Model(reg.New()).Select("?", clause.PrimaryColumn).Scopes(filter.Where))
+		if !hasField {
+			*query = found(*query, s.DB.WithContext(r.Context()), reg, filter)
 			continue
 		}
 		condition, err := s.hasOneOf(f, of.LookUpField(f.Name).DBName, values)
@@ -46,6 +47,30 @@ func (s *Server) narrowed(r *http.Request, reg *snippet.Registration, of *schema
 		*query = (*query).Where(condition)
 	}
 	return views, nil
+}
+
+// found lets query find only what the condition of a filter does. That is in a query of its own, where it may have an Or or a Joins.
+func found(query, db *gorm.DB, reg *snippet.Registration, filter snippet.Filter) *gorm.DB {
+	return query.Where("? IN (?)", clause.PrimaryColumn, db.Model(reg.New()).Select("?", clause.PrimaryColumn).Scopes(filter.Where))
+}
+
+// TryFilters asks the database for no rows with every condition, so that a mistake in one shows at the start, and not when an editor turns
+// the filter on.
+func TryFilters(db *gorm.DB) error {
+	// For a filter such as “Mine”, which asks who is signed in: in the admin somebody always is.
+	db = db.WithContext(auth.WithSession(db.Statement.Context, &auth.Session{}))
+	for _, reg := range snippet.AllSnippets() {
+		for _, filter := range reg.Filters() {
+			if filter.Where == nil {
+				continue
+			}
+			row := reg.New()
+			if err := found(db.Model(row), db, reg, filter).Limit(0).Find(row).Error; err != nil {
+				return fmt.Errorf("the filter “%s” of %s: %w", filter.Name, reflect.TypeOf(row).Elem(), err)
+			}
+		}
+	}
+	return nil
 }
 
 func filterView(f reflect.StructField, filter snippet.Filter) FieldView {
