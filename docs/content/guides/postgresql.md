@@ -113,6 +113,8 @@ Go opens as many connections as it likes, but a database allows only so many, an
 
 ```
 
+When your code saves something in a transaction, and your signal `BeforeSave` asks the database, that takes two connections. Too many of these at once wait for each other for ever, so give them a timeout: see [Signals](../reference/signals.md#example).
+
 ## Search faster
 
 PostgreSQL has a search of its own. On a site with thousands of pages it is several times faster than the one that GoTail starts with, and it knows the forms of a word: `ships` also finds `ship`. Tell it the language of your texts:

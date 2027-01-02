@@ -152,8 +152,12 @@ Signals run one after the other, in the order you registered them. An error or a
 
 When your code saves several things in a transaction, the signals wait until that is over, and come only for what is really stored. `BeforeSave` can't wait, because it may still refuse something.
 
-A signal may save something itself, such as another page. Use `app.DB()` for it. There is one exception: inside a transaction of your own, SQLite lets nobody else write, so `BeforeSave` can't save anything there.
+A signal may save something itself, such as another page. Use `app.DB()` for it.
 
 It may also save the very thing that it was called for. GoTail doesn't call it again for that, so nothing goes round in circles, and all other signals hear of the change. GoTail can't see what a goroutine does that your signal starts, so don't save the same thing in one.
+
+`BeforeSave` comes before the save and isn't a part of it: it sees what is stored at that moment. When two people change the same entry at once, something that your signal makes of several fields, such as a full name, can be out of date until the next save.
+
+In a transaction of your own, `BeforeSave` needs a second connection to the database. On SQLite it can't save anything there, because only one can write at a time. If you [limit the connections](../guides/postgresql.md#limit-the-connections), many such transactions at once can take all of them, and then wait for ever. So give them a context with a timeout: `db.WithContext(ctx).Transaction(…)`. `db.CreateInBatches` is such a transaction, too. Use `db.Create` instead, with one part of a long list after the other.
 
 `auth.SessionFrom(ctx)`, from `gotail.org/core/auth`, says who has done it, with `UserID` and `Email`. It is `nil` when your own code has.
