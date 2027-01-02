@@ -168,20 +168,45 @@ func (t table) stored(db *gorm.DB) (rows []ContentIndex, err error) {
 	return rows, nil
 }
 
-// indexRows indexes the rows of t with these IDs, and removes those that are gone or have no text.
+// indexRows indexes the rows of t with these IDs, and removes those that are gone or have no text. Somebody else may save such a row after we
+// have read it, and have the newer text in the index before we write the older one. So it reads them again, until it has written what is there.
 func (x *Indexer) indexRows(ctx context.Context, t table, ids ...uint) error {
 	return inPortions(ids, func(some []uint) error {
 		var failed []error
-		gone := slices.Clone(some)
-		err := t.read(txctx.From(ctx, x.db), some, func(entries []Entry) {
-			failed = append(failed, x.Index(ctx, entries...))
-			gone = slices.DeleteFunc(gone, func(id uint) bool { return slices.ContainsFunc(entries, func(e Entry) bool { return e.ID == id }) })
-		})
-		if err != nil {
-			return errors.Join(append(failed, unread{err})...)
-		}
-		if len(gone) > 0 {
-			failed = append(failed, x.Remove(ctx, t.key, gone...))
+		var written map[uint]Entry
+		for range 5 {
+			stored := make(map[uint]Entry, len(some))
+			err := t.read(txctx.From(ctx, x.db), some, func(entries []Entry) {
+				for _, e := range entries {
+					stored[e.ID] = e
+				}
+			})
+			if err != nil {
+				return errors.Join(append(failed, unread{err})...)
+			}
+			var changed []Entry
+			var gone []uint
+			for _, id := range slices.Compact(slices.Sorted(slices.Values(some))) {
+				e, isThere := stored[id]
+				if was, wasThere := written[id]; written != nil && e == was && isThere == wasThere {
+					continue
+				}
+				if isThere {
+					changed = append(changed, e)
+				} else {
+					gone = append(gone, id)
+				}
+			}
+			if len(changed) > 0 {
+				failed = append(failed, x.Index(ctx, changed...))
+			}
+			if len(gone) > 0 {
+				failed = append(failed, x.Remove(ctx, t.key, gone...))
+			}
+			if len(changed)+len(gone) == 0 {
+				break
+			}
+			written = stored
 		}
 		return errors.Join(failed...)
 	})
