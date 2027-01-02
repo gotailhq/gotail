@@ -179,7 +179,7 @@ func load[T any](s *Server, w http.ResponseWriter, r *http.Request, what string,
 	}
 	found, err := find(r.Context(), id)
 	if err != nil {
-		s.loadError(w, r, err, what)
+		s.goneError(w, r, err, what, what, id)
 		return found, false
 	}
 	auditObject(r, what, id, name(found))

@@ -306,7 +306,7 @@ func (s *Server) loadPage(w http.ResponseWriter, r *http.Request) (*page.BasePag
 	}
 	base, obj, err := s.findPage(r.Context(), id)
 	if err != nil {
-		s.loadError(w, r, err, "page")
+		s.goneError(w, r, err, "page", trash.Page, id)
 		return nil, nil, false
 	}
 	auditObject(r, "page", id, base.Title)

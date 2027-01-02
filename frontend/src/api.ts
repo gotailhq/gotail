@@ -10,11 +10,13 @@ export class ApiError extends Error {
   // The names of the refused fields, when the server gives them (Go: apiFieldError).
   fields: string[];
   asked: number; // when the request began
-  constructor(status: number, message: string, fields: string[] = [], asked = Date.now()) {
+  trashed: number; // the entry in the trash bin of what is not there any more, for those who may restore it (Go: goneError)
+  constructor(status: number, message: string, fields: string[] = [], asked = Date.now(), trashed = 0) {
     super(message);
     this.status = status;
     this.fields = fields;
     this.asked = asked;
+    this.trashed = trashed;
   }
 }
 
@@ -62,9 +64,9 @@ async function send(path: string, init?: RequestInit, isWrite = !!init?.method &
     if (!signedOut(isWrite)) window.location.reload();
     throw new ApiError(401, SIGNED_OUT);
   }
-  const body = parse(await res.text()) as { error?: unknown; fields?: unknown } | null;
+  const body = parse(await res.text()) as { error?: unknown; fields?: unknown; trashed?: number } | null;
   const fields = Array.isArray(body?.fields) ? body.fields.map(String) : [];
-  throw new ApiError(res.status, String(body?.error || noAnswer(res.status)), fields, asked);
+  throw new ApiError(res.status, String(body?.error || noAnswer(res.status)), fields, asked, body?.trashed);
 }
 
 async function request<T>(method: string, path: string, body?: unknown, isWrite?: boolean, signal?: AbortSignal): Promise<T> {

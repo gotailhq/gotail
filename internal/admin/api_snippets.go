@@ -143,7 +143,7 @@ func (s *Server) loadSnippet(w http.ResponseWriter, r *http.Request) (*snippet.R
 	}
 	inst, err := s.snippetInstance(r.Context(), reg, id)
 	if err != nil {
-		s.loadError(w, r, err, "entry")
+		s.goneError(w, r, err, "entry", snippetContentType(reg.Proto.TableName()), id)
 		return nil, nil, false
 	}
 	auditObject(r, "snippet", id, snippetName(reg, inst))

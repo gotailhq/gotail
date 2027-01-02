@@ -69,6 +69,18 @@ func (s *Server) trashed(ctx context.Context, kind string, id uint) uint {
 	return entries[0]
 }
 
+// goneError is loadError for what may be in the trash bin. Whoever may restore it gets its entry there, for the button in a form with unsaved
+// edits.
+func (s *Server) goneError(w http.ResponseWriter, r *http.Request, err error, what, kind string, id uint) {
+	if notFound(err) && slices.ContainsFunc(s.trashKinds(r), func(k trashKind) bool { return k.Value == kind }) {
+		if entry := s.trashed(r.Context(), kind, id); entry != 0 {
+			writeJSON(w, http.StatusNotFound, H{"error": "This " + what + " no longer exists.", "trashed": entry})
+			return
+		}
+	}
+	s.loadError(w, r, err, what)
+}
+
 func (s *Server) answerDeleted(w http.ResponseWriter, r *http.Request, kind string, id uint) {
 	if entry := s.trashed(r.Context(), kind, id); entry != 0 {
 		writeJSON(w, http.StatusOK, H{"trashed": entry})

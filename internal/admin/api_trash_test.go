@@ -133,10 +133,14 @@ func TestTheTrashTakesEveryKindAndGivesItBack(t *testing.T) {
 	}
 	found(true)
 	var entries []string
-	for _, thing := range things {
+	viewer := viewerCookie(t, env)
+	for i, thing := range things {
 		entries = append(entries, throwAway(t, env, env.admin, thing.path))
-		if w, _ := doJSON(t, env, "GET", "/admin/api/"+thing.path, env.admin, nil); w.Code != http.StatusNotFound {
-			t.Errorf("GET %s after it was deleted: %d", thing.path, w.Code)
+		// Whoever has it open in a form can restore it from there, if they may.
+		for who, want := range map[string]string{env.admin: entries[i], viewer: "/admin/api/trash/<nil>"} {
+			if w, out := doJSON(t, env, "GET", "/admin/api/"+thing.path, who, nil); w.Code != http.StatusNotFound || fmt.Sprint("/admin/api/trash/", out["trashed"]) != want {
+				t.Errorf("GET %s after it was deleted: %d %v, want %s", thing.path, w.Code, out, want)
+			}
 		}
 	}
 	found(false)
@@ -194,6 +198,9 @@ func TestTheTrashNeedsThePermissionToDelete(t *testing.T) {
 	}
 	if w, _ := doJSON(t, env, "DELETE", imageEntry, env.admin, nil); w.Code != http.StatusNotFound {
 		t.Errorf("deleting for good again: %d", w.Code)
+	}
+	if _, out := doJSON(t, env, "GET", "/admin/api/media/1", env.admin, nil); out["error"] != "This image no longer exists." || out["trashed"] != nil {
+		t.Errorf("an image that is gone for good: %v", out)
 	}
 
 	setGroup(t, env, "editor@test.dev", rbac.PermAdminAccess, rbac.PermPageView)

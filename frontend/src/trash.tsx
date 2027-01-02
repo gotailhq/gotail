@@ -20,6 +20,7 @@ export const questionOf = (name: string, more = "") => `Delete ${quoted(name)}${
 // What the API has to be asked again when pages have gone or come back, or are online or offline now: also who waits for a review, where
 // redirects lead, and what the front pages of the sites are called.
 export const PAGE_LISTS = ["/pages", "/reviews", "/redirects", "/sites"];
+export const ALL_LISTS = [...PAGE_LISTS, "/media", "/documents", "/snippets"]; // of everything that can be in the trash bin
 
 // AfterDeletion is what one reads below that. children says what else changes. isForGood is for what never goes to the trash bin.
 export function AfterDeletion({ it = "it", isForGood, children }: { it?: string; isForGood?: boolean; children?: ReactNode }) {
@@ -42,7 +43,8 @@ export function toastDeleted(text: string, things: ({ trashed?: number; title?: 
   toast("ok", text, { action: entries.length > 0 ? { label: "Undo", run: () => void undo(entries, shows) } : undefined });
 }
 
-async function undo(entries: { id: number; title: string }[], shows: string[]) {
+// undo brings things back from the trash bin, and says what has come of it.
+export async function undo(entries: { id: number; title: string }[], shows: string[]) {
   const back: Restored[] = [];
   const missing: string[] = [];
   let reason = "";

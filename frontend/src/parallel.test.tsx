@@ -14,6 +14,7 @@ function serve() {
   let version = 1;
   let by = { by: "Ada Admin", own: true };
   let isGone = false;
+  let trashed: number | undefined; // its entry in the trash bin, for those who may restore it
   let live = false;
   const labels = { headline: "Headline", raw: "Raw" };
   let review: object | null = null;
@@ -36,7 +37,7 @@ function serve() {
     by = { by: "Ines Crane", own };
     version++;
   };
-  const opened = answer("get", "/pages/5", () => (isGone ? refusal(404, "This page no longer exists.") : record()));
+  const opened = answer("get", "/pages/5", () => (isGone ? Response.json({ error: "This page no longer exists.", trashed }, { status: 404 }) : record()));
   let duringSave = () => {};
   const saves = answer("put", "/pages/5", ({ body, query }) => {
     if (isGone) return refusal(404, "This page no longer exists.");
@@ -58,7 +59,7 @@ function serve() {
   const compared = answer("post", "/pages/5/changes", () => ({ changes: [{ label: "Title", status: "changed", old: "News", new: stored.title }] }));
   return {
     opened, saves, compared, stored, labels, change, acted,
-    remove: (gone = true) => (isGone = gone),
+    remove: (gone = true, entry?: number) => void ([isGone, trashed] = [gone, entry]),
     duringSave: (then: () => void) => (duringSave = then),
     review: (next: object | null, online = false) => {
       review = next;
@@ -182,6 +183,35 @@ it("says so when a page is gone that somebody saves, until it is back", async ()
   await waitFor(() => expect(screen.queryByText(/has been deleted/)).not.toBeInTheDocument());
   expect(screen.queryByText("This page no longer exists.")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(site.stored.headline).toBe("Older"));
+});
+
+it("restores a page from the trash bin right there, keeps the edits and saves them", async () => {
+  const site = serve();
+  let isRefused = true;
+  const restored = answer("post", "/trash/12/restore", () => {
+    if (isRefused) return Response.json({ error: "The server is out of disk space." }, { status: 507 });
+    site.remove(false);
+    return { url: "/pages/5", is_draft: true };
+  });
+  const user = await openAdmin("/pages/5");
+  await user.type(await screen.findByRole("textbox", { name: "Headline" }), "er");
+  site.remove(true, 12);
+  await passes(20_000);
+  await notice("This page is in the trash bin. Restore it to save your edits.");
+  await user.click(screen.getByRole("button", { name: "Restore" }));
+  expect(await screen.findByText("The server is out of disk space.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Restore" })).toBeEnabled();
+
+  isRefused = false;
+  await user.click(screen.getByRole("button", { name: "Restore" }));
+  expect(await screen.findByText("It is back")).toBeInTheDocument();
+  expect(screen.getByText("It is a draft, because your group may not publish pages.")).toBeInTheDocument();
+  expect(screen.queryByText(/is in the trash bin/)).not.toBeInTheDocument();
+  expect(restored).toHaveLength(2);
+  expect(box("Headline")).toHaveValue("Older");
+  expect(screen.getByRole("button", { name: "Save draft" })).toHaveFocus(); // the button that had the keyboard is gone
+  await user.keyboard("{Enter}");
   await waitFor(() => expect(site.stored.headline).toBe("Older"));
 });
 

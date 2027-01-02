@@ -1,5 +1,5 @@
 import type { Page, Route } from "@playwright/test";
-import { editor, expect, parts, saveDraft, saveKey, test } from "./site";
+import { type CMS, editor, expect, parts, saveDraft, saveKey, test } from "./site";
 
 async function passes(page: Page) {
   await page.mouse.move(200 + Math.random() * 50, 200);
@@ -58,6 +58,29 @@ test("two people at one page: the second one is told, and keeps what both have w
   expect(await cms.field(path, "title")).toBe("From Ines");
   expect(JSON.parse(await cms.field(path, "parts")).items.map((b: { value: unknown }) => b.value)).toEqual(["one, by Ines", "two, by me"]);
 });
+
+for (const [what, make, field, save] of [
+  ["page", (cms: CMS) => cms.page(), "Headline", "Draft saved"],
+  ["entry", (cms: CMS) => cms.snippet("movies", { Name: "Dune" }), "Name", "Entry saved"],
+  ["image", (cms: CMS) => cms.image(), "Title", "Image saved"],
+] as const)
+  test(`somebody writes on, and somebody else deletes the ${what}: it comes back from the trash bin with one button`, async ({ page, cms }) => {
+    const path = await make(cms);
+    await page.goto(`.${path}`);
+    const box = page.getByRole("textbox", { name: field });
+    await box.fill("Typed on");
+    await cms.send("DELETE", path);
+    await saveKey(page);
+    await expect(page.getByText(`This ${what} is in the trash bin. Restore it to save your edits.`)).toBeVisible();
+    await page.getByRole("button", { name: "Restore" }).press("Enter");
+    await expect(page.getByText("It is back")).toBeVisible();
+    await expect(page.getByText("is in the trash bin")).toHaveCount(0);
+    await expect(box).toHaveValue("Typed on");
+    await saveKey(page);
+    await expect(page.getByText(save)).toBeVisible();
+    await page.reload();
+    await expect(box).toHaveValue("Typed on");
+  });
 
 test("an entry that was changed in another window", async ({ page, context, cms }) => {
   const path = await cms.snippet("movies", { Name: "Dune", Price: "1", Stars: "", Maker: "" });

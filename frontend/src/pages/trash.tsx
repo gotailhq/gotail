@@ -12,7 +12,7 @@ import { TrashIcon } from "../icons";
 import { ListPager, ListSearch, ListTable, useSearchList } from "../list";
 import { invalidateApi } from "../query";
 import { toast } from "../toast";
-import { newsOf, PAGE_LISTS, questionOf, restore, TRASH_PERMS } from "../trash";
+import { ALL_LISTS, newsOf, questionOf, restore, TRASH_PERMS } from "../trash";
 import { EmptyState, FailureBanner, MutedText, PageHeader, When } from "../ui";
 import { NotFoundPage } from "./not-found";
 import { MoveDialog } from "./pages-list";
@@ -65,7 +65,7 @@ function Trash({ trashDays }: { trashDays: number }) {
   const [emptying, setEmptying] = useState(false);
 
   const nameOf = (row: TrashRow) => row.title || "(untitled)";
-  const everyList = () => invalidateApi("/trash", ...PAGE_LISTS, "/media", "/documents", "/snippets");
+  const everyList = () => invalidateApi("/trash", ...ALL_LISTS);
   const afterDeleting = () => invalidateApi("/trash", "/redirects"); // those to a page go with it
 
   // bringBack answers whether it worked. A page without its place gets the dialog that asks for a new one.

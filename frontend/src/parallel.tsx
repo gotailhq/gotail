@@ -10,6 +10,7 @@ import { useFormState, type FormState } from "./formstate";
 import { Stopped, usePoll } from "./hooks";
 import { answerApi, stopApi, useApiQuery } from "./query";
 import { toast } from "./toast";
+import { ALL_LISTS, undo } from "./trash";
 import type { FieldView } from "./types";
 import { BarNotice } from "./form-layout";
 
@@ -24,6 +25,7 @@ export type Others = {
   newer?: Shared; // the version that waits
   also?: string;
   gone: boolean;
+  trashed: number; // the entry in the trash bin, if it is there and this account may restore it
   isAsking: boolean;
   ask: (open: boolean) => void;
   answer: (keep: boolean) => void;
@@ -38,7 +40,7 @@ function news({ changed }: Shared, noun: string): string {
   return changed ? `${changed.by || "Somebody"} changed this ${noun}` : `This ${noun} has changed`;
 }
 
-const isGone = (error: Error | null) => error instanceof ApiError && error.status === 404;
+const isGone = (error: Error | null): error is ApiError => error instanceof ApiError && error.status === 404;
 
 // alsoNew says what else a new version of somebody else has changed, in a sentence.
 export function useShared<D extends Shared>(path: string, noun: string, options: (data?: D) => Options, alsoNew?: (was: D, is: D) => string | undefined) {
@@ -114,6 +116,7 @@ export function useShared<D extends Shared>(path: string, noun: string, options:
     newer: waits && !isSending ? newest : undefined,
     also,
     gone: gone && form.dirty,
+    trashed: isGone(error) ? error.trashed : 0,
     isAsking,
     ask,
     answer: (keep) => {
@@ -127,8 +130,29 @@ export function useShared<D extends Shared>(path: string, noun: string, options:
   return { data: gone && !form.dirty ? undefined : data, error, refetch, look, form, send, submit, others };
 }
 
+function RestoreButton({ entry }: { entry: number }) {
+  const [isBusy, setBusy] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  // It goes away once the record is back, and the keyboard goes to the button that saves.
+  useLayoutEffect(() => {
+    const own = button.current!;
+    const save = own.closest(".action-bar")?.querySelector<HTMLElement>(".bar-row button");
+    return () => void (document.activeElement === own && save?.focus({ preventScroll: true }));
+  }, []);
+  async function restore() {
+    setBusy(true);
+    await undo([{ id: entry, title: "" }], ALL_LISTS);
+    setBusy(false);
+  }
+  return (
+    <Button ref={button} size="sm" variant="outline" isPending={isBusy} onPress={restore}>
+      Restore
+    </Button>
+  );
+}
+
 export function OthersNotice({ others }: { others: Others }) {
-  const { path, noun, form, newer, also, gone, isAsking, ask, answer } = others;
+  const { path, noun, form, newer, also, gone, trashed, isAsking, ask, answer } = others;
   useSyncExternalStore(form.observe, () => newer && form.values);
   const arriving = useSyncExternalStore(form.observe, () => (newer ? form.arriving : ""));
   if (!newer && !gone) return null;
@@ -137,11 +161,13 @@ export function OthersNotice({ others }: { others: Others }) {
     <>
       <BarNotice
         action={
-          newer && (
+          newer ? (
             <Button size="sm" variant="outline" onPress={() => ask(true)}>
               See what changed
             </Button>
-          )
+          ) : trashed ? (
+            <RestoreButton entry={trashed} />
+          ) : undefined
         }
       >
         {newer ? (
@@ -150,6 +176,8 @@ export function OthersNotice({ others }: { others: Others }) {
             {/* Or all of it is said again after every minute. */}
             <span aria-live="off">{newer.changed && ` ${relativeTime(newer.changed.at)}`}</span>. {also}
           </>
+        ) : trashed ? (
+          `This ${noun} is in the trash bin. Restore it to save your edits.`
         ) : (
           `This ${noun} has been deleted, so your edits cannot be saved.`
         )}
