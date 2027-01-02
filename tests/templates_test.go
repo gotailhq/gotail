@@ -1159,7 +1159,7 @@ func TestTwoPagesWhoseBlocksShowEachOther(t *testing.T) {
 	}
 	var log bytes.Buffer
 	defer captureDefaultLog(&log)()
-	if code, body := project.visit("/page-0"); code != http.StatusOK || body != "PAGE-0:text 0" || !strings.Contains(log.String(), "it is inside itself") {
+	if code, body := project.visit("/page-0"); code != http.StatusOK || body != "PAGE-0:text 0(PAGE-1 text 1(PAGE-0 ))" || !strings.Contains(log.String(), "would be shown inside itself") {
 		t.Errorf("a visitor gets %d with %d bytes: %.300s\nand the log says %.600s", code, len(body), body, &log)
 	}
 }

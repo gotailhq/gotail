@@ -27,9 +27,13 @@ import (
 //	{{.Date.Before .Until}}      {{_gotail_called "Before" .Date .Until}}
 //	{{if eq .Tone "calm"}}       {{if eq (_gotail_plain .Tone) "calm"}}
 //	{{if .IsLoud}}               {{if .IsLoud | _gotail_switch}}
-//	{{template "card" .Parent}}  {{template "card" .Parent | _gotail_handed}}
+//	{{template "card" .Parent}}  {{template "card" .Parent | _gotail_handed $}}
 //
-// How functions get along with nothing is in funcs.
+// How functions get along with nothing is in funcs. And {{$}} is a showing, so that {{.Author.HTML}} knows who visits the page. What the
+// template is about is in a variable then, and {{.}} is something else only in {{with}} and {{range}}:
+//
+//	{{$.Title}}                  {{$gotail_dot := $.GotailData}}{{$gotail_dot.Title}}
+//	{{.Author.HTML}}             {{(_gotail_asked $ "HTML" $gotail_dot.Author).HTML}}
 const (
 	shown   = "_gotail_shown"
 	asked   = "_gotail_asked"
@@ -46,6 +50,36 @@ type empties struct {
 	isBlock bool
 	tree    *parse.Tree      // see in
 	chain   *parse.ChainNode // {{(.).X}} in tree
+	dot     *variable
+	root    *variable
+	dollar  *parse.VariableNode // {{$}}
+	isInner bool                // {{.}} is not what the template got: it stands in a {{with}} or {{range}}
+}
+
+// variable is what a template got. There is one for {{.}} and one for {{$}}, or an error could not say what stands in the file.
+type variable struct {
+	set    parse.Node // {{$gotail_dot := $.GotailData}}
+	node   *parse.VariableNode
+	isUsed bool
+}
+
+// showing is what every template gets in place of its data.
+type showing struct {
+	ctx  context.Context // of the visitor, and of what the template belongs to
+	data reflect.Value
+}
+
+func (s *showing) GotailData() reflect.Value { return s.data }
+
+// adapt changes a template of file, whose whole text is given.
+func (e empties) adapt(t *parse.Tree, file, text string) {
+	e = e.in(file, text)
+	e.change(t.Root)
+	for _, v := range []*variable{e.root, e.dot} {
+		if v.isUsed {
+			t.Root.Nodes = slices.Insert(t.Root.Nodes, 0, v.set)
+		}
+	}
 }
 
 // in is e for the templates in file. When something goes wrong at a node that change has made, Go looks up the line in the text of the
@@ -57,13 +91,18 @@ func (e empties) in(file, text string) empties {
 			blank[i] = ' '
 		}
 	}
-	trees, err := parse.Parse(file, string(blank)+"{{(.).X}}", "", "")
+	const added = "{{(.).X}}{{$gotail_dot := $.GotailData}}{{$gotail_root := $.GotailData}}{{$gotail_dot}}{{$gotail_root}}{{$}}"
+	trees, err := parse.Parse(file, string(blank)+added, "", "")
 	if err != nil {
 		panic(err) // nothing in it can be wrong
 	}
 	e.tree = trees[file]
-	action := e.tree.Root.Nodes[len(e.tree.Root.Nodes)-1].(*parse.ActionNode)
-	e.chain = action.Pipe.Cmds[0].Args[0].(*parse.ChainNode)
+	nodes := e.tree.Root.Nodes[len(e.tree.Root.Nodes)-6:]
+	first := func(i int) parse.Node { return nodes[i].(*parse.ActionNode).Pipe.Cmds[0].Args[0] }
+	e.chain = first(0).(*parse.ChainNode)
+	e.dot = &variable{set: nodes[1], node: first(3).(*parse.VariableNode)}
+	e.root = &variable{set: nodes[2], node: first(4).(*parse.VariableNode)}
+	e.dollar = first(5).(*parse.VariableNode)
 	return e
 }
 
@@ -83,13 +122,15 @@ func (e empties) funcs() template.FuncMap {
 	for name, fn := range e.project {
 		all[name] = careful(fn)
 	}
-	all[shown], all[asked], all[called], all[handed], all[plain], all[onOff] = orNothing, e.asked, e.called, orInvalid, plainOf, switchOf
+	all[shown], all[asked], all[called], all[handed], all[plain], all[onOff] = orNothing, e.asked, e.called, handOn, plainOf, switchOf
 	all[literal] = func(s string) literalText { return literalText(s) }
 	return all
 }
 
 func (e empties) change(node parse.Node) {
-	branch := func(b *parse.BranchNode) { e.changePipe(b.Pipe); e.change(b.List); e.change(b.ElseList) }
+	inner := e
+	inner.isInner = true
+	branch := func(b *parse.BranchNode, in empties) { e.changePipe(b.Pipe); in.change(b.List); e.change(b.ElseList) }
 	switch n := node.(type) {
 	case *parse.ListNode:
 		if n != nil {
@@ -98,18 +139,21 @@ func (e empties) change(node parse.Node) {
 			}
 		}
 	case *parse.IfNode:
-		branch(&n.BranchNode)
+		branch(&n.BranchNode, e)
 		n.Pipe.Cmds = append(n.Pipe.Cmds, e.call(n.Pos, onOff))
 	case *parse.RangeNode:
-		branch(&n.BranchNode)
+		branch(&n.BranchNode, inner)
 	case *parse.WithNode:
-		branch(&n.BranchNode)
+		branch(&n.BranchNode, inner)
 		n.Pipe.Cmds = append(n.Pipe.Cmds, e.call(n.Pos, onOff))
 	case *parse.TemplateNode:
-		e.changePipe(n.Pipe)
-		if n.Pipe != nil {
-			n.Pipe.Cmds = append(n.Pipe.Cmds, e.call(n.Pos, handed))
+		hand := e.call(n.Pos, handed, at(e.dollar, n.Pos))
+		if n.Pipe == nil {
+			n.Pipe = e.pipeOf(hand)
+			return
 		}
+		e.changePipe(n.Pipe)
+		n.Pipe.Cmds = append(n.Pipe.Cmds, hand)
 	case *parse.ActionNode:
 		e.changePipe(n.Pipe)
 		if len(n.Pipe.Decl) == 0 {
@@ -137,9 +181,16 @@ func (e empties) changePipe(pipe *parse.PipeNode) {
 	if pipe == nil {
 		return
 	}
+	for _, v := range pipe.Decl {
+		if v.Ident[0] == "$" { // {{$ = .Parent}}
+			v.Ident[0], e.root.isUsed = e.root.node.Ident[0], true
+		}
+	}
 	var compared []int
 	for i, cmd := range pipe.Cmds {
-		if on, name := methodOf(e.changeArg(cmd.Args[0].Copy())); name != "" && (i > 0 || slices.ContainsFunc(cmd.Args[1:], mayBeEmpty)) {
+		name, change := function(cmd), e.changeArg
+		cmd.Args[0] = e.changeArg(cmd.Args[0])
+		if on, name := e.methodOf(cmd.Args[0]); name != "" && (i > 0 || slices.ContainsFunc(cmd.Args[1:], mayBeEmpty)) {
 			args := []parse.Node{text(cmd.Pos, name), on}
 			for _, arg := range cmd.Args[1:] {
 				args = append(args, e.given(arg))
@@ -147,27 +198,26 @@ func (e empties) changePipe(pipe *parse.PipeNode) {
 			pipe.Cmds[i] = e.call(cmd.Args[0].Position(), called, args...)
 			continue
 		}
-		name, change := function(cmd), e.changeArg
 		if _, isOwn := e.project[name]; isOwn {
 			change = e.given
 		} else if name == "and" || name == "or" || name == "not" {
 			change = func(arg parse.Node) parse.Node {
-				if arg = e.changeArg(arg); arg == cmd.Args[0] || !mayBeEmpty(arg) {
+				if arg = e.changeArg(arg); !mayBeEmpty(arg) {
 					return arg
 				}
 				return e.pipeOf(e.call(arg.Position(), onOff, arg))
 			}
 		} else if name == "eq" || name == "ne" {
 			change = func(arg parse.Node) parse.Node {
-				if arg = e.changeArg(arg); arg == cmd.Args[0] || !mayBeEmpty(arg) {
+				if arg = e.changeArg(arg); !mayBeEmpty(arg) {
 					return arg
 				}
 				return e.pipeOf(e.call(arg.Position(), plain, arg))
 			}
 			compared = append(compared, i)
 		}
-		for i, arg := range cmd.Args {
-			cmd.Args[i] = change(arg)
+		for i, arg := range cmd.Args[1:] {
+			cmd.Args[i+1] = change(arg)
 		}
 	}
 	for n, i := range compared {
@@ -186,12 +236,16 @@ func (e empties) given(arg parse.Node) parse.Node {
 }
 
 // methodOf returns "Before" of what changeArg has made of {{.Date.Before .Until}}, and what it is asked of.
-func methodOf(first parse.Node) (on parse.Node, name string) {
+func (e empties) methodOf(first parse.Node) (on parse.Node, name string) {
 	switch n := first.(type) {
-	case *parse.FieldNode: // the only one, which is asked of a page or its context
-		return &parse.DotNode{NodeType: parse.NodeDot, Pos: n.Pos}, n.Ident[0]
+	case *parse.FieldNode: // the only one, see first
+		return e.plainDot(n.Pos), n.Ident[0]
+	case *parse.VariableNode:
+		if len(n.Ident) == 2 {
+			return at(n, n.Pos), n.Ident[1]
+		}
 	case *parse.ChainNode:
-		return n.Node.(*parse.PipeNode).Cmds[0].Args[2], n.Field[0]
+		return n.Node.(*parse.PipeNode).Cmds[0].Args[3], n.Field[0]
 	}
 	return nil, ""
 }
@@ -205,36 +259,63 @@ func mayBeEmpty(arg parse.Node) bool {
 	return true
 }
 
-// changeArg changes every step of {{.Author.Get.Name}}. The first one is asked of a page or of its context, which are not empty.
+// changeArg changes every step of {{.Author.Get.Name}}. A page or its context is not empty, so the first one only matters when {{.}} may be
+// a reference itself.
 func (e empties) changeArg(arg parse.Node) parse.Node {
-	var on parse.Node // what names[0] is asked of
+	on := arg // what names[0] is asked of
 	var names []string
 	switch n := arg.(type) {
 	case *parse.PipeNode:
 		e.changePipe(n)
+	case *parse.DotNode:
+		on = e.what(n.Pos)
 	case *parse.FieldNode:
-		first := n.Copy().(*parse.FieldNode)
-		first.Ident = first.Ident[:1]
-		on, names = first, n.Ident[1:]
-		if e.isBlock {
-			on, names = &parse.DotNode{NodeType: parse.NodeDot, Pos: n.Pos}, n.Ident
+		on, names = e.what(n.Pos), n.Ident
+		if first, isVariable := on.(*parse.VariableNode); !e.isBlock && !isOfReference(names[0]) {
+			if names = names[1:]; isVariable {
+				first.Ident = append(first.Ident, n.Ident[0])
+			} else {
+				field := n.Copy().(*parse.FieldNode)
+				field.Ident = field.Ident[:1]
+				on = field
+			}
 		}
 	case *parse.VariableNode:
-		first := n.Copy().(*parse.VariableNode)
-		first.Ident = first.Ident[:1]
-		on, names = first, n.Ident[1:]
+		if on, names = at(n, n.Pos), n.Ident[1:]; n.Ident[0] == "$" {
+			e.root.isUsed = true
+			on = at(e.root.node, n.Pos)
+		}
 	case *parse.ChainNode:
 		on, names = e.changeArg(n.Node), n.Field
 	}
-	if len(names) == 0 {
-		return arg
-	}
 	for _, name := range names {
 		pos, chain := on.Position(), e.chain.Copy().(*parse.ChainNode)
-		chain.Pos, chain.Node, chain.Field = pos, e.pipeOf(e.call(pos, asked, text(pos, name), on)), []string{name}
+		chain.Pos, chain.Node, chain.Field = pos, e.pipeOf(e.call(pos, asked, at(e.dollar, pos), text(pos, name), on)), []string{name}
 		on = chain
 	}
 	return on
+}
+
+// what is {{.}} in the place that e is for.
+func (e empties) what(pos parse.Pos) parse.Node {
+	if e.isInner {
+		return e.plainDot(pos)
+	}
+	e.dot.isUsed = true
+	return at(e.dot.node, pos)
+}
+
+func (e empties) plainDot(pos parse.Pos) parse.Node {
+	dot := e.chain.Node.(*parse.PipeNode).Cmds[0].Args[0].Copy().(*parse.DotNode)
+	dot.Pos = pos
+	return dot
+}
+
+// at is v without its fields, in another place.
+func at(v *parse.VariableNode, pos parse.Pos) *parse.VariableNode {
+	v = v.Copy().(*parse.VariableNode)
+	v.Pos, v.Ident = pos, v.Ident[:1]
+	return v
 }
 
 func function(cmd *parse.CommandNode) string {
@@ -356,28 +437,34 @@ func printable(args []any) []any {
 	return args
 }
 
-// orInvalid is what a partial gets. Whatever is asked of an invalid value is nothing, and it is false.
-func orInvalid(v reflect.Value) (reflect.Value, error) {
+// handOn is what a partial gets, which has no data for {{template "footer"}}. Whatever is asked of an invalid value is nothing, and it is false.
+func handOn(from *showing, data ...reflect.Value) (*showing, error) {
+	to := &showing{ctx: from.ctx}
 	if handedOn.Add(1)%16 == 0 && inside.Endless() { // looking at the whole stack takes some time
-		return v, errors.New("the templates use each other without an end, for example because something is its own parent")
+		return to, errors.New("the templates use each other without an end, for example because something is its own parent")
 	}
-	if (v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface) && v.IsNil() {
-		return reflect.Value{}, nil
+	if len(data) > 0 && !((data[0].Kind() == reflect.Pointer || data[0].Kind() == reflect.Interface) && data[0].IsNil()) {
+		to.data = data[0]
 	}
-	return v, nil
+	return to, nil
 }
 
 var handedOn atomic.Uint32
 
 // asked is what a template asks for name: v, or an invalid value if v is empty. The name has to be right anyway, as far as anybody
 // can know. The errors are those of Go, which would name what stands before the wrong name.
-func (e empties) asked(name string, v reflect.Value) (reflect.Value, error) {
+func (e empties) asked(from *showing, name string, v reflect.Value) (reflect.Value, error) {
 	at := v
 	if at.Kind() == reflect.Interface && !at.IsNil() {
 		at = at.Elem()
 	}
 	if !at.IsValid() {
 		return v, nil
+	}
+	if from != nil && isOfReference(name) {
+		if ref, ok := at.Interface().(reference); ok && reflect.Indirect(at).Kind() == reflect.Uint { // and not a struct that has one in it
+			return reflect.ValueOf(ref.For(from.ctx)), nil
+		}
 	}
 	t := at.Type()
 	switch t.Kind() {
@@ -405,9 +492,14 @@ func (e empties) asked(name string, v reflect.Value) (reflect.Value, error) {
 	return reflect.Value{}, nil
 }
 
+// reference is a page.Ref or snippet.Ref. It is only an ID, and does not know by itself who asks for the page or the entry.
+type reference interface{ For(ctx context.Context) any }
+
+func isOfReference(name string) bool { return name == "HTML" || name == "Get" }
+
 // called calls a method with arguments that may be empty, see careful.
 func (e empties) called(name string, v reflect.Value, args ...reflect.Value) (reflect.Value, error) {
-	v, err := e.asked(name, v)
+	v, err := e.asked(nil, name, v)
 	if v.Kind() == reflect.Interface {
 		v = v.Elem()
 	}
@@ -575,11 +667,13 @@ var ours = []struct {
 // Go makes a copy of a template for each place where one stands, such as inside of <title>, and adds this to its name.
 var place = regexp.MustCompile(`\$htmltemplate_\w+`)
 
+var written = strings.NewReplacer(asked+" $ ", asked+" ", handed+" $", handed, "$gotail_dot.", ".", "$gotail_dot", ".", "$gotail_root", "$")
+
 // asWritten is an error of a template that names what stands in the file.
 type asWritten struct{ error }
 
 func (e asWritten) Error() string {
-	text := place.ReplaceAllString(e.error.Error(), "")
+	text := written.Replace(place.ReplaceAllString(e.error.Error(), ""))
 	for strings.Contains(text, "_gotail_") {
 		before := text
 		for _, name := range ours {

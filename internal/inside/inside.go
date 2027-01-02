@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	levels = 5      // of pages and entries with their blocks. When each shows five others, these are 781.
-	most   = 10_000 // blocks on the levels below the first one
+	levels = 5     // of pages and entries with their blocks. When each shows five others, these are 781.
+	most   = 2_000 // blocks on the levels below the first one
 )
 
 // thing is a page, or an entry of a table.

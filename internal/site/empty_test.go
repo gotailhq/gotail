@@ -2,6 +2,7 @@ package site
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"html/template"
@@ -29,7 +30,7 @@ func TestAnErrorNamesTheSamePlaceAsGo(t *testing.T) {
 	}
 	for _, wrong := range []string{
 		`{{.Author.Nmae}}`, `{{.Title}} - {{.Author.Nmae}}`, "\n\n  {{.Author.Nmae}}", `{{.Nope}}`, `{{.Nope.Name}}`, `{{.At.Fromat "2006"}}`, `{{.At.Format}}`,
-		`{{index .Tags 7}}`, `{{$x := .Author}}{{$x.Nmae}}`, `{{if .Author.Nmae}}{{end}}`, `{{range .Author.Nmae}}{{end}}`, `{{range .Tags}}{{.Name}}{{end}}`, `{{with .Author}}{{.Nmae}}{{end}}`,
+		`{{index .Tags 7}}`, `{{$x := .Author}}{{$x.Nmae}}`, `{{if .Author.Nmae}}{{end}}`, `{{range .Author.Nmae}}{{end}}`, `{{range .Tags}}{{.Name}}{{end}}`, `{{range .Tags}}{{range .}}{{end}}{{end}}`, `{{with .Title}}{{. "x"}}{{end}}`, `{{with .Author}}{{.Nmae}}{{end}}`,
 		`{{.At.Bfore .At}}`, `{{.At.Before .At .At}}`, `{{.Title .At}}`, `{{.Author.Nmae .At}}`, `{{.Title | fails}}`, `{{fails .Title}}`, `{{lt .Title 5}}`, `{{template "other" .Author.Nmae}}{{define "other"}}{{end}}`,
 	} {
 		for _, text := range []string{"%s", "<title>{{block \"title\" .}}%s{{end}}</title>", "<h1>\n<a href=\"{{template \"x\" .}}\">x</a>{{define \"x\"}}%s{{end}}"} {
@@ -45,9 +46,9 @@ func TestAnErrorNamesTheSamePlaceAsGo(t *testing.T) {
 			empty := empties{project: funcs}
 			set := template.Must(template.New("story.html").Funcs(funcs).Funcs(empty.funcs()).Parse(text))
 			for _, one := range set.Templates() {
-				empty.in("story.html", text).change(one.Tree.Root)
+				empty.adapt(one.Tree, "story.html", text)
 			}
-			_, err := (&pageSet{tmpl: set}).render(data)
+			_, err := (&pageSet{tmpl: set}).render(t.Context(), data)
 			if err == nil || withoutNode(err) != withoutNode(want) || strings.Contains(err.Error(), "_gotail") || strings.Contains(err.Error(), "$html") {
 				t.Errorf("%s:\n%v, want\n%v", text, err, want)
 			}
@@ -66,10 +67,10 @@ func TestATemplateThatCallsItselfComesToAnEnd(t *testing.T) {
 	empty := empties{}
 	set := template.Must(template.New("t").Funcs(empty.funcs()).Parse(text))
 	for _, one := range set.Templates() {
-		empty.in("t", text).change(one.Tree.Root)
+		empty.adapt(one.Tree, "t", text)
 	}
 	show := func(c *category) (string, error) {
-		out, err := (&pageSet{tmpl: set}).render(c)
+		out, err := (&pageSet{tmpl: set}).render(t.Context(), c)
 		return string(out), err
 	}
 	deep, want := &category{Name: "0"}, "0"
@@ -126,10 +127,19 @@ func run(text string, data any, isOurs bool) (string, error) {
 	}
 	set = template.Must(set.Parse(text))
 	if isOurs {
-		empty.in("t", text).change(set.Tree.Root)
+		empty.adapt(set.Tree, "t", text)
 	}
-	out, err := (&pageSet{tmpl: set}).render(data)
-	return string(out), err
+	return execute(set, data, isOurs)
+}
+
+func execute(set *template.Template, data any, isOurs bool) (string, error) {
+	if isOurs {
+		out, err := (&pageSet{tmpl: set}).render(context.Background(), data)
+		return string(out), err
+	}
+	var out bytes.Buffer
+	err := set.Execute(&out, data)
+	return out.String(), err
 }
 
 // Whoever saves a form with a switch that is off has said no.
@@ -196,6 +206,9 @@ func TestAMethodGetsAlongWithAnEmptyField(t *testing.T) {
 		`{{.Note | html}}`:                                      "",
 		`{{.In "long" .Date}}`:                                  "long 2026",
 		`{{.Loud true .Note}}`:                                  "true",
+		`{{$ := .Date}}{{$.Year}}`:                              "2026",
+		`{{$ = .Date}}{{with .Date}}{{$.Year}}{{end}}`:          "2026",
+		`{{with $ := .Date}}{{$.Year}}{{end}}`:                  "2026",
 	} {
 		inGo, err := run(text, full, false)
 		if err != nil {
@@ -274,11 +287,9 @@ func TestCarefulFunctionsGetWhatGoGivesThem(t *testing.T) {
 			return "", err
 		}
 		if isOurs {
-			empty.in("t", text).change(set.Tree.Root)
+			empty.adapt(set.Tree, "t", text)
 		}
-		var out bytes.Buffer
-		err = set.Execute(&out, data)
-		return out.String(), err
+		return execute(set, data, isOurs)
 	}
 	right := 0
 	for fn := range funcs {
@@ -300,6 +311,12 @@ func TestCarefulFunctionsGetWhatGoGivesThem(t *testing.T) {
 	}
 }
 
+func TestTheDataMayBeAValue(t *testing.T) {
+	if got, err := run(`{{.Date.Year}}{{with .Date}} {{$.Date.Year}}{{end}}`, reflect.ValueOf(&voyage{Date: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}), true); err != nil || got != "2026 2026" {
+		t.Errorf("it gives %q, %v", got, err)
+	}
+}
+
 func TestAnErrorNamesWhatStandsInTheTemplate(t *testing.T) {
 	funcs := template.FuncMap{"shout": strings.ToUpper, "fails": func(string) (string, error) { return "", fmt.Errorf("the tide is out") }}
 	for text, want := range map[string]string{
@@ -314,8 +331,8 @@ func TestAnErrorNamesWhatStandsInTheTemplate(t *testing.T) {
 	} {
 		empty := empties{project: funcs, isBlock: true}
 		set := template.Must(template.New("t").Funcs(empty.funcs()).Parse(text))
-		empty.in("t", text).change(set.Tree.Root)
-		_, err := (&pageSet{tmpl: set}).render(map[string]any{"text": "Fog", "box": map[string]any{"a": 1}})
+		empty.adapt(set.Tree, "t", text)
+		_, err := (&pageSet{tmpl: set}).render(t.Context(), map[string]any{"text": "Fog", "box": map[string]any{"a": 1}})
 		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "_gotail") {
 			t.Errorf("%s: %v, want %s", text, err, want)
 		}

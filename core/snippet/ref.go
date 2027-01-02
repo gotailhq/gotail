@@ -39,16 +39,57 @@ func database() *gorm.DB {
 func (Ref[T]) QueryClauses(*schema.Field) []clause.Interface { return plain.Clauses() }
 
 // Get is the snippet, an empty one when none is chosen: {{.Author.Get.Name}}.
-func (r Ref[T]) Get() (T, error) {
-	out, err := empty[T](), error(nil)
-	db := database()
-	if r == 0 || db == nil {
+func (r Ref[T]) Get() (T, error) { return placed[T]{context.Background(), r}.Get() }
+
+// HTML renders the referenced snippet, or nothing when it is unset. It logs a failure.
+func (r Ref[T]) HTML() template.HTML { return placed[T]{context.Background(), r}.HTML() }
+
+// For is r in a template, whose Get and HTML are the ones above. The blocks of the snippet then know who visits the page.
+func (r Ref[T]) For(ctx context.Context) any { return placed[T]{ctx, r} }
+
+type placed[T SnippetInterface] struct {
+	ctx context.Context
+	ref Ref[T]
+}
+
+func (p placed[T]) Get() (T, error) {
+	out, db := empty[T](), database()
+	if p.ref == 0 || db == nil {
 		return out, nil
 	}
-	if err = together.First(db, &out, uint(r)); errors.Is(err, gorm.ErrRecordNotFound) {
-		err = nil
+	err := together.First(db, &out, uint(p.ref))
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return out, nil
+	}
+	if err == nil {
+		row := reflect.ValueOf(&out)
+		if row.Elem().Kind() == reflect.Pointer {
+			row = row.Elem()
+		}
+		streamfield.Bind(Showing(p.ctx, out.TableName(), uint(p.ref)), row.Interface())
 	}
 	return out, err
+}
+
+func (p placed[T]) HTML() template.HTML {
+	if p.ref == 0 {
+		return ""
+	}
+	renderer := streamfield.ResolversFrom(p.ctx).Snippet
+	if renderer == nil {
+		return ""
+	}
+	out, err := renderer(p.ctx, p.ref.SnippetTable(), uint(p.ref))
+	if err != nil {
+		inside.EndAll(err)
+		logs.For(p.ctx).Error("gotail: snippet left out", "table", p.ref.SnippetTable(), "id", uint(p.ref), "error", err)
+	}
+	return out
+}
+
+// Showing is ctx for the blocks of an entry.
+func Showing(ctx context.Context, table string, id uint) context.Context {
+	return inside.Entry(logs.About(ctx, "snippet", fmt.Sprint(table, "/", id)), table, id)
 }
 
 // Find loads one snippet of a registered type, as a pointer to it. Its blocks get ctx.
@@ -62,7 +103,7 @@ func Find(ctx context.Context, table string, id uint) (any, error) {
 	if err := together.First(db, row, id); err != nil {
 		return row, err
 	}
-	streamfield.Bind(inside.Entry(logs.About(ctx, "snippet", fmt.Sprint(table, "/", id)), table, id), row)
+	streamfield.Bind(Showing(ctx, table, id), row)
 	return row, nil
 }
 
@@ -83,24 +124,6 @@ func (r Ref[T]) SnippetTable() string {
 func empty[T any]() (out T) {
 	if t := reflect.TypeFor[T](); t.Kind() == reflect.Pointer {
 		out = reflect.New(t.Elem()).Interface().(T)
-	}
-	return out
-}
-
-// HTML renders the referenced snippet, or nothing when it is unset. It logs a failure.
-func (r Ref[T]) HTML() template.HTML {
-	if r == 0 {
-		return ""
-	}
-	ctx := context.Background()
-	renderer := streamfield.ResolversFrom(ctx).Snippet
-	if renderer == nil {
-		return ""
-	}
-	out, err := renderer(ctx, r.SnippetTable(), uint(r))
-	if err != nil {
-		inside.EndAll(err)
-		logs.Default().Error("gotail: snippet left out", "table", r.SnippetTable(), "id", uint(r), "error", err)
 	}
 	return out
 }

@@ -112,8 +112,9 @@ func (h *Handler) servePreview(w http.ResponseWriter, r *http.Request, contentTy
 		site, _ = h.site(r)
 	}
 	visit := h.visit(r, site)
-	streamfield.Bind(visit.In(page.InPreview(page.Showing(context.Background(), base.ID), p)), p)
-	h.writeAnswer(shown, r, "", nil, p, visit, visit.Answer(p, http.MethodGet))
+	on := visit.In(page.InPreview(page.Showing(context.Background(), base.ID), p))
+	streamfield.Bind(on, p)
+	h.writeAnswer(shown, r, "", nil, p, visit, on, visit.Answer(p, http.MethodGet))
 	shown.WriteHeader(http.StatusOK) // a handler may have written nothing
 	if shown.leadsTo != "" {
 		w.Header().Del("Location")

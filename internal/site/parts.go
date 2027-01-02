@@ -16,12 +16,12 @@ import (
 
 // RenderBlock renders a block with its template, and reports whether that is there.
 func (h *Handler) RenderBlock(ctx context.Context, b streamfield.Block) (template.HTML, bool, error) {
-	return h.renderPart(templateFile{streamfield.TemplateOf(b), true}, func() (any, error) { return streamfield.Data(ctx, b) })
+	return h.renderPart(ctx, templateFile{streamfield.TemplateOf(b), true}, func() (any, error) { return streamfield.Data(ctx, b) })
 }
 
 // RenderSnippet does the same with a snippet.
-func (h *Handler) RenderSnippet(row any) (template.HTML, bool, error) {
-	return h.renderPart(templateFile{pathOf(row), false}, func() (any, error) { return row, nil })
+func (h *Handler) RenderSnippet(ctx context.Context, row any) (template.HTML, bool, error) {
+	return h.renderPart(ctx, templateFile{pathOf(row), false}, func() (any, error) { return row, nil })
 }
 
 // pathOf is the template that a page or a snippet names.
@@ -43,7 +43,7 @@ func (h *Handler) warnOfBlocks() {
 	}
 }
 
-func (h *Handler) renderPart(file templateFile, data func() (any, error)) (template.HTML, bool, error) {
+func (h *Handler) renderPart(ctx context.Context, file templateFile, data func() (any, error)) (template.HTML, bool, error) {
 	if file.path == "" {
 		return "", false, nil
 	}
@@ -62,7 +62,7 @@ func (h *Handler) renderPart(file templateFile, data func() (any, error)) (templ
 	if v := reflect.ValueOf(dot); err != nil || !v.IsValid() || v.Kind() == reflect.Uint && v.IsZero() {
 		return "", true, err // nothing is chosen
 	}
-	body, err := inside.Template(func() ([]byte, error) { return set.render(dot) })
+	body, err := inside.Template(func() ([]byte, error) { return set.render(ctx, dot) })
 	if err != nil {
 		return "", true, err // half of it could leave a tag open
 	}

@@ -67,11 +67,24 @@ func (Ref[T]) QueryClauses(*schema.Field) []clause.Interface { return plain.Clau
 // Get is the page, of its own type. It is nil when none is chosen, and when it is not online:
 //
 //	{{with .Related.Get}}<a href="{{.URL}}">{{.Title}}</a>{{end}}
-func (r Ref[T]) Get() (PageInterface, error) {
-	if r == 0 {
+func (r Ref[T]) Get() (PageInterface, error) { return placed[T]{context.Background(), r}.Get() }
+
+// HTML is a link to the page, or nothing when it is not online: {{.Related.HTML}}.
+func (r Ref[T]) HTML() (template.HTML, error) { return placed[T]{context.Background(), r}.HTML() }
+
+// For is r in a template, whose Get and HTML are the ones above. The blocks of the page then know who visits the one that shows it.
+func (r Ref[T]) For(ctx context.Context) any { return placed[T]{ctx, r} }
+
+type placed[T any] struct {
+	ctx context.Context
+	ref Ref[T]
+}
+
+func (r placed[T]) Get() (PageInterface, error) {
+	if r.ref == 0 {
 		return nil, nil
 	}
-	protos, err := r.protos()
+	protos, err := r.ref.protos()
 	if err != nil {
 		return nil, err
 	}
@@ -80,20 +93,19 @@ func (r Ref[T]) Get() (PageInterface, error) {
 			usePlainType(db, proto.ContentType(), protoType(proto))
 		}
 	}
-	p, err := FindLive(context.Background(), uint(r))
+	p, err := FindLive(r.ctx, uint(r.ref))
 	if p == nil || err != nil {
 		return nil, err
 	}
-	if types := r.PageTypes(); len(types) > 0 && !slices.Contains(types, p.ContentType()) {
-		logs.Default().Warn("gotail page: a field refers to a page of a type that it does not allow, so it is left out",
-			"page", uint(r), "type", p.ContentType(), "allowed", strings.Join(types, ", "))
+	if types := r.ref.PageTypes(); len(types) > 0 && !slices.Contains(types, p.ContentType()) {
+		logs.For(r.ctx).Warn("gotail page: a field refers to a page of a type that it does not allow, so it is left out",
+			"id", uint(r.ref), "type", p.ContentType(), "allowed", strings.Join(types, ", "))
 		return nil, nil
 	}
 	return p, nil
 }
 
-// HTML is a link to the page, or nothing when it is not online: {{.Related.HTML}}.
-func (r Ref[T]) HTML() (template.HTML, error) {
+func (r placed[T]) HTML() (template.HTML, error) {
 	p, err := r.Get()
 	if p == nil || err != nil {
 		return "", err

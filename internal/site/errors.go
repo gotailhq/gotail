@@ -54,7 +54,7 @@ func (h *Handler) renderError(w http.ResponseWriter, r *http.Request, status int
 		tmpl, err := h.pageTemplate(path)
 		var body []byte
 		if err == nil {
-			body, err = tmpl.render(data)
+			body, err = tmpl.render(visit.In(context.Background()), data)
 		}
 		if err == nil {
 			writePage(w, status, body, visit.Audience())

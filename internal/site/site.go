@@ -27,6 +27,7 @@ import (
 	"gotail.org/core/redirect"
 	"gotail.org/core/streamfield"
 	"gotail.org/internal/httpstatus"
+	"gotail.org/internal/inside"
 	"gotail.org/internal/sameorigin"
 	"gotail.org/internal/together"
 )
@@ -178,7 +179,8 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 	if isPreview {
 		on = page.InPreview(on, nil)
 	}
-	streamfield.Bind(visit.In(on), obj)
+	on = visit.In(on)
+	streamfield.Bind(on, obj)
 	if !page.HasPublicTemplate(obj) {
 		h.notFound(w, r)
 		return
@@ -208,12 +210,12 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request) {
 			asked.Body = http.MaxBytesReader(w, asked.Body, limit)
 		}
 	}
-	h.writeAnswer(w, asked, key, own, obj, visit, answer)
+	h.writeAnswer(w, asked, key, own, obj, visit, on, answer)
 }
 
 // writeAnswer sends what a page answers: its template, or what an http.Handler does instead. It is kept under key,
-// unless that is empty, and own is over before anything is sent: this visitor may be slow.
-func (h *Handler) writeAnswer(w http.ResponseWriter, r *http.Request, key string, own *turn, p page.PageInterface, visit Visit, answer func() (any, error)) {
+// unless that is empty, and own is over before anything is sent: this visitor may be slow. The template gets the context on.
+func (h *Handler) writeAnswer(w http.ResponseWriter, r *http.Request, key string, own *turn, p page.PageInterface, visit Visit, on context.Context, answer func() (any, error)) {
 	before := together.LastFailure(h.DB)
 	path := pathOf(p)
 	var tmpl *pageSet
@@ -238,7 +240,7 @@ func (h *Handler) writeAnswer(w http.ResponseWriter, r *http.Request, key string
 		h.serverError(w, r, fmt.Errorf("%s has no template, and it returned %T instead of an http.Handler", p.ContentType(), data))
 		return
 	}
-	body, err := tmpl.render(data)
+	body, err := tmpl.render(inside.LeavePage(on, p.GetBasePage().ID), data) // a list of the newest stories may have this one, too
 	if err != nil {
 		h.serverError(w, r, err)
 		return
@@ -288,7 +290,7 @@ func (h *Handler) cachedPage(r *http.Request, key string) ([]byte, Audience, boo
 }
 
 func writePage(w http.ResponseWriter, status int, body []byte, who Audience) {
-	if who > SignedOut {
+	if who > SignedOut && w.Header().Get("Cache-Control") != "no-store" { // a route of the project may be stricter
 		w.Header().Set("Cache-Control", "private, no-cache")
 	}
 	if who != Everybody {

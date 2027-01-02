@@ -1,6 +1,7 @@
 package site
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,7 +40,7 @@ func (d *templateDir) render(name string, data any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	body, err := set.render(data)
+	body, err := set.render(context.Background(), data)
 	return string(body), err
 }
 

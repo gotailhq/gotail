@@ -2,6 +2,7 @@ package site
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"hash"
@@ -9,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"path/filepath"
+	"reflect"
 	"runtime/debug"
 	"slices"
 	"sync/atomic"
@@ -24,14 +26,19 @@ type pageSet struct {
 	stamp string // changes with the content of the files
 }
 
-func (s *pageSet) render(data any) (page []byte, err error) {
+// render shows data to the visitor of ctx.
+func (s *pageSet) render(ctx context.Context, data any) (page []byte, err error) {
 	defer func() {
 		if v := recover(); v != nil { // Go's templates only catch those of the functions and methods that they call
 			err = fmt.Errorf("template: %s: panic: %v\n%s", s.tmpl.Name(), v, debug.Stack())
 		}
 	}()
+	about, ok := data.(reflect.Value)
+	if !ok {
+		about = reflect.ValueOf(data)
+	}
 	var buf bytes.Buffer
-	if err := s.tmpl.Execute(&buf, data); err != nil {
+	if err := s.tmpl.Execute(&buf, &showing{ctx, about}); err != nil {
 		return nil, asWritten{err}
 	}
 	return buf.Bytes(), nil
@@ -76,7 +83,7 @@ func (h *Handler) template(file templateFile) (*pageSet, error) {
 	}
 	for _, t := range l.set.Templates() {
 		if t.Tree != nil {
-			empty.in(t.Tree.ParseName, l.texts[t.Tree.ParseName]).change(t.Tree.Root)
+			empty.adapt(t.Tree, t.Tree.ParseName, l.texts[t.Tree.ParseName])
 		}
 	}
 	parsed := &pageSet{tmpl: l.set.Lookup(name), files: l.files, stamp: fmt.Sprintf("%x", l.content.Sum(nil)[:8])}
@@ -210,10 +217,12 @@ func Render(w http.ResponseWriter, r *http.Request, path string, data any) {
 		h.serverError(w, r, err)
 		return
 	}
-	body, err := tmpl.render(data)
+	site, _ := h.Pages.SiteForHost(r.Context(), r.Host)
+	visit := h.visit(r, site)
+	body, err := tmpl.render(visit.In(context.Background()), data)
 	if err != nil {
 		h.serverError(w, r, err)
 		return
 	}
-	writePage(w, http.StatusOK, body, Everybody)
+	writePage(w, http.StatusOK, body, visit.Audience())
 }

@@ -17,6 +17,9 @@ Fixes:
 - `BeforeSave` comes before anything is locked now, also when you save a page together with its author or with other rows. Before, a signal that saved something itself got "database is locked" on SQLite, and with few connections the site could stand still.
 - When your code uploads a picture with `db.Create`, it no longer keeps a connection to the database busy until the file is stored.
 - `db.Save` with a new account that has an ID already calls `BeforeSave` once, and no longer twice.
+- When a template shows an entry with `{{.Author.HTML}}` or a page with `{{.Related.Get}}`, the blocks inside know who visits which page. Before, a block that greets its visitor by name took everybody for a stranger there, and one that lists the newest stories took them from your first site.
+- A block that shows an entry which shows itself again appears without the repetition. Before, the whole block was missing.
+- Two pages that show each other through a block with a method `RenderPublic` no longer crash the program.
 - `db.Where("authors = ?", ada.ID)` is an error that says what to write, when `authors` is a list. Before, it found nothing.
 
 ## v0.1.5

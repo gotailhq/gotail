@@ -2,13 +2,14 @@ package inside
 
 import (
 	"errors"
+	"html/template"
 	"reflect"
 	"runtime"
 	"sync/atomic"
 )
 
-// ErrEndless is the error of a template that is too deep inside of others. {{.Friend.HTML}} knows nothing of the place where it stands,
-// see place, so only the depth tells that a friend is the friend of a friend.
+// ErrEndless is the error of a template that is too deep inside of others. Only blocks are left out by their place, see Ends, so only the
+// depth tells that {{.Friend.HTML}} is the friend of a friend.
 var ErrEndless = errors.New("it is inside itself, or too deep inside of others")
 
 const maxFrames = 600 // of the stack. One level takes some 30.
@@ -21,6 +22,29 @@ func Endless() bool { return runtime.Callers(10_000, make([]uintptr, 1)) > 0 }
 
 // Template runs the template of a block or an entry.
 func Template(run func() ([]byte, error)) ([]byte, error) { return run() }
+
+// OwnHTML runs the method of a block that makes its HTML, for which the same counts as for a template. It may show a page that shows the
+// block again, and a stack that is full ends the whole program.
+func OwnHTML(run func() (template.HTML, error)) (out template.HTML, err error) {
+	if TooDeep() {
+		return "", ErrEndless
+	}
+	defer func() {
+		if v := recover(); v == ErrEndless { // see EndAll
+			out, err = "", ErrEndless
+		} else if v != nil {
+			panic(v)
+		}
+	}()
+	_, err = Template(func() (_ []byte, err error) { out, err = run(); return nil, err })
+	return out, err
+}
+
+// OfEntry runs what shows an entry. IsOutermost is true in there, unless that is a part of another entry. The code of a project may lose
+// every context in between, so only the stack can tell.
+func OfEntry(run func(isOutermost bool)) { showEntry(run, !within(showEntry)) }
+
+func showEntry(run func(isOutermost bool), isOutermost bool) { run(isOutermost) }
 
 // InTemplate is true for everything that such a template asks for.
 func InTemplate() bool { return within(Template) }

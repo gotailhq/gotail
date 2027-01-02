@@ -91,7 +91,7 @@ func Render(ctx context.Context, b Block) (template.HTML, error) {
 		}
 	}
 	if own, ok := b.(WithHTML); ok {
-		return own.RenderPublic(ctx)
+		return inside.OwnHTML(func() (template.HTML, error) { return own.RenderPublic(ctx) })
 	}
 	if path := TemplateOf(b); path != "" {
 		return "", fmt.Errorf("its template %s is not there", path)
@@ -161,7 +161,8 @@ func (s Schema[T]) HTML() (out template.HTML) {
 		ctx = context.Background()
 	}
 	list, _ := s.asked.blocks()
-	if inside.Ends(ctx, max(len(s.stored), len(list))) {
+	n := max(len(s.stored), len(list))
+	if n == 0 || inside.Ends(ctx, n) {
 		return ""
 	}
 	err := context.Cause(ctx)

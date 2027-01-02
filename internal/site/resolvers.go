@@ -35,7 +35,7 @@ func (h *Handler) document(ctx context.Context, id uint) (url, title string, err
 }
 
 // snippet is an entry as its own template has it, or else as its type says.
-func (h *Handler) snippet(ctx context.Context, table string, id uint) (template.HTML, error) {
+func (h *Handler) snippet(ctx context.Context, table string, id uint) (out template.HTML, err error) {
 	if inside.IsAlone() {
 		return "", nil
 	}
@@ -43,11 +43,14 @@ func (h *Handler) snippet(ctx context.Context, table string, id uint) (template.
 	if err != nil {
 		return "", err
 	}
-	out, found, err := h.RenderSnippet(row)
-	if errors.Is(err, inside.ErrEndless) && !inside.InTemplate() {
-		h.Logger.Error("gotail: a snippet is shown without the others in it", "table", table, "id", id, "error", err)
-		inside.Alone(func() { out, _, err = h.RenderSnippet(row) })
-	}
+	in, found := snippet.Showing(ctx, table, id), false
+	inside.OfEntry(func(isOutermost bool) {
+		out, found, err = h.RenderSnippet(in, row)
+		if errors.Is(err, inside.ErrEndless) && isOutermost {
+			h.Logger.Error("gotail: a snippet is shown without the others in it", "table", table, "id", id, "error", err)
+			inside.Alone(func() { out, _, err = h.RenderSnippet(in, row) })
+		}
+	})
 	if found {
 		return out, err
 	}

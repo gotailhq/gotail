@@ -60,7 +60,7 @@ func TestEmbeddedTemplates(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		body, err := set.render(nil)
+		body, err := set.render(t.Context(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -100,7 +100,7 @@ func TestTheDiskIsNotAskedForAFolderThatOnlyTheProgramHas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if body, err := set.render(nil); err != nil || string(body) != "packed" {
+	if body, err := set.render(t.Context(), nil); err != nil || string(body) != "packed" {
 		t.Errorf("the page is %q, %v", body, err)
 	}
 	w := httptest.NewRecorder()

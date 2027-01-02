@@ -39,7 +39,7 @@ func TestAnEditedSnippetTemplateRendersPagesAnew(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		out, found, err := h.RenderSnippet(nameOnly("A&B"))
+		out, found, err := h.RenderSnippet(t.Context(), nameOnly("A&B"))
 		if string(out) != step.want || found != step.found || (err != nil) != step.fails {
 			t.Errorf("%q gives %q, %v, %v", step.template, out, found, err)
 		}
