@@ -14,11 +14,11 @@ Your page types, snippets and settings are GORM models. Whatever you know about 
 
 ## Read it
 
-`app.DB()` is the database. In a method that has a request, it is `request.DB()`.
+`db` is the database that you open in `main.go`. Where you only have the app, it is `app.DB()`, and in a method that has a request, `request.DB()`.
 
 ```go
 var stories []models.Story
-err := app.DB().Where("live").Order("date DESC").Limit(20).Find(&stories).Error
+err := db.Where("live").Order("date DESC").Limit(20).Find(&stories).Error
 ```
 
 Each story has all of its fields, its address in `story.URL()`, and the pictures and blocks that a template would have.
@@ -161,7 +161,7 @@ Everything else is GORM, such as another condition, an order of your own or the 
 
 ```go
 var authors []models.Author
-err := app.DB().Scopes(search.For("harbour master")).Find(&authors).Error
+err := db.Scopes(search.For("harbour master")).Find(&authors).Error
 ```
 
 ## Create a page
@@ -174,7 +174,7 @@ story := &models.Story{
 	Summary:  "It left at dawn.",
 	Date:     time.Now(),
 }
-err := app.DB().Create(story).Error
+err := db.Create(story).Error
 ```
 
 The story is online now, at `/the-first-ferry`. Leave out `PublishedAt`, and it is a draft. With a time that is still to come, it goes online then.
@@ -197,10 +197,10 @@ Read it, change it, save it. Visitors see the change right away:
 
 ```go
 var story models.Story
-err := app.DB().First(&story, 12).Error
+err := db.First(&story, 12).Error
 
 story.Summary = "It left an hour late."
-err = app.DB().Save(&story).Error
+err = db.Save(&story).Error
 ```
 
 In the same way you take it offline or move it, with everything below it:
@@ -225,20 +225,20 @@ To sort them or to take one out, give the story another list: `story.Body.SetBlo
 `Delete` puts it into the trash bin, and you can [get it back](#get-something-back). It refuses a page that has others below it, unless you take them along:
 
 ```go
-err := app.DB().Select("Children").Delete(&story).Error
+err := db.Select("Children").Delete(&story).Error
 ```
 
 `Below` finds all pages below another one, at any depth:
 
 ```go
 var stories []models.Story
-err := app.DB().Scopes(news.Below).Find(&stories).Error
+err := db.Scopes(news.Below).Find(&stories).Error
 ```
 
 `Update` and `Delete` also take many pages at once:
 
 ```go
-old := app.DB().Where("date < ?", time.Now().AddDate(-1, 0, 0))
+old := db.Where("date < ?", time.Now().AddDate(-1, 0, 0))
 err := old.Model(&models.Story{}).Update("featured", false).Error
 ```
 
@@ -250,7 +250,7 @@ When a page is online, `Save` shows your change to everybody at once. If an edit
 
 ```go
 story.Summary = "It left an hour late."
-err := app.DB().Scopes(page.Revision()).Save(&story).Error
+err := db.Scopes(page.Revision()).Save(&story).Error
 ```
 
 Visitors still see the old summary. In the admin, your change is already in the form of the story, and the editor publishes or discards it.
@@ -265,7 +265,7 @@ review := page.Review{
 	SubmittedBy: ada.ID,
 	Note:        "Please check the numbers.",
 }
-err := app.DB().Create(&review).Error
+err := db.Create(&review).Error
 ```
 
 Its status decides it. When it is approved, the page goes online:
@@ -273,7 +273,7 @@ Its status decides it. When it is approved, the page goes online:
 ```go
 review.Status = page.ReviewApproved
 review.DecidedBy = ben.ID
-err := app.DB().Save(&review).Error
+err := db.Save(&review).Error
 ```
 
 With `page.ReviewRejected` it goes back to its author, and `Comment` says what has to change.
@@ -290,7 +290,7 @@ if err != nil {
 defer file.Close()
 
 ferry := media.Image{Title: "The ferry", AltText: "It leaves at dawn.", Upload: file}
-err = app.DB().Create(&ferry).Error
+err = db.Create(&ferry).Error
 
 story.Cover = media.ImageRef(ferry.ID)
 ```
@@ -299,7 +299,7 @@ In the same way you give a picture another file. Every page shows the new one, a
 
 ```go
 ferry.Upload = newFile
-err := app.DB().Save(&ferry).Error
+err := db.Save(&ferry).Error
 ```
 
 `Open` gives you the file again, to attach it to an e-mail or to read it. Close it when you are done:
@@ -322,7 +322,7 @@ ada := auth.User{
 	Role:      "editor",
 	IsActive:  true,
 }
-err := app.DB().Create(&ada).Error
+err := db.Create(&ada).Error
 ```
 
 `Role` is the identifier of a [group](permissions.md#change-a-group). GoTail checks the account as the admin does, and says in the error what is wrong: a password that is too short, an address that is taken, or a group that doesn't exist.
@@ -331,7 +331,7 @@ To change it, change a field and save it. With a new password, Ada is signed out
 
 ```go
 ada.Password = "another long password"
-err := app.DB().Save(&ada).Error
+err := db.Save(&ada).Error
 ```
 
 The last superuser can't be deleted or switched off. If your accounts have [fields of their own](users-and-files/index.md), create your own type instead, such as `models.Account`.
@@ -342,21 +342,21 @@ What you delete goes to the trash bin, as in the admin, and GORM no longer finds
 
 ```go
 var deleted []models.Story
-trash := app.DB().Unscoped().Where("deleted_at IS NOT NULL")
+trash := db.Unscoped().Where("deleted_at IS NOT NULL")
 err := trash.Find(&deleted).Error
 ```
 
 Empty `deleted_at`, and a story is back where it was, with everything below it, and online if it was online:
 
 ```go
-err := app.DB().Unscoped().Model(&story).
+err := db.Unscoped().Model(&story).
 	Update("deleted_at", nil).Error
 ```
 
 If another page has its address by now, it gets a free one, such as `/the-first-ferry-2`. If the page above it is gone, say where it goes:
 
 ```go
-err := app.DB().Unscoped().Model(&story).
+err := db.Unscoped().Model(&story).
 	Updates(map[string]any{
 		"deleted_at": nil,
 		"parent_id":  news.ID,
@@ -366,7 +366,7 @@ err := app.DB().Unscoped().Model(&story).
 After [30 days](../reference/configuration.md#trashretentiondays) it is gone for good. If you don't want to wait:
 
 ```go
-err := app.DB().Unscoped().Delete(&story).Error
+err := db.Unscoped().Delete(&story).Error
 ```
 
 Pictures and documents work the same way, with their files. Snippets do when their type has a field [`DeletedAt gorm.DeletedAt`](../reference/fields-and-tags.md#gormdeletedat). Without that field they are gone right away, in the admin and with `Delete`.

@@ -135,7 +135,7 @@ A filter for a field offers what fits its type:
 | `time.Time` | The days from and to |
 | A reference, such as `snippet.Ref[Author]` | One entry, in the same chooser as in a form |
 
-A filter with a `Where` is a switch. Its function is a scope of GORM, so your own code can use it as well: `app.DB().Scopes(models.WithoutPortrait).Find(&authors)`.
+A filter with a `Where` is a switch. Its function is a scope of GORM, so your own code can use it as well: `db.Scopes(models.WithoutPortrait).Find(&authors)`.
 
 The address of the list has what is chosen, so editors can bookmark it or send it to each other.
 
@@ -196,18 +196,17 @@ An author is a row like any other, so GORM reads, creates and changes it:
 
 ```go
 var authors []models.Author
-err := app.DB().Where("desk = ?", "Harbour").Find(&authors).Error
+err := db.Where("desk = ?", "Harbour").Find(&authors).Error
 
 ada := models.Author{Name: "Ada Marsh", Desk: "Harbour"}
-err = app.DB().Create(&ada).Error
+err = db.Create(&ada).Error
 ```
 
-Visitors see that at once, and your [signals](../../reference/signals.md) are called, as if an editor had done it. The field of a story has the ID of its author, so this finds all stories by Ada:
+Visitors see that at once, and your [signals](../../reference/signals.md) are called, as if an editor had done it. This finds all stories by Ada:
 
 ```go
 var stories []models.Story
-byAda := app.DB().Where("live AND author = ?", ada.ID)
-err := byAda.Find(&stories).Error
+err := db.Where("live").Where("author", ada).Find(&stories).Error
 ```
 
 More about that is in [Your content in Go](../code.md), and about JSON for an app in [An API of your own](../api.md).

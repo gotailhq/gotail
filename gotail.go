@@ -125,9 +125,10 @@ func New(cfg Config) (*App, error) {
 	if err := errors.Join(page.ReadTypes(cfg.DB), together.Use(cfg.DB, references.TargetOf)); err != nil {
 		return nil, fmt.Errorf("gotail: %w", err)
 	}
-	// PostgreSQL refuses a prepared SELECT * once a newer server has added a column.
-	db := cfg.DB.Session(&gorm.Session{QueryFields: true})
-	db.DisableNestedTransaction = false // what fails in the middle of something has to leave no traces
+	// Both are for the handle of the project as well, or that would do something else than app.DB().
+	cfg.DB.QueryFields = true               // PostgreSQL refuses a prepared SELECT * once a newer server has added a column
+	cfg.DB.DisableNestedTransaction = false // what fails in the middle of something has to leave no traces
+	db := cfg.DB.Session(&gorm.Session{})
 
 	if err := migrate.OneAtATime(db, func() error { return migrate.AllOrNothing(db, tables.Migrate) }); err != nil {
 		return nil, fmt.Errorf("gotail: %w", err)

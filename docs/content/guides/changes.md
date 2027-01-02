@@ -70,7 +70,7 @@ Starts *time.Time `json:"starts" gorm:"column:starts_at"`
 You can fill the new column from the old one. Do that below `app.Setup()`, start the program once, and take the lines out again:
 
 ```go
-app.DB().Table("models_story").
+db.Table("models_story").
 	Where("price IS NULL AND price_cents IS NOT NULL").
 	Update("price", gorm.Expr("price_cents / 100.0"))
 ```
@@ -96,7 +96,7 @@ UPDATE gotail_revisions SET content_type = 'models.Event'
   WHERE content_type = 'models.Story' AND object_id IN (12, 15);
 ```
 
-They are the same pages as before, so their addresses, their history and all links to them stay. The search notices the change when the program starts again. A search backend of your own does not, so call `search.IndexerOf(app.DB()).Rebuild(ctx)` for that.
+They are the same pages as before, so their addresses, their history and all links to them stay. The search notices the change when the program starts again. A search backend of your own does not, so call `search.IndexerOf(db).Rebuild(ctx)` for that.
 
 ## Keep old addresses
 

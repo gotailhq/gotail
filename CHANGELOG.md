@@ -9,6 +9,7 @@ New for developers:
 - `db.Where("authors", ada).Find(&stories)` finds all stories with Ada in their list of authors. With `[]models.Author{ada, bo}` it finds those by one of the two, and with `db.Not("authors", ada)` all others. A list of choices works the same way, `db.Where("topics", "News")`, and so does a single author, `db.Where("author", ada)`. You can ask like this for pages, snippets, settings, accounts, pictures and documents.
 - All this works in an API of its own, too. For everything except pages, add one line after `gorm.Open`: `db.Use(core.Plugin{})`, from `gotail.org/core`.
 - Your database has a new table for that, `gotail_references`, and triggers that keep it up to date. So it makes no difference who changes a list: your site, another program, or you with SQL.
+- The `db` that you give to `gotail.New` does exactly the same as `app.DB()` now, so use the one that you have at hand.
 
 Faster:
 

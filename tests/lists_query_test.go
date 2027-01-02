@@ -247,7 +247,7 @@ func TestTheHandleOfTheProjectDoesTheSame(t *testing.T) {
 	snippet.RegisterSnippet(&tome{})
 	t.Chdir(t.TempDir())
 	db := testutil.NewTestDB(t)
-	startProject(t, gotail.Config{DB: db, SecretKey: testutil.SecretKey}, map[string]string{"tale.html": "{{.Title}}"}, &tale{})
+	app := startProject(t, gotail.Config{DB: db, SecretKey: testutil.SecretKey}, map[string]string{"tale.html": "{{.Title}}"}, &tale{})
 	heard := 0
 	hooks.AfterSave(func(context.Context, *tome) error { heard++; return nil })
 	ada := testutil.Stored(t, db, scribe{Name: "Ada"})
@@ -256,6 +256,10 @@ func TestTheHandleOfTheProjectDoesTheSame(t *testing.T) {
 	ok(t, db.Transaction(func(tx *gorm.DB) error { return tx.Model(&tome{}).Where("authors", ada).Update("name", "T").Error }))
 	if a, b := named(t, db.Where("authors", ada), &tome{}, "name"), named(t, db.Where("authors", ada), &tale{}, "title"); a != "T" || b != "P" || heard != 2 {
 		t.Errorf("it finds %q and %q, and the signal came %d times", a, b, heard)
+	}
+	theirs, ours := db.ToSQL(func(tx *gorm.DB) *gorm.DB { return tx.Find(&[]scribe{}) }), app.DB().ToSQL(func(tx *gorm.DB) *gorm.DB { return tx.Find(&[]scribe{}) })
+	if theirs != ours || strings.Contains(theirs, "*") {
+		t.Errorf("it asks %s, and app.DB() asks %s", theirs, ours)
 	}
 }
 

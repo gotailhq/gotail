@@ -798,7 +798,7 @@ func main() {
 }
 ```
 
-Everything in [Your content in Go](code.md#create-a-page) works here as well, only with `db` instead of `app.DB()`. Your site and its search show at once what the API saves.
+Everything in [Your content in Go](code.md#create-a-page) works here as well. Your site and its search show at once what the API saves.
 
 - Addresses have no `https://…` in front, because only your site knows its [BaseURL](../reference/configuration.md#baseurl).
 - Only your site can store files. Send a new picture, or another file for one, to a route there. When the API deletes a picture or brings it back, the file follows within a minute, and the search within an hour.

@@ -75,7 +75,7 @@ press := rbac.Role{
 		rbac.PermAdminAccess, permissions.SendNewsletter,
 	},
 }
-err := app.DB().FirstOrCreate(&press).Error
+err := db.FirstOrCreate(&press).Error
 ```
 
 A group that is there already stays as it is, with everything that somebody has changed in the admin. To change it from your code, read it, change its `Permissions`, and call `Save`.
