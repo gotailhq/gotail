@@ -124,6 +124,8 @@ func TestServingReflectsSiteChange(t *testing.T) {
 }
 
 func TestSiteChangeReachesAnotherInstance(t *testing.T) {
+	page.ResetPageTypes()
+	page.RegisterPageType(&e2ePage{})
 	db := testutil.NewMemoryDB(t)
 	shared := cache.NewMemory()
 	ctx := context.Background()

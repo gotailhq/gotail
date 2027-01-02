@@ -31,6 +31,7 @@ func TestASignalMaySaveSomethingItself(t *testing.T) {
 	if err := db.AutoMigrate(&note{}); err != nil {
 		t.Fatal(err)
 	}
+	beside := 0 // the clock of Windows gives the same number several times
 	// With the context of the signal and without, and a page as well.
 	hooks.BeforeSave(func(ctx context.Context, g *gallery) error {
 		if err := db.Create(&note{Text: "before " + g.Title}).Error; err != nil {
@@ -39,7 +40,8 @@ func TestASignalMaySaveSomethingItself(t *testing.T) {
 		if g.MetaTitle == "" {
 			g.MetaTitle = "About " + g.Title
 		}
-		return db.WithContext(ctx).Create(&section{BasePage: page.BasePage{Title: "Beside " + g.Title, Slug: fmt.Sprint("beside-", time.Now().UnixNano())}}).Error
+		beside++
+		return db.WithContext(ctx).Create(&section{BasePage: page.BasePage{Title: "Beside " + g.Title, Slug: fmt.Sprint("beside-", beside)}}).Error
 	})
 	hooks.BeforeSave(func(ctx context.Context, u *auth.User) error {
 		return db.WithContext(ctx).Create(&note{Text: "before " + u.FirstName}).Error
