@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"context"
 	"database/sql/driver"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"gotail.org"
 	"gotail.org/core"
 	"gotail.org/core/auth"
+	"gotail.org/core/hooks"
 	"gotail.org/core/media"
 	"gotail.org/core/page"
 	"gotail.org/core/snippet"
@@ -233,6 +235,27 @@ func TestAQueryAsksForAList(t *testing.T) {
 		if err == nil || !strings.HasPrefix(err.Error(), "gotail: ") {
 			t.Errorf("%s: %v, want an error that says what to write", what, err)
 		}
+	}
+}
+
+// Nobody has to use app.DB(): all that GoTail adds counts for the handle that the project has given it as well.
+func TestTheHandleOfTheProjectDoesTheSame(t *testing.T) {
+	snippet.ResetSnippets()
+	t.Cleanup(snippet.ResetSnippets)
+	t.Cleanup(hooks.Reset)
+	snippet.RegisterSnippet(&scribe{})
+	snippet.RegisterSnippet(&tome{})
+	t.Chdir(t.TempDir())
+	db := testutil.NewTestDB(t)
+	startProject(t, gotail.Config{DB: db, SecretKey: testutil.SecretKey}, map[string]string{"tale.html": "{{.Title}}"}, &tale{})
+	heard := 0
+	hooks.AfterSave(func(context.Context, *tome) error { heard++; return nil })
+	ada := testutil.Stored(t, db, scribe{Name: "Ada"})
+	ok(t, db.Create(&tome{Name: "S", Authors: refs(ada)}).Error)
+	ok(t, db.Create(&tale{BasePage: page.BasePage{Title: "P"}, Authors: refs(ada)}).Error)
+	ok(t, db.Transaction(func(tx *gorm.DB) error { return tx.Model(&tome{}).Where("authors", ada).Update("name", "T").Error }))
+	if a, b := named(t, db.Where("authors", ada), &tome{}, "name"), named(t, db.Where("authors", ada), &tale{}, "title"); a != "T" || b != "P" || heard != 2 {
+		t.Errorf("it finds %q and %q, and the signal came %d times", a, b, heard)
 	}
 }
 
